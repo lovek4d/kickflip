@@ -1195,7 +1195,7 @@ test('Settings closed and opened again while a save is on its way shows it land,
   s.view.unmount();
 });
 
-test("a schedule's edit is a draft: another open shows it, Cancel is Discard once it changed, and Save sends both fields", async () => {
+test("a schedule's edit is a draft: another open shows it, Cancel is Discard once it changed, and Save sends the field that did", async () => {
   const drafts = draftServer();
   const schedules = [{ id: 'news', text: 'Sum up the news', cadence: 'every 4h', due_at: '2026-11-21T14:00:00Z' }, { id: 'digest', text: 'Weekly digest', cadence: 'at 09:00 mon', due_at: '2026-11-23T09:00:00Z' }];
   const posts = [];
@@ -1232,7 +1232,7 @@ test("a schedule's edit is a draft: another open shows it, Cancel is Discard onc
   s.page.advance(500);
   await editTap(s, 'undo', 'form:schedule:news');
   await s.tap('news', 'save');
-  assert.deepEqual(posts, [{ id: 'news', text: 'Sum up the week', cadence: 'every 4h' }]);
+  assert.deepEqual(posts, [{ id: 'news', text: 'Sum up the week' }]);
   assert.deepEqual([s.row('news').querySelector('.rule-text').textContent, s.root.querySelector('#schedulesStatus').textContent, drafts.kept('/orch', 'form:schedule:news')], ['Sum up the week', 'Saved.', {}]);
   await s.tap('news', 'edit');
   s.typeIn('news', 'cadence', 'every 6h');
@@ -1259,7 +1259,7 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, kee
     if (opts.method === 'POST') {
       const data = JSON.parse(opts.body);
       sent.push([url.split('/').at(-1), data]);
-      body = refuse ? { error: refuse } : { id: `e${sent.length}`, board: { reviewers: listed(data.picks) } };
+      body = refuse ? { error: refuse } : { id: `e${sent.length}`, board: { reviewers: listed(['rann', 'rbob'].filter((id) => data.ticks[id] ?? id === 'rann')) } };
     }
     return { ok: !body.error, status: body.error ? 400 : 200, text: async () => JSON.stringify(body), json: async () => body };
   };
@@ -1286,7 +1286,7 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, kee
   await tick();
   assert.deepEqual(drafts.kept('/orch', 'form:reviewers'), { rbob: true, rann: false });
   await saveNow();
-  assert.deepEqual(sent.at(-1), ['reviewers', { picks: ['rbob'] }]);
+  assert.deepEqual(sent.at(-1), ['reviewers', { ticks: { rann: false, rbob: true } }]);
   assert.deepEqual([status.innerHTML, beside(), drafts.kept('/orch', 'form:reviewers')], ['Saved', '', {}]);
   assert.match(list.innerHTML, /data-pick="rbob" checked/);
   assert.equal(save.disabled, true);
@@ -2680,11 +2680,12 @@ test("a sync deletes the copies of notes once opened whose task has left the boa
   b.view.unmount();
 });
 
-test("out of reach, Board Settings shows each part's last answer here, read only under its copy line, and reopens live once the board answers", async () => {
-  const page = fakePage(memoryStorage().localStorage);
+test("out of reach, Board Settings shows each part's last answer here under its copy line, takes changes, and takes the live answers in place once the board is back", async () => {
+  const page = /** @type {any} */ (fakePage(memoryStorage().localStorage));
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
-  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web' } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
+  page.win.document.getElementById = () => new page.El();
+  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web', reviewers: [] } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : url.endsWith('/api/build-targets') ? { targets: [] } : url.endsWith('/api/permissions') ? { permissions: [] } : url.endsWith('/api/schedules') ? { schedules: [] } : url.endsWith('/api/scripts') ? { scripts: [], repo: [], repo_text: {}, off: [], back_on: [], to_repo: {}, shared: [], saved_at: {} } : {}; return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }; };
   const live = page.win.AppViews.settings.create(new page.El(), '/orch', {});
   live.mount();
   await drain(() => idb.pages?.has('https://mac.ts.net/orch/api/settings'), 'the answers saved');
@@ -2700,14 +2701,13 @@ test("out of reach, Board Settings shows each part's last answer here, read only
   view.mount();
   const count = root.querySelector('#overridesCount');
   await drain(() => count.textContent === ' · 1', 'the copy fills the Overrides head');
-  assert.equal(root.querySelector('.settings-body').inert, true);
-  assert.deepEqual(notes.map((h) => h.replace(/<[^>]+>/g, '')), ['Copy of Settings as of just now. Read only.']);
-  page.runIntervals(5000);
-  await new Promise((r) => setImmediate(r));
+  await drain(() => notes.length, 'the copy line shows');
+  assert.ok(!root.querySelector('.settings-body').inert);
+  assert.deepEqual(notes.map((h) => h.replace(/<[^>]+>/g, '')), ['Copy of Settings as of just now. What you change is sent once the board is back.']);
+  page.win.fetch = async (url) => { const r = await answers(url); const body = url.endsWith('/api/settings') ? { settings: {}, overrides: {}, defaults: {} } : await r.json(); return { ...r, text: async () => JSON.stringify(body), json: async () => body }; };
+  for (let i = 0; i < 20 && count.textContent !== ' · none'; i++) { page.runTimers(5000); await new Promise((r) => setImmediate(r)); }
+  assert.equal(count.textContent, ' · none', 'the live answer draws in place');
   assert.equal(reloads, 0);
-  page.win.fetch = answers;
-  page.runIntervals(5000);
-  await drain(() => reloads === 1, 'it reopens live');
   view.unmount();
 });
 
@@ -3079,6 +3079,7 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   win.window = win;
   vm.createContext(win);
   for (const file of ['ui-progress-bar.js', 'ui-icon-text.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'sidebar.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  win.BoardUI.changes = { of: () => null, watch() {} };
   const data = { sites: [{ route: 'a', title: 'A', board: true, count: 1 }, { route: 'b', title: 'B', board: true, count: 2 }, { route: 'learn', title: 'Learn', board: false, count: 0 }] };
   const sidebar = win.Sidebar.mount({ here: 'a', data, poll: false });
   assert.equal(list.scrollTop, 0);
@@ -3867,11 +3868,11 @@ test('New board chooses a searchable repo before board details, defaults its bra
       posted.push([url, options.method, options.body && JSON.parse(options.body), options.headers?.['content-type']]);
       if (options.method === 'DELETE') { data = { ...data, starting: [] }; return repoResponse({}); }
       if (url.endsWith('/retry')) {
-        if (retryRefusal) return { ok: false, text: async () => retryRefusal };
+        if (retryRefusal) return { ok: false, status: 400, json: async () => ({ error: retryRefusal }) };
         data = { ...data, starting: [{ route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, step: 'cloning', stepAt: new Date(NOW).toISOString(), askedAt: new Date(NOW).toISOString(), failed: false }] };
         return repoResponse({ route: 'backend-audit' });
       }
-      if (refusal) return { ok: false, text: async () => refusal };
+      if (refusal) return { ok: false, json: async () => ({ error: refusal }) };
       return new Promise((resolve) => { finish = () => { data = { ...data, starting: [{ route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, step: 'cloning', stepAt: new Date(NOW).toISOString(), failed: false }] }; resolve(repoResponse({ route: 'backend-audit' })); }; });
     };
     const sidebar = win.Sidebar.mount({ data });
@@ -4012,6 +4013,131 @@ test('New board chooses a searchable repo before board details, defaults its bra
   }
 });
 
+// The retry clock's looks over the next while, each short of a try's own time limit.
+const windClock = async (page) => { for (let i = 0; i < 4; i++) { page.advance(5000); page.runTimers(5000); for (let n = 0; n < 4; n++) await tick(); } };
+
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test('a course resumed with no signal reads retrying on its row, its ✕ takes it back, it goes once back in reach without opening the course, and a refusal says why and stops', async () => {
+  const page = /** @type {any} */ (repoPage());
+  const { win, doc } = page;
+  const course = { route: 'learn', title: 'Learn', board: false, icon: '', listen: 'asleep', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'grey', word: 'asleep' } } };
+  let down = true, refusal = null;
+  const posted = [], notices = [];
+  win.fetch = async (url, options = {}) => {
+    if (url !== '/_hub/resume-course') return repoResponse({ sites: [course], starting: [] });
+    if (down) throw new TypeError('Failed to fetch');
+    posted.push(JSON.parse(options.body));
+    return refusal ? { ok: false, status: 409, json: async () => ({ error: refusal }) } : repoResponse({});
+  };
+  win.BoardDialogs.confirm = async () => true;
+  win.BoardDialogs.notice = async (why) => { notices.push(why); };
+  win.Sidebar.mount({ data: { sites: [course], starting: [] } });
+  const aside = doc.getElementById('sidebar');
+  const row = () => aside.querySelector('a.sb-row[href="/learn/"]');
+  const back = () => aside.querySelector('[data-resume-back]');
+  let opened = 0;
+  aside.addEventListener('click', (e) => { if (e.target === row() && !row().hasAttribute('data-resume-course')) opened++; });
+  const resume = async () => { page.fire(aside, 'click', { target: row() }); for (let i = 0; i < 5; i++) await tick(); };
+
+  await resume();
+  assert.match(row().textContent, /retrying…/);
+  assert.equal(row().hasAttribute('data-resume-course'), false, 'a second tap asks nothing');
+  page.fire(aside, 'click', { target: back() });
+  await tick();
+  assert.match(row().textContent, /asleep/);
+  down = false;
+  await windClock(page);
+  assert.deepEqual(posted, [], 'taken back, it never goes');
+
+  down = true;
+  await resume();
+  down = false;
+  await windClock(page);
+  await windClock(page);
+  assert.deepEqual([posted, back(), opened], [[{ route: 'learn' }], null, 0]);
+
+  refusal = 'Its session is already up.';
+  await resume();
+  await windClock(page);
+  assert.deepEqual([posted.length, notices, back()], [2, [refusal], null]);
+});
+
+test("a failed start's Retry with no signal keeps its button marked, goes once back in reach, and its refusal reads in the sheet", async () => {
+  const page = /** @type {any} */ (repoPage());
+  const { win, doc } = page;
+  const failed = { route: 'shop', title: 'Shop', repo: '/clone/shop', branch: 'main', askedAt: new Date(NOW).toISOString(), failed: true, error: 'no such ref' };
+  let down = true, refusal = 'Its folder is in use.';
+  const posted = [];
+  win.fetch = async (url, options = {}) => {
+    if (url === '/_hub/sidebar.json') return repoResponse({ sites: [], starting: [] });
+    if (down) throw new TypeError('Failed to fetch');
+    posted.push([options.method, url]);
+    return refusal ? { ok: false, status: 400, json: async () => ({ error: refusal }) } : repoResponse({});
+  };
+  win.Sidebar.mount({ data: { sites: [], starting: [failed] } });
+  const aside = doc.getElementById('sidebar');
+  page.fire(aside, 'click', { target: aside.querySelector('[data-failed-start="shop"]') });
+  const sheet = () => doc.getElementById('failedStartSheet');
+  const retry = () => sheet().querySelector('[data-failed-retry]');
+  page.fire(sheet(), 'click', { target: retry() });
+  for (let i = 0; i < 5; i++) await tick();
+  assert.ok(retry().classList.contains('retrying'));
+  assert.equal(retry().getAttribute('title'), 'Not sent, retrying');
+  assert.equal(sheet().querySelector('.fs-refused').hidden, true, 'no signal is no refusal');
+  down = false;
+  await windClock(page);
+  await windClock(page);
+  assert.deepEqual([posted, sheet().querySelector('.fs-refused').textContent, retry().classList.contains('retrying')], [[['POST', '/_hub/new-board/shop/retry']], refusal, false]);
+
+  refusal = null;
+  down = true;
+  page.fire(sheet(), 'click', { target: sheet().querySelector('[data-failed-dismiss]') });
+  await tick();
+  down = false;
+  await windClock(page);
+  assert.deepEqual([posted.at(-1), posted.length, sheet()], [['DELETE', '/_hub/new-board/shop'], 2, null]);
+});
+
+test("this device's notifications turned on with no signal ask for permission in the tap, then finish by themselves once the hub answers", async () => {
+  const page = /** @type {any} */ (repoPage());
+  const { win, doc } = page;
+  const sub = { toJSON: () => ({ endpoint: 'https://push.example/device' }) };
+  let down = false, refusal = null, asked = 0;
+  const posted = [];
+  Object.assign(win, {
+    PushManager: class {}, atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    Notification: { permission: 'default', requestPermission: () => { asked++; return Promise.resolve('granted'); } },
+  });
+  const registration = { pushManager: { getSubscription: async () => null, subscribe: async () => sub } };
+  win.navigator.serviceWorker = { getRegistration: async () => registration, register: async () => registration, ready: Promise.resolve(registration) };
+  win.fetch = async (url, options = {}) => {
+    if (down) throw new TypeError('Failed to fetch');
+    posted.push([url, options.body && JSON.parse(options.body)]);
+    if (refusal) return { ok: false, status: 400, json: async () => ({ error: refusal }) };
+    return repoResponse(url === '/_hub/push/key' ? { key: 'AQID' } : { on: true });
+  };
+  doc.body.insertAdjacentHTML('beforeend', '<input type="checkbox" data-here>');
+  const device = win.HubKit.device({ alive: () => true, atUnmount() {}, on() {} }, { paint() {} });
+  await device.ready;
+  posted.length = 0;
+  down = true;
+  const turned = device.turnOn({ at: '[data-here]' });
+  assert.equal(asked, 1, 'within the tap itself, as iOS needs');
+  for (let i = 0; i < 5; i++) await tick();
+  const toggle = doc.querySelector('[data-here]');
+  assert.deepEqual([toggle.checked, toggle.classList.contains('retrying'), device.busy()], [true, true, true]);
+  down = false;
+  await windClock(page);
+  await windClock(page);
+  await turned;
+  assert.deepEqual(posted, [['/_hub/push/key', undefined], ['/_hub/push/subscribe', { endpoint: 'https://push.example/device', on: true }]]);
+  assert.deepEqual([device.state().kind, toggle.classList.contains('retrying')], ['ready', false]);
+
+  refusal = 'Not signed in.';
+  await device.turnOn({ at: '[data-here]' });
+  assert.deepEqual({ ...device.state() }, { kind: 'failed', why: refusal });
+});
+
 // docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md
 test('New opens on Board, and its Course posts a name, what to learn and an optional source to the hub, showing the course starting at the end of Pages; a taken name stays in the sheet', async () => {
   const page = repoPage();
@@ -4026,8 +4152,8 @@ test('New opens on Board, and its Course posts a name, what to learn and an opti
     if (url === '/_hub/repo?github=honojs%2Fhono') return repoResponse(hono);
     if (url === '/_hub/repo?github=acme%2Fgone') return { ok: false, json: async () => ({ error: "Not found, or you don't have access." }) };
     posted.push([url, options.method, JSON.parse(options.body), options.headers?.['content-type']]);
-    if (refusal) return { ok: false, text: async () => refusal };
-    data = { ...data, starting: [{ route: 'rust-ownership', title: 'Rust ownership', course: true, step: 'starting', stepAt: new Date().toISOString(), failed: false }] };
+    if (refusal) return { ok: false, json: async () => ({ error: refusal }) };
+    data ={ ...data, starting: [{ route: 'rust-ownership', title: 'Rust ownership', course: true, step: 'starting', stepAt: new Date().toISOString(), failed: false }] };
     return repoResponse({ route: 'rust-ownership' });
   };
   const sidebar = win.Sidebar.mount({ data });
@@ -4970,6 +5096,33 @@ test("a question's files join its draft with its note, come back on another devi
   assert.deepEqual(phone.posts.filter(([p]) => p.endsWith('/api/drafts')).at(-1)[1].files, []);
   mac.unmount();
   phone.unmount();
+});
+
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test("a question's file still uploading as its page is left joins the draft once the board is back in reach", async () => {
+  const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
+  const question = { id: 'q1', topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }], answers: [], state: 'open' };
+  const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
+  const mac = questionsOnDom({ topics: [topic], questions: [question], at: 'q1' });
+  const boxes = boxesOn(mac.page.win);
+  await mac.settle();
+  boxes.put('q:q1', [boxes.uploading(shot)]);
+  mac.unmount();
+  const online = /** @type {any} */ (mac.page.win).fetch;
+  const sent = [];
+  let down = true;
+  mac.page.win.fetch = async (url, opts = {}) => {
+    if (!url.endsWith('/api/drafts')) return online(url, opts);
+    if (down) throw new TypeError('Failed to fetch');
+    sent.push(JSON.parse(opts.body));
+    return repoResponse({});
+  };
+  boxes.finish('shot.png', true);
+  await mac.settle();
+  down = false;
+  await windClock(mac.page);
+  await windClock(mac.page);
+  assert.deepEqual(sent.map(({ id, files }) => ({ id, files })), [{ id: 'q:q1', files: [shot] }]);
 });
 
 test("Board Settings' repo row reads Local only, merges don't push, for a board with no remote", async () => {
@@ -7019,6 +7172,42 @@ test("the base branch's button over the lanes opens the build sheet on its own b
   b.view.unmount();
 });
 
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test("the base branch's Bump and Rebuild tapped with no signal are marked, go once back in reach, and say a refusal over the board once their sheet is closed", async () => {
+  const b = await buildBoardOn('web');
+  const main = { kind: 'web', state: 'running', since: 's1', slug: 'o/r', branch: 'develop', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, waits: null, tap: false, newest: true, pull: null };
+  const shows = (change) => b.change({ board: { ...boardOf([b.card]), main: { ...main, ...change } } });
+  const tried = () => b.posts.filter(([url]) => url === '/api/try');
+  const win = /** @type {any} */ (b.page.win);
+  const online = win.fetch;
+  let down = true;
+  win.fetch = async (url, opts) => { if (down && url.endsWith('/api/try')) throw new TypeError('Failed to fetch'); return online(url, opts); };
+  await shows({});
+  await b.tap(b.root, '#tryMain [data-build-open]');
+  await b.tap(b.sheet, '[data-build-bump]');
+  const bump = () => b.sheet.querySelector('[data-build-bump]');
+  assert.deepEqual([bump().classList.contains('retrying'), bump().getAttribute('title'), tried()], [true, 'Not sent, retrying', []]);
+  assert.equal(b.sheet.querySelector('.build-note').textContent, 'Visit opens the version from before this build.', 'no signal is no refusal');
+  down = false;
+  await windClock(b.page);
+  await windClock(b.page);
+  assert.deepEqual(tried(), [['/api/try', { key: 'main' }]]);
+
+  await shows({ since: 's2', state: 'failed', newest: false });
+  down = true;
+  await b.tap(b.sheet, '[data-build-rebuild]');
+  b.page.fire(b.sheet, 'cancel');
+  b.page.runTimers(200);
+  const said = [];
+  win.BoardToasts.create =() => ({ toast: (text) => said.push(text), destroy() {} });
+  b.answer.of = { error: 'The hub is stopping.' };
+  down = false;
+  await windClock(b.page);
+  await windClock(b.page);
+  assert.deepEqual([tried().length, said], [2, ['Main wasn’t built: The hub is stopping.']]);
+  b.view.unmount();
+});
+
 test("Main's refresh icon pulls now and spins only itself until a board shows Main moved, or the answer says nothing was pulled; a tap pulls again after a failure on any device, and a failed pull opens its reason", async () => {
   const main = { kind: 'web', state: 'ready', slug: 'o/r', branch: 'main', sha: 'abcdef1', at: new Date(NOW).toISOString(), url: null, port: 8500, pull: { running: false, error: null } };
   const data = { ...boardOf([]), main };
@@ -7026,11 +7215,12 @@ test("Main's refresh icon pulls now and spins only itself until a board shows Ma
   await b.settle();
   const original = b.page.win.fetch;
   const posts = [];
-  let answer;
+  let answer, down = false;
   b.page.win.fetch = async (url, opts = {}) => {
     if (url.endsWith('/api/try/main/pull')) {
       posts.push([url, opts.body]);
-      return new Promise((resolve) => { answer = (out, ok = true) => resolve({ ok, json: async () => out }); });
+      if (down) throw new TypeError('Failed to fetch');
+      return new Promise((resolve) => { answer = (out, ok = true) => resolve({ ok, status: ok ? 200 : 409, json: async () => out }); });
     }
     return original(url, opts);
   };
@@ -7094,8 +7284,39 @@ test("Main's refresh icon pulls now and spins only itself until a board shows Ma
   assert.doesNotMatch(why().getAttribute('class'), /open/);
   await tapAndAnswer({ error: 'The hub is stopping.' }, false);
   assert.equal(posts.length, 5);
-  assert.match(b.root.textContent, /The hub is stopping\./);
+  assert.match(b.root.textContent, /Main wasn’t pulled: The hub is stopping\./);
   assert.doesNotMatch(why().getAttribute('class'), /open/);
+
+  // [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+  down = true;
+  posts.length = 0;
+  await b.change({ board: data });
+  const back = () => b.root.querySelector('#tryMain [data-main-pull-back]');
+  assert.equal(back(), null);
+  b.page.fire(b.root, 'click', { target: icon() });
+  await b.settle();
+  assert.match(icon().getAttribute('class'), /changing retrying/);
+  assert.equal(icon().getAttribute('aria-label'), 'Pull main: not sent, retrying');
+  b.page.fire(b.root, 'click', { target: back() });
+  await b.settle();
+  assert.deepEqual([back(), waitState(icon())], [null, IDLE], 'taken back, it rests');
+  down = false;
+  const tried = posts.length;
+  // The retry clock's looks over the next while, each short of a try's own time limit.
+  const wind = async () => { for (let i = 0; i < 4; i++) { b.page.advance(5000); b.page.runTimers(5000); await b.settle(); } };
+  await wind();
+  assert.equal(posts.length, tried, 'and never goes');
+
+  down = true;
+  b.page.fire(b.root, 'click', { target: icon() });
+  await b.settle();
+  down = false;
+  await wind();
+  const landed = posts.length;
+  answer({ commits: 0 });
+  await b.settle();
+  await wind();
+  assert.deepEqual([back(), waitState(icon()), posts.length], [null, IDLE, landed], 'back in reach, it goes once');
   b.view.unmount();
 });
 

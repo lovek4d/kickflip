@@ -119,7 +119,7 @@
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
 //                     setOvernight) → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/presence, /_hub/jank  what a page tells the hub as the owner uses it (presence-routes.mjs)
-//   /_hub/settings/rules POST {rules: [{id?, text}], base: [id]} saves the hub rules in settings.json (rules.mjs
+//   /_hub/settings/rules POST {rules: [{id?, text?}], base: [id]} saves the hub rules in settings.json (rules.mjs
 //                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
 //   /_hub/api/dismiss-row POST {id} hides that New row from /_hub/api/hub's routed for good (router.mjs dismissRow) → {dismissed};
@@ -1225,23 +1225,23 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (p === '/_hub/new-board' && req.method === 'POST') {
-      if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send name, github, branch and purpose as application/json.');
+      if (!isJSON(req.headers)) return sendJSON(403, { error: 'Send name, github, branch and purpose as application/json.' });
       let input;
-      try { input = await readJSONBody(req); } catch { return send(400, 'text/plain; charset=utf-8', 'Send name, github, branch and purpose as JSON.'); }
+      try { input = await readJSONBody(req); } catch { return sendJSON(400, { error: 'Send name, github, branch and purpose as JSON.' }); }
       try { return starting(await requestBoard(input, { repos, changed: () => stream.refresh(), opened: reconcileLogged })); }
-      catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
+      catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     if (p === '/_hub/new-course' && req.method === 'POST') {
-      if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send name and learn as application/json.');
+      if (!isJSON(req.headers)) return sendJSON(403, { error: 'Send name and learn as application/json.' });
       let input;
-      try { input = await readJSONBody(req); } catch { return send(400, 'text/plain; charset=utf-8', 'Send name and learn as JSON.'); }
+      try { input = await readJSONBody(req); } catch { return sendJSON(400, { error: 'Send name and learn as JSON.' }); }
       try { return starting(await requestCourse(input, { repos, changed: () => stream.refresh() })); }
-      catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
+      catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     if (p === '/_hub/resume-course' && req.method === 'POST') {
-      if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send route as application/json.');
+      if (!isJSON(req.headers)) return sendJSON(403, { error: 'Send route as application/json.' });
       let route;
-      try { ({ route } = await readJSONBody(req)); } catch { return send(400, 'text/plain; charset=utf-8', 'Send route as JSON.'); }
+      try { ({ route } = await readJSONBody(req)); } catch { return sendJSON(400, { error: 'Send route as JSON.' }); }
       courseResumes.set(route, new Date(clock()).toISOString());
       stream.refresh();
       try {
@@ -1252,14 +1252,15 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) {
         courseResumes.delete(route);
         stream.refresh();
-        return sendJSON(e.status || 502, { error: e.message });
+        // Not a 5xx, which the page would send again by itself.
+        return sendJSON(e.status || 409, { error: e.message });
       }
     }
     const retry = /^\/_hub\/new-board\/([a-z0-9-]+)\/retry$/.exec(p);
     if (retry && req.method === 'POST') {
-      if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send the retry as application/json.');
+      if (!isJSON(req.headers)) return sendJSON(403, { error: 'Send the retry as application/json.' });
       try { return starting(await retryBoard(retry[1], { repos, changed: () => stream.refresh(), opened: reconcileLogged })); }
-      catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
+      catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     const dismiss = /^\/_hub\/new-board\/([a-z0-9-]+)$/.exec(p);
     if (dismiss && req.method === 'DELETE') {
@@ -1267,7 +1268,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         const result = await dismissBoard(dismiss[1]);
         stream.refresh();
         return sendJSON(200, result);
-      } catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
+      } catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     if ((p === '/_hub/build' || p === '/_hub/pull' || p === '/_hub/kill') && req.method === 'POST') {
       if (!fromLoopback(req)) {

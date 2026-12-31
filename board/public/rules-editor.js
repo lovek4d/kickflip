@@ -1,7 +1,7 @@
 // The rules editor on Board Settings and on the Hub page
 // (docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md). Every change saves as it is made, an
 // edit when focus leaves its box (docs/adr/2026-11-16-2000-edits-save-when-focus-leaves-them.md), an add or a removal
-// at once: it hands {rules: [{id?, text}], base: [the ids it loaded]} to the page's save(), whose server merges it
+// at once: it hands {rules: [{id, text?}], base: [the ids it loaded]} to the page's save(), whose server merges it
 // (hub/rules.mjs applyRules). What is typed and not yet saved is a draft (form-drafts.js), form:rule-add for the add box
 // and form:rule:<id> for a rule's edit ([A half-typed rule is kept as a draft](../../docs/adr/2026-12-30-2215-a-half-typed-rule-is-kept-as-a-draft.md)).
 // It brings its own CSS, colours from colors.css only, and takes the page's button classes. rows, payload and render are
@@ -11,11 +11,12 @@
   const one = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 
   const rows = (rules) => (rules || []).map((r) => ({ key: r.id, id: r.id, text: r.text, by: r.by }));
-  // next is the list to save; loaded is the list the owner was looking at, whose ids are the base: a rule in the base
-  // and not in next was removed, where one in neither is added elsewhere and kept by the server.
-  const payload = (next, loaded) => ({
-    rules: next.map((r) => (r.id ? { id: r.id, text: r.text } : { text: r.text })),
-    base: loaded.filter((r) => r.id).map((r) => r.id),
+  // next is the list to save; seen holds the ids the owner has looked at, the base: a rule in the base and not in next was
+  // removed, where one in neither is added elsewhere and kept by the server. held is {id: text} as the server last gave
+  // it: a rule still reading so goes without its text, so a list from an old copy never undoes another device's edit.
+  const payload = (next, seen, held) => ({
+    rules: next.map((r) => (held.get(r.id) === r.text ? { id: r.id } : { id: r.id, text: r.text })),
+    base: [...seen],
   });
 
   // editing: {key: text} of the rows open for editing, text being what was typed, else the rule's own. An emptied one
@@ -115,8 +116,12 @@
     if (opts.readOnly) { draw(); return { set(rules) { list = rows(rules); draw(); }, close() {} }; }
     addBox.value = typed('') ?? '';
     draw();
-    // Every rule the page has shown, so one taken out of the list is removed even if its add's answer never came.
-    const seen = new Map(list.map((r) => [r.key, r]));
+    // The id of every rule the page has shown, so one taken out of the list is removed even if its add's answer never came,
+    // and each rule's text as the server last gave it.
+    const seen = new Set();
+    let held = new Map();
+    const given = () => { held = new Map(list.map((r) => [r.id, r.text])); for (const r of list) seen.add(r.id); };
+    given();
     // The saves on their way.
     let out = 0;
     // A box being typed in is left as it is.
@@ -137,16 +142,16 @@
       const behind = out > 0;
       const draft = from === undefined ? undefined : formOf(from).sent();
       list = next;
-      for (const r of next) seen.set(r.key, r);
+      for (const r of next) seen.add(r.id);
       status.textContent = 'Saving…';
       draw();
       out += 1;
       try {
-        const r = await opts.save(payload(next, [...seen.values()]), (key && listEl.querySelector(`[data-key="${key}"]`)) || status, draft);
+        const r = await opts.save(payload(next, seen, held), (key && listEl.querySelector(`[data-key="${key}"]`)) || status, draft);
         if (draft) confirm(from, draft);
         if (!r) return true;
         list = rows(r.rules);
-        for (const rule of list) seen.set(rule.key, rule);
+        given();
         status.textContent = r.message;
         return true;
       } catch (e) {
@@ -227,7 +232,7 @@
       set(rules) {
         if (out) return;
         list = rows(rules);
-        for (const r of list) seen.set(r.key, r);
+        given();
         // Words a change an earlier page left has since added.
         if (typed('') === undefined) addBox.value = '';
         redraw();

@@ -59,6 +59,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 <script>
 document.body.insertAdjacentHTML('afterbegin', BoardUI.header({ lead: 'logo', title: 'Shop' }));
 BoardUI.focusLeftPane = () => {}; // ui.js's, which the app shell loads besides
+BoardUI.changes = { of: () => null, watch() {} }; // changes.js's, likewise
 const data = (a, b) => ({ sites: [['a', a], ['b', b]].map(([route, doing]) => ({ route, title: route, board: true, icon: '', state: 'up', doing })), hub: { tone: 'ok', word: 'healthy' }, pause: { state: 'normal' } });
 const arrows = (side) => [...document.querySelectorAll('.top a.hub .logo-arrows')].find((el) => Boolean(el.closest('.sidebar')) === side);
 const bare = arrows(false) && getComputedStyle(arrows(false)).fill;

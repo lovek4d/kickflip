@@ -373,9 +373,13 @@
   function sidebarBody(data, { here = '', device = null, switching = false, update = null, now = Date.now() } = {}) {
     const sites = data?.sites || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
-    const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
+    // A course being resumed whose tap the hub doesn't have yet (sidebar.js resumeCourse, changes.js of), red with the ✕
+    // that takes it back once a try has failed.
+    const resumeLine = ({ state, since }, s) => (state === 'sending' ? siteLine({ stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since } }, now)
+      : `<span class="sb-status">${iconText('pulse', 'red', 'retrying…')}<button type="button" class="ghost send-x" data-resume-back="${esc(s.route)}" aria-label="Don’t resume ${esc(s.title)}" title="Dismiss, it stays asleep">${globalThis.BoardUI.DISMISS}</button></span>`);
+    const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.resuming ? resumeLine(s.resuming, s) : s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
-      attrs: !s.board && s.listen === 'asleep' ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
+      attrs: !s.board && s.listen === 'asleep' && !s.resuming ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
     const boards = sites.filter((s) => s.board);
     const pages = sites.filter((s) => !s.board);
     const plus = `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`;

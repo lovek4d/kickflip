@@ -75,7 +75,7 @@ globalThis.BoardSchedules = {
         draw();
       } });
     }
-    answers.load(url, (body) => { schedules = body.schedules; draw(); }, { holds: '#schedules', onWait })
+    answers.load(url, (body) => { schedules = body.schedules; draw(); }, { onWait })
       .catch(() => { list.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     B.on(list, 'input', (e) => {
       const row = e.target.closest?.('[data-schedule]');
@@ -97,8 +97,8 @@ globalThis.BoardSchedules = {
         draw();
       } else if (act === 'remove') send({ id, remove: true }, act);
       else {
-        const { text, cadence } = { ...schedules.find((s) => s.id === id), ...drafts.of(id).fields() };
-        send({ id, text, cadence }, act);
+        // The edited fields alone, so one made over an old copy leaves the other as another device set it.
+        send({ id, ...drafts.of(id).fields() }, act);
         // Discard waits while the save is on its way.
         touch(id);
       }

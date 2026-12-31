@@ -158,7 +158,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
     RulesEditor: { mount: () => ({ set() {}, close() {} }) },
     fetch: async (url, opts) => {
       posts.push({ url, opts });
-      if (url === '/_hub/push/key') return { json: async () => ({ key: 'AQID' }) };
+      if (url === '/_hub/push/key') return { ok: true, json: async () => ({ key: 'AQID' }) };
       if (url === '/_hub/push/subscribe') return { ok: true, json: async () => ({ on: true }) };
       if (url === '/_hub/devices') return { ok: true, json: async () => ({ blocked: [], devices: [{ id: 'd-mac', name: 'mac', browser: '', signedIn: true, at: now.toISOString(), seen: now.toISOString(), me: true, push: subscribed ? { on: true } : null }] }) };
       if (url === '/_hub/settings/linear') {

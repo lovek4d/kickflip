@@ -4,6 +4,9 @@ lovek4d/kickflip#2134. Extends [A failed send retries by itself, and an X takes 
 to what it left out: the hub page, Hub settings, Board settings, uploads outside a send, Build and Kill, a recommended
 reply, and the stop buttons. Its timing, its one clock and what counts as a refusal hold here too.
 
+Extended by [What you start or change with no signal is sent once you're back](2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+to settings opened with no signal, and to the other buttons that start something on the host.
+
 ## A setting
 
 - **It shows at once on its own control,** which pulses in its own colour until the server has it and red from the first

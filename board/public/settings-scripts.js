@@ -177,7 +177,7 @@ globalThis.BoardScripts.mount = (B, { answers, edits, buildTarget, showBuildTarg
     view = body;
     show();
     showBuildTargets();
-  }, { holds: '#scriptsList, #scriptAdd' }).catch(() => { if (B.alive()) $('#scriptsNames').textContent = 'Could not read the scripts. Is the host awake?'; });
+  }).catch(() => { if (B.alive()) $('#scriptsNames').textContent = 'Could not read the scripts. Is the host awake?'; });
 
   // Leaving loses nothing: the drafts are kept, and what was discarded goes at once.
   const back = () => { edits.finish(); $('#scriptAddStatus').textContent = ''; page.close(); };

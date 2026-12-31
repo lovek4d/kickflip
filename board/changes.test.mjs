@@ -149,6 +149,72 @@ test('a change whose answer was lost goes again under its send id, and one a rel
   assert.equal(back.kept.size, 0);
 });
 
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test('a change tapped at 2:04 and sent at 2:15 leaves the one made at 2:08 on another device, and hears it was older', async () => {
+  const hub = server();
+  hub.down = Infinity;
+  const phone = pageOn(hub);
+  const old = phone.tap('auto');
+  await phone.pass(11 * 60);
+  hub.down = 0;
+  const mac = pageOn(hub, { skew: 4 * 60 });
+  await mac.tap('off');
+  await phone.pass(120);
+  assert.equal((await old).already, 'changed', 'so the page loads what the server holds');
+  assert.deepEqual([hub.value, phone.kept.size], ['off', 0]);
+});
+
+const start = (page) => page.changes.send({ url: '/_hub/resume-course', name: 'resume rust', body: { route: 'rust' }, tap: true, quiet: true });
+
+test('a start on the host is kept in its page alone, goes through once by itself, and says it took more than one try', async () => {
+  const hub = server();
+  hub.down = 2;
+  const page = pageOn(hub);
+  const states = [];
+  const stop = page.changes.watch(() => states.push(page.changes.of('resume rust')?.state ?? null));
+  const ended = start(page);
+  await settle();
+  assert.equal(page.kept.size, 0, 'a reload drops it');
+  await page.pass(60);
+  const { ok, retried } = await ended;
+  assert.deepEqual([ok, retried, hub.tries.length, hub.sends.size], [true, true, 3, 1]);
+  assert.deepEqual([states[0], states.includes('retrying'), states.at(-1)], ['sending', true, null]);
+  stop();
+  const heard = states.length;
+  await start(page);
+  assert.equal(states.length, heard, 'a watch stopped hears nothing');
+});
+
+test('a refused start stops, with the host’s reason', async () => {
+  const hub = server();
+  hub.refuse = 'That course has no session to resume.';
+  const page = pageOn(hub);
+  const { ok, why } = await start(page);
+  await page.pass(60);
+  assert.deepEqual([ok, why, hub.tries.length, page.toasts], [false, hub.refuse, 1, []]);
+});
+
+test('a start taken back while it retries never goes, and one taken back mid-try is cut off', async () => {
+  const hub = server();
+  hub.down = 1;
+  const page = pageOn(hub);
+  const ended = start(page);
+  await settle();
+  page.changes.takeBack('resume rust');
+  assert.equal((await ended).takenBack, true);
+  await page.pass(60);
+  assert.deepEqual([hub.tries.length, page.changes.of('resume rust')], [1, null]);
+
+  let signal;
+  hub.fetch = (_url, opts) => new Promise((_, reject) => { signal = opts.signal; signal.addEventListener('abort', () => reject(new Error('aborted'))); });
+  const again = start(page);
+  await settle();
+  page.changes.takeBack('resume rust');
+  assert.deepEqual([(await again).takenBack, signal.aborted], [true, true]);
+  await page.pass(60);
+  assert.equal(page.changes.of('resume rust'), null);
+});
+
 test('a secret never reaches the browser’s store', async () => {
   const hub = server();
   hub.down = 1;

@@ -129,8 +129,8 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       settings.mount();
       B.atUnmount(() => settings.unmount());
       B.on(B.$('#refresh'), 'click', () => settings.B.refreshSettings?.());
-      // Whether the hub's first live answer has come or failed; until then the page may show a saved copy.
-      let answered = false;
+      // Whether the hub's live answer has come; until then the page may show a saved copy.
+      let live = false;
       // The X on a routed row, or following its link to the card, dismisses it on the hub, so every device's strip drops it
       // (router.mjs dismissRow). No confirm, as a board's New strip has none. The strip repaints after the click, so the
       // browser follows the link as it was drawn.
@@ -263,12 +263,14 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       }
       // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
       // Devices' Show PIN opens the PIN dialog and asks the hub for a PIN (POST /_hub/pins). Each second
-      // redraws the countdown; at 0 the old PIN is voided (DELETE /_hub/pins/<pin>), then a new one asked for. The
+      // redraws the countdown; at 0 the old PIN is voided (DELETE /_hub/pins/<pin>) and a new one asked for. The
       // dialog closing, however it closes, voids the live PIN and drops an answer still on its way; the page going away
       // voids it too (pagehide, with keepalive so the request outlives the page).
       const pinModal = B.$('#pinModal');
       let pin = null, pinError = null, renewed = false, ticker = null, asking = 0;
-      const voidPin = (p, keepalive = false) => globalThis.BoardUI.hubChange(`/_hub/pins/${encodeURIComponent(p.pin)}`, { method: 'DELETE', headers: { accept: 'application/json' }, keepalive }).catch(() => {});
+      // Sent until the hub has it (changes.js), as a PIN still good is a way in. Each is a change of its own, named by when
+      // it runs out, as its digits are a secret.
+      const voidPin = (p, keepalive = false) => changes.send({ url: `/_hub/pins/${encodeURIComponent(p.pin)}`, method: 'DELETE', name: `sign-in PIN until ${p.until}`, tap: true, quiet: true, keepalive });
       const pinLeft = () => Math.max(0, Math.min(PIN_LIFE, Math.ceil((pin.until - Date.now()) / 1000)));
       const paintPin = () => { B.$('.pin-content').innerHTML = pinBody(pin, pin ? pinLeft() : 0, { renewed, error: pinError }); };
       async function askPin() {
@@ -294,8 +296,8 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         const old = pin;
         pin = null;
         renewed = true;
-        const ask = asking;
-        voidPin(old).then(() => { if (ask === asking) askPin(); });
+        voidPin(old);
+        askPin();
       }
       function openPin() {
         if (pinModal.open) return;
@@ -377,9 +379,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
           load();
         } catch (e) { if (B.alive() && login.step === 'waiting') setLogin({ step: 'failed', error: e.message }); }
       }
-      // Cancel or Reauth on open steps ends the hub's login too; a login that finished or failed has none open.
+      // Cancel or Reauth on open steps ends the hub's login too; a login that finished or failed has none open. It is sent
+      // once, as a late one could end a sign-in started since.
       const closeLogin = () => {
-        if (login.step !== 'done' && login.step !== 'failed') loginPost('cancel').catch(() => {});
+        if (login.step !== 'done' && login.step !== 'failed') loginPost('cancel').catch(() => changes.toast('The sign-in wasn’t cancelled on the host. Is it awake?'));
         setLogin({ step: null, url: '', code: '', error: '' });
       };
       B.on(loginBox, 'click', (e) => {
@@ -493,7 +496,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         if (!value || value === 'off') return;
         let from;
         try {
-          const r = await fetch(`/_hub/api/issue-backlog?mode=${value}`, { headers: { accept: 'application/json' } });
+          const r = await fetch(`/_hub/api/issue-backlog?mode=${value}`, { headers: { accept: 'application/json' } }).catch(() => { throw new Error('nothing answered. Is the host awake?'); });
           const out = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(out.error || `the hub answered ${r.status}`);
           const { count = 0, more = false, boards = [] } = out.backlog || {};
@@ -506,13 +509,24 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         if (!from || !B.alive()) return;
         await answers.save(e.submitter, '/_hub/settings/pull-issues', new URLSearchParams({ value, from }), { value, answered: settled });
       });
-      HubKit.holdUntilLive(B, () => !answered);
+      // What starts, stops or removes something on the host, or asks it first, waits for the live answer.
+      const NEEDS_LIVE = [
+        ['[data-closed-reopen], [data-closed-delete]', 'Reopening or deleting a board'],
+        ['[data-restart-hub]', 'Restarting the hub'],
+        ['[data-login]:not([data-login="cancel"], [data-login="copy"])', 'Claude’s sign-in'],
+        ['[data-pin-open]', 'A PIN'],
+      ];
+      HubKit.holdUntilLive(B, (el) => {
+        if (live) return null;
+        const what = pullAsks(el.closest('form')?.getAttribute('action')) ? 'Turning on Pull in issues' : NEEDS_LIVE.find(([at]) => el.closest(at))?.[1];
+        return what && `${what} needs the host’s live answer first. Try again once it’s in reach.`;
+      });
       const load = HubKit.live(B, {
         answers,
         signal: ctx.signal,
         streaming: ctx.streaming,
         busy: () => Boolean(root.querySelector('dialog[open]')),
-        linked: () => { answered = true; },
+        linked: (on) => { if (on) live = true; },
       });
       paint();
     }),

@@ -2310,7 +2310,7 @@ test("Save on the settings page's reviewers writes the board's picks from the hu
   try {
     assert.deepEqual((await (await fetch(`${base}/api/board`)).json()).reviewers.map((r) => [r.name, r.picked]), [['Ann', true], ['Bob', false], ['Cy', false]]);
     const before = [(await events('reviewers-added')).length, (await events('reviewers-removed')).length];
-    const r = await send({ picks: ['rcy', 'rbob'] });
+    const r = await send({ ticks: { rcy: true, rbob: true, rann: false } });
     await ok200(r);
     const out = await r.json();
     assert.deepEqual(out.board.reviewers.map((x) => [x.name, x.picked]), [['Ann', false], ['Bob', true], ['Cy', true]]);
@@ -2319,12 +2319,12 @@ test("Save on the settings page's reviewers writes the board's picks from the hu
     assert.deepEqual([added.length, added[0], gone.length, gone[0]], [before[0] + 1, { add: ['Bob', 'Cy'] }, before[1] + 1, { remove: ['Ann'] }]);
     assert.equal(out.id, (await (await fetch(`${base}/_claude/events?kind=reviewers-added`)).json())[0].id);
 
-    const refused = await send({ picks: ['rzed'] });
+    const refused = await send({ ticks: { rzed: true } });
     assert.deepEqual([refused.status, (await refused.json()).error], [400, "the hub's reviewers have no rzed"]);
-    assert.equal((await send({ picks: 'rann' })).status, 400, 'picks come as a list');
+    for (const ticks of [undefined, {}, { rann: 'on' }]) assert.equal((await send({ ticks })).status, 400, 'each tick is true or false');
     assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-added')).length], [['rbob', 'rcy'], before[0] + 1]);
-    await ok200(await send({ picks: [] }));
-    assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-removed'))[0]], [[], { remove: ['Bob', 'Cy'] }]);
+    await ok200(await send({ ticks: { rbob: false } }));
+    assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-removed'))[0]], [['rcy'], { remove: ['Bob'] }], 'the ones not sent stay as they are');
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
     fs.rmSync(listFile, { force: true });

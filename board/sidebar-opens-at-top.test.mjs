@@ -27,6 +27,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 <script>
 window.reloads = 0;
 BoardUI.focusLeftPane = () => {}; // ui.js's, which the app shell loads besides
+BoardUI.changes = { of: () => null, watch() {} }; // changes.js's, likewise
 const sites = Array.from({ length: ${boards} }, (_, i) => ({ route: 'b' + i, title: 'Board ' + i, board: true, icon: '<span class="icon"></span>' }));
 window.data = { sites, hub: { tone: 'ok', word: 'healthy' }, pause: { paused: true, resets_at: new Date(Date.now() + 3600000).toISOString() } };
 window.side = Sidebar.mount({ data: window.data, reload: () => { window.reloads++; } });

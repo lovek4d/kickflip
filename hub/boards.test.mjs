@@ -838,11 +838,14 @@ test('New course refuses over HTTP before any session starts, and a course page 
     for (const input of [{ name: '', learn: 'x' }, { name: 'Rust' }, { name: 'Rust', learn: 'x', branch: 'main' }, { name: 'Rust', learn: 'x', github: 'a/b', folder: '~/x' }, null]) {
       const refused = await post(input);
       assert.equal(refused.status, 400, JSON.stringify(input));
-      assert.match(refused.headers.get('content-type'), /^text\/plain/);
+      assert.ok((await refused.json()).error);
     }
     const taken = await post({ name: 'Orch', learn: 'Borrowing' });
     assert.equal(taken.status, 409);
-    assert.match(await taken.text(), /That name is taken/);
+    assert.match((await taken.json()).error, /That name is taken/);
+    const none = await fetch(`${base}/_hub/resume-course`, { method: 'POST', headers: sameOrigin, body: JSON.stringify({ route: 'nope' }) });
+    assert.equal(none.status, 404);
+    assert.ok((await none.json()).error, 'a refusal is JSON, so a page stops sending it');
     assert.equal(read(manifestFile).starting?.orch, undefined);
     const dir = claude('kickflip', 'pages', 'rust');
     for (const f of ['0001-moves.html', '0002-borrows.html']) write(path.join(dir, 'lessons', f), '<h1>Lesson</h1>');
@@ -889,8 +892,7 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
     ]) {
       const response = await post(input);
       assert.equal(response.status, 400, JSON.stringify(input));
-      assert.match(response.headers.get('content-type'), /^text\/plain/);
-      assert.equal((await response.text()).split('\n').length, 1);
+      assert.equal((await response.json()).error.split('\n').length, 1);
     }
     const invalidJSON = await fetch(`${base}/_hub/new-board`, { method: 'POST', headers: sameOrigin, body: '{' });
     assert.equal(invalidJSON.status, 400);
@@ -901,7 +903,6 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
     ]) {
       const refused = await post(request, headers);
       assert.equal(refused.status, 403, JSON.stringify(headers));
-      assert.match(refused.headers.get('content-type'), /^text\/plain/);
     }
     for (const headers of [{ ...sameOrigin, origin: 'https://evil.example' }, { ...sameOrigin, 'content-type': 'text/plain' }]) {
       const refused = await fetch(`${base}/_hub/board-repo/orch`, { method: 'POST', headers, body: JSON.stringify({ branch: 'main' }) });
@@ -926,7 +927,7 @@ test("New board validates through HTTP, reports a failed clone with Retry and Di
     assert.equal(read(manifestFile).starting['backend-audit'].error, 'git clone failed');
     const missing = await retry('missing');
     assert.equal(missing.status, 400);
-    assert.match(missing.headers.get('content-type'), /^text\/plain/);
+    assert.ok((await missing.json()).error, 'a refusal is JSON, as the page reads any other');
     const retried = await retry(pending.route);
     assert.equal(retried.status, 200);
     assert.deepEqual(await retried.json(), { route: 'backend-audit' });

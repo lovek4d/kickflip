@@ -72,6 +72,15 @@ test('a Settings save keeps a rule added elsewhere after the page loaded, and re
   assert.throws(() => applyRules(saved, [], [1]), /base/);
 });
 
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test('a save from an old copy keeps another device’s edit of a rule the owner left alone, and doesn’t bring back one it removed', () => {
+  const edited = [{ ...saved[0], text: 'Reworded elsewhere' }];
+  const { rules, changes } = applyRules(edited, [{ id: 'r1' }, { id: 'r2' }, { id: 'rnew', text: 'Added here' }], ['r1', 'r2', 'rnew'], NOW);
+  assert.deepEqual(rules.map((r) => [r.id, r.text]), [['r1', 'Reworded elsewhere'], ['rnew', 'Added here']]);
+  assert.deepEqual(changes, { added: ['Added here'], edited: [], removed: [] });
+  assert.throws(() => applyRules(saved, [{}], []), RuleError);
+});
+
 test('the watcher lines put the hub rules first, each on one line', () => {
   assert.deepEqual(ruleLines([{ id: 'h', text: 'Hub\nrule' }], saved), ['hub Hub rule', 'board Screenshots in every PR', 'board Ask before touching main']);
   assert.deepEqual(ruleLines([], []), []);

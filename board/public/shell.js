@@ -295,7 +295,7 @@ window.AppShell = (function () {
       if (!settings?.root.querySelector('[data-dirty]')) { finish(); return; }
       BoardDialogs.confirm('Leave without saving? Your unsaved edits here will be lost.').then((leave) => { if (leave) finish(); });
     }
-    // Settings opened out of reach opens again live once the board answers (settings-answers.js): its sheet alone, over
+    // Settings that had no copy it could use out of reach opens again once the board answers (settings-answers.js): its sheet alone, over
     // the sheets it was over, with the URL and the board left as they are.
     function reopenSettings() {
       removeSettings();

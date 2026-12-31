@@ -448,7 +448,7 @@
         }
         flash = null;
         turningOn = true;
-        const ended = device.turnOn();
+        const ended = device.turnOn({ at: `[data-device-push="${CSS.escape(id)}"]` });
         paint();
         await ended;
         await loadDevices();

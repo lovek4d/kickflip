@@ -56,7 +56,7 @@ const HOST = () => {
   const answer = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const takes = {
     '/orch/api/settings': (b) => { const s = w.api['/orch/api/settings']; s.settings = { ...s.settings, ...b }; for (const k of Object.keys(b)) if (k in auto) s.overrides[k] = b[k]; return { settings: s.settings, overrides: s.overrides, defaults: s.defaults, id: 1 }; },
-    '/orch/api/rules': (b) => { w.api['/orch/api/rules'].board = b.rules.map((r, i) => ({ id: r.id ?? `new${i}`, text: r.text, by: 'owner' })); return { rules: w.api['/orch/api/rules'].board, id: 1 }; },
+    '/orch/api/rules': (b) => { const had = w.api['/orch/api/rules'].board; w.api['/orch/api/rules'].board = b.rules.map((r) => ({ id: r.id, text: r.text ?? had.find((h) => h.id === r.id).text, by: 'owner' })); return { rules: w.api['/orch/api/rules'].board, id: 1 }; },
     '/orch/api/permissions': (b) => { for (const p of w.api['/orch/api/permissions'].permissions) if (p.id === b.id) p.on = b.on; return w.api['/orch/api/permissions']; },
     '/orch/api/scripts': (b) => { const v = w.api['/orch/api/scripts']; v.saved_at = { ...v.saved_at, [b.name]: new Date().toISOString() }; v.scripts = [...v.scripts.filter((s) => s.name !== b.name), { name: b.name, text: b.text }]; return v; },
     '/orch/api/description': (b) => (w.api['/orch/api/description'] = { ...b, source: 'settings', at: '2026-12-02T12:00:00Z' }),
@@ -195,7 +195,7 @@ test("at 390px the Repo section's facts sit under the repo row, each whole on it
   } finally { await p.close(); }
 });
 
-test('with every answer saved and the live ones held, every part is drawn, and nothing is changed or sent', { skip }, async () => {
+test('with every answer saved and the live ones held, every part is drawn and takes changes, and what reads from the host first says why it waits', { skip }, async () => {
   const p = await settings();
   try {
     await p.seed();
@@ -203,21 +203,58 @@ test('with every answer saved and the live ones held, every part is drawn, and n
     await p.drawn('every part draws from its copy');
     assert.equal(await p.run(`text('#boardRepoValue')`), 'o/r · main');
     assert.equal(await p.run(`document.querySelectorAll('.copy-note').length`), 0, 'no copy line: the board is in reach');
-    for (const sel of ['[data-perm]', '[data-override="auto_close"][value="on"]', '[data-tk-source="none"]', '[data-landing="merge"]', '#rules [data-act="remove"]', '#schedules [data-act="edit"]', '#boardRepo', '[data-pick="r2"]']) await p.tap(sel);
-    assert.equal(await p.run(`document.querySelector('[data-perm]').checked`), false);
-    assert.equal(await p.run(`document.querySelector('[data-pick="r2"]').checked`), false);
-    assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true');
-    assert.equal(await p.run(`document.querySelector('#schedules textarea')`), null);
-    assert.match(await p.run(`text('#boardSettingsModal .toast-stack')`), /Waiting for the host’s live answer/, 'the toast shows in the modal');
-    // A picked option goes back, and no text box takes a word.
-    await p.run(`(() => { const s = document.querySelector('#buildTarget'); s.value = 'ios'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    assert.equal(await p.run(`document.querySelector('#buildTarget').value`), '');
+    await p.tap('#boardRepo');
+    assert.match(await p.run(`text('#boardSettingsModal .toast-stack')`), /The hub lists the repo’s branches, so picking one waits until it’s in reach\./, 'the toast shows in the modal');
+    assert.equal(await p.run(`document.querySelectorAll('dialog[open]').length`), 1, 'no picker opens');
+    await p.run(`(() => { const s = document.querySelector('[data-tk="project"]'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.equal(await p.run(`document.querySelector('[data-tk="project"]').value`), 'p1', 'a picked option goes back');
+    assert.deepEqual(await p.run('posts'), []);
     for (const sel of ['#boardDescription', '#rules textarea', '#scriptsList textarea', '#scriptTarget']) {
-      assert.deepEqual(await p.run(`[...new Set([...document.querySelectorAll('${sel}')].map((el) => el.readOnly))]`), [true], sel);
+      assert.deepEqual(await p.run(`[...new Set([...document.querySelectorAll('${sel}')].map((el) => el.readOnly))]`), [false], sel);
     }
+    await p.tap('[data-perm]');
+    await p.when(`posts.length === 1 && document.querySelector('[data-perm]').checked`, 'a change goes at once');
+    await p.run('release()');
+    await p.when('landed()', 'every live answer lands');
+    assert.deepEqual(await p.run(`[posts, document.querySelector('[data-perm]').checked]`), [[['/orch/api/permissions', { id: 'draftPr', on: true }]], true]);
     await p.tap('.settings-footer [data-settings-dismiss]');
     assert.equal(await p.run('dismissed'), 1, 'Done closes');
+  } finally { await p.close(); }
+});
+
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test('opened with no signal, each change is sent once the board is back, and a setting another device changed later shows its value without a reload', { skip }, async () => {
+  const p = await settings();
+  try {
+    await p.seed();
+    await p.run('release(); down = true; openSettings()');
+    await p.drawn('every part draws from its copy');
+    await p.when(`document.querySelector('.copy-note')`, 'the copy line shows');
+    assert.equal(await p.run(`text('.copy-note')`), 'Copy of Settings as of just now. What you change is sent once the board is back.');
+    await p.tap('[data-perm]');
+    await p.tap('[data-override="auto_close"][value="on"]');
+    await p.tap('[data-override="auto_start"][value="on"]');
+    await p.run(`(() => { const d = document.querySelector('#boardDescription'); d.focus(); d.value = 'Sells hats'; d.blur(); })()`);
+    await p.when(`document.querySelectorAll('#boardSettingsModal .changing.retrying').length >= 3`, 'each says it is being sent again');
     assert.deepEqual(await p.run('posts'), []);
+    // Meanwhile another device turned auto_start off, later than the tap here, so the board refuses nothing and keeps its own.
+    await p.run(`(() => {
+      const ask = fetch;
+      fetch = async (url, opts = {}) => {
+        const body = opts.method === 'POST' && JSON.parse(opts.body);
+        if (down || !body || !('auto_start' in body)) return ask(url, opts);
+        posts.push([new URL(url, location.href).pathname, body]);
+        return new Response(JSON.stringify({ already: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+      };
+      api['/orch/api/settings'].overrides.auto_start = false;
+      down = false;
+    })()`);
+    await p.when(`posts.length === 4 && !document.querySelector('#boardSettingsModal .changing') && !document.querySelector('.copy-note') && landed()`, 'each is sent, and the live answers land');
+    assert.deepEqual((await p.run('posts')).map(([url, body]) => JSON.stringify([url, body])).sort(), [
+      ['/orch/api/description', { description: 'Sells hats' }], ['/orch/api/permissions', { id: 'draftPr', on: true }],
+      ['/orch/api/settings', { auto_close: true }], ['/orch/api/settings', { auto_start: true }],
+    ].map((x) => JSON.stringify(x)));
+    assert.deepEqual(await p.run(`[document.querySelector('[data-perm]').checked, document.querySelector('#boardDescription').value, ...['auto_close', 'auto_start'].map((k) => document.querySelector('[data-override="' + k + '"][aria-pressed="true"]').value)]`), [true, 'Sells hats', 'on', 'off']);
   } finally { await p.close(); }
 });
 
@@ -244,7 +281,7 @@ test('the live answers replace the saved ones, with one ticket editor and one ru
     const posts = await p.run('posts');
     const { id } = posts[0][1].rules[1];
     assert.deepEqual(posts, [
-      ['/orch/api/rules', { rules: [{ id: 'one', text: 'Live rule' }, { id, text: 'Added' }], base: ['one', id] }],
+      ['/orch/api/rules', { rules: [{ id: 'one' }, { id, text: 'Added' }], base: ['one', id] }],
       ['/orch/api/settings', { tickets: { source: 'none' } }],
     ]);
   } finally { await p.close(); }
@@ -268,7 +305,7 @@ test('a live answer equal to the saved one draws nothing, and one that differs k
       return document.querySelector('#permissions').getBoundingClientRect().top;
     })()`);
     await p.run('release()');
-    await p.when(`document.querySelector('[data-perm="two"]') && document.querySelector('[data-script="release"]').value === 'ship' && !document.querySelector('#scriptTarget').readOnly`, 'the live answers land');
+    await p.when(`document.querySelector('[data-perm="two"]') && document.querySelector('[data-script="release"]')?.value === 'ship'`, 'the live answers land');
     assert.deepEqual(await p.run('[row.isConnected, tk.isConnected, list.isConnected]'), [true, true, true], 'an equal answer leaves its part alone');
     assert.equal(await p.run('document.activeElement.dataset.perm'), 'draftPr');
     assert.ok(Math.abs(await p.run(`document.querySelector('#permissions').getBoundingClientRect().top`) - top) <= 1, 'the part in view stays put');
@@ -512,7 +549,7 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('while the live answer is held the Scripts page opens and moves between scripts, changes nothing, and says why in itself', { skip }, async () => {
+test('while the live answer is held the Scripts page opens, moves between scripts and takes an edit', { skip }, async () => {
   const p = await settings();
   try {
     await p.run(`api['/orch/api/scripts'] = ${JSON.stringify(HOMES.mixed)}`);
@@ -522,14 +559,17 @@ test('while the live answer is held the Scripts page opens and moves between scr
     await p.tap('#scriptsOpen');
     await p.tap('[data-script-row="test"]');
     await p.tap('[data-script-copy="test"]');
-    assert.equal(await p.run(`document.querySelector('[data-script="test"]')`), null);
-    assert.match(await p.run(`text('#scriptsPage .toast-stack')`), /Waiting for the host’s live answer/);
+    await p.run(typed('test', 'npm run check'));
+    await p.run('release()');
+    await p.when('landed()', 'every live answer lands');
+    assert.equal(await p.run(`document.querySelector('[data-script="test"]').value`), 'npm run check', 'the live answer keeps what is typed');
+    assert.equal(await p.run(`document.querySelectorAll('.toast').length`), 0);
   } finally { await p.close(); }
 });
 
 // On a phone's width a sheet opened in a fresh stack closes the others, so the one under Settings shows it was left alone.
 for (const width of [1000, 390]) {
-  test(`at ${width}px the shell reopens Settings live once the board answers, the URL, the board and the sheet under it as they were`, { skip }, async () => {
+  test(`at ${width}px the shell reopens Settings live from another shape's copy once the board answers,the URL, the board and the sheet under it as they were`, { skip }, async () => {
     const p = await settings({ width });
     try {
       await p.run('AppShell.start()');
@@ -542,6 +582,7 @@ for (const width of [1000, 390]) {
       await p.run(`(() => {
         window.under = BoardUI.makeSheet({ id: 'under', labelledBy: 'underTitle', html: '<h2 id="underTitle">Under</h2>' });
         down = true;
+        document.documentElement.dataset.shape = '2';
         AppShell.open('/orch/settings.html');
       })()`);
       await p.when(`document.querySelector('.copy-note') && document.querySelector('[data-perm]')`, 'the copy draws, read only');

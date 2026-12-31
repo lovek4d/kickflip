@@ -118,6 +118,51 @@ test('Show PIN opens Sign in a device on the PIN and the address, drains to oran
   assert.equal(root.querySelector('.pin-digits'), null);
 });
 
+// [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+test('over a saved copy the hub page holds only what the host does at once, saying why, until its live answer; a PIN voided is sent until the hub has it, and a sign-in cancel that fails says so', async () => {
+  const { listeners, Element, B, click } = page();
+  const root = new Element('div');
+  let why, linked;
+  const context = pageContext({
+    navigator: {}, localStorage: { getItem: () => null }, setInterval: () => 7, clearInterval() {},
+    BoardView: { page: (el, site, run) => run(B(el)) },
+    HubSettings: { markup: () => '<button type="button" class="btn" data-pin-open>Show PIN</button>', create: () => ({ B: {}, mount() {}, unmount() {} }) },
+    BoardUI: { ...BOARD_UI, header: () => '<header class="top"></header>' },
+    HubKit: { holdUntilLive: (_, fn) => { why = fn; }, forms() {}, answers: () => ({}), live: (_, opts) => { linked = opts.linked; return () => {}; } },
+    fetch: async (url) => {
+      if (url === '/_hub/claude-login/cancel') throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => ({ pin: '48291735', until: 1_060_000, address: 'https://hub.test' }) };
+    },
+  });
+  const sent = [];
+  const { send } = context.BoardUI.changes;
+  context.BoardUI.changes.send = (change) => { sent.push(change); return send(change); };
+  load(context, ['ui-hub.js', 'runs-sheet.js', 'view-hub.js']);
+  root.innerHTML = context.AppViews.hub.markup();
+  context.AppViews.hub.create(root, '/_hub', {});
+  const box = new Element('div');
+  box.innerHTML = '<button data-closed-delete="x"></button><button data-restart-hub></button><button data-login="reauth"></button><button data-login="cancel"></button><button data-pin-open></button>'
+    + '<form action="/_hub/settings/theme"><button class="other"></button></form>';
+  const held = () => ['[data-closed-delete]', '[data-restart-hub]', '[data-login="reauth"]', '[data-login="cancel"]', '[data-pin-open]', '.other'].map((sel) => why(box.querySelector(sel)) || null);
+  const words = (what) => `${what} needs the host’s live answer first. Try again once it’s in reach.`;
+  assert.deepEqual(held(), [words('Reopening or deleting a board'), words('Restarting the hub'), words('Claude’s sign-in'), null, words('A PIN'), null]);
+  linked(false);
+  assert.equal(held().filter(Boolean).length, 4, 'a failed read is no live answer');
+  linked(true);
+  assert.deepEqual(held().filter(Boolean), []);
+
+  click(root.querySelector('[data-pin-open]'));
+  await settle();
+  click(root.querySelector('[data-pin-dismiss]'));
+  await settle();
+  assert.deepEqual(sent.map(({ method, url, name, tap }) => [method, url, name, tap]), [['DELETE', '/_hub/pins/48291735', 'sign-in PIN until 1060000', true]], 'its name leaves out the PIN, and a reload drops it');
+
+  const loginBox = root.querySelector('.claude-login');
+  for (const l of listeners.filter((l) => l.target === loginBox && l.type === 'click')) l.fn({ target: box.querySelector('[data-login="cancel"]') });
+  await settle();
+  assert.deepEqual([...context.BoardUI.changes.toasts], ['The sign-in wasn’t cancelled on the host. Is it awake?']);
+});
+
 const NOW = new Date(2026, 10, 18, 10);
 const before = (ms) => new Date(NOW.getTime() - ms).toISOString();
 const AGES = { [before(2 * 86_400_000)]: '2d ago', [before(5 * 3_600_000)]: '5h ago', [before(3_600_000)]: '1h ago', [before(7_200_000)]: '2h ago', [NOW.toISOString()]: 'just now' };

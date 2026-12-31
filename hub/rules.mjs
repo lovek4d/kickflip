@@ -49,9 +49,10 @@ export function removeRule(list, id) {
   return { rules: list.filter((r) => r !== old), rule: old };
 }
 
-// A rules editor's save: `incoming` is the list it shows, [{id?, text}] in order, and `base` the ids it loaded. A
-// rule keeps its id, author and time unless its text changed; one without a known id is the owner's new rule. A
-// rule added elsewhere since the page loaded (not in base) stays, after the page's.
+// A rules editor's save: `incoming` is the list it shows, [{id?, text?}] in order, and `base` the ids it loaded. A
+// rule keeps its id, author and time unless its text changed; one without a known id is the owner's new rule. One with
+// no text is unchanged there, so it stays as the list holds it, and one removed elsewhere since stays removed. A rule
+// added elsewhere since the page loaded (not in base) stays, after the page's.
 // → {rules, changes: {added: [text], edited: [{from, to}], removed: [text]}}
 export function applyRules(list, incoming, base = [], now = new Date()) {
   if (!Array.isArray(incoming)) fail('rules must be a JSON array');
@@ -59,10 +60,15 @@ export function applyRules(list, incoming, base = [], now = new Date()) {
   const known = new Map(list.map((r) => [r.id, r]));
   const changes = { added: [], edited: [], removed: [] };
   const kept = new Set();
-  const rules = incoming.map((r, i) => {
+  const rules = incoming.flatMap((r, i) => {
     if (!r || typeof r !== 'object' || Object.keys(r).some((k) => k !== 'id' && k !== 'text')) fail(`rules[${i}] takes only id and text`);
-    const text = ruleText(r.text, `rules[${i}].text`);
     const old = r.id === undefined ? null : known.get(ruleId(r.id));
+    if (r.id !== undefined && r.text === undefined) {
+      if (!old || kept.has(old.id)) return [];
+      kept.add(old.id);
+      return old;
+    }
+    const text = ruleText(r.text, `rules[${i}].text`);
     if (!old || kept.has(old.id)) {
       changes.added.push(text);
       return { id: r.id && !kept.has(r.id) && !known.has(r.id) ? r.id : newId() + i.toString(36), text, by: 'owner', at: now.toISOString() };

@@ -5,7 +5,7 @@
 globalThis.BoardView.part((B) => {
   const { $, state } = B;
   const { BoardUI } = /** @type {any} */ (globalThis);
-  const { buildOf, mainBuild, buildFoot, killAsk } = BoardUI;
+  const { buildOf, mainBuild, buildFoot, killAsk, changes } = BoardUI;
   const sheet = $('#buildSheet');
   const body = sheet.querySelector('.reader-body');
   const LOG_MS = 2000;
@@ -96,7 +96,9 @@ globalThis.BoardView.part((B) => {
     sheet.querySelector('#buildTitle').textContent = main ? state.board.main.branch : 'Build';
     sheet.querySelector('.reader-ref').textContent = [!main && itemOf(key).ref, build.sha?.slice(0, 7), build.older && build.olderSha && `${build.olderSha} still up`].filter(Boolean).join(' · ');
     sheet.querySelector('.reader-live').hidden = build.phase !== 'building';
+    sheet.setAttribute('data-build-of', key);
     BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build, refusal));
+    changes.draw();
     toEnd();
     if (fresh) readLog();
   }
@@ -126,20 +128,21 @@ globalThis.BoardView.part((B) => {
     if (B.alive()) B.reload();
   }
 
-  // Sends main's Rebuild or Bump. Main has no thread for the tap's line, so its button waits until a board shows the build
-  // changed, and a refusal reads in the sheet's foot until the next tap.
+  // Sends main's Rebuild or Bump until the hub takes or refuses it (changes.js). Main has no thread for the tap's line, so
+  // its button waits until a board shows the build changed, red from the first failed try, and a refusal reads in the
+  // sheet's foot until the next tap, or in a toast with the sheet closed.
   async function sendMain(act) {
     const say = (words) => { refusal = words; renderBuild(); };
     say('');
     const face = () => JSON.stringify(mainBuild(state.board?.main));
     const before = face();
     const post = async () => {
-      const response = await BoardUI.throughRestart(() => fetch(B.site.url('api/try'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: 'main' }) }));
-      const out = await response.json();
-      if (!response.ok) throw new Error(out.error || 'The hub refused the build.');
+      const url = B.site.url('api/try');
+      const { why } = await changes.send({ url, name: `${url} main`, at: `[data-build-of="main"] ${act}`, tap: true, quiet: true, body: { key: 'main' } });
+      if (why) throw new Error(why);
     };
     try { await B.spinUntil(sheet.querySelector(act), { send: post, shows: () => face() !== before }); } catch (e) {
-      if (B.alive() && key === 'main') say(e.message || 'Could not start. Is the host awake?');
+      if (B.alive() && showing() && key === 'main') say(e.message); else changes.toast(`Main wasn’t built: ${e.message}`);
     }
     if (B.alive()) B.reload();
   }

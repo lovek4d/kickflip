@@ -122,22 +122,17 @@
     return load;
   }
 
-  // Until the live answer is in, a tap on any button, checkbox, radio or select under the page is refused with a toast,
-  // and so is any form submit, except the READS: the header (refresh, nav), the buttons that only open or close a sheet or
-  // Settings, disclosure toggles and links. A control added to the page is held without anyone listing it. A pause's Custom field
-  // ([data-dur-at]) is one, since its tap opens the picker whose close posts.
-  const CONTROLS = 'button, input[type="checkbox"], input[type="radio"], input[type="submit"], input[type="button"], select, [data-dur-at]';
-  const READS = '.top, a, summary, [data-settings-open], [data-settings-dismiss]';
-  // → nothing; waiting(el) says whether the live answer is still out for the element tapped: the whole page's on the hub
-  // page, its own part's on Board Settings. A capture listener on B.root stops each such tap and each form submit before
-  // any handler sees it.
-  function holdUntilLive(B, waiting) {
+  // [What you start or change with no signal is sent once you're back](../../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
+  // A page or Settings drawn from its saved copy takes changes, but for the few controls that need the live answer first.
+  // why(el) → the words saying why el waits, while it does, else nothing. A tap on one, or its form's submit, is stopped
+  // before any handler sees it, and says them.
+  function holdUntilLive(B, why) {
     const hold = (e) => {
-      if (!waiting(e.target) || !e.target.closest || e.target.closest(READS)) return;
-      if (e.type === 'click' && !e.target.closest(CONTROLS)) return;
+      const words = why(e.target);
+      if (!words) return;
       e.preventDefault();
       e.stopPropagation();
-      B.toast('Waiting for the host’s live answer. Try again in a moment.');
+      globalThis.BoardUI.changes.toast(words);
     };
     B.on(B.root, 'click', hold, true);
     B.on(B.root, 'submit', hold, true);
@@ -189,13 +184,17 @@
   const KEPT = 'kickflip.push.endpoint';
   const keptEndpoint = () => { try { return localStorage.getItem(KEPT); } catch { return null; } };
   const keepEndpoint = (endpoint) => { try { if (endpoint) localStorage.setItem(KEPT, endpoint); else localStorage.removeItem(KEPT); } catch { /* storage blocked here */ } };
-  // Gives the hub this browser's subscription. on: the owner is turning notifications on here, which alone adds a device
-  // the hub doesn't hold. → whether this device gets notifications
-  async function postSubscription(sub, { on = false } = {}) {
+  // What gives the hub this browser's subscription. on: the owner is turning notifications on here, which alone adds a
+  // device the hub doesn't hold.
+  function subscriptionBody(sub, { on = false } = {}) {
     const json = sub.toJSON();
     const was = keptEndpoint();
-    const out = await pushPost('/_hub/push/subscribe', { ...json, ...(was && was !== json.endpoint ? { was } : {}), ...(on ? { on } : {}) });
-    keepEndpoint(json.endpoint);
+    return { ...json, ...(was && was !== json.endpoint ? { was } : {}), ...(on ? { on } : {}) };
+  }
+  // Gives the hub this browser's subscription as a page shows. → whether this device gets notifications
+  async function postSubscription(sub) {
+    const out = await pushPost('/_hub/push/subscribe', subscriptionBody(sub));
+    keepEndpoint(sub.toJSON().endpoint);
     return out.on;
   }
 
@@ -204,9 +203,10 @@
   // iOS allows web push only in a Home Screen app, and asks for permission only from a tap, so requestPermission runs
   // first in the tap. paint() follows each change of state, never before device() returns.
   // → {state(): null while unknown, else {kind, why}, kind one of ready, blocked, install (an iPhone's Home Screen app is
-  // needed), unsupported or failed (turning on did, why saying how), turnOn(): resolves once it has ended, test(): resolves to whether a
+  // needed), unsupported or failed (turning on did, why saying how), turnOn({at}): the selector of its switch, resolves once it has ended, test(): resolves to whether a
   // device took a test push, busy(), ready: a promise settled once the state is known and the hub has heard it}
   function device(B, { paint }) {
+    const { changes } = globalThis.BoardUI;
     let state = null;
     let busy = false;
     const standalone = navigator.standalone || globalThis.matchMedia?.('(display-mode: standalone)').matches;
@@ -232,15 +232,22 @@
       show('ready');
       if (sub) await postSubscription(sub); else await forget();
     }
-    async function turnOn() {
+    async function turnOn({ at }) {
       busy = true;
+      // Each step the hub answers is sent until it does (changes.js), the switch at marked meanwhile.
+      const step = async (request) => {
+        const { out, why } = await changes.send({ ...request, name: 'notifications here', at, value: true, tap: true, quiet: true });
+        if (why) throw new Error(why);
+        return out;
+      };
       try {
         if (await Notification.requestPermission() !== 'granted') { await render(); return; }
+        const { key } = await step({ url: '/_hub/push/key', method: 'GET' });
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         await navigator.serviceWorker.ready;
-        const { key } = await (await fetch('/_hub/push/key')).json();
         const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
-        await postSubscription(sub, { on: true });
+        await step({ url: '/_hub/push/subscribe', body: subscriptionBody(sub, { on: true }) });
+        keepEndpoint(sub.toJSON().endpoint);
         show('ready');
       } catch (err) { show('failed', String(err?.message || err)); }
       finally { busy = false; }

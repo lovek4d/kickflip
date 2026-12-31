@@ -153,8 +153,10 @@
         unheard();
         listeners.delete(fill);
         const to = site;
+        // No page is left to send it again, so it goes as a change does (changes.js).
         for (const key of running) {
-          BoardAttach.settled(key, root).then(() => globalThis.BoardDraftBox.post(to, { id: key, text: '', files: BoardAttach.files(key, root), times: { files: globalThis.BoardDraftBox.stamp(null, 'files') } }, false)).catch(() => {});
+          BoardAttach.settled(key, root).then(() => globalThis.BoardUI.changes.send({ url: to.url('api/drafts'), name: `${to.url('api/drafts')} ${key} files`, quiet: true,
+            body: { id: key, text: '', files: BoardAttach.files(key, root), times: { files: globalThis.BoardDraftBox.stamp(null, 'files') } } }));
         }
       };
     }

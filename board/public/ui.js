@@ -560,8 +560,8 @@
 <p class="down-landing-hint"><b>${esc(err?.name || 'Error')}:</b> ${esc(err?.message ?? String(err))}</p>
 <div class="down-landing-buttons"><button type="button" data-draw="reload">Reload</button> <button type="button" data-draw="copy">Copy error</button> <button type="button" data-draw="more">Show details</button></div>
 <pre class="down-landing-stack" hidden>${esc(err?.stack || '')}</pre></div>`;
-  // The line over a side page painted from its copy while the board can't be reached.
-  const copyNote = (what, savedAt) => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. Read only.</p>`;
+  // The line over a side page painted from its copy while the board can't be reached, ending in what can be done with it.
+  const copyNote = (what, savedAt, ending = 'Read only.') => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. ${esc(ending)}</p>`;
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
   // One try of an outbox's send (app-sends.js): send(signal) runs with an abort
   // signal and the try gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a

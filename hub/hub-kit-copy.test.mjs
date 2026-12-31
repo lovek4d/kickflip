@@ -124,39 +124,24 @@ test("a copy of another shape isn't painted, and a failed first load paints noth
   assert.deepEqual(linked, [false]);
 });
 
-test('until the live answer is in, every button, checkbox and form submit is held except the reads', () => {
-  const { B, HubKit } = setup({ answer: () => new Promise(() => {}) });
+test('only what needs the live answer is held until it lands, and a tap on it says why', () => {
+  const { B, HubKit, context } = setup({ answer: () => new Promise(() => {}) });
   const handlers = {};
-  const toasts = [];
   B.root = {};
-  B.toast = (m) => toasts.push(m);
   B.on = (_t, type, fn, capture) => { assert.equal(capture, true); handlers[type] = fn; };
-  let waiting = true;
-  HubKit.holdUntilLive(B, () => waiting);
+  const [toggle, restart] = [{}, {}];
+  let live = false;
+  HubKit.holdUntilLive(B, (el) => (!live && el === restart ? 'Restarting needs the host.' : null));
   const tap = (type, target) => {
     const e = { type, target, stopped: false, prevented: false, stopPropagation() { this.stopped = true; }, preventDefault() { this.prevented = true; } };
     handlers[type](e);
     return e.stopped && e.prevented;
   };
-  // An element is the selector parts it matches; closest(list) answers whether any part of the list is among them.
-  const el = (...parts) => ({ closest: (list) => (list.split(', ').some((p) => parts.includes(p)) ? {} : null) });
-  assert.equal(tap('click', el('button')), true, 'any button, whatever its hook');
-  assert.equal(tap('click', el('input[type="checkbox"]')), true);
-  assert.equal(tap('click', el('select')), true);
-  assert.equal(tap('submit', el()), true, 'any form submit');
-  assert.equal(toasts.length, 4);
-  for (const read of ['.top', 'a', 'summary', '[data-settings-open]', '[data-settings-dismiss]']) {
-    assert.equal(tap('click', el('button', read)), false, read);
-  }
-  assert.equal(tap('click', el()), false, 'a tap on text is not a control');
-  assert.equal(toasts.length, 4);
-  assert.equal(tap('click', el('[data-dur-at]')), true, 'a pause’s Custom field, whose picker posts as it closes');
-  waiting = false;
-  assert.equal(tap('click', el('button')), false);
-  assert.equal(tap('submit', el()), false);
-  const [live, saved] = [el('button'), el('button')];
-  HubKit.holdUntilLive(B, (target) => target === saved);
-  assert.deepEqual([tap('click', live), tap('click', saved)], [false, true], 'a page can hold part by part');
+  assert.deepEqual([tap('click', toggle), tap('submit', toggle)], [false, false]);
+  assert.deepEqual([tap('click', restart), tap('submit', restart)], [true, true]);
+  assert.deepEqual([...context.BoardUI.changes.toasts], ['Restarting needs the host.', 'Restarting needs the host.']);
+  live = true;
+  assert.deepEqual([tap('click', restart), context.BoardUI.changes.toasts.length], [false, 2]);
 });
 
 test("a hub load nothing answers is aborted at the board's load limit, ending as offline so the next load goes out", async () => {

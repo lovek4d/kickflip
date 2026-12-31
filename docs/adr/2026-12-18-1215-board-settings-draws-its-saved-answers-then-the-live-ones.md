@@ -6,6 +6,8 @@ Supersedes in part [A board out of reach keeps its copy, undimmed, or shows a la
 
 Amended by [Board Settings keeps unsaved edits as drafts, with Discard beside Save](2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md): that is only for a Settings opened out of reach, and once the board has answered a failed read is tried again with the page left as it is.
 
+Superseded in part by [What you start or change with no signal is sent once you're back](2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md): a saved answer takes changes, in reach or not, and only the few controls that need the live answer are held, each saying why. Out of reach, the live answers land in place, and only a copy of another shape is read only and reopened by the shell.
+
 ## Decision
 
 `settings-answers.js` `load` draws a part's saved answer at once and its live answer when it comes. Loading… shows only with no copy. A live answer equal to the saved one draws nothing; one that differs leaves the scroll and the focus where they are.

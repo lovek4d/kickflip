@@ -2,7 +2,9 @@
 // The settings' own sender, for the hub page, Hub settings and Board settings: a change shows on its control at once and
 // is sent until the server takes it or refuses it (app-sends.js), whichever page is open. The control pulses meanwhile,
 // red from the first failed try. It is one for the whole app, and a change left by a reload goes on from this browser's
-// store, but for a secret, which is never stored. Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
+// store, but for a secret, which is never stored, and a tap, which starts something on the host and so goes with its page
+// ([What you start or change with no signal is sent once you're back](../../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)).
+// Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
 (function () {
   const { retryClock, outboxSends, stateOf, openSheets } = globalThis.BoardUI;
   const STORED = 'kickflip.change:';
@@ -16,7 +18,7 @@
     drop(m) { try { localStorage.removeItem(STORED + m.sendId); } catch { /* storage blocked here */ } },
   };
 
-  // {sendId, name, url, method, type, body, ts, at?, value?, secret?} and what app-sends.js adds. ts is when the owner made it.
+  // {sendId, name, url, method, type, body, ts, at?, value?, secret?, tap?} and what app-sends.js adds. ts is when the owner made it.
   let entries = store.all().sort((a, b) => a.ts.localeCompare(b.ts));
   let online = true;
   // The latest time a server has taken (page-changes.mjs), and the last this page made.
@@ -26,10 +28,14 @@
   // By setting, why its last change was refused, and where that shows: {why, at}.
   const refusals = new Map();
   const heard = new Set();
+  // The views that draw a change themselves, told as one is made, fails its try or ends.
+  const watchers = new Set();
+  // By send id, what cuts off its try under way.
+  const cuts = new Map();
 
   function save(list) {
     for (const m of entries) if (!list.some((o) => o.sendId === m.sendId)) store.drop(m);
-    for (const m of list) if (!m.secret && !entries.includes(m)) store.put(m);
+    for (const m of list) if (!m.secret && !m.tap && !entries.includes(m)) store.put(m);
     entries = list;
   }
 
@@ -66,7 +72,7 @@
   }
   const marked = new Map();
   const notes = new Map();
-  const SAVING = 'Saving', RETRYING = 'Not saved, retrying';
+  const wordsOf = (m) => (m.tap ? (m.tries ? 'Not sent, retrying' : 'Sending') : m.tries ? 'Not saved, retrying' : 'Saving');
   function unmark(el) {
     el.classList.remove('changing');
     el.classList.remove('retrying');
@@ -82,8 +88,8 @@
       put(el, m.value);
       el.classList.add('changing');
       el.classList.toggle('retrying', Boolean(m.tries));
-      el.setAttribute('title', m.tries ? RETRYING : SAVING);
-      el.setAttribute('aria-description', m.tries ? RETRYING : SAVING);
+      el.setAttribute('title', wordsOf(m));
+      el.setAttribute('aria-description', wordsOf(m));
       marked.set(el, m);
     }
     for (const [name, note] of notes) if (!refusals.has(name)) { note.remove(); notes.delete(name); }
@@ -99,6 +105,10 @@
       beside.parentNode.insertBefore(note, beside.nextSibling);
       notes.set(name, note);
     }
+  }
+  function changed() {
+    draw();
+    for (const fn of watchers) fn();
   }
   function onScreen(at) {
     const el = !globalThis.document?.hidden && find(at);
@@ -118,7 +128,10 @@
     clock.all();
   }
   async function post(m, signal) {
-    const r = await fetch(m.url, { method: m.method, signal, keepalive: Boolean(m.keepalive && !m.tries), body: m.body,
+    const cut = new AbortController();
+    signal.addEventListener('abort', () => cut.abort());
+    cuts.set(m.sendId, cut);
+    const r = await fetch(m.url, { method: m.method, signal: cut.signal, keepalive: Boolean(m.keepalive && !m.tries), body: m.body,
       headers: { accept: 'application/json', ...(m.type ? { 'content-type': m.type } : {}), 'x-kickflip-send': m.sendId, 'x-kickflip-setting': encodeURIComponent(m.name), 'x-kickflip-made': m.ts } })
       .catch((e) => { throw Object.assign(e, { unreachable: true }); });
     const out = await r.json().catch(() => null);
@@ -132,6 +145,7 @@
   function settle(m, result) {
     const out = answers.get(m.sendId);
     answers.delete(m.sendId);
+    cuts.delete(m.sendId);
     const resolve = waiting.get(m.sendId);
     waiting.delete(m.sendId);
     const ended = { out, already: out?.already, ...result };
@@ -140,20 +154,22 @@
     else if (!ended.replaced) for (const fn of heard) fn(m, ended);
   }
   let toasts = null, under = null;
-  function refusedToast(why) {
+  // Says text over whatever shows, in the top sheet, as one beneath it would hide the toast.
+  function toast(text) {
     const top = openSheets().at(-1) ?? document.body;
     if (top !== under) { toasts?.destroy(); toasts = globalThis.BoardToasts.create(top); under = top; }
-    toasts.toast(`Not saved: ${why}`);
+    toasts.toast(text);
   }
+  const refusedToast = (why) => toast(`Not saved: ${why}`);
   // Why name's change wasn't taken: under its control at, or as a toast while that is off the screen.
   function say(name, why, at) { if (onScreen(at)) refusals.set(name, { why, at }); else refusedToast(why); }
   const sends = outboxSends({
     clock, entries: () => entries, save, laneOf: (m) => m.sendId, next: (id, fresh) => entries.filter((m) => m.sendId === id && fresh(m)),
-    post, alive: () => true, unreachable: () => { online = false; }, changed: draw,
+    post, alive: () => true, unreachable: () => { online = false; }, changed,
     takeBack: null, gone: null,
     sent(m) {
       if (m.draft) globalThis.BoardUI.formDrafts.empty(m.draft);
-      settle(m, { ok: true });
+      settle(m, { ok: true, retried: Boolean(m.tries) });
     },
     refused(m, why) {
       if (m.at && !m.quiet) say(m.name, why, m.at);
@@ -164,11 +180,13 @@
 
   // Sends one change: a POST, or method, of body to url, form fields or an object sent as JSON. name is what it sets, by
   // default its url: a second change to it takes the first's place. at is its control and value what that control shows
-  // meanwhile. quiet: the caller shows a refusal itself. secret: it is kept in this page alone. draft: the form's draft it
-  // confirms (form-drafts.js ref), emptied once the server has taken it, after a reload too.
-  // → a promise of {ok, out, already?, why?} once the server has taken or refused it, which may be long after the view is
-  // gone, or {replaced: true}. already: it changed nothing now, so what the server holds is to be loaded.
-  function send({ url, name = url, method = 'POST', body = undefined, at = undefined, value = undefined, quiet = false, secret = false, keepalive = false, draft = undefined }) {
+  // meanwhile. quiet: the caller shows a refusal itself. secret: it is kept in this page alone. tap: so is this, which
+  // starts something on the host rather than sets it. draft: the form's draft it confirms (form-drafts.js ref), emptied
+  // once the server has taken it, after a reload too.
+  // → a promise of {ok, out, already?, retried?, why?} once the server has taken or refused it, which may be long after
+  // the view is gone, or {replaced: true}, or {takenBack: true}. already: it changed nothing now, so what the server holds
+  // is to be loaded. retried: it took more than one try.
+  function send({ url, name = url, method = 'POST', body = undefined, at = undefined, value = undefined, quiet = false, secret = false, tap = false, keepalive = false, draft = undefined }) {
     const older = entries.filter((m) => m.name === name);
     save(entries.filter((m) => !older.includes(m)));
     for (const m of older) settle(m, { replaced: true });
@@ -177,12 +195,21 @@
     const form = body instanceof URLSearchParams;
     const m = { sendId: `${last.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, name, url, method, ts: new Date(last).toISOString(),
       ...(body === undefined ? {} : { type: form ? 'application/x-www-form-urlencoded' : 'application/json', body: form ? body.toString() : JSON.stringify(body) }),
-      ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(keepalive ? { keepalive } : {}), ...(draft ? { draft } : {}) };
+      ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(tap ? { tap } : {}), ...(keepalive ? { keepalive } : {}), ...(draft ? { draft } : {}) };
     save([...entries, m]);
     const ended = new Promise((resolve) => { waiting.set(m.sendId, resolve); });
-    draw();
+    changed();
     sends.flush(m.sendId);
     return ended;
+  }
+  // Drops the change to name before it goes, cutting off a try under way.
+  function takeBack(name) {
+    const m = entries.find((o) => o.name === name);
+    if (!m) return;
+    save(entries.filter((o) => o !== m));
+    cuts.get(m.sendId)?.abort();
+    settle(m, { takenBack: true });
+    changed();
   }
 
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
@@ -190,13 +217,15 @@
   sends.resume();
 
   globalThis.BoardUI.changes = {
-    send, draw, reached,
+    send, draw, reached, takeBack, toast,
     // Says a quiet change's refusal over whatever shows, its own view being gone.
     refusedToast,
     // An entry on el the page itself won't send as a change of name, said as the server's refusal of one is.
     refuse(name, why, el) { say(name, why, placeOf(el)); draw(); },
-    // The change to name on its way, {value, state: sending | retrying}, or null.
-    of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, state: stateOf(m).state } : null; },
+    // The change to name on its way, {value, body as sent, since when it was made, state: sending | retrying}, or null.
+    of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, body: m.body, since: m.ts, state: stateOf(m).state } : null; },
+    // fn() hears each change made, each failed try and each end, for a view that draws one itself. → stops it
+    watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     // fn(change, {ok, out, already?, why?}) hears each one an earlier page made as it ends. → stops it
     onLeft: (fn) => { heard.add(fn); return () => heard.delete(fn); },
     // The same for a change whose own view closed before it ended, so the view opened since draws what it set.

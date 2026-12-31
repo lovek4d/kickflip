@@ -1,7 +1,7 @@
 // Board Settings, a modal the app shell (shell.js) mounts over its board for /<route>/settings.html.
 // Reviewers ticks people from the hub's reviewer list (api/board's reviewers), kept in Hub settings › Reviewers; Save
-// sends a `reviewers` event {picks: [id]}, which the server writes itself, and the ticks redraw from its answer
-// ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
+// sends a `reviewers` event {ticks: {id: ticked}}, those it changed, which the server writes itself, and the ticks redraw
+// from its answer ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
 // Each change shows at once and is sent until the board takes it, also once Settings is closed (settings-answers.js save).
 // External tickets save on each change. An edit that waits for Save, in Reviewers, Schedules (settings-schedules.js) and
 // Scripts, is a draft with Discard beside Save (settings-edits.js), and a rule half typed is one too (rules-editor.js), so
@@ -106,7 +106,7 @@
     const { esc, restartNotice, onBackdrop, outsideBox, changes, formDrafts } = globalThis.BoardUI;
     formDrafts.load(site.root);
     const modal = $('#boardSettingsModal');
-    // Each part draws its saved answer, then the live one, and takes no change in between (settings-answers.js).
+    // Each part draws its saved answer, then the live one, and takes changes over either (settings-answers.js).
     const answers = globalThis.BoardAnswers.mount(B, { body:$('.settings-body'), reload: () => ctx.reload() });
     // The edits that wait for Save: scripts, reviewers and schedules.
     const edits = globalThis.BoardEdits.mount(B);
@@ -172,8 +172,8 @@
       closing = true;
       $('#closeBoardError').textContent = '';
       // Close board waits until the hub has stopped the board's session and server. It names the title the sheet shows,
-      // so the hub refuses a board renamed since.
-      const { ok, out, why } = await changes.send({ url: '/_hub/close-board', name: `close ${route}`, at: closeConfirm, quiet: true, body: { route, name: closure.title } });
+      // so the hub refuses a board renamed since. A reload drops one still on its way, as a late close would surprise the owner.
+      const { ok, out, why } = await changes.send({ url: '/_hub/close-board', name: `close ${route}`, at: closeConfirm, tap: true, quiet: true, body: { route, name: closure.title } });
       closing = false;
       if (!B.alive()) return;
       if (!ok) { $('#closeBoardError').textContent = why; return; }
@@ -272,8 +272,8 @@
     B.atUnmount(() => renameSheet.close());
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
-    // savedTickets is what the board holds, sentTickets the choice on its way to it, or null.
-    let tickets, savedTickets, sentTickets = null, ticketsTouched = false;
+    // savedTickets is what the board holds.
+    let tickets, savedTickets, ticketsTouched = false;
     // Merging shows on every board on a Git repo; off GitHub only Merge can be picked. Reviewers need PRs (docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },
@@ -306,7 +306,7 @@
       showRepo();
       $('#boardRepo').disabled = Boolean(repo.local);
       $('#boardRepoChange').hidden = Boolean(repo.local);
-    }, { holds: '#boardRepo, #ticketsForm' }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
+    }, { holds: { '#boardRepo': 'The hub lists the repo’s branches, so picking one waits until it’s in reach.' } }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
       closeRepo = BoardDialogs.branchSheet({ repo, site: site.root, async save(input, at, draft) {
         const { why } = await answers.save(repoURL, input, { at, quiet: true, draft, paint(answer) {
@@ -323,15 +323,17 @@
     B.atUnmount(() => tickets?.destroy());
     const ticketsForm = $('#ticketsForm');
     const ticketsStatus = $('#ticketsStatus');
-    const unsaved = () => ticketsTouched && JSON.stringify(tickets.read()) !== JSON.stringify(sentTickets ?? savedTickets);
+    // The choice on its way to the board, else the one it holds.
+    const settingsURL = site.url('api/settings');
+    const settingName = (key) => `${settingsURL} ${key}`;
+    const shownTickets = () => { const sent = changes.of(settingName('tickets')); return sent ? JSON.parse(sent.body).tickets : savedTickets; };
+    const unsaved = () => ticketsTouched && JSON.stringify(tickets.read()) !== JSON.stringify(shownTickets());
     function syncTickets() {
       if (unsaved()) ticketsForm.setAttribute('data-dirty', '');
       else ticketsForm.removeAttribute('data-dirty');
     }
     // Sends one setting to api/settings as a change on its control at, which shows value at once. paint(answer) takes
     // {settings, overrides, defaults}, null after a refusal.
-    const settingsURL = site.url('api/settings');
-    const settingName = (key) => `${settingsURL} ${key}`;
     const saveSetting = (at, value, body, paint) => answers.save(settingsURL, body, { name: settingName(Object.keys(body)[0]), at, value, paint,
       kept: ({ settings, overrides, defaults }) => ({ settings, overrides, defaults }) });
     // What a setting's control shows: the choice on its way, else held, what the board holds.
@@ -348,14 +350,15 @@
     function saveTickets() {
       if (unsaved() && tickets.valid()) {
         ticketsStatus.textContent = '';
-        sentTickets = tickets.read();
         const at = ticketsForm.querySelector(ticketsTapped) || ticketsForm.querySelector('[data-tk-source][aria-pressed="true"]');
-        saveSetting(at, undefined, { tickets: sentTickets }, (answer) => {
-          sentTickets = null;
+        const picked = tickets.read();
+        saveSetting(at, undefined, { tickets: picked }, (answer) => {
           if (answer) {
             savedTickets = answer.settings.tickets || { source: 'none' };
             // Mirror Linear issues shows only while the tickets are in Linear.
             if (auto) { auto = { ...auto, settings: answer.settings }; paintOverrides(); }
+            // Another device's later choice took the place of this one, unless the owner has picked again since.
+            if (JSON.stringify(tickets.read()) === JSON.stringify(picked) && JSON.stringify(savedTickets) !== JSON.stringify(picked)) tickets.set(savedTickets);
             ticketsStatus.textContent = 'Saved';
           } else {
             tickets.set(savedTickets);
@@ -398,7 +401,7 @@
 
     const boardURL = site.url('api/board');
     answers.load(boardURL, (d) => showReviewers(d.reviewers),
-      { holds: '#list, #save, #saveDiscard', onWait: waitIn('#list'), pick: ({ reviewers }) => ({ reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+      { onWait: waitIn('#list'), pick: ({ reviewers }) => ({ reviewers }) }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
 
     B.on($('#list'), 'change', (ev) => {
       const id = ev.target.dataset?.pick;
@@ -408,7 +411,8 @@
     });
     B.on($('#save'), 'click', () => {
       const sent = ticks.fields();
-      answers.save(picksURL, { picks: reviewers.filter(isTicked).map((r) => r.id) }, { at: $('#save'), draft: ticks.sent(), from: boardURL, kept: ({ board }) => ({ reviewers: board.reviewers }), paint(answer) {
+      // The changed ticks alone, so one made over an old copy leaves the rest as another device set them.
+      answers.save(picksURL, { ticks: Object.fromEntries(reviewers.filter((r) => isTicked(r) !== r.picked).map((r) => [r.id, isTicked(r)])) }, { at: $('#save'), draft: ticks.sent(), from: boardURL, kept: ({ board }) => ({ reviewers: board.reviewers }), paint(answer) {
         if (!answer) { syncPicks(); return; }
         // Ticks made since the tap stay, for the next Save.
         ticks.saved(sent);
@@ -459,7 +463,7 @@
     // ones. → all, now, none for a board that can't pull (its tickets aren't GitHub issues), or null to save nothing.
     async function backlogAsk(mode, status) {
       status.textContent = 'Counting open issues…';
-      const r = await fetch(site.url(`api/issue-backlog?mode=${mode}`));
+      const r = await fetch(site.url(`api/issue-backlog?mode=${mode}`)).catch(() => { throw new Error('Could not count the open issues. Is the host awake?'); });
       const out = await r.json().catch(() => ({}));
       status.textContent = '';
       if (!r.ok) throw new Error(out.error || 'Could not count the open issues. Is the host awake?');
@@ -495,7 +499,8 @@
         return;
       }
       status.textContent = '';
-      saveSetting(button, want, change, (answer) => {
+      // Drawn again since, as the live answer landed, the button is a new one.
+      saveSetting($(`[data-override="${key}"][value="${want}"]`), want, change, (answer) => {
         if (answer) {
           auto = answer;
           status.textContent = row.saved(auto.settings[key]);
@@ -505,12 +510,16 @@
     });
     let buildTarget = null, buildTargets = null;
     // Linear's teams and the key's state as the ticket editor first reads them, with draw, and asks again, without.
-    const linearAnswer = (url, pick) => async (draw) => (draw ? answers.load(url, draw, { holds: '#ticketsForm', pick }) : pick((await answers.get(url)).body));
+    const NEEDS_LINEAR = Object.fromEntries(['[data-tk-source="linear"]', '[data-tk]', '[data-tk-create]', '[data-tk-key]']
+      .map((at) => [at, 'Linear’s teams and projects come from the hub, so picking one waits until it’s in reach.']));
+    const linearAnswer = (url, pick) => async (draw) => (draw ? answers.load(url, draw, { holds: { ...NEEDS_LINEAR }, pick }) : pick((await answers.get(url)).body));
     answers.load(settingsURL, (d) => {
       savedTickets = d.settings?.tickets || { source: 'none' };
+      // It may still say the first load found nothing.
+      if (!auto) ticketsStatus.textContent = '';
       // A choice not saved yet stays, such as Linear with no project picked.
-      if (tickets) { if (!unsaved()) tickets.set(savedTickets); }
-      else tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: savedTickets, repo: () => repo.github || '', title: () => ctx.siteTitle || '',
+      if (tickets) { if (!unsaved()) tickets.set(shownTickets()); }
+      else tickets = BoardDialogs.ticketsControl($('#boardTickets'), { value: shownTickets(),repo: () => repo.github || '', title: () => ctx.siteTitle || '',
         loadLinear: linearAnswer('/_hub/api/linear', (d) => d),
         keyState: linearAnswer('/_hub/api/settings', (d) => d.linear),
         change(_value, _valid, { loaded, typing } = {}) {
@@ -528,7 +537,7 @@
       landing = landingOf(d.settings);
       landingRead = true;
       syncPRs();
-    }, { holds: '#ticketsForm, #landingSection, #overrideRows, #buildTarget', onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
+    }, { onWait: waitIn('#overridesStatus') }).catch(() => { const status = $('#overridesStatus'); if (status) status.textContent = 'Offline. Is the host awake?'; ticketsStatus.textContent = 'Offline. Is the host awake?'; });
 
     // Build target lists the repo's .kickflip/build-* scripts at main's tip and saves a pick at once, null for the
     // default .kickflip/build (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
@@ -555,10 +564,10 @@
     };
     // A new repo brings its own scripts: its save lists them again.
     const targetsURL = site.url('api/build-targets');
-    const paintBuildTargets = ({ targets }) => { buildTargets = targets; showBuildTargets(); };
+    const paintBuildTargets = ({ targets }) => { if (!buildTargets) $('#buildTargetStatus').textContent = ''; buildTargets = targets; showBuildTargets(); };
     const noBuildTargets = () => { $('#buildTargetStatus').textContent = 'Could not list the repo’s build scripts. Is the host awake?'; };
     const loadBuildTargets = () => answers.again(targetsURL).then(({ ok, body }) => { if (B.alive()) { if (ok) paintBuildTargets(body); else noBuildTargets(); } });
-    answers.load(targetsURL, paintBuildTargets, { holds: '#buildTarget' }).catch(noBuildTargets);
+    answers.load(targetsURL, paintBuildTargets).catch(noBuildTargets);
     B.on($('#buildTarget'), 'change', () => {
       const select = $('#buildTarget');
       $('#buildTargetStatus').textContent = '';
@@ -591,7 +600,7 @@
       $('#boardDescriptionSource').textContent = SOURCES[source] && day ? `${SOURCES[source]} · ${day.getMonth() + 1}/${day.getDate()}` : '';
     };
     const descriptionURL = site.url('api/description');
-    answers.load(descriptionURL, showDescription, { holds: '#boardDescription' }).catch(() => {});
+    answers.load(descriptionURL, showDescription).catch(() => {});
     B.on(descriptionBox, 'blur', () => {
       const status = $('#boardDescriptionStatus');
       const want = descriptionBox.value.trim();
@@ -633,7 +642,7 @@
     answers.load(permissionsURL, (body, ok) => {
       if (!ok) { permissions.innerHTML = `<p class="muted small">${esc(body.error || 'Could not load permissions.')}</p>`; return; }
       drawPermissions(body);
-    }, { holds: '#permissions', onWait: waitIn('#permissions') }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { onWait: waitIn('#permissions') }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     B.on(permissions, 'change', (e) => {
       const toggle = e.target.closest?.('input[data-perm]');
       if (!toggle) return;
@@ -665,7 +674,7 @@
           return { rules: answer.board, message: out.id ? 'Saved. Claude acknowledges it below.' : out.already ? 'Saved.' : 'Nothing changed.' };
         },
       });
-    }, { holds: '#rules', onWait: waitIn('#rules') }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    }, { onWait: waitIn('#rules') }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
     // Read when the page opens and on each of its board's change signals, which a reply's write sends
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).
     const readReplies = () => site.events({ kind: 'rules' }).then((events) => {

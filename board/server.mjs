@@ -156,8 +156,8 @@
 //                                question reads reask until question add names it in reask_of (domain.mjs ownerQuestion)
 //                                item set appends card-unblocked {key} when a blocked card's last dep finishes,
 //                                including owner-blocked cards, a record that wakes no session: the pull takes the card.
-//                                reviewers {picks: [id]} is Board settings' Reviewers Save: the server writes the board's
-//                                picks from the hub's reviewer list itself (settings.mjs writeReviewerPicks), and appends
+//                                reviewers {ticks: {id: bool}} is Board settings' Reviewers Save, those it changed: the server
+//                                writes the board's picks itself (settings.mjs writeReviewerPicks), and appends
 //                                reviewers-removed {remove: [name]} and reviewers-added {add: [name]}, records the session
 //                                doesn't act on. An id not on the list → 400 {error} and nothing recorded.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
@@ -261,7 +261,7 @@
 //                                ids): what the owner typed or chose and hasn't confirmed, each field the newest change by its
 //                                device's clock, without waking Claude → the draft as kept. A bad body → 400 {error}
 //   GET  /api/rules              {board, hub}: board.json's rules and the hub's from settings.json (hub/rules.mjs)
-//   POST /api/rules              {rules: [{id?, text}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
+//   POST /api/rules              {rules: [{id?, text?}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
 //                                when anything changed a `rules {scope: "board", added, edited, removed}` event, which
 //                                wakes Claude. → {rules, id}; a bad list → 400 {error}
 //   GET  /api/schedules          {schedules: [{id, text, cadence, due_at, last?, last_ref, fired_at?, skipped?}]}: board.json's
@@ -375,7 +375,7 @@ import { askVisual } from './visual-answers.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { dropAskCard, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
-import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, tickReviewers, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, implementAsIs, clearStall } from './runs.mjs';
 import { pausePass } from './pause-pass.mjs';
 import { moveToRank, settleRanks } from './owner-marks.mjs';
@@ -1061,11 +1061,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
             if (refused) return json(res, 400, { error: refused });
             return json(res, 200, { ids: await recordAnswers(body.answers), board: await answerBoard(req, since) });
           }
-          // A Save's picks are written here, and recorded as reviewers-removed and reviewers-added, which the session takes
+          // A Save's ticks are written here, and recorded as reviewers-removed and reviewers-added, which the session takes
           // no action on (docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md).
           if (kind === 'reviewers') {
-            if (!Array.isArray(body.picks) || !body.picks.every((id) => typeof id === 'string')) return json(res, 400, { error: 'Send the picked reviewers as a list of ids.' });
-            const changed = await writeReviewerPicks(here, () => body.picks);
+            const changed = await tickReviewers(here, body.ticks);
             const names = (from, to) => from.filter((r) => !to.some((o) => o.id === r.id)).map((r) => r.name);
             const remove = names(changed.before, changed.after), add = names(changed.after, changed.before);
             const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add }]] : [])]);

@@ -103,7 +103,7 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
   assert.equal(p.root.querySelector('[data-act="done"], [data-act="cancel"]'), null, 'no Done or Cancel');
   await p.type(p.box(), 'Ask before main');
   await p.leave(p.box());
-  assert.deepEqual(h.saved, [{ rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots' }], base: ['r1', 'r2'] }]);
+  assert.deepEqual(h.saved, [{ rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2' }], base: ['r1', 'r2'] }]);
   assert.equal(p.box(), null);
   assert.match(p.rule('r1').textContent, /Ask before main/);
 
@@ -136,7 +136,7 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
   assert.equal(h.saved.length, before, 'an empty add box saves nothing');
 
   await p.fire(p.rule('r2').querySelector('[data-act="remove"]'), 'click');
-  assert.deepEqual(h.saved.at(-1).rules.map((r) => r.text), ['Ask twice', 'Run the tests']);
+  assert.deepEqual(h.saved.at(-1).rules, ['r1', h.rules[1].id].map((id) => ({ id })), 'the ones left go without the text they already have');
   assert.deepEqual(h.changes.removed, ['Screenshots']);
   assert.deepEqual(Array.from(h.rules, (r) => r.text), ['Ask twice', 'Run the tests']);
   assert.equal(p.rule('r2'), null);

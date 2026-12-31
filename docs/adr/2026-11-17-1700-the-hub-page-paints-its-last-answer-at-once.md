@@ -1,5 +1,7 @@
 # The hub page paints its last answer at once, and sends wait for the live one
 
+Superseded in part by [What you start or change with no signal is sent once you're back](2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md): the hub page takes changes over its saved copy, and `HubKit.holdUntilLive` holds only the few controls that need the live answer, each saying why.
+
 T-423 part 1. The hub page showed "Loading" until the host answered, while a board page already paints its saved copy.
 
 ## Decision

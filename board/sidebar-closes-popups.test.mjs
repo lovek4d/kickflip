@@ -28,6 +28,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 <script>
 window.shut = 0;
 BoardUI.focusLeftPane = () => {}; // ui.js's, which the app shell loads besides
+BoardUI.changes = { of: () => null, watch() {} }; // changes.js's, likewise
 window.side = Sidebar.mount({});
 window.openMenu = () => Popup.open(document.getElementById('menu'), document.getElementById('brand'), { opener: document.getElementById('name'), onClose: () => { window.shut++; } });
 window.state = () => ({ menu: document.getElementById('menu').matches(':popover-open'), shut: window.shut,

@@ -59,7 +59,8 @@
     const aside = document.getElementById('sidebar');
     const scrim = document.getElementById('sidebarScrim');
     // ui.js replaces the BoardUI global when it loads after this, so the renderers are held here.
-    const { sidebar, sidebarBody, logoState, failedStart, loadSheet, loadStatus, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
+    const { sidebar, sidebarBody, logoState, failedStart, loadSheet, loadStatus, recount, updateRow, othersWaiting, switchKeys, shortcuts, changes } = globalThis.BoardUI || {};
+    const resumeOf = (route) => `resume ${route}`;
     const none = { setHere() {}, setData() {}, setUpdate() {}, checkDevice() {}, close() {}, toggle() {}, keydown() {}, pointerdown() {} };
     if (!aside || !sidebar) return none;
     if (!data) { try { data = JSON.parse(read(DATA_KEY) || 'null'); } catch { data = null; } }
@@ -133,8 +134,10 @@
       const held = aside.querySelector('.sb-update');
       const body = aside.querySelector('.sb-body');
       const options = { here, device, switching: Boolean(switching) };
-      if (body) body.innerHTML = sidebarBody(data, options);
-      else aside.innerHTML = sidebar(data, options);
+      // A course the owner resumed, while the hub has yet to say it starts.
+      const shown = { ...data, sites: data?.sites?.map((s) => (s.listen === 'asleep' ? { ...s, resuming: changes.of(resumeOf(s.route)) } : s)) };
+      if (body) body.innerHTML = sidebarBody(shown, options);
+      else aside.innerHTML = sidebar(shown, options);
       if (switching) {
         const bar = aside.querySelector('.ks-bar');
         bar.style.animationDelay = `${switching.started - performance.now()}ms`;
@@ -209,13 +212,18 @@
       if (!response.ok) throw new Error('Could not refresh boards.');
       setData(await response.json());
     }
+    // A New board or course's start, sent once: its sheet keeps what was typed, and Start is there to tap again.
+    async function start(url, input) {
+      const response = await globalThis.BoardUI.hubChange(url, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
+      const out = await response.json();
+      if (!response.ok) throw new Error(out.error);
+      return out;
+    }
     function newBoard() {
       close();
       BoardDialogs.repoSheet({
         async save(input, selected) {
-          const response = await globalThis.BoardUI.hubChange('/_hub/new-board', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-          if (!response.ok) throw new Error(await response.text());
-          const { route } = await response.json();
+          const { route } = await start('/_hub/new-board', input);
           setData({ ...data, starting: [...(data?.starting || []).filter((s) => s.route !== route), { route, title: input.name, repo: selected.clone, step: 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false }] });
           if (rail.matches) collapse(false); else open();
           aside.querySelector(`[data-starting="${route}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -224,9 +232,7 @@
         // A course's Starting row ends Pages (ui-sidebar.js), shown at once and then from the hub's answer; a source repo
         // not cloned yet starts it on cloning.
         async course(input, repo) {
-          const response = await globalThis.BoardUI.hubChange('/_hub/new-course', { headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
-          if (!response.ok) throw new Error(await response.text());
-          const { route } = await response.json();
+          const { route } = await start('/_hub/new-course', input);
           const now = new Date().toISOString();
           setData({ ...data, starting: [...(data?.starting || []).filter((s) => s.route !== route), { route, title: input.name, course: true, step: repo && !repo.cloned ? 'cloning' : 'starting', stepAt: now, askedAt: now, failed: false }] });
           if (rail.matches) collapse(false); else open();
@@ -237,18 +243,24 @@
       });
     }
     // Tapping a course whose session is down asks first; Resume starts it for the next lesson and the row reads starting
-    // (hub/new-course.mjs resumeCourse), Cancel leaves the row as it is.
+    // (hub/new-course.mjs resumeCourse), Cancel leaves the row as it is. Out of reach it is retried by itself (changes.js),
+    // the row reading retrying with an ✕ that takes it back. The course opens only when the first try got through, as the
+    // owner may be elsewhere by a later one.
     async function resumeCourse(link) {
       const route = link.dataset.resumeCourse;
       const href = link.getAttribute('href');
       if (!(await BoardDialogs.confirm(`${link.dataset.title}: its session is down. Resume it for the next lesson?`))) return;
-      setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since: new Date().toISOString() } } } : s)) });
-      const response = await globalThis.BoardUI.hubChange('/_hub/resume-course', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
-      if (!response.ok) await BoardDialogs.notice((await response.json().catch(() => ({}))).error || 'The course could not be resumed.');
-      else aside.querySelector(`a.sb-row[href="${CSS.escape(href)}"]`)?.click();
+      const { ok, why, retried, replaced, takenBack } = await changes.send({ url: '/_hub/resume-course', name: resumeOf(route), tap: true, quiet: true, body: { route } });
+      if (replaced || takenBack) return;
+      if (ok) {
+        setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since: new Date().toISOString() } } } : s)) });
+        if (!retried) aside.querySelector(`a.sb-row[href="${CSS.escape(href)}"]`)?.click();
+      } else await BoardDialogs.notice(why);
       refresh().catch(() => {});
     }
     aside.addEventListener('click', async (e) => {
+      const back = e.target.closest?.('[data-resume-back]');
+      if (back) { e.preventDefault(); changes.takeBack(resumeOf(back.dataset.resumeBack)); return; }
       const down = e.target.closest?.('[data-resume-course]');
       if (down) { e.preventDefault(); resumeCourse(down); return; }
       const refreshApp = e.target.closest?.('[data-app-reload]');
@@ -376,40 +388,40 @@
       read();
     }
     // A failed start's sheet (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). Dismiss deletes its Starting
-    // record; Retry starts it again, and its row reads starting… until the hub's next copy says otherwise.
+    // record; Retry starts it again, and its row reads starting… until the hub's next copy says otherwise. Each is sent until
+    // the hub takes or refuses it (changes.js), its button red meanwhile from the first failed try, with the sheet closed
+    // or open; a Dismiss tapped after a Retry takes its place.
     function openFailed(route) {
       const s = (data?.starting || []).find((x) => x.route === route && x.failed);
       if (!s || document.getElementById('failedStartSheet')) return;
       const el = BoardUI.makeSheet({ id: 'failedStartSheet', labelledBy: 'failedStartTitle', html: failedStart(s, { home: data.home }), centred: true });
-      let sending = false;
-      const done = () => { if (!sending) BoardUI.closeSheet(el); };
+      el.setAttribute('data-failed-of', route);
+      changes.draw();
+      const done = () => BoardUI.closeSheet(el);
       // The tapped button waits (ui.js waitOn), the other disabled, until the hub answers.
-      async function act(button, request, after) {
-        sending = true;
+      async function act(button, at, request, after) {
         const refused = el.querySelector('.fs-refused');
         refused.hidden = true;
-        try {
-          const response = await BoardUI.waitOn(button, globalThis.BoardUI.hubChange(`/_hub/new-board/${encodeURIComponent(route)}${request.path || ''}`, request.options), { group: el.querySelectorAll('.fs-actions button') });
-          if (!response.ok) throw new Error(await response.text());
+        const sent = changes.send({ ...request, url: `/_hub/new-board/${encodeURIComponent(route)}${request.path || ''}`, name: `failed start ${route}`, at: `[data-failed-of="${route}"] ${at}`, tap: true, quiet: true });
+        const { ok, why, replaced } = await BoardUI.waitOn(button, sent, { group: el.querySelectorAll('.fs-actions button') });
+        if (replaced) return;
+        if (ok) {
           after();
-          sending = false;
-          BoardUI.closeSheet(el);
+          if (el.isConnected) done();
           refresh().catch(() => {});
-        } catch (e) {
-          sending = false;
-          refused.textContent = e.message;
+        } else if (el.isConnected) {
+          refused.textContent = why;
           refused.hidden = false;
-        }
+        } else changes.toast(`${s.title}: ${why}`);
       }
       el.addEventListener('click', (e) => {
-        if (sending) return;
         if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-failed-close]')) { done(); return; }
         const dismiss = e.target.closest('[data-failed-dismiss]');
         const retry = e.target.closest('[data-failed-retry]');
         if (dismiss) {
-          act(dismiss, { options: { method: 'DELETE' } }, () => setData({ ...data, starting: data.starting.filter((x) => x.route !== route) }));
+          act(dismiss, '[data-failed-dismiss]', { method: 'DELETE' }, () => setData({ ...data, starting: data.starting.filter((x) => x.route !== route) }));
         } else if (retry) {
-          act(retry, { path: '/retry', options: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }, () => {
+          act(retry, '[data-failed-retry]', { path: '/retry', body: {} }, () => {
             const { error, percent, ...rest } = s;
             const again = { ...rest, step: 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false };
             setData({ ...data, starting: data.starting.map((x) => (x.route === route ? again : x)) });
@@ -519,6 +531,7 @@
     aside.addEventListener('scroll', markMore, true);
     if (globalThis.ResizeObserver) new ResizeObserver(markMore).observe(aside);
     paint();
+    changes.watch(paint);
     checkDevice();
     setInterval(() => { if (!document.hidden) recount(aside); }, 30_000); // poll: sidebar-counts
     // Coming back to a page from the back-forward cache shows the drawer as it was left.

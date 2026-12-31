@@ -3,15 +3,17 @@
 // app-core.js, app-threads.js and app-chip-undo.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon, changes } = BoardUI;
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   // Main's refresh icon pulls now on every tap or click, spinning until the server answers. A pull that fails opens its
   // reason as a popup (popup.js) under the icon, and a tap anywhere else or Escape closes it. A hover pointer also sees
-  // the reason on hover, in place.
+  // the reason on hover, in place. Out of reach the pull is sent again by itself (changes.js), and its ✕ takes it back, as a
+  // late one brings newer commits than the owner saw.
+  const pullURL = () => B.site.url('api/try/main/pull');
   function paintMain() {
-    BoardUI.setHTML($('#tryMain'), BoardUI.mainBar(state.board?.main, state.mainPull));
+    BoardUI.setHTML($('#tryMain'), BoardUI.mainBar(state.board?.main, { ...state.mainPull, retrying: changes.of(pullURL())?.state === 'retrying' }));
     const why = $('#tryMain .main-pull-why.open');
     if (why) Popup.open(why, $('#tryMain button[data-main-pull]'), { onClose: closeWhy });
   }
@@ -19,12 +21,14 @@ BoardView.part((B) => {
     state.mainPull.open = false;
     paintMain();
   }
+  B.own(changes.watch(paintMain));
   B.on(B.root, 'click', async (ev) => {
+    if (ev.target.closest('button[data-main-pull-back]')) { ev.preventDefault(); changes.takeBack(pullURL()); return; }
     const button = ev.target.closest('button[data-main-pull]');
     if (!button) return;
     ev.preventDefault();
     const pull = state.board?.main?.pull;
-    if (!pull || pull.running) return;
+    if (!pull || pull.running || changes.of(pullURL())) return;
     state.mainPull = { open: false };
     // Spins until a board shows the pull running or changed (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
     // A pull that brought no commits changes nothing a board shows, so its answer ends the spinner; one that did waits
@@ -33,16 +37,17 @@ BoardView.part((B) => {
     const before = mainFace(state.board.main);
     let nothingPulled = false;
     const send = async () => {
-      const response = await globalThis.BoardUI.throughRestart(() => fetch(B.site.url('api/try/main/pull'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
-      const out = await response.json();
-      if (!response.ok) throw new Error(out.error || 'The hub refused the pull.');
-      if (out.error) state.mainPull.open = true;
-      nothingPulled = !out.commits;
+      const { ok, out, why } = await changes.send({ url: pullURL(), tap: true, quiet: true, body: {} });
+      if (why) throw new Error(why);
+      if (out?.error) state.mainPull.open = true;
+      // One taken back pulled nothing either.
+      nothingPulled = !ok || !out.commits;
     };
     const pulling = B.spinUntil(button, { send, shows: () => nothingPulled || mainFace(state.board.main) !== before });
     paintMain();
     try { await pulling; } catch (error) {
-      if (B.alive()) toast(error.message || 'Could not pull. Is the host awake?');
+      const words = `Main wasn’t pulled: ${error.message}`;
+      if (B.alive()) toast(words); else changes.toast(words);
     }
     if (B.alive()) { paintMain(); B.reload(); }
   });

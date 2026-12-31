@@ -89,22 +89,29 @@ export function pageContext(globals) {
 // changes.js's surface, each change sent once and refused by any failure; changes.test.mjs covers its retry and marks.
 const ways = new Map();
 const heard = new Set();
+const watchers = new Set();
+const changed = () => { for (const fn of watchers) fn(); };
 BoardUI.changes = {
-  async send({ url, name = url, method = 'POST', body, value, draft }) {
-    const mine = { value, state: 'sending' };
-    ways.set(name, mine);
+  toasts: [],
+  async send({ url, name = url, method = 'POST', body, value, draft, keepalive }) {
     const form = body?.constructor.name === 'URLSearchParams';
+    const mine = { value, body: form ? String(body) : body && JSON.stringify(body), since: new Date().toISOString(), state: 'sending' };
+    ways.set(name, mine);
+    changed();
     let r = null, out = null;
     try {
-      r = await fetch(url, { method, headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json' }) }, body: form ? body : body && JSON.stringify(body) });
+      r = await fetch(url, { method, ...(keepalive ? { keepalive } : {}), headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': form ? 'application/x-www-form-urlencoded' : 'application/json' }) }, body: form ? body : mine.body });
       out = await r.json();
     } catch {}
-    if (ways.get(name) !== mine) return { replaced: true };
+    if (ways.get(name) !== mine) return { [mine.back ? 'takenBack' : 'replaced']: true };
     ways.delete(name);
+    changed();
     if (r?.ok && draft) BoardUI.formDrafts.empty(draft);
     return r?.ok ? { ok: true, out } : { ok: false, out, why: out?.error ?? 'the hub is out of reach' };
   },
   of: (name) => ways.get(name) ?? null, draw() {}, reached() {}, onLeft: (fn) => { heard.add(fn); return () => heard.delete(fn); }, left: (m, ended) => { for (const fn of heard) fn(m, ended); }, forget() {}, refusedToast() {},
+  watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); }, toast(text) { this.toasts.push(text); },
+  takeBack(name) { const m = ways.get(name); if (m) m.back = true; ways.delete(name); changed(); },
 };`, context);
   return context;
 }

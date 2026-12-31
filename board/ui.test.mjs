@@ -29,6 +29,12 @@ const ago = (hours) => new Date(NOW - hours * 3600000).toISOString();
 const beforeComposer = (chunk) => chunk.split('<div class="composer"')[0];
 const options = (html) => html.split(/<label class="opt"[^>]*>/).slice(1).map(beforeComposer);
 const plain = (v) => JSON.parse(JSON.stringify(v));
+// A board view's part, once run in the app, is given B, with no change of the owner's still being sent.
+const takeParts = (app, B) => {
+  B.own = () => {};
+  app.BoardUI.changes = { of: () => null, watch() {} };
+  app.BoardView = { part: (fn) => fn(B) };
+};
 // A grey paused dot and word in the sidebar, as the Hub row draws it (ui-icon-text.js iconText) or as a site's row would
 // (ui-progress-bar.js counted).
 const PAUSED = /<span class="it it-grey">(?:<span class="it it-current">)?<span class="it-i it-dot" aria-hidden="true"><\/span>(?:<\/span>|<span class="it-w">)paused<\/span>/g;
@@ -1217,7 +1223,7 @@ test("the open card's details list ends with its GitHub link while its PR is ope
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const clicks = [], later = [];
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, alive: () => false, on: (el, type, fn) => { if (type === 'click') clicks.push(fn); }, later: (ms, fn) => later.push([ms, fn]), store: {}, state: { board: { items: [] }, mainPull: { open: false } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, notes: 'Old short note', summary: 'A stored summary' };
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
@@ -1258,7 +1264,7 @@ test("an open PR's card reads its merge state in a Merge row, after the card lin
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
   const pr = { ...openPR, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED', checks: { state: 'fail', fail: 2 } };
@@ -1279,7 +1285,7 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, root: { contains: () => true },
     store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, forgetThread() {},
     links: (key) => app.BoardUI.linkContext([], key), saveFragment: (changes) => saved.push(changes) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   app.AppRouter = { fragmentOf: () => ({ selectedCard: 'w/A' }) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const collapse = (key) => app.BoardUI.setFold({ matches: () => true, open: true, dataset: { key } }, false);
@@ -1294,7 +1300,7 @@ test("a card with a worktree opens it in VS Code from its Links line, live on th
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, store: {}, state: { board: { items: [], onHost: true } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, worktree: '/Users/me/.claude/kickflip/worktrees/A 1' };
@@ -1318,7 +1324,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
   // The linked cards are on the board, so each label reads the ref its card has now.
   const onBoard = [53, 75, 80, 94, 95, 99].map((n) => ({ key: `w/GH-${n}`, id: `GH-${n}`, ref: `#${n}`, file: 'w' }));
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: onBoard } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext(onBoard, key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const link = (ref) => ({ key: `w/GH-${ref.slice(1)}`, ref });
   const card = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/GH-93', ref: '#93', lane: 'todo', action: null, storedLane: 'todo', next: null, deps: ['GH-80'], manualSteps: [], holdable: true,
@@ -1357,7 +1363,7 @@ test('every task reference the board draws is a link ending with its lane ring: 
   const app = vm.createContext({ document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const link = (ref, lane) => ({ key: `w/GH-${ref.slice(1)}`, ref, lane });
   const card = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/GH-93', ref: '#93', lane: 'todo', action: null, storedLane: 'todo', next: null, deps: ['GH-80'], manualSteps: [], holdable: true,
@@ -1418,6 +1424,7 @@ test('a failed board request reads as one of six states, each with its landing l
   assert.equal(ui.downOf(answer(502, { 'x-kickflip-down': 'code' })).retries, true);
   assert.deepEqual(['removed', 'access'].map((d) => ui.downOf(answer(404, { 'x-kickflip-down': d })).retries), [false, false], 'nothing brings these back by itself');
   assert.equal(text(ui.copyNote('the notes', ago(0.2))), 'Copy of the notes as of 12 min ago. Read only.');
+  assert.equal(text(ui.copyNote('Settings', ago(0.2), 'It is sent later.')), 'Copy of Settings as of 12 min ago. It is sent later.');
 });
 
 test('a side page request that keeps failing carries its state, and each wait names the state so far', async () => {
@@ -1603,7 +1610,7 @@ test("an open card's action row has no Start, which lives in a Todo card's threa
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, links: (key) => app.BoardUI.linkContext([], key) };
-  app.BoardView = { part: (fn) => fn(B) };
+  takeParts(app, B);
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
   const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
     try: { kind: 'web', script: true, changes: false }, buildable: true };
@@ -3129,8 +3136,8 @@ test('the rules editor sends the whole list with the ids it loaded, tags Claude\
   assert.match(ed.render(list, { editing: { r1: '' } }), /<div class="rule-need"><span>A rule needs words\.<\/span><button[^>]*data-act="remove"/);
   assert.doesNotMatch(ed.render(list, { editing: { r1: undefined } }), /<button[^>]*data-act="(done|cancel)"/);
   list[0].text = 'Ask before main';
-  list.push({ key: undefined, id: null, text: 'New', by: 'owner' });
-  assert.deepEqual(plain(ed.payload(list, list.filter((r) => r.id))), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots <b>' }, { text: 'New' }], base: ['r1', 'r2'] });
+  list.push({ key: 'r3', id: 'r3', text: 'New', by: 'owner' });
+  assert.deepEqual(plain(ed.payload(list, new Set(['r1', 'r2', 'r3']), new Map([['r1', 'Ask first'], ['r2', 'Screenshots <b>']]))), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2' }, { id: 'r3', text: 'New' }], base: ['r1', 'r2', 'r3'] }, 'an unchanged rule goes without its text');
 
   const shared = definedIn(colorsCss);
   assert.deepEqual([...usedIn(ed.CSS)].filter((v) => !shared.has(v)), []);

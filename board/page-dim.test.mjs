@@ -35,6 +35,7 @@ for (const el of [low, reader, settings]) {
   el.addEventListener('click', (ev) => { if (BoardUI.onBackdrop(ev, el) && BoardUI.outsideBox(ev, el)) BoardUI.closeSheet(el, (ms, fn) => fn()); });
   BoardUI.swipeToDismiss(el);
 }
+BoardUI.changes = { of: () => null, watch() {} }; // changes.js's, which the app shell loads besides
 window.side = Sidebar.mount({});
 window.open = { popup: () => Popup.open(pop, behind.previousElementSibling || behind), sheet: () => BoardUI.openSheet(low), reader: () => BoardUI.openSheet(reader), settings: () => BoardUI.openSheet(settings),
   confirm: () => { BoardDialogs.confirm('Really?'); }, sidebar: () => side.toggle(), lightbox: () => BoardUI.showApart(lightbox) };

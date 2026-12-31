@@ -121,14 +121,17 @@
   // Main's refresh icon on a board with an origin (docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md),
   // the header's refresh icon as a ghost button right of the timestamp: it spins while a pull runs or a tap waits on the
   // server, and turns red when the last pull failed, with the reason as a tooltip on hover or a popover that opens when a pull fails
-  // (`open`). The Build button is left alone: it changes only once Main rebuilds.
-  function mainPull(pull, { open = false } = {}) {
+  // (`open`). The Build button is left alone: it changes only once Main rebuilds. retrying: a pull the board doesn't have
+  // yet has failed a try, so the icon pulses red beside the ✕ that takes it back.
+  function mainPull(pull, { open = false, retrying = false } = {}) {
     if (!pull) return '';
     const busy = pull.running;
-    const failed = !busy && pull.error;
-    const label = busy ? 'Pulling main' : failed ? pull.error : 'Pull main now';
+    const again = !busy && retrying;
+    const failed = !busy && !again && pull.error;
+    const label = busy ? 'Pulling main' : again ? 'Pull main: not sent, retrying' : failed ? pull.error : 'Pull main now';
     const why = failed ? `<span class="main-pull-why${open ? ' open' : ''}" role="tooltip">${esc(pull.error)}</span>` : '';
-    return `<span class="main-pull"><button class="ghost gh-refresh${busy ? ' spinning' : ''}${failed ? ' failed' : ''}" type="button" data-main-pull aria-label="${esc(label)}"${busy ? ' aria-disabled="true"' : ''}>${globalThis.BoardUI.refreshIcon(14)}</button>${why}</span>`;
+    const back = again ? `<button type="button" class="ghost icon send-x" data-main-pull-back aria-label="Dismiss the pull" title="Dismiss, main stays as it is">${globalThis.BoardUI.DISMISS}</button>` : '';
+    return `<span class="main-pull"><button class="ghost gh-refresh${busy ? ' spinning' : ''}${again ? ' changing retrying' : ''}${failed ? ' failed' : ''}" type="button" data-main-pull aria-label="${esc(label)}"${busy || again ? ' aria-disabled="true"' : ''}>${globalThis.BoardUI.refreshIcon(14)}</button>${back}${why}</span>`;
   }
   // Main's bar is one row: the name, then the commit with its age and refresh icon, on the left; its Build
   // button, which opens the build sheet, on the right. When the left side doesn't fit, the commit group wraps to a second

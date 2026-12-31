@@ -77,6 +77,14 @@ export const writeReviewerPicks = (site, change) => writeBoardJSON(site, (cfg) =
   return { set: { reviewer_picks }, before: pickedReviewers(cfg, list), after: pickedReviewers({ reviewer_picks }, list) };
 });
 
+// Board Settings' Reviewers Save: ticks {id: whether this board picks them now}, the ones it changed; the rest stay.
+// → as writeReviewerPicks
+export async function tickReviewers(site, ticks) {
+  const changed = Object.entries(ticks ?? {});
+  if (!changed.length || !changed.every(([, on]) => typeof on === 'boolean')) fail('Send ticks, {id: true or false}, one per reviewer ticked or unticked.');
+  return writeReviewerPicks(site, (picks) => [...picks.filter((id) => ticks[id] !== false), ...changed.filter(([, on]) => on).map(([id]) => id)]);
+}
+
 // The CLI's `reviewers set|add|remove`: names on the hub's reviewer list, each its name ignoring case, its Slack member
 // or its GitHub login, which replace, join or leave the board's picks. → {lines}
 export async function pickReviewers(site, how, names) {
