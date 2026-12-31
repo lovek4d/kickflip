@@ -293,23 +293,28 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .it-i svg { display: block; width: 12px; height: 12px; }
 .it-question svg { width: 18px; height: 18px; }
 /* An icon alone (a working dot, a thread mark) takes the line's own colour and the 5px gap after it, to the word that
-   follows it in the line; a .mark is an icon alone with none (threads.css). Its middle is the small letters'. */
+   follows it in the line; a .mark is an icon alone with none (threads.css). */
 .it-current { --it: currentColor; font-weight: inherit; vertical-align: middle; }
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
 /* A counted status (ui-progress-bar.js counted) holds its icon beside its words, where the box's own gap spaces them. */
 .it .it, .it:has(> .it) { margin-right: 0; }
-/* A dot or spinner's box stands on the line's baseline, twice as tall as its middle is up, so it is centred on the small
-   letters at any text size, in a line of text and in a flex row alike. Its circle is taken out of the flow, which keeps
-   the box's bottom as its baseline and lets the circle stand out above and below alike. The middle is rounded up to a
-   whole pixel: the browser snaps a dot and its words apart, so a fraction is painted up to a pixel off; a browser with no
-   round() keeps the box as tall as the small letters (docs/adr/2026-12-24-1236-a-dot-sits-on-the-middle-of-its-lines-small-letters.md). */
+/* A dot or spinner's box is as tall as the small letters, its circle taken out of the flow (a browser with no round()). */
 .it-dot, .it-pulse, .it-spinner { position: relative; width: 8px; height: 1ex; }
 .it-spinner { width: 10px; }
-@supports (height: round(up, 1px, 1px)) {
-  .it-dot, .it-pulse, .it-spinner, .mark:has(:is(.it-dot, .it-pulse, .it-spinner)) { height: calc(2 * round(up, .5ex, 1px)); }
-  .it-current:has(> :is(.it-dot, .it-pulse, .it-spinner)), .mark:has(:is(.it-dot, .it-pulse, .it-spinner)) { vertical-align: baseline; }
-}
 .it:has(> :is(.it-dot, .it-pulse, .it-spinner)), .it:has(> .it > :is(.it-dot, .it-pulse, .it-spinner)) { align-items: baseline; }
+/* Every icon before words, a dot or a drawing, has its middle on its line's small letters', rounded up to a whole pixel:
+   the browser snaps an icon and its words apart, so a fraction is painted up to a pixel off. Its box, a thread line's
+   .mark too, stands on the line's baseline twice as tall as its middle is up, in a line of text and in a flex row alike.
+   A dot's circle is out of the flow, centred on the box. A drawing stands on the box's bottom, which keeps that the
+   box's baseline, and is shifted down by half its own height less the middle's, so it takes any size. An icon alone in
+   its button has no words to stand beside, and keeps its own size. A browser with no round() keeps the rules above
+   (docs/adr/2026-12-30-1925-every-icon-before-words-sits-on-the-middle-of-its-lines-small-letters.md). */
+@supports (height: round(up, 1px, 1px)) {
+  .mark, .it-i:where(:not(.icon > .it > .it-i)) { --icon-up: round(up, .5ex, 1px); height: calc(2 * var(--icon-up)); vertical-align: baseline; }
+  .it-i:where(:not(.icon > .it > .it-i)) > svg { align-self: flex-end; translate: 0 calc(50% - var(--icon-up)); }
+  .it { align-items: baseline; }
+  .it-current { vertical-align: baseline; }
+}
 .it-dot::before, .it-pulse::before { content: ""; position: absolute; width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--it); }
 .it-spinner::before { content: ""; position: absolute; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--it); border-right-color: transparent; border-radius: var(--radius-round); }
 /* Its ends are stated: WebKit fills ones left out with what the element shows as the drawer comes back, and the pulse sticks faint. */

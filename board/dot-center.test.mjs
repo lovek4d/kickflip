@@ -1,4 +1,4 @@
-// [A dot sits on the middle of its line's small letters](../docs/adr/2026-12-24-1236-a-dot-sits-on-the-middle-of-its-lines-small-letters.md)
+// Dots and drawn icons alike: [Every icon before words sits on the middle of its line's small letters](../docs/adr/2026-12-30-1925-every-icon-before-words-sits-on-the-middle-of-its-lines-small-letters.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js', 'ui-card-links.js']) {
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-markdown.js', 'ui-card-links.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -26,8 +26,14 @@ const agentLine = { ts: since, who: 'claude', kind: 'agent', text: 'Grill planne
 const status = { ts: since, who: 'claude', kind: 'status', text: 'Reading the notes', state: null };
 const checking = ui.blockHits({ key: 'w/A1' }, [], '#12', () => null).hits;
 
-// Each surface a dot or spinner shows on, drawn by the page's own helper where one draws it, else in that helper's markup.
+const staged = { ts: since, who: 'claude', kind: 'hub', mark: 'Marked as staged', text: 'Marked as staged', state: null };
+const folded = { ts: since, who: 'claude', kind: 'calls', text: 'Judgment calls', calls: ['One call'], state: null };
+
+// Each surface an icon before words shows on, drawn by the page's own helper where one draws it, else in that helper's
+// markup.
 const SURFACES = {
+  'a staging line': `<div class="thread">${ui.threadMessages([staged])}</div>`,
+  'a fold’s summary': `<div class="thread"><details class="msg calls status-line"><summary>${ui.statusMark('status lines')}3 status lines</summary></details></div>`,
   'a task line waiting': card({}),
   'a task line waking up': card({ waking: true }),
   'a message footer': `<div class="thread">${ui.threadMessages([mine('starting')])}</div>`,
@@ -43,14 +49,23 @@ const SURFACES = {
   'the New board sheet’s spinner': `<div id="newBoardSheet"><p class="nb-line">${dot('spinner', 'orange')}<span>Checking the hub can reach it</span></p></div>`,
   'the Add menu’s checking row': `<div class="grid"><div class="add-hits">${checking.map((h) => `<button type="button" class="add-hit" disabled>${h.html}</button>`).join('')}</div></div>`,
 };
-// The shared rule alone, at two text sizes.
-const SIZES = Object.fromEntries([12, 20].map((px) => [`an icon alone at ${px}px`, `<p style="font-size:${px}px">${dot('pulse')}waiting</p><p style="font-size:${px}px"><span class="mark">${dot('dot')}</span>agent</p>`]));
+// The shared rule alone, at two text sizes: every shape the helper draws, so a new kind of line is here with no entry
+// of its own, in a thread line's mark, alone before its words and holding them.
+const SIZES = Object.fromEntries([12, 20].flatMap((px) => [
+  [`an icon alone at ${px}px`, `<p style="font-size:${px}px">${dot('pulse')}waiting</p><p style="font-size:${px}px"><span class="mark">${dot('dot')}</span>agent</p>`],
+  ...ui.ICON_SHAPES.map((shape) => [`${shape} at ${px}px`,
+    `<p style="font-size:${px}px"><span class="mark">${dot(shape)}</span>marked</p><p style="font-size:${px}px">${dot(shape)}alone</p><p style="font-size:${px}px">${dot(shape, 'grey', 'worded')}</p>`]),
+]));
+// A button whose only child is an icon has no words to stand beside, and keeps the icon's own size.
+const ALONE = `<div class="ask-actions"><button type="button" class="ghost icon card-bump">${dot('arrow-to-bar')}</button></div>`;
+// Hand-written icons before words: an even height, so their edges fall on whole pixels.
+const DRAWN_BY_HAND = [ui.githubLine({ at: since }), ui.remoteLine({ name: 'host/repo' }), ui.joinSheet({ command: 'claude attach x', running: true }, 'awake')];
 
-// For each dot: how far its middle is above the baseline of the words after it, and how far the rule puts it there:
-// half the height of the small letters, rounded up to a whole pixel.
+// For each icon: how far its middle is above the baseline of the words after it, and how far the rule puts it there:
+// half the height of the small letters, rounded up to a whole pixel. A drawn icon's middle is its drawing's.
 const PROBE = `const out = {};
 for (const box of document.querySelectorAll('[data-case]')) {
-  const dots = [...box.querySelectorAll('.it-pulse, .it-dot, .it-spinner')];
+  const dots = [...box.querySelectorAll('.it-i')];
   const marks = dots.map((d) => {
     const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
     walk.currentNode = d;
@@ -61,7 +76,7 @@ for (const box of document.querySelectorAll('[data-case]')) {
     return mark;
   });
   out[box.dataset.case] = dots.map((d, i) => {
-    const r = d.getBoundingClientRect();
+    const r = (d.querySelector('svg') || d).getBoundingClientRect();
     const up = marks[i].getBoundingClientRect().bottom - (r.top + r.height / 2);
     const ex = document.createElement('i'); ex.style.cssText = 'position:absolute;width:0;height:1ex'; d.append(ex);
     const rule = Math.ceil(ex.getBoundingClientRect().height / 2 - .02); ex.remove();
@@ -78,25 +93,42 @@ function page(body) {
 
 for (const width of [390, 1280]) {
   for (const scale of [1, 2, 3]) {
-    test(`at ${width}px and ${scale}x, every dot's middle is a whole pixel up, at its small letters' middle rounded up`, { skip: !chromeInstalled }, async () => {
+    test(`at ${width}px and ${scale}x, every icon's middle is a whole pixel up, at its small letters' middle rounded up`, { skip: !chromeInstalled }, async () => {
       const cases = { ...SIZES, ...SURFACES };
       const got = await chrome.probe(page(`${Object.entries(cases).map(([name, html]) => `<div data-case="${name}">${html}</div>`).join('\n')}<script>${PROBE}</script>`), width, scale);
-      for (const name of Object.keys(cases)) assert.ok(got[name].length, `${name} draws no dot`);
+      for (const name of Object.keys(cases)) assert.ok(got[name].length, `${name} draws no icon`);
       const off = Object.entries(got).filter(([, ds]) => ds.some(({ up, rule }) => Math.abs(up - rule) > 0.05));
-      assert.deepEqual(off, [], JSON.stringify(got));
+      assert.deepEqual(off, [], JSON.stringify(off));
     });
   }
 }
 
-// What is painted: the browser snaps a dot and its words to pixels separately, so the same line is drawn at offsets
-// 0.1px apart, the dot red and the words blue, and each dot's middle is read back from a screenshot's pixels against
-// the bottom of the letters.
+test('an icon keeps its width, one alone in its button its size, and a hand-drawn icon’s height is even', { skip: !chromeInstalled }, async () => {
+  const got = await chrome.probe(page(`${ALONE}<div class="card-menu">${ui.cardMenu({ key: 'w/A1', lane: 'progress', bumpable: true })}</div><div id="hand">${DRAWN_BY_HAND.join('')}</div><script>
+const probe = document.createElement('pre'); probe.id = 'probe';
+probe.textContent = JSON.stringify({ alone: document.querySelector('.ask-actions .icon').getBoundingClientRect().height, narrow: [...document.querySelectorAll('.it-i > svg')].filter((s) => s.parentNode.getBoundingClientRect().width < s.getBoundingClientRect().width).length, menu: document.querySelectorAll('.card-menu .it-i > svg').length, hand: [...document.querySelectorAll('#hand svg')].map((s) => +s.getAttribute('height')).filter(Boolean) });
+document.body.append(probe);</script>`), 1280);
+  // The arrow's own 18px, and the button's 6px padding and 1px border each side.
+  assert.equal(got.alone, 32);
+  // A menu's drawings are 16px, past the helper's own 12px.
+  assert.ok(got.menu, 'the card menu draws no icon');
+  assert.equal(got.narrow, 0);
+  assert.ok(got.hand.length >= 3, `${got.hand}`);
+  assert.deepEqual(got.hand.filter((h) => h % 2), []);
+});
+
+// What is painted: the browser snaps an icon and its words to pixels separately, so the same line is drawn at offsets
+// 0.1px apart, the icon's box red and the words blue, and each icon's middle is read back from a screenshot's pixels
+// against the bottom of the letters.
 const OFFSETS = Array.from({ length: 10 }, (_, k) => k / 10);
 const SHAPES = {
   'a dot in a line of text': `${dot('dot')}xxxx`,
   'a thread mark': `<span class="mark">${dot('dot')}</span>xxxx`,
   'a dot in a flex row': `<span class="it" style="font-weight:400">${dot('dot')}<span class="it-w">xxxx</span></span>`,
   'a spinner': `${dot('spinner')}xxxx`,
+  'a thread mark’s drawing': `<span class="mark">${dot('code')}</span>xxxx`,
+  'a drawing in a line of text': `${dot('flag')}xxxx`,
+  'a drawing in a flex row': `<span class="it" style="font-weight:400">${dot('flag')}<span class="it-w">xxxx</span></span>`,
 };
 const TEXT_SIZES = [11, 12, 13, 14, 20];
 const CELL = { width: 100, height: 36 };
@@ -128,9 +160,10 @@ const painted = async (png, cells, cell, scale) => {
 };
 
 for (const scale of [1, 2]) {
-  test(`at ${scale}x, a dot is painted the same whole pixels above its words wherever its line falls`, { skip: !chromeInstalled }, async () => {
+  test(`at ${scale}x, an icon is painted the same whole pixels above its words wherever its line falls`, { skip: !chromeInstalled }, async () => {
     const size = { width: CELL.width * OFFSETS.length, height: CELL.height * (CELLS.at(-1).row + 1) };
-    const url = page(`<style>body{background:#fff;margin:0}.probe{position:absolute;white-space:nowrap;color:#00f;line-height:1.5}.probe .it-i{--it:#f00}</style>
+    // A drawing's box is painted whole, its strokes hidden, so each icon's middle is its box's.
+    const url = page(`<style>body{background:#fff;margin:0}.probe{position:absolute;white-space:nowrap;color:#00f;line-height:1.5}.probe .it-i{--it:#f00}.probe svg{background:#f00}.probe svg *{visibility:hidden}</style>
 ${CELLS.map((c) => `<div class="probe" style="left:${c.column * CELL.width + 10}px;top:${c.row * CELL.height + 6 + c.offset}px;font-size:${c.px}px">${c.html}</div>`).join('')}
 <i id="ex" style="position:absolute;visibility:hidden;width:0;height:1ex"></i>`);
     const tab = await openTab(chrome.port);

@@ -233,8 +233,9 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 /* The whole of a message between agents, under the line that says its summary. */
 .line-message { margin: 4px 0 4px 23px; padding: 8px; white-space: normal; overflow-wrap: anywhere; background: var(--bg-soft, rgba(127,127,127,.12)); border-radius: var(--radius-s); color: var(--fg, inherit); }
 .msg.calls ol { margin: 4px 0; padding-left: 23px; }
-/* Every thread status line's leading mark, icon or dot, sits centred in one 18px box, so the text after it always starts
-   at the same place; the box is 12px tall so line heights stay
+/* Every thread status line's leading mark, icon or dot, sits centred in one 18px-wide box, so the text after it always
+   starts at the same place; the box is short so line heights stay, and sidebar.css stands it on the words' baseline, a
+   browser with no round() keeping it 12px tall
    (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md). */
 .mark { display: inline-block; position: relative; width: 18px; height: 12px; margin-right: 5px; vertical-align: middle; flex: none; }
 .mark > * { position: absolute; inset: 0; margin: auto; }

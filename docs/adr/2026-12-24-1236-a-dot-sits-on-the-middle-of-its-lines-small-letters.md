@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1999. The owner: "Pulsing dot is not perfectly centered on the lines".
 
+Amended by [every icon before words sits on the middle of its line's small letters](2026-12-30-1925-every-icon-before-words-sits-on-the-middle-of-its-lines-small-letters.md): drawn icons take this rule too.
+
 A dot alone stood 1px above the baseline, so its middle was 5px up at any text size, against small letters whose middle is about 3.5px up at 13px. It sat high, by more on smaller text.
 
 ## Decision
