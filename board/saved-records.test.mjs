@@ -87,6 +87,15 @@ test('a copy patched many times, with tasks added, deleted, moved and given anot
   }
 });
 
+test('a page with no shape number saves its first copy, and the first archived task opened', async () => {
+  const ui = pageOn(memoryIndexedDB());
+  await ui.saveBoard(KEY, { ...copyAt(ui, 5, 'a5'), shape: undefined }, null);
+  assert.equal((await ui.boardCopy(KEY)).board.version, 5);
+  assert.equal(await ui.openedThreads.read(KEY, undefined, 'w/Z'), null);
+  await ui.openedThreads.save(KEY, undefined, card('w/Z'), [line('z')]);
+  assert.equal((await ui.openedThreads.read(KEY, undefined, 'w/Z')).msgs[0].text, 'z');
+});
+
 test('a save cut off halfway, as on a full phone, leaves the copy before it whole, and the next save writes all it missed', async () => {
   // How many more records the device has room for.
   let room = Infinity;

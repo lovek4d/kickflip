@@ -29,9 +29,9 @@ function scenario() {
   // t5's one question, open until stub:answered.
   const question = () => ({ id: 'q5', topic: 'item:w/t5', source: 'Grill', question: 'Which way?', context: 'Two ways', answers: [], state: stub('answered', false) ? 'answered' : 'open',
     options: [{ id: 'A', label: 'Yes', detail: 'Do it', recommended: true }, { id: 'B', label: 'No', detail: 'Leave it' }] });
-  // A task is in Todo, or the lane stub:lanes gives it. Each board is newer than the one before.
+  // A task is in Todo, or the lane stub:lanes gives it. Each board is newer than the one before, by its number and its time.
   let made = Date.now();
-  const board = () => ({ title: 'A', version: 1, generatedAt: new Date(made++).toISOString(),
+  const board = () => ({ title: 'A', version: ++made, generatedAt: new Date(made).toISOString(),
     items: ids().map((id) => card(id, stub('lanes', {})[id] || 'todo')),
     files: [], needs: [], answers: [], owner: [question()], drafts: stub('drafts', {}),
     ownerTopics: [{ id: 'item:w/t5', title: 'Task t5', state: 'open', questions: ['q5'], open: question().state === 'open' ? 1 : 0, answered: 0, resolved: 0 }], doneArchived: archived().length });

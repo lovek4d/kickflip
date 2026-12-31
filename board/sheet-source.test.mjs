@@ -83,12 +83,14 @@ function scenario() {
       await settle();
       return this.top(id);
     },
-    // The middle of the first drawn match of selector, for a real tap, once it stands still: a sheet slides open.
+    // The middle of the first drawn match of selector, for a real tap, once it stands still: a sheet slides open, up the
+    // screen or, in the pane's place, across it.
     async centre(selector) {
       const found = () => [...document.querySelectorAll(selector)].find(visible);
       await drawn(found, `drew ${selector}`);
-      let top;
-      await drawn(() => top === (top = found().getBoundingClientRect().top), `held ${selector} still`);
+      const at = () => { const { left, top } = found().getBoundingClientRect(); return `${left} ${top}`; };
+      let was;
+      await drawn(() => was === (was = at()), `held ${selector} still`);
       const r = found().getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
@@ -157,7 +159,8 @@ async function onBoard(width, steps) {
       await ev('T.ready()');
     };
     const phone = width < 900;
-    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: phone });
+    // Never mobile: its viewport can go back to the page's top by itself just after a load's own scroll.
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
     await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: phone });
     await tab.cdp('Page.enable');
     await load('Page.navigate', { url: `http://localhost:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/board-a/` });

@@ -24,7 +24,7 @@ A run's notes and activity, a build's output and a script's were read from the h
 - **A log's place is in the record with its steps or lines**, so a save cut off halfway keeps the ones before it both, and the next read neither skips nor repeats any.
 - **A read that brought nothing to show writes nothing**, though it moved the place on and has a later time. What is saved keeps the place and time it was saved with, so a page opened offline says as of the last read that brought something.
 
-**A board not on screen** catches its logs up with its own sync, at most once a minute, and not as they grow.
+**A board not on screen** catches its logs up with its own sync, at most once a minute, and not as they grow. Its copy is saved before they are asked for, and what they gained in a save of its own, so a read of them that fails or never answers costs the copy nothing else.
 
 **It all goes with the task.** A closed task's runs and logs leave the device at the next sync, by the table. Raw logs never sync, only the steps and lines the sheets show. No text is masked: the sheets showed the same text before, over the same tailnet.
 

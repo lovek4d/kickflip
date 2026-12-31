@@ -75,6 +75,7 @@ function fakePage(localStorage) {
     get childNodes() { return [this]; }
     get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({ name, value })); }
     before() {}
+    cloneNode() { return new El(); }
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return this.attrs[k] ?? null; }
     removeAttribute(k) { delete this.attrs[k]; }
@@ -2948,8 +2949,9 @@ test("a page closed before the Done cards' answer came saves what it still owes,
 // [The saved copy waits for the page's own check](../docs/adr/2026-12-26-1345-the-saved-copy-waits-for-the-pages-own-check.md)
 const SAVED_SITE = 'https://mac.ts.net/board-a';
 // A board view that has made and saved its first copy, on a server whose board moves on by one patch at each change().
+// logs() answers its reads of what the logs of its tasks' runs and scripts gained.
 // → {page, view, idb, storage, change(), settle(), saved()}
-async function savedBoard() {
+async function savedBoard({ items = [workCard('A1')], threads = {}, runs = {}, logs = async () => ({ ok: false, status: 404 }) } = {}) {
   const { storage, localStorage } = memoryStorage();
   /** @type {any} */
   const page = fakePage(localStorage);
@@ -2957,14 +2959,15 @@ async function savedBoard() {
   page.win.indexedDB = idb;
   // The page's check also recounts the document's lanes (app-header.js).
   page.win.document.querySelectorAll = () => [];
-  const board = { ...boardOf([workCard('A1')]), version: 1 };
+  const board = { ...boardOf(items), version: 1 };
   let version = 1;
   page.win.fetch = async (url, opts) => {
     const u = new URL(url);
+    if (u.pathname.endsWith('/api/logs')) return logs();
     const since = u.searchParams.get('since');
     if (opts?.headers?.['if-none-match'] === `"${version}"`) return { ok: false, status: 304 };
-    const body = u.pathname.endsWith('/api/sync') ? syncOf(board, u.searchParams.get('cards'))
-      : since ? { since: Number(since), version, generatedAt: board.generatedAt, set: {}, unset: [], lists: {} } : board;
+    const body = u.pathname.endsWith('/api/sync') ? { ...syncOf(board, u.searchParams.get('cards'), threads), runs }
+      : since ? { since: Number(since), version, generatedAt: new Date(Date.parse(board.generatedAt) + version).toISOString(), set: {}, unset: [], lists: {} } : board;
     return { ok: true, status: 200, json: async () => structuredClone(body) };
   };
   let signalled;
@@ -14019,7 +14022,7 @@ test("a catch-up that finds the saved copy replaced meanwhile, by the board's ow
 });
 
 // [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
-test("a board not on screen has its copy's runs and logs caught up with its board, asking for only what each gained, and a failed read of the logs still saves the rest", async () => {
+test("a board not on screen has its copy's runs and logs caught up with its board, asking for only what each gained, and a read of the logs that fails or never answers still saves the rest", async () => {
   const idb = memoryIndexedDB();
   /** @type {any} */
   const { win } = await shellPage('/shop/', { indexedDB: idb, fetch: () => new Promise(() => {}) });
@@ -14029,22 +14032,52 @@ test("a board not on screen has its copy's runs and logs caught up with its boar
   const old = BoardUI.copyOf({ version: 5, items: [workCard('A1', { lane: 'progress' })], owner: [], ownerTopics: [] }, BoardUI.keptMaps({ threads: { 'w/A1': [] },
     runs: { 'w/A1': { r1: said, r2: said } }, activity: { 'w/A1': { r1: { at: '0:5', steps: [{ id: '0:0:0', text: 'one' }], more: false, live: true, logs: 1 }, r2: { at: '0:5', steps: [], more: false, live: false, logs: 1 } } } }), { shape: '1', savedAt: '2026-12-31T10:00:00.000Z' });
   await BoardUI.saveBoard(key, old, null);
-  let down = false;
+  let down = null;
   const asked = [];
   const sync = (from, patch) => win.BoardUI.syncCopy(key, '1', async (url) => {
     const u = new URL(url);
     if (u.pathname.endsWith('/api/board')) return { since: from, version: from + 1, generatedAt: `2026-12-31T10:00:0${from}.000Z`, set: {}, unset: [], lists: {}, ...patch };
     asked.push(JSON.parse(u.searchParams.get('held')).runs);
-    if (down) throw new Error('down');
+    if (down) return down();
     return { runs: [{ at: '0:9', steps: [{ id: '0:5:0', text: 'two' }], whole: false, logs: 1, live: true }], builds: [], scripts: [] };
   });
   const saved = () => JSON.parse(JSON.stringify(idb.rows.get(key)));
   await sync(5, { runs: { 'w/A1': { r1: { ...said, notes: '# Two' }, r2: null } } });
+  await drain(() => saved().activity['w/A1'].r1.at === '0:9', "the logs' own save");
   assert.deepEqual(asked, [[['w/A1', 'r1', '0:5']]]);
   assert.deepEqual([saved().runs['w/A1'], saved().activity['w/A1'].r1.steps.map((s) => s.text)], [{ r1: { ...said, notes: '# Two' } }, ['one', 'two']]);
-  down = true;
-  await sync(6, {});
-  assert.deepEqual([saved().board.version, saved().activity['w/A1'].r1.at], [7, '0:9']);
+  // A read that fails, one that never answers, and an answer with no lists.
+  let from = 6;
+  for (down of [() => { throw new Error('down'); }, () => new Promise(() => {}), () => ({})]) {
+    await sync(from++, {});
+    assert.deepEqual([saved().board.version, saved().activity['w/A1'].r1.at], [from, '0:9']);
+  }
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+test("whatever the read of the logs does, the board on screen saves its copy after a load and after a change", async () => {
+  const ok = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+  const logs = {
+    'it fails': async () => { throw new TypeError('Failed to fetch'); },
+    'it answers an error': async () => ({ ok: false, status: 500 }),
+    'an older board server has no such path': async () => ({ ok: false, status: 404 }),
+    'it never answers': () => new Promise(() => {}),
+    'it answers no JSON': async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected token'); } }),
+    'it answers null': ok(null),
+    'it answers no lists': ok({}),
+    'its lists hold something else': ok({ runs: [{}], builds: [], scripts: [{}] }),
+  };
+  for (const [name, answer] of Object.entries(logs)) {
+    let asks = 0;
+    const b = await savedBoard({ items: [workCard('A1', { lane: 'progress' })], threads: { 'w/A1': [{ script: { log: 's.log', state: 'running' } }] },
+      runs: { 'w/A1': { r1: { notes: null, told: [], logs: 1, live: true } } }, logs: () => { asks++; return answer(); } });
+    assert.ok(asks > 0, `${name}: the logs were asked for`);
+    await b.change();
+    b.page.runIntervals(15000);
+    await b.settle();
+    assert.deepEqual([b.saved().board.version, b.saved().savedAt], [2, b.view.B.state.board.generatedAt], name);
+    b.view.unmount();
+  }
 });
 
 // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md

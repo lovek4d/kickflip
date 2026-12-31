@@ -53,7 +53,8 @@ async function hubPage(t, { settings = {}, width = 390, height = 844, scheme = '
 
   for (const domain of ['Page', 'Runtime']) await tab.cdp(`${domain}.enable`);
   await tab.cdp('Fetch.enable', { patterns: [{ urlPattern: '*/_hub/settings/*', requestStage: 'Request' }] });
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: touch });
+  // Never mobile: its viewport can go back to the page's top by itself just after a script's scroll.
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
   if (touch) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] });
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });

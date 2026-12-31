@@ -143,14 +143,14 @@
     save: (key, shape, card, msgs) => copyStore('pages', 'readwrite', (store) => {
       const was = store.get(`${key}opened`);
       was.onsuccess = () => {
-        const opened = was.result?.shape === shape ? was.result.opened.filter((t) => t.card.key !== card.key) : [];
+        const opened = was.result && was.result.shape === shape ? was.result.opened.filter((t) => t.card.key !== card.key) : [];
         store.put({ shape, opened: [...opened, { card, msgs, at: new Date().toISOString() }].slice(-OPENED_KEPT) }, `${key}opened`);
       };
       return was;
     }).catch(() => {}),
     // → {card, msgs, at} of the task, or null
     read: (key, shape, task) => copyStore('pages', 'readonly', (store) => store.get(`${key}opened`))
-      .then((kept) => (kept?.shape === shape && kept.opened.find((t) => t.card.key === task)) || null, () => null),
+      .then((kept) => (kept && kept.shape === shape && kept.opened.find((t) => t.card.key === task)) || null, () => null),
   };
 
   // The clean-up after a sync of the board at key, the board view's site URL: of the answers opening a task's thing saved
@@ -288,7 +288,7 @@
         const head = was.result;
         const before = held && head?.save === held.save ? held.parts : new Map();
         if (!before.size) {
-          if (head?.shape === copy.shape && (head.version > version || (head.version === version && !head.owes.length))) {
+          if (head && head.shape === copy.shape && (head.version > version || (head.version === version && !head.owes.length))) {
             stored = { held, version: head.version };
             return;
           }
@@ -353,18 +353,26 @@
       for (const name of SYNCED) takeAnswer(kept[name], Object.keys(rest.threads), rest[name]);
       board = withQuestions(board, rest.questions);
     }
-    // What the logs gained is no part of the board's number, so a failed answer leaves the rest to be saved.
-    try {
-      const { logAsks, logsUrl, takeLogs } = globalThis.BoardUI;
-      for (const asks of logAsks(board, kept)) takeLogs(kept, asks, await get(key + logsUrl(asks)));
-    } catch { /* the next sync asks from where the copy ends */ }
-    const { version } = await saveBoard(key, copyOf(board, kept, { shape, savedAt: board.generatedAt }), was?.held ?? null);
-    if (version !== board.version) return version;
+    const save = (held) => saveBoard(key, copyOf(board, kept, { shape, savedAt: board.generatedAt }), held);
+    const stored = await save(was?.held ?? null);
+    if (stored.version !== board.version) return stored.version;
     await dropOpened(key, board.items);
     await dropPages(key, board.items);
-    // Not waited for: the next board's copy needn't wait for this one's files.
+    // Neither is waited for: the next board's copy needn't wait for this one's files or logs.
     keepFiles(key, board.items, kept.threads);
+    saveLogs(key, { board, kept, get, save }, stored.held);
     return board.version;
+  }
+  // What the logs of a board just saved gained since, each answer in a save of its own over held, so one that fails or
+  // never comes costs the copy nothing else.
+  async function saveLogs(key, { board, kept, get, save }, held) {
+    const { logAsks, logsUrl, takeLogs } = globalThis.BoardUI;
+    try {
+      for (const asks of logAsks(board, kept)) {
+        takeLogs(kept, asks, await get(key + logsUrl(asks)));
+        ({ held } = await save(held));
+      }
+    } catch { /* the next sync asks from where the copy ends */ }
   }
 
   // The board's items as this browser's outbox has them drawn

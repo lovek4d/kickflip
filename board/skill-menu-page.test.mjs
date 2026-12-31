@@ -131,7 +131,8 @@ async function openPage(width, height) {
   const settle = () => ev('new Promise((ok) => { let n = 2; const f = () => (n-- ? requestAnimationFrame(f) : ok(1)); f(); })');
   const phone = width < 900;
   await tab.cdp('Page.enable');
-  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: shots ? 2 : 1, mobile: phone });
+  // Never mobile: its viewport can go back to the page's top by itself just after a script's scroll.
+  await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: shots ? 2 : 1, mobile: false });
   if (phone) await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
@@ -182,7 +183,7 @@ async function openPage(width, height) {
     const { data } = await tab.cdp('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(shots, `${width}x${height}-${name}.png`), Buffer.from(data, 'base64'));
   };
-  const resize = async (to) => { await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: to, deviceScaleFactor: shots ? 2 : 1, mobile: phone }); await settle(); };
+  const resize = async (to) => { await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: to, deviceScaleFactor: shots ? 2 : 1, mobile: false }); await settle(); };
   return { ev, settle, key, type, tap, press, drag, clear, shot, phone, resize, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
 }
 
