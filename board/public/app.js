@@ -336,7 +336,7 @@ window.BoardView = (function () {
         B.refreshNotes();
         B.refreshQuestions();
         B.refreshPrototypes();
-      }, byTap);
+      }, { moved: byTap });
       lift();
       B.renderLate();
       B.flashChanged();
@@ -438,7 +438,7 @@ window.BoardView = (function () {
       render();
       const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);
       if (!el) { if (loaded) unshown(it); return; }
-      if (inPlace) B.pinCard(it.key); else landOn(el);
+      if (!inPlace) landOn(el);
     }
     // A New task's row: the New strip opens first, as a shut <details> gives the row no box to scroll to; a row the
     // search keeps out of the strip asks to end the search

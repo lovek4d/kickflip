@@ -1,4 +1,4 @@
-// docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md
+// docs/adr/2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md
 // The real board scripts and stylesheet in headless Chrome, at phone and desktop widths, over a stub server: the topmost
 // card on screen keeps its place within 1px through an image loading above it, a card above it collapsing and a card
 // below it changing lane, and the page follows a card filling the screen when it moves lanes but stays put for a smaller one.
@@ -559,8 +559,6 @@ function followScenario() {
     async box(id) { await drawn(() => el(id).querySelector('form[data-reply] textarea')); return centre(el(id).querySelector('form[data-reply] textarea')); },
     settle,
     scrollNow,
-    // The card at x, y.
-    under: (x, y) => /** @type {HTMLElement} */ (document.elementFromPoint(x, y).closest('details.item')).dataset.key.slice(2),
     // Card id's top and the topmost other card on screen, with its top.
     where(id) { const other = topmost(id); return { top: top(id), other, otherTop: top(other) }; },
     top,
@@ -617,18 +615,14 @@ for (const width of [390, 1280]) {
         const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} → ${b}`);
 
         // Bump: the card goes up its lane and stays where it was on screen. The board moving it later isn't followed, and
-        // the page stays with the card under the mouse.
+        // the page stays with the topmost card on screen.
         await ev(`T.place('t10', 100)`);
         const bumpedWas = await ev(`T.top('t10')`);
         await bump('t10');
         near(bumpedWas, await ev(`T.top('t10')`), 'the bumped card stays where it was');
-        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 150, y: 600 });
-        await ev('T.settle()');
-        const beneath = await ev('T.under(150, 600)');
-        const beneathWas = await ev(`T.top('${beneath}')`);
-        let was;
+        let was = await ev(`T.where('t10')`);
         assert.deepEqual(await ev(`T.move([['t10', 'progress']])`), ['progress']);
-        near(beneathWas, await ev(`T.top('${beneath}')`), 'the bumped card is not followed into In Progress');
+        near(was.otherTop, await ev(`T.top('${was.other}')`), 'the bumped card is not followed into In Progress');
 
         // Bump, then a wheel scroll, then the move: the page keeps the topmost card on screen, not the bumped one.
         await ev(`T.place('t20', 300)`);
@@ -638,20 +632,15 @@ for (const width of [390, 1280]) {
         for (let i = 0; i < 50 && (await ev('T.scrollNow()')) === scrolled; i++) await ev('T.settle(1)');
         await ev('T.settle()');
         was = await ev(`T.where('t20')`);
-        // The wheel was a mouse's, so the card under it is the one held.
-        const under = await ev('T.under(150, 450)');
-        const underWas = await ev(`T.top('${under}')`);
         await ev(`T.move([['t20', 'progress']])`);
-        let now = await ev(`T.where('t20')`);
-        near(underWas, await ev(`T.top('${under}')`), `after the wheel the card under the mouse ${under} held`);
+        const now = await ev(`T.where('t20')`);
+        near(was.otherTop, await ev(`T.top('${was.other}')`), `after the wheel the topmost card ${was.other} held`);
         assert.ok(Math.abs(now.top - was.top) > 1, `after the wheel the bumped card isn't followed: ${was.top} → ${now.top}`);
 
         // Done tapped and confirmed, the card goes to Done: the page keeps the topmost card on screen.
         await ev(`T.place('t30', 300)`);
         await click(`T.title('t30')`);
         await click(`T.done('t30')`);
-        // With the mouse off the board, as what it is over would be held first.
-        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
         was = await ev(`T.where('t30')`);
         await ev('T.yes()');
         await ev(`T.move([['t30', 'done']])`);

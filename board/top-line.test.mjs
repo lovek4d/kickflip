@@ -1,7 +1,7 @@
-// docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md
-// With a mouse, what the cursor is over holds its place through a size change: a thread line, else the card, else the
-// lane's title. The real board scripts in headless Chrome at phone and desktop widths, over a stub server, with real
-// mouse moves.
+// docs/adr/2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md
+// The line at the top of the screen holds its place through a repaint and a size change: a thread's line, a card or a
+// lane's title, and the next one down once it leaves. The real board scripts in headless Chrome at phone and desktop
+// widths, over a stub server, with a real mouse.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -84,10 +84,19 @@ function scenario() {
     settle,
     // A 300px block appears in the card, or a card opens, or a lane folds.
     async grow(into) { const b = document.createElement('div'); b.className = 'grown'; b.style.height = '300px'; el(into).querySelector('summary').append(b); await settle(); },
+    // The card grows n times by 10.4px, each seen before the next.
+    async creep(into, n) {
+      const b = document.createElement('div');
+      b.className = 'grown';
+      el(into).querySelector('summary').append(b);
+      for (let i = 1; i <= n; i++) { b.style.height = `${i * 10.4}px`; await settle(); }
+    },
     async ungrow() { root.querySelectorAll('.grown').forEach((n) => n.remove()); await settle(); },
     async fold(id, open) { lane(id).open = open; await settle(); },
     // The thread gets a line older than the second one, so it lands above the lines after it.
     async older(s) { thread = [...thread, line(s)].sort((a, b) => a.ts.localeCompare(b.ts)); signal(); await drawn(() => lineAt(`Board line ${s}`)); },
+    // Line s leaves the thread.
+    async gone(s) { thread = thread.filter((l) => l.ts !== stamp(s)); signal(); await drawn(() => !lineAt(`Board line ${s}`)); },
     async move(id, to) { lanes[id] = to; signal(); await drawn(() => el(id).closest('details.lane').getAttribute('data-lane') === to); },
     async focusBox(into) {
       const box = el(into).querySelector('summary').appendChild(document.createElement('textarea'));
@@ -99,17 +108,6 @@ function scenario() {
     async blurBox() { const box = root.querySelector('.typing'); /** @type {HTMLElement} */ (box).blur(); box.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); box.remove(); await settle(); },
     more: (id) => { const r = el(id).querySelector('button[data-card-menu]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
     bump: () => { const r = root.querySelector('#cardMenu button[data-card-bump]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; },
-    async leave() { document.documentElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' })); await settle(); },
-    async touch({ x, y }) { document.elementFromPoint(x, y).dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'touch', clientX: x, clientY: y })); await settle(); },
-    async sheet() {
-      const d = document.body.appendChild(document.createElement('dialog'));
-      d.style.cssText = 'width:100vw;height:100vh;max-width:none;max-height:none';
-      d.showModal();
-      await settle();
-    },
-    async closeSheet() { document.querySelector('dialog[open]').remove(); await settle(); },
-    // → the pane's centre, where the board has one beside it.
-    pane() { const r = main().getBoundingClientRect(); return { x: (r.right + innerWidth) / 2, y: innerHeight / 2 }; },
   };
 }
 
@@ -134,7 +132,7 @@ async function serve(script, run) {
 }
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px with a mouse, what the cursor is over stays put as things above it change size`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px the line at the top of the screen stays put as things above it change, and the next one down as it leaves`, { skip: !chromeInstalled }, async () => {
     await serve(scenario, async (url) => {
       const tab = await openTab(chrome.port);
       try {
@@ -165,92 +163,77 @@ for (const width of [390, 1280]) {
         await ev(`T.shut('t1')`);
         await ev(`T.open('t2')`);
         const line = { line: 'Board line 40' };
-        // t0 is the topmost card, so the hovered line is well below it.
-        await ev(`T.place(${json({ card: 't0' })}, 0)`);
-
-        // A card above the cursor opens: the hovered line holds, not the topmost card.
-        await hover(line);
+        // Reading line 40 of the open card, whose title is above the screen: a line added to its thread above it, its
+        // title's growth and a card above the screen opening move nothing.
+        await ev(`T.place(${json(line)}, 0)`);
+        assert.ok(await topOf({ card: 't2' }) < 0, "the card's title is above the screen");
         let was = await topOf(line);
-        await ev(`T.open('t1')`);
-        await near(line, was, 'a card above opened');
-        await ev(`T.shut('t1')`);
-
-        // The open card's thread grows above the hovered line, in a repaint.
-        await hover(line);
-        was = await topOf(line);
         await ev(`T.older(15)`);
-        await near(line, was, 'the thread grew above the line');
-
-        // A lane above, holding the topmost card, folds.
-        await ev(`T.place(${json({ card: 'p2' })}, 0)`);
-        await hover(line);
+        await near(line, was, 'a line added above');
+        await ev(`T.grow('t2')`);
+        await near(line, was, "the card's title grew");
+        await ev(`T.ungrow()`);
+        await ev(`T.open('t1')`);
+        await near(line, was, 'a card above the screen opened');
+        await ev(`T.shut('t1')`);
+        // Growth by part of a pixel, many times over, doesn't add up to a creep.
+        await ev(`T.creep('t1', 20)`);
+        await near(line, was, 'twenty small changes above');
+        await ev(`T.ungrow()`);
+        // The same a few px into the line's own text, so that the next one down is the first whole one.
+        await ev(`T.place(${json(line)}, -6)`);
         was = await topOf(line);
-        await ev(`T.fold('progress', false)`);
-        await near(line, was, 'a lane above folded');
-        await ev(`T.fold('progress', true)`);
+        await ev(`T.older(17)`);
+        await near(line, was, 'a line added above, part way through one');
+        // The line read leaves the thread: the next one down stays.
+        await ev(`T.place(${json(line)}, 0)`);
+        was = await topOf({ line: 'Board line 50' });
+        await ev(`T.gone(40)`);
+        await near({ line: 'Board line 50' }, was, 'the line after the one that left');
+        await ev(`T.shut('t2')`);
 
-        // Off the cards, a lane's title holds.
-        await ev(`T.place(${json({ lane: 'todo' })}, 300)`);
-        await hover({ lane: 'todo' });
+        // The top card's lane folds: the next lane's title stays.
+        await ev(`T.place(${json({ card: 'p2' })}, 0)`);
         was = await topOf({ lane: 'todo' });
         await ev(`T.fold('progress', false)`);
-        await near({ lane: 'todo' }, was, 'the hovered lane title held');
+        await near({ lane: 'todo' }, was, 'the lane above folded');
         await ev(`T.fold('progress', true)`);
 
-        // A hovered card that changes lane isn't followed: the next in order holds.
-        await ev(`T.place(${json({ card: 't20' })}, 0)`);
-        await hover({ card: 't22' });
-        was = await topOf({ card: 't20' });
-        const hovered = await topOf({ card: 't22' });
-        await ev(`T.move('t22', 'progress')`);
-        await near({ card: 't20' }, was, 'the topmost card held');
-        await moved({ card: 't22' }, hovered, 'the hovered card was not followed');
+        // The top card leaves for another lane, above or below: the next one stays.
+        for (const [id, next, to] of [['t20', 't21', 'progress'], ['t21', 't22', 'done']]) {
+          await ev(`T.place(${json({ card: id })}, 0)`);
+          was = await topOf({ card: next });
+          await ev(`T.move('${id}', '${to}')`);
+          await near({ card: next }, was, `the card after ${id}, which left for ${to}`);
+        }
 
-        // Back to the open card: a text box being typed in wins over the cursor.
-        await ev(`T.place(${json({ card: 't0' })}, 0)`);
-        await ev(`T.focusBox('t1')`);
-        await hover(line);
-        was = await topOf({ css: '.typing' });
-        const under = await topOf(line);
-        await ev(`T.grow('t0')`);
-        await near({ css: '.typing' }, was, 'the box held');
+        // What the mouse is over isn't held: the top card is.
+        await ev(`T.place(${json({ card: 't12' })}, 0)`);
+        await hover({ card: 't17' });
+        was = await topOf({ card: 't12' });
+        const beneath = await topOf({ card: 't17' });
+        await ev(`T.grow('t14')`);
+        await near({ card: 't12' }, was, 'the top card');
+        await moved({ card: 't17' }, beneath, 'the card under the mouse');
         await ev(`T.ungrow()`);
-        await ev(`T.grow('t2')`);
-        await near({ css: '.typing' }, was, 'the box held as the line moved');
-        await moved(line, under, 'the line was not the anchor');
+
+        // The box being typed in never moves, whatever is at the top.
+        await ev(`T.place(${json({ card: 't0' })}, 0)`);
+        await ev(`T.focusBox('t2')`);
+        was = await topOf({ css: '.typing' });
+        await ev(`T.grow('t1')`);
+        await near({ css: '.typing' }, was, 'the box held as a card between it and the top grew');
         await ev(`T.ungrow()`);
         await ev(`T.blurBox()`);
 
-        // A card bumped earlier is not followed as the board moves it later: the one under the cursor stays.
+        // A card bumped earlier is not followed as the board moves it later: the line at the top stays.
         await ev(`T.place(${json({ card: 't24' })}, 200)`);
         await click(await ev(`T.more('t24')`));
         await click(await ev('T.bump()'));
-        // It is first in Todo now, with t0 and t1 under it.
-        await ev(`T.place(${json({ card: 't24' })}, 200)`);
-        await hover({ card: 't1' });
-        was = await topOf({ card: 't1' });
-        const bumped = await topOf({ card: 't24' });
+        await ev(`T.place(${json({ card: 't24' })}, 0)`);
+        was = await topOf({ card: 't0' });
         await ev(`T.move('t24', 'progress')`);
-        await near({ card: 't1' }, was, 'the hovered card held as the bumped one moved');
-        await moved({ card: 't24' }, bumped, 'the bumped card was not followed');
-
-        // With the cursor off the board, over a sheet or out of the window, the topmost card holds; so for a touch.
-        const fallsBack = async (name, leave) => {
-          await ev(`T.place(${json({ card: 't12' })}, 0)`);
-          await hover({ card: 't17' });
-          await leave();
-          const topmost = await topOf({ card: 't12' });
-          const beneath = await topOf({ card: 't17' });
-          await ev(`T.grow('t14')`);
-          await near({ card: 't12' }, topmost, `${name}: the topmost card held`);
-          await moved({ card: 't17' }, beneath, `${name}: the hovered card was let go`);
-          await ev(`T.ungrow()`);
-        };
-        await fallsBack('out of the window', () => ev('T.leave()'));
-        await fallsBack('over a sheet', async () => { const at = await ev(`T.centre(${json({ card: 't17' })})`); await ev('T.sheet()'); await move({ x: at.x + 1, y: at.y }); });
-        await ev('T.closeSheet()');
-        if (width >= 900) await fallsBack('over the pane', async () => move(await ev('T.pane()')));
-        await fallsBack('after a touch', async () => ev(`T.touch(${await ev(`T.centre(${json({ card: 't17' })})`).then(json)})`));
+        await near({ card: 't0' }, was, 'the card after the bumped one');
       } finally { await tab.close(); }
     });
   });

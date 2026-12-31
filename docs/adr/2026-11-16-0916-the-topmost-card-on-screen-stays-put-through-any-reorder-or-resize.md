@@ -26,3 +26,5 @@ Update (#1970): with a mouse, what the cursor is over holds its place. The owner
 - **A hovered card that changes lane** isn't followed, as the topmost one isn't: the next in order holds.
 
 Amended by [one order says what the board holds, and the end of a search follows it](2026-12-26-0612-one-order-says-what-the-board-holds.md): the whole order is there, and a tapped title is held through repaints too, until the owner scrolls.
+
+Amended by [the board holds the line at the top of the screen](2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md): the line at the screen's top is held rather than the topmost card's own top, and neither the mouse (#1970) nor a tapped title holds anything.

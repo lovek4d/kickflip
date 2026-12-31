@@ -4,6 +4,8 @@ lovek4d/kickflip#2104. Amends [no room is added under the lanes](2026-12-24-1714
 
 Amended by [A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md): a task the owner just acted on is no longer pinned, and the order passes over the tasks a tap moves. The task being tapped is held second, after the text box, in the repaint the tap makes and no other.
 
+Its order is replaced by [the board holds the line at the top of the screen](2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md). The search bar's rules, the end of a search and the closing keyboard stand.
+
 ## Context
 
 The owner: "Clearing a search should keep the topmost card on screen in the same position as well", and: "It should also follow other existing rules, like if hovering a task that stays on screen, if one was just opened and hasn't scrolled yet, if the modal was opened from it and interaction hasn't returned to the main pane yet. These should already exist, let's make a dry seam for it".

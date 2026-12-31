@@ -1,4 +1,4 @@
-// docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
+// docs/adr/2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md
 // The real board scripts and stylesheet in headless Chrome over a stub server, driven with real taps: whatever the board
 // holds, a repaint, a size change and the end of a search all hold the same thing; every way of ending a search holds it,
 // a phone's closing keyboard included; and what can't show once the search ends gives way to the next.
@@ -57,7 +57,8 @@ function scenario() {
   const scroller = () => (desk() ? main() : window);
   const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
   const screenTop = () => (desk() ? main().getBoundingClientRect().top : 0);
-  const topOf = (node) => Math.round(node.getBoundingClientRect().top);
+  // Plus 0, as DevTools returns no value for -0.
+  const topOf = (node) => Math.round(node.getBoundingClientRect().top) + 0;
   const visible = (node) => Boolean(node) && node.checkVisibility() && node.getBoundingClientRect().height > 0;
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   // Two frames: the first runs the scroll events, then layout, then the ResizeObservers, and the second what those did.
@@ -94,6 +95,9 @@ function scenario() {
       signal();
       await drawn(() => el(id).textContent.includes('wide') === long, 'repainted');
     },
+    // The board's next load has a new card id first in lane.
+    async arrive(id, lane) { items.unshift(card(id, lane, `Task ${id}`)); signal(); await drawn(() => el(id), `drew ${id}`); },
+    laneTop: (lane) => topOf(root.querySelector(`details.lane[data-lane="${lane}"] > summary`)),
     // Card id grows by `by` px outside a repaint.
     async grow(id, by) { el(id).style.paddingBottom = `${by}px`; await settle(); },
     // Card id is one and a half screens tall from now on.
@@ -110,7 +114,6 @@ function scenario() {
       const r = found().getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     },
-    closed: () => drawn(() => !document.querySelector('dialog[open]'), 'closed'),
     // A phone's keyboard, px tall, none for 0: it shrinks the visual viewport alone, as iOS does.
     keyboard(px) { win.visualViewport.height = innerHeight - px; win.visualViewport.dispatchEvent(new Event('resize')); },
     async scrollBy(dy) { scroller().scrollBy(0, dy); await settle(); },
@@ -123,8 +126,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
 <script>(${scenario})()</script></body></html>`;
 
-// Runs steps in a tab `width` px wide: ev evaluates in the page, tap taps a selector's first drawn match with a finger,
-// key presses a key, and point moves the mouse over one.
+// Runs steps in a tab `width` px wide: ev evaluates in the page, tap taps a selector's first drawn match with a finger
+// and key presses a key.
 async function onBoard(width, steps) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
@@ -160,12 +163,7 @@ async function onBoard(width, steps) {
       for (const type of ['keyDown', 'keyUp']) await tab.cdp('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
       await ev('T.settle()');
     };
-    const point = async (selector) => {
-      const { x, y } = await ev(`T.centre(${JSON.stringify(selector)})`);
-      await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await ev('T.settle()');
-    };
-    await steps({ ev, tap, key, point });
+    await steps({ ev, tap, key });
   } finally {
     await tab.close();
     server.closeAllConnections();
@@ -209,23 +207,16 @@ for (const width of [390, 1280]) {
   }));
 
   // Each rule: what sets it up over the results, with t40 topmost and t44 below it, and what is held as `changes`, above
-  // it or between the two, then changes. A width changes what scrolls, which the topmost task's covers at both, so each
-  // other rule runs at the width it is used at: the mouse's on a desktop, the rest on a phone.
-  /** @type {Record<string, { held: string, set: (page: any) => Promise<any>, top?: string, changes?: string, done?: (page: any) => Promise<any>, end?: (page: any) => Promise<any> }>} */
+  // it or between the two, then changes. A width changes what scrolls, which the topmost task's covers at both, so the
+  // others run on a phone.
+  /** @type {Record<string, { held: string, set: (page: any) => Promise<any>, top?: string, changes?: string }>} */
   const RULES = {
     'the topmost task': { held: 't40', set: async () => {} },
     'the task filling the screen': { held: 't40', set: ({ ev }) => ev(`T.tall('t40')`).then(() => ev(`T.place('t40', -30)`)), changes: 't38' },
-    'the task just opened': { held: 't44', set: ({ tap }) => tap(of('t44', '> summary')) },
-    'what the mouse is over': { held: 't44', set: ({ point }) => point(of('t44', '> summary')), end: escape },
-    'the task a sheet was opened from': {
-      held: 't44',
-      set: async ({ ev, tap }) => { await ev(`T.open('t44')`); await tap(of('t44', 'a[href^="notes.html"]')); },
-      done: async ({ ev, tap }) => { await tap('#readerSheet .reader-head button[aria-label="Close"]'); await ev('T.closed()'); },
-    },
     'the box being typed in': { held: 't44', top: 'boxTop', set: async ({ ev, tap }) => { await ev(`T.open('t44')`); await tap(of('t44', 'form[data-reply] textarea')); } },
   };
-  for (const [rule, { held, set, top = 'top', changes = 't42', done = async () => {}, end = ({ tap }) => tap(CLEAR) }] of Object.entries(RULES)) {
-    if (rule !== 'the topmost task' && (rule === 'what the mouse is over') !== (width === 1280)) continue;
+  for (const [rule, { held, set, top = 'top', changes = 't42' }] of Object.entries(RULES)) {
+    if (rule !== 'the topmost task' && width === 1280) continue;
     test(`at ${width}px a repaint, a size change and the end of a search all hold ${rule}`, { skip: !chromeInstalled }, () => onBoard(width, async (page) => {
       const { ev } = page;
       await ev(`T.search('even', 't0')`);
@@ -241,9 +232,8 @@ for (const width of [390, 1280]) {
       await ev(`T.grow('${changes}', 200)`);
       near(await now(), was, 'a size change');
       await ev(`T.grow('${changes}', 0)`);
-      await done(page);
       near(await now(), was, 'the same before the search ends');
-      await end(page);
+      await page.tap(CLEAR);
       assert.equal(await ev(`T.shows('t43')`), true, 'the hidden tasks are back');
       near(await now(), was, 'the end of the search');
     }));
@@ -267,14 +257,35 @@ for (const width of [390, 1280]) {
     assert.equal(await ev('T.scrollNow()'), 0, 'the top of the board');
   }));
 
-  test(`at ${width}px a scroll ends the hold on the task just opened`, { skip: !chromeInstalled }, () => onBoard(width, async ({ ev, tap }) => {
-    await ev(`T.place('t40', -2)`);
-    await tap(of('t44', '> summary'));
-    await ev('T.scrollBy(-20)');
-    const was = [await ev(`T.top('t40')`), await ev(`T.top('t44')`)];
-    await ev(`T.repaint('t42', true)`);
-    assert.ok(await ev(`T.top('t44')`) > was[1] + 10, 'the opened task moved');
-    near(await ev(`T.top('t40')`), was[0], 'the topmost task');
+  test(`at ${width}px a tapped task or lane keeps its title where it was as it opens and closes`, { skip: !chromeInstalled }, () => onBoard(width, async ({ ev, tap }) => {
+    for (const [id, y] of [['t44', 300], ['t40', 0]]) {
+      await ev(`T.place('${id}', ${y})`);
+      const was = await ev(`T.top('${id}')`);
+      for (const what of ['opened', 'closed']) {
+        await tap(of(id, '> summary'));
+        near(await ev(`T.top('${id}')`), was, `${id} at ${y}px ${what}`);
+      }
+    }
+    await ev(`T.place('t0', 60)`);
+    const was = await ev(`T.laneTop('todo')`);
+    for (const what of ['folded', 'opened']) {
+      await tap('details.lane[data-lane="todo"] > summary');
+      near(await ev(`T.laneTop('todo')`), was, `Todo ${what}`);
+    }
+  }));
+
+  test(`at ${width}px at the board's very top a new task shows, and further down it moves nothing`, { skip: !chromeInstalled }, () => onBoard(width, async ({ ev }) => {
+    assert.equal(await ev('T.scrollNow()'), 0);
+    await ev(`T.arrive('n0', 'review')`);
+    assert.equal(await ev('T.scrollNow()'), 0, 'the page stays at the top');
+    assert.ok(await ev(`T.top('n0') < T.top('r0') && T.top('n0') > 0`), 'the new task is on screen, first');
+    await ev(`T.grow('n0', 200)`);
+    assert.equal(await ev('T.scrollNow()'), 0, 'a size change at the top');
+
+    await ev(`T.place('t20', -2)`);
+    const was = await ev(`T.top('t20')`);
+    await ev(`T.arrive('n1', 'review')`);
+    near(await ev(`T.top('t20')`), was, 'the topmost task');
   }));
 }
 

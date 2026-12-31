@@ -7697,8 +7697,8 @@ test("a link to a task still in New opens its row in the New strip, tinted, and 
   const row = b.root.querySelector('#newStrip .new-entry[data-new="a1"]');
   assert.deepEqual([scrolled, row.classList.contains('tint')], [['new:a1'], true]);
   assert.equal(b.view.B.state.openItems.has('w/a1'), false, 'no card opens for it');
-  scrolled.length = 0;
   await b.change({ board: boardOf([{ ...newAsk('a1', '2026-10-30T09:00:00.000Z'), isNew: false, phase: 'discussing' }, workCard('T1')]) });
+  scrolled.length = 0;
   await follow('#selectedCard=w%2FT1');
   await follow('#selectedCard=w%2Fa1');
   assert.deepEqual(scrolled, ['w/T1', 'w/a1']);
@@ -8803,7 +8803,7 @@ test("a lane or card opening or shutting by a tap leaves its title where it was,
   assert.equal(top(fold.querySelector('summary')), summaryAt);
 });
 
-test("Done closes the card as the board moves it to Done and holds the cards still on screen, unflashed, and the owner's reply leaves its card untinted, while a card another hand moves flashes once, and a card another hand updates takes the tint in its place", async () => {
+test("Done closes the card as the board moves it to Done and leaves the page at the board's top, unflashed, and the owner's reply leaves its card untinted, while a card another hand moves flashes once, and a card another hand updates takes the tint in its place", async () => {
   const board = boardOf([askCard('b1', 'progress'), { ...askCard('a1', 'review'), finishable: true }, workCard('C1')]);
   const b = boardOnDom({ open: ['w/a1'], board, threads: {}, confirm: true });
   await b.settle();
@@ -8828,11 +8828,9 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   board.items[1] = { ...board.items[1], lane: 'done', finishable: false };
   b.page.fire(b.root, 'click', { target: card().querySelector('.detail button[data-confirm="finish"]') });
   await b.settle();
-  // The move holds the cards that kept their lane still. layOut counts 2px per element.
-  // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
-  // the open card's Tags, Related to, Blocked by and Blocks rows (each its dt, dd and add chip) 6px more each.
+  // The board is at its very top, where it stays.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, [...b.view.B.state.openItems], view.scrolls],
-    ['done', false, [], [-114]]);
+    ['done', false, [], []]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };

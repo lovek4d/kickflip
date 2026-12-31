@@ -468,7 +468,7 @@
     const shown = lines.slice(start);
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
     // With view.named the lines carry data-line, a name from stored fields that stays through repaints, which the page
-    // finds the line under the mouse again by (app-core.js hovered).
+    // finds a line it holds again by (app-core.js placesIn).
     const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${m.ts}`);
     const named = (m) => (view?.named ? line(m, links).replace(/^<\w+ class="[^"]*"/, (open) => `${open} data-line="${esc(nameOf(m))}"`) : line(m, links));
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.

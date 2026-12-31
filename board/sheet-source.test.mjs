@@ -1,6 +1,6 @@
 // docs/adr/2026-12-26-0300-the-card-a-sheet-was-opened-from-stays-in-place-behind-it.md
 // The real board scripts and stylesheet in headless Chrome over a stub server, driven with real taps: the card a modal
-// sheet was opened from holds its place behind it, and is back there once the last sheet closes.
+// sheet was opened from is back in its place once the last sheet closes, whatever moved it behind them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -183,50 +183,38 @@ const CLOSE = '#readerSheet .reader-head button[aria-label="Close"]';
 const AT = 250;
 
 // Opens card id's notes with the card AT px down the screen, runs behind, then closes the sheet by its ✕. → the card's top
-// behind the sheet and after it.
+// after it.
 async function behindNotes({ ev, tap }, id, behind) {
   near(await ev(`T.place('${id}', ${AT})`), AT, `${id} placed`);
   await tap(notes(id));
   assert.deepEqual(await ev('T.sheets()'), ['readerSheet']);
   await behind();
-  const under = await ev(`T.lane('${id}') ? T.top('${id}') : null`);
   await tap(CLOSE);
   await ev('T.closed()');
-  return { under, after: await ev(`T.lane('${id}') ? T.top('${id}') : null`) };
+  return ev(`T.lane('${id}') ? T.top('${id}') : null`);
 }
 
-test('on a phone the card a sheet was opened from holds as cards above it grow, fold, come and go', { skip: !chromeInstalled }, () => onBoard(390, async (page) => {
+test('on a phone the card a sheet was opened from is back as it closes, though cards above it grew, folded, came and went', { skip: !chromeInstalled }, () => onBoard(390, async (page) => {
   const { ev } = page;
-  const holds = async (what, id, change) => {
-    const { under, after } = await behindNotes(page, id, () => ev(change));
-    near(under, AT, `${what}, behind the sheet`);
-    near(after, AT, `${what}, once it closed`);
-  };
+  const holds = async (what, id, change) => near(await behindNotes(page, id, () => ev(change)), AT, what);
   await holds('the card above grew', 't20', `T.grow('t20', 200)`);
   await ev(`T.unfold('t23')`);
   await holds('the open card above folded', 't24', `T.fold('t23')`);
   await holds('a card above left', 't28', `T.move({ t27: null })`);
   await holds('a card came above', 't12', `T.move({ added: 'todo' }, { first: true })`);
-  // It stays pinned after the close, until a press.
-  await ev(`T.grow('t12', 200)`);
-  near(await ev(`T.top('t12')`), AT, 'the card above grew after the close');
   // A scroll of the page behind the sheet, as an iPhone's keyboard makes, is undone.
-  const { after } = await behindNotes(page, 't30', () => ev(`T.scrollBy(180)`));
-  near(after, AT, 'the page scrolled behind the sheet');
+  await holds('the page scrolled behind the sheet', 't30', 'T.scrollBy(180)');
 }));
 
 test('on a phone the card is followed to another lane, an open Done included; into a shut lane, or off the board, the page stays', { skip: !chromeInstalled }, () => onBoard(390, async (page) => {
   const { ev } = page;
   // Enough In Review above for the page to have room to follow.
   await ev(`T.move(${JSON.stringify(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`t${i}`, 'review'])))})`);
-  let got = await behindNotes(page, 't20', () => ev(`T.move({ t20: 'review' })`));
-  near(got.under, AT, 'In Review, behind the sheet');
-  near(got.after, AT, 'In Review');
+  near(await behindNotes(page, 't20', () => ev(`T.move({ t20: 'review' })`)), AT, 'In Review');
   assert.equal(await ev(`T.isOpen('t20')`), false, 'it arrives folded');
 
   await ev(`T.lanesOpen('done', true)`);
-  got = await behindNotes(page, 't21', () => ev(`T.move({ t21: 'done' })`));
-  near(got.after, AT, 'an open Done');
+  near(await behindNotes(page, 't21', () => ev(`T.move({ t21: 'done' })`)), AT, 'an open Done');
 
   await ev(`T.lanesOpen('done', false)`);
   // The card above it holds in its stead.
@@ -294,18 +282,16 @@ test('on a phone a link in the sheet lands its task, and the owner’s own scrol
   await ev('T.closed()');
   await ev('T.scrollBy(90)');
   await ev(`T.move({ t39: 'review' })`);
-  // The pin goes with a scroll, so what is held is where the owner scrolled to.
   near(await ev(`T.top('t10')`), AT - 90, 'the page after the owner scrolled');
 }));
 
-test('on a phone a reload with the sheet open keeps the card behind it', { skip: !chromeInstalled }, () => onBoard(390, async ({ ev, tap, reload }) => {
+test('on a phone a reload with the sheet open brings the card back as it closes', { skip: !chromeInstalled }, () => onBoard(390, async ({ ev, tap, reload }) => {
   await ev(`T.place('t20', ${AT})`);
   await tap(notes('t20'));
   await reload();
   assert.deepEqual(await ev('T.sheets()'), ['readerSheet']);
   near(await ev(`T.top('t20')`), AT, 'behind the sheet a reload brought back');
   await ev(`T.grow('t20', 200)`);
-  near(await ev(`T.top('t20')`), AT, 'the card above grew');
   await ev(`T.scrollBy(100)`);
   await reload();
   await tap(CLOSE);
@@ -313,12 +299,10 @@ test('on a phone a reload with the sheet open keeps the card behind it', { skip:
   near(await ev(`T.top('t20')`), AT, 'the sheet closed after a second reload');
 }));
 
-test('at 1280px a sheet over the board holds its card, and one in the pane leaves the board to the owner', { skip: !chromeInstalled }, () => onBoard(1280, async (page) => {
+test('at 1280px a sheet over the board brings its card back, and one in the pane leaves the board to the owner', { skip: !chromeInstalled }, () => onBoard(1280, async (page) => {
   const { ev, tap } = page;
   await ev('T.paneCollapsed(true)');
-  const { under, after } = await behindNotes(page, 't20', () => ev(`T.grow('t20', 200)`));
-  near(under, AT, 'behind the sheet');
-  near(after, AT, 'once it closed');
+  near(await behindNotes(page, 't20', () => ev(`T.grow('t20', 200)`)), AT, 'once it closed');
 
   await ev('T.paneCollapsed(false)');
   await ev(`T.place('t24', ${AT})`);

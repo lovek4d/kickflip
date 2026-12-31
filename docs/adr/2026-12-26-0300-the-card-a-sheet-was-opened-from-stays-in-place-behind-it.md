@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2101. Amends [the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md) and [a reload keeps the open cards and the place](2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md).
 
+Amended by [the board holds the line at the top of the screen](2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md): the card is no longer held behind the sheets, nor pinned after them. It goes back to its place, at the line being read in it, as the last one closes.
+
 ## Context
 
 The owner: "When opening a sheet on mobile, the card that it was opened from should remain anchored behind it until it is closed, so the user doesn't need to scroll back to it".

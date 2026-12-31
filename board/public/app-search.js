@@ -48,8 +48,8 @@ BoardView.part((B) => {
     draw();
     B.toTop();
   }
-  // docs/adr/2026-12-26-0612-one-order-says-what-the-board-holds.md
-  // With no words left, the hidden tasks come back around what the board holds. The bar closes in the same step, since its
+  // docs/adr/2026-12-31-0705-the-board-holds-the-line-at-the-top-of-the-screen.md
+  // With no words left, the hidden tasks come back around the top card on screen. The bar closes in the same step, since its
   // height moves the lanes. With nothing to hold, the board goes to its top.
   function bringBack(close = () => {}) {
     const held = B.steadyPastKeyboard(() => {
@@ -57,7 +57,7 @@ BoardView.part((B) => {
       words = [];
       B.findArchived(words);
       draw();
-    });
+    }, { cardsOnly: true });
     if (!held) B.toTop();
   }
   B.on(B.root, 'input', (ev) => {

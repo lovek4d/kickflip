@@ -80,12 +80,6 @@ BoardView.part((B) => {
     moreTaps.set(key, (moreTaps.get(key) || 0) + 1);
     B.holdBelow($(`[data-thread="${CSS.escape(key)}"]`), () => B.repaintThread(key));
   });
-  // A fold in a thread, a run of status lines or a long output, opens and closes downward, whether tapped or keyed: its
-  // summary, the toggle that closes it, stays where it was tapped.
-  B.on(B.root, 'click', (ev) => {
-    const summary = ev.target.closest('[data-thread] .msgs summary');
-    if (summary && !ev.target.closest('a, button')) B.holdTitle(summary);
-  });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
   const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;

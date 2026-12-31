@@ -14,6 +14,8 @@
   }
   // Text that doesn't scroll with the box, is only for screen readers, or is in a shut fold isn't a line of it.
   const APART = ['sticky', 'fixed', 'absolute'];
+  const SHUT = 'details:not([open]) > :not(summary)';
+  const wordFrom = (/** @type {Text} */ node, /** @type {number} */ offset) => node.data.slice(offset).split(/\s/, 1)[0];
   // Whether a line of text node at `at` on screen is below the foot of something in box that holds it, as the unseen rest
   // of a long message cut short is.
   function cutOff(node, at, box) {
@@ -29,7 +31,7 @@
       if (!(node instanceof Element)) return /\S/.test(node.textContent) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       const { height, bottom: end } = node.getBoundingClientRect();
       const above = height > 0 && end <= top;
-      return above || node.matches('details:not([open]) > :not(summary)') || APART.includes(getComputedStyle(node).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      return above || node.matches(SHUT) || APART.includes(getComputedStyle(node).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
     });
     while (walker.nextNode()) {
       const node = /** @type {Text} */ (walker.currentNode);
@@ -52,8 +54,8 @@
     return null;
   }
   // The line being read in what findBox finds, between top and bottom on screen. → {find, offset}: a function finding its
-  // first word again as a range, null once it isn't drawn, and how far below top it is; null with no line there. A word
-  // whose text a repaint drew anew is found by its place in the thread message it is in, else in the box.
+  // first word again as a range, null once it isn't drawn or another word is in its place, as when a repaint gives its
+  // node to other text, and how far below top it is; null with no line there. A word whose text a repaint drew anew is found by its place in the thread message it is in, else in the box.
   function readingLine(findBox, { top, bottom }) {
     const word = firstWord(findBox(), top, bottom);
     if (!word) return null;
@@ -64,6 +66,7 @@
     before.setStart(part(), 0);
     before.setEnd(node, offset);
     const count = before.toString().length;
+    const read = wordFrom(node, offset);
     const find = () => {
       const box = part();
       if (!box) return null;
@@ -74,6 +77,7 @@
         if (!(texts.currentNode instanceof Text) || left >= texts.currentNode.length) return null;
         [node, offset] = [texts.currentNode, left];
       }
+      if (wordFrom(node, offset) !== read || node.parentElement.closest(SHUT)) return null;
       const range = charAt(node, offset);
       return range.getBoundingClientRect().height > 0 ? range : null;
     };
