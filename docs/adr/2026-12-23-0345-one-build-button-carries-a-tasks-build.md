@@ -4,6 +4,8 @@ Amended by [one heavy job runs at a time on the host](2026-12-24-0130-one-heavy-
 
 Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a Build waits for a busy host too.
 
+Superseded in part by [any number of builds can be up at once](2026-12-30-2218-any-number-of-builds-can-be-up-at-once.md): Maximum parallel builds is gone, so no Build is refused for how many are up.
+
 The owner, 12/23: "Serve button should become build, and drop the base and link. Thinking of moving the entire
 lifecycle to the button" (lovek4d/kickflip#1905).
 

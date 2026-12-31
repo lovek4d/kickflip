@@ -178,7 +178,6 @@
   // hubView's capacity.
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it merges. Boards take turns, one task each.')
-    + countControl('Maximum parallel builds', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each task you build keeps one build up. Installs aren’t counted.')
     // [How long a session can be and still resume is a hub setting](../../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): in thousands of tokens.
     + countControl('Resume agents up to', capacity.resumeUpTo, '/_hub/settings/resume-up-to', 'Past this, a fresh agent takes over from a handoff.',
       { step: 25, least: 50, most: 500, unit: 'k', fewer: '25k tokens fewer', more: '25k tokens more' })

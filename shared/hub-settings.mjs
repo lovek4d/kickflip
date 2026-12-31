@@ -128,22 +128,6 @@ export async function setTasksInProgress(value, home = os.homedir()) {
   return n;
 }
 
-// docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-// Maximum parallel builds: the web card builds up at once across every board on the host (hub/try.mjs), 1 to 99,
-// MAX_SERVES unless settings.json says otherwise, under its key serves. A Build past it is refused.
-export const MAX_SERVES = 10;
-export const readServes = (home = os.homedir()) => {
-  const stored = read(home).serves;
-  return validCount(stored) ? stored : MAX_SERVES;
-};
-// Throws {status: 400} for a value that isn't a whole number from 1 to 99.
-export async function setServes(value, home = os.homedir()) {
-  const n = /^\d+$/.test(String(value)) ? Number(value) : value;
-  if (!validCount(n)) throw Object.assign(new Error('serves takes a whole number from 1 to 99'), { status: 400 });
-  await update((file) => ({ ...file, serves: n }), home, {}, ['serves']);
-  return n;
-}
-
 // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)
 // Resume agents up to: the context, in thousands of tokens, past which a cold session isn't resumed (board/headless.mjs
 // resumeChoice), 50 to 500 in steps of 25. CONTEXT_CAP, in tokens, unless settings.json says otherwise.
@@ -162,7 +146,7 @@ export async function setResumeUpTo(value, home = os.homedir()) {
 }
 
 // The Capacity section's numbers, as hub/views.mjs hubView takes them.
-export const readCapacity = (home = os.homedir()) => ({ tasksInProgress: readTasksInProgress(home), serves: readServes(home), resumeUpTo: readResumeUpTo(home) });
+export const readCapacity = (home = os.homedir()) => ({ tasksInProgress: readTasksInProgress(home), resumeUpTo: readResumeUpTo(home) });
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // Hub settings' Board defaults: Auto merge, Close, Auto start, Pull in issues and Mirror Linear issues,

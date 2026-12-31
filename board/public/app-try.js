@@ -110,8 +110,7 @@ globalThis.BoardView.part((B) => {
 
   // Sends a Build, Rebuild or Kill: button waits until a board shows the build changed
   // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md) or the tap ends without going, while the
-  // tap's line in the thread pulses until the hub has it (app-threads.js soloTap). A Build past the hub's Maximum
-  // parallel builds is a dialog naming it, and leaves no line.
+  // tap's line in the thread pulses until the hub has it (app-threads.js soloTap).
   async function send(of, button, { kill = false, quiet = false } = {}) {
     const face = () => JSON.stringify(itemOf(of)?.try);
     const before = face();

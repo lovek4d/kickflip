@@ -3189,15 +3189,14 @@ test('the sidebar shows a product’s week as a second bar once it is orange or 
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-test('Capacity, its own section, draws Maximum tasks in progress then Maximum parallel builds, steppers posting one fewer or one more, from 1 to 99, then Resume agents up to', () => {
-  const card = (tasksInProgress, serves = 10, resumeUpTo = 150) => context.HubUI.capacityCard({ tasksInProgress, serves, resumeUpTo });
-  const both = card(4, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Maximum parallel builds − 6 \+ Hub-wide\. Each task you build keeps one build up\. Installs aren’t counted\. Resume agents up to − 150k \+ Past this, a fresh agent takes over from a handoff\.$/);
+test('Capacity, its own section, draws Maximum tasks in progress, a stepper posting one fewer or one more, from 1 to 99, then Resume agents up to', () => {
+  const card = (tasksInProgress, resumeUpTo = 150) => context.HubUI.capacityCard({ tasksInProgress, resumeUpTo });
+  const both = card(4);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Resume agents up to − 150k \+ Past this, a fresh agent takes over from a handoff\.$/);
   // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): 50k to 500k, 25k a tap.
   assert.match(both, /action="\/_hub\/settings\/resume-up-to" role="group" aria-label="Resume agents up to"[^>]*><button name="value" value="125" aria-label="25k tokens fewer">[^]*value="175" aria-label="25k tokens more">/);
-  assert.match(card(1, 1, 50), /value="25" aria-label="25k tokens fewer" disabled/);
-  assert.match(card(1, 1, 500), /value="525" aria-label="25k tokens more" disabled/);
-  assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
+  assert.match(card(1, 50), /value="25" aria-label="25k tokens fewer" disabled/);
+  assert.match(card(1, 500), /value="525" aria-label="25k tokens more" disabled/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"[^>]*><button name="value" value="3" aria-label="One fewer">/);
   assert.match(card(1), /value="0" aria-label="One fewer" disabled/);
@@ -3252,7 +3251,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
     assert.match(odd, new RegExp(`value="${fewer}" aria-label="Pause 5% sooner"[^]*value="${more}" aria-label="Pause 5% later"`));
   }
   // Only this stepper gets the box.
-  assert.doesNotMatch(hub.capacityCard({ tasksInProgress: 4, serves: 2, resumeUpTo: 150 }), /<input/);
+  assert.doesNotMatch(hub.capacityCard({ tasksInProgress: 4, resumeUpTo: 150 }), /<input/);
   const banner = hub.pauseBanner(pause);
   assert.match(text(banner), /Work paused: Claude’s 5‑hour usage is at 91%. Resumes at/);
   assert.match(banner, /action="\/_hub\/settings\/keep-going"/);

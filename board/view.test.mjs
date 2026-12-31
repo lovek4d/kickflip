@@ -6804,19 +6804,14 @@ test('a Build the hub is out of reach for goes again by itself under one send id
   b.view.unmount();
 });
 
-test('Build starts at once with no question, a refusal reads on its line, and the limit shows its own words as a dialog', async () => {
+test('Build starts at once with no question, and a refusal reads on its line', async () => {
   for (const kind of ['web', 'app']) {
     const b = await buildBoardOn(kind);
     assert.equal(b.root.querySelector('.workflow').children.at(-1).textContent, 'Build');
     b.answer.of = { error: 'Already running' };
     await b.tap(b.root, '[data-build]');
-    assert.deepEqual([b.confirms, b.posts, b.sheet.open], [[], [['/api/try', { key: 'w/R1' }]], false]);
+    assert.deepEqual([b.confirms, b.notices, b.posts, b.sheet.open], [[], [], [['/api/try', { key: 'w/R1' }]], false]);
     assert.match(b.root.querySelector('[data-thread="w/R1"]').textContent, /Build started.*refused: Already running/);
-    const cap = 'The hub is at its cap of 2 parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.';
-    b.answer.of = { error: cap, ask: 'cap' };
-    await b.tap(b.root, '[data-build]');
-    assert.deepEqual([b.notices, b.confirms, b.posts.length], [[cap], [], 2]);
-    assert.doesNotMatch(b.root.querySelector('[data-thread="w/R1"]')?.textContent || '', /Build started/, 'a build that never started leaves no line');
     b.view.unmount();
   }
 });

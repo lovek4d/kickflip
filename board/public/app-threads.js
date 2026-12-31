@@ -403,16 +403,14 @@ BoardView.part((B) => {
   let solo = [];
   const SOLO = { 'script-run': { part: 'script' }, 'script-decline': { part: 'script' }, build: { part: 'build' }, kill: { part: 'build' }, 'recommend-send': { part: 'reply', on: 'data-recommend-send' },
     'recommend-dismiss': { part: 'reply', on: 'data-recommend-dismiss' }, 'tests-stop': { part: 'tests', on: 'data-tests-stop' }, 'agent-stop': { part: 'agent', on: 'data-agent-stop' } };
-  // By sendId, what hears whether each one went, and why one the hub's Maximum parallel builds refused was.
+  // By sendId, what hears whether each one went.
   const waiting = new Map();
-  const capped = new Map();
   const ended = (m, ok) => { waiting.get(m.sendId)?.(ok); waiting.delete(m.sendId); };
   // A Build or Kill, which goes to the hub (board/build-taps.mjs).
   async function postBuild(m, signal) {
     const r = await fetch(B.site.url(m.kind === 'kill' ? 'api/try/kill' : 'api/try'), { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-kickflip-send': m.sendId }, body: JSON.stringify({ key: m.key }) })
       .catch((e) => { throw Object.assign(e, { unreachable: true }); });
     const out = await r.json().catch(() => null);
-    if (out?.ask === 'cap') capped.set(m.sendId, out.error);
     if (!r.ok || !out) throw Object.assign(new Error(out?.error || `answered ${r.status}`), { status: r.status, reason: out?.error });
   }
   const soloTaps = outboxSends({ ...wiring, entries: () => solo, save: (list) => { solo = list; BoardUI.outboxChanged(); }, next: (key, fresh) => solo.filter((m) => m.key === key && fresh(m)),
@@ -421,10 +419,10 @@ BoardView.part((B) => {
     gone(m, why) { gone(m, why); ended(m, false); },
     // A tap with a line keeps it, reading why; any other goes, its button free again.
     refused(m, why) {
-      const cap = capped.get(m.sendId);
-      if (cap || SOLO[m.kind].on) {
+      if (SOLO[m.kind].on) {
         solo = solo.filter((o) => o.sendId !== m.sendId);
-        if (cap) B.notice(cap); else { B.toast(`Not sent: ${why}`); loadThread(m.key, { force: true }); }
+        B.toast(`Not sent: ${why}`);
+        loadThread(m.key, { force: true });
       } else refused(m, why);
       ended(m, false);
     } });

@@ -408,8 +408,6 @@ test("settings prints the board's settings as JSON, off when absent, and setting
 
   // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: Maximum tasks in progress is the hub's alone.
   assert.match((await board('settings', 'set', 'max-implementers', '4', '--site', 'orch')).err, /no board setting "max-implementers"/);
-  // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md: so is Maximum parallel serves.
-  assert.match((await board('settings', 'set', 'max-serves', '4', '--site', 'orch')).err, /no board setting "max-serves"/);
   // docs/adr/2026-11-15-1100-the-planner-limit-is-dropped.md
   assert.notEqual((await board('settings', 'set', 'max-planners', '5', '--site', 'orch')).code, 0, 'the Planner limit is gone');
   assert.equal('max_planners' in cfg(), false);

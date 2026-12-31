@@ -14,7 +14,6 @@ import { buildScriptError, scriptsDirOf } from '../board/build-script.mjs';
 import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
-import { readServes } from '../shared/hub-settings.mjs';
 import { isForced, rankOn } from '../board/owner-marks.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
 import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
@@ -33,9 +32,8 @@ import { createTryPorts } from './try-ports.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 import { failureError, firstLine } from '../shared/failure.mjs';
 
-// ask: 'cap' when Maximum parallel builds refuses the build, which the card's Build tap shows as a dialog.
 export class BuildError extends Error {
-  constructor(message, status = 400, ask) { super(message); this.status = status; if (ask) this.ask = ask; }
+  constructor(message, status = 400) { super(message); this.status = status; }
 }
 
 export { isTryPort };
@@ -43,7 +41,7 @@ export { isTryPort };
 // reads Build failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
-// Main is no card: it keeps its own entry in try.json, posts no thread line and takes no serve slot.
+// Main is no card: it keeps its own entry in try.json and posts no thread line.
 const isCard = (key) => key !== 'main';
 const exists = (file) => fs.existsSync(file);
 const failureLog = (board, key, error) => startOutput(board.dir, key, `${error.message}\n`);
@@ -339,14 +337,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const recent = (restarts.get(id) || []).filter((at) => now() - at < RESTART_WINDOW_MS);
     restarts.set(id, recent);
     return recent.length < RESTARTS;
-  }
-  // Throws once the card builds on every board reach the hub's cap (hub-settings.mjs readServes).
-  // A card whose build is up takes no new slot, and an app board's builds, which serve nothing, none at all.
-  function refusePastCap(board, id) {
-    if (runs.has(id) || stateOf(board).state.kind === 'app') return;
-    const cap = readServes();
-    const up = [...runs.values()].filter((run) => isCard(run.key) && !run.stopped && !run.finished).length;
-    if (up >= cap) throw new BuildError(`The hub is at its cap of ${cap} parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.`, 409, 'cap');
   }
   // Starts the interrupted serve or build of the card key again: a refusal leaves it for a later tick, and a failure says
   // so on the card.
@@ -667,8 +657,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const id = runKey(board, key);
     const current = runs.get(id);
     if (starting.has(id) || (current && !current.ready && !current.finished)) throw new BuildError('A build is already running for this task.', 409);
-    // An interrupted build takes back its slot.
-    if (!interrupted.has(id)) refusePastCap(board, id);
     starting.add(id);
     const resuming = interrupted.delete(id);
     const asked = resuming ? stateOf(board).state.cards[key]?.asked : undefined;
@@ -683,7 +671,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     }
     finally { starting.delete(id); }
   }
-  // A card's Kill: stops its build, running or up, and frees its port and slot. A finished app build has no process
+  // A card's Kill: stops its build, running or up, and frees its port. A finished app build has no process
   // left, so its entry and the install link its script put on the card are what go
   // ([One Build button carries a task's build](../docs/adr/2026-12-23-0345-one-build-button-carries-a-tasks-build.md)).
   async function kill(input, { manifest = readManifest() } = {}) {

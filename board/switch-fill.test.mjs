@@ -60,8 +60,8 @@ test('a switch has one equal column per choice, filling it', { skip: !chromeInst
 });
 
 test('a stepper keeps its own columns', { skip: !chromeInstalled }, async () => {
-  const card = hub.capacityCard({ tasksInProgress: 4, serves: 2, resumeUpTo: 500 });
+  const card = hub.capacityCard({ tasksInProgress: 4, resumeUpTo: 500 });
   const got = await drawn(inHub(card), `
     report([...document.querySelectorAll('.ub-step')].map((el) => [...el.children].map((c) => Math.round(c.getBoundingClientRect().width))));`);
-  assert.deepEqual(got, [[44, 62, 44], [44, 62, 44], [44, 62, 44]]);
+  assert.deepEqual(got, [[44, 62, 44], [44, 62, 44]]);
 });

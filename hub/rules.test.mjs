@@ -322,7 +322,6 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     const count = { save: 3, again: 1, refuses: ['0', '100', '1.5'], takes: 'a whole number from 1 to 99' };
     for (const { route, key, start, save, again, refuses, takes } of [
       { route: 'tasks-in-progress', key: 'tasksInProgress', start: 5, ...count },
-      { route: 'serves', key: 'serves', start: 10, ...count },
       { route: 'resume-up-to', key: 'resumeUpTo', start: 150, save: 200, again: 50, refuses: ['25', '525', '160'], takes: '50 to 500 in steps of 25' },
     ]) {
       await t.test(`the ${route} route saves ${takes}, refuses anything else and redirects forms`, async () => {
@@ -343,6 +342,12 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
         assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/']);
       });
     }
+    // [Any number of builds can be up at once](../docs/adr/2026-12-30-2218-any-number-of-builds-can-be-up-at-once.md)
+    await t.test('there is no number of builds to save, and the hub page answers none', async () => {
+      const r = await fetch(`${base}/_hub/settings/serves`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: 'value=3' });
+      assert.equal(r.status, 404);
+      assert.deepEqual(Object.keys((await getHub()).capacity), ['tasksInProgress', 'resumeUpTo']);
+    });
     // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
     await t.test('the Priority routes save background or normal, each refusing anything else', async () => {
       const post = (route, body) => fetch(`${base}/_hub/settings/${route}`, {

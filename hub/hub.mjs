@@ -102,7 +102,7 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
 //                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
-//   /_hub/settings/tasks-in-progress|serves|resume-up-to POST value=<number>, Capacity's numbers (settings-saves.mjs)
+//   /_hub/settings/tasks-in-progress|resume-up-to POST value=<number>, Capacity's numbers (settings-saves.mjs)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's two
 //                     settings (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
@@ -137,8 +137,7 @@
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
 //   /_hub/build       POST {route, key, tap?}, key <file>/<id> or main (its newest tip), tap: the owner's, loopback only:
 //                     runs the board's build[-<build target>] script, <worktree>/.kickflip/ or its site's scripts/
-//                     in kickflip, as <script> <key> <worktree>, in its turn; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs). A card's new
-//                     build at the hub's Maximum parallel builds (hub-settings.mjs readServes) → 409 {error, ask: 'cap'}
+//                     in kickflip, as <script> <key> <worktree>, in its turn; data/try.json and data/try/<file>__<id>.log carry its state (try.mjs)
 //   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its build → {status: 'stopped'}, or
 //                     409 when it has none (try.mjs kill)
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
@@ -1292,7 +1291,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (p === '/_hub/pull') return sendJSON(200, await pullNow(input, { manifest: loadManifest() }));
         if (p === '/_hub/kill') return sendJSON(200, await killBuild(input, { manifest: loadManifest() }));
         return sendJSON(202, await startBuild(input, { manifest: loadManifest(), log }));
-      } catch (e) { if (e instanceof BuildError) return sendJSON(e.status, { error: e.message, ...(e.ask ? { ask: e.ask } : {}) }); throw e; }
+      } catch (e) { if (e instanceof BuildError) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     if (p === '/sw.js') return send(200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(HUB_DIR, 'sw.js')), { 'service-worker-allowed': '/' });
     if (p === '/manifest.webmanifest') return send(200, 'application/manifest+json', manifestJson());

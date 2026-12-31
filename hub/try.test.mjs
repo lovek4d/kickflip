@@ -1,6 +1,6 @@
 import { home, bin } from './hub-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
-import { MAX_SERVES, setServes } from '../shared/hub-settings.mjs';
+import { settingsFile } from '../shared/hub-settings.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -267,52 +267,21 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.match(thread()[0].detail, /The server exited on its own 4 times within 10 minutes/);
 });
 
-test('a build past the hub’s Maximum parallel builds is refused with its number', async (t) => {
+// [Any number of builds can be up at once](../docs/adr/2026-12-30-2218-any-number-of-builds-can-be-up-at-once.md)
+test('more tasks’ builds are up at once than the old limit of 10, and none is refused', async (t) => {
   fakeRelays(t);
-  t.after(() => setServes(MAX_SERVES));
+  t.after(() => fs.rmSync(settingsFile(), { force: true }));
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
-  write(path.join(site, 'data/items.json'), { items: [{ id: 'A1' }, { id: 'A2' }, { id: 'A3' }] });
-  for (const id of ['A2', 'A3']) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });
-  await setServes(2);
+  const ids = Array.from({ length: 12 }, (_, i) => `A${i + 1}`);
+  write(path.join(site, 'data/items.json'), { items: ids.map((id) => ({ id })) });
+  for (const id of ids) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });
+  // A limit settings.json still holds is ignored.
+  write(settingsFile(), { serves: 1 });
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   commit(worktree);
-  await start();
-  await start({ key: 'w/A2' });
+  for (const id of ids) assert.deepEqual(await start({ key: `w/${id}` }), { status: 'started' });
   await manager.settled();
-  assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A2'].state], ['ready', 'ready']);
-  await assert.rejects(start({ key: 'w/A3' }), (e) => e.status === 409 && e.ask === 'cap'
-    && e.message === 'The hub is at its cap of 2 parallel builds. Kill another build, or raise Maximum parallel builds in Hub settings.');
-  // Building a card again takes no new slot.
-  assert.deepEqual(await start(), { status: 'started' });
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  await kill('w/A2');
-  await assert.rejects(start({ key: 'w/A3', anyway: true }), { status: 400 });
-  assert.deepEqual(await start({ key: 'w/A3' }), { status: 'started' });
-  await manager.settled();
-  assert.equal(state().cards['w/A3'].state, 'ready');
-});
-
-// docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-test('a Serve on one board counts every board’s serves against the hub’s number', async (t) => {
-  fakeRelays(t);
-  t.after(() => setServes(MAX_SERVES));
-  t.after(() => { delete manifest.sites.other; });
-  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
-  const other = fs.mkdtempSync(path.join(home, 'site-'));
-  write(path.join(other, 'board.json'), { items: 'data/items.json', slug: 'w' });
-  write(path.join(other, 'data/items.json'), { items: [{ id: 'B1' }] });
-  write(path.join(other, 'data/agents/B1.json'), { worktree: { path: worktree, repo } });
-  manifest.sites.other = { ...manifest.sites.orch, dir: other };
-  await setServes(1);
-  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
-  commit(worktree);
-  await start();
-  await manager.settled();
-  await assert.rejects(start({ route: 'other', key: 'w/B1' }), { status: 409, ask: 'cap' });
-  await kill();
-  assert.deepEqual(await start({ route: 'other', key: 'w/B1' }), { status: 'started' });
-  await manager.settled();
+  assert.deepEqual(ids.map((id) => state().cards[`w/${id}`]?.state), ids.map(() => 'ready'));
 });
 
 test('Kill stops a running or ready serve, frees its port, and it stays down through a new head and a hub restart', async (t) => {
