@@ -2,8 +2,8 @@
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
 // landed, and one a running build still works in), folders there git no longer lists, the logs past their days in the
-// retention table (shared/retention.mjs), the peer outbox the asks between hubs left, and the temp folders of processes
-// that are gone (temp-sweep.mjs). It runs in the hub's process,
+// retention table (shared/retention.mjs; the run logs through board/log-expiry.mjs), the peer outbox the asks between
+// hubs left, and the temp folders of processes that are gone (temp-sweep.mjs). It runs in the hub's process,
 // so every git call and file read, removal and stat is async but hub.log's trim (shared/retention.mjs trimTimedLog): the
 // biggest sweep, the first, never holds the hub's event loop.
 import fs from 'node:fs/promises';
@@ -12,15 +12,14 @@ import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { buildLogFile } from '../board/build-script.mjs';
 import { timesFileOf } from '../board/build-output.mjs';
-import { liveLogs } from '../board/run-figures.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { launchLives } from '../board/headless.mjs';
-import { AGENT_LOG, MERGE_LOG, logsDir } from '../shared/run-log.mjs';
+import { expireLogs } from '../board/log-expiry.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 import { removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
 import { gitAsync } from '../board/git.mjs';
-import { LAND_LOG } from '../board/test-runs.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
 import { SETTING } from '../shared/setting-audit.mjs';
@@ -75,32 +74,6 @@ async function listed(dir) {
   } catch (e) { return e.code === 'EISDIR'; }
 }
 
-// The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs and
-// Merge taps' logs (shared/run-log.mjs AGENT_LOG, MERGE_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for
-// one a board's live run writes (board/run-figures.mjs liveLogs), a script run's log and pid (board/scripts.mjs
-// scriptLogName, scriptPidName), and each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log
-// all updates shared before). → their names
-const SCRIPT_LOG = /^script-.+\.(?:log|pid)$/;
-const UPDATE_LOG = /^kickflip-update(?:-.+)?\.log$/;
-const runLogDays = (name) => ([AGENT_LOG, MERGE_LOG, LAND_LOG].some((log) => log.test(name)) ? RETENTION['run-logs']
-  : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : UPDATE_LOG.test(name) ? RETENTION['kickflip-update'] : null);
-async function expireLogs(logs, now, manifest) {
-  const live = new Set();
-  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
-    for (const name of await sureRead('the sweep waits for its next run', () => liveLogs(site.dir))) live.add(name);
-  }
-  const expired = [];
-  for (const name of await list(logs)) {
-    const days = runLogDays(name);
-    if (!days || live.has(name)) continue;
-    const file = path.join(logs, name);
-    if (now - (await fs.stat(file)).mtimeMs <= days * DAY) continue;
-    await fs.rm(file, { force: true });
-    expired.push(name);
-  }
-  return expired;
-}
-
 // The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit,
 // event log and waits records, their days past the table's deleted, but for the audits' setting lines; then
 // hub.log trimmed to its days. A board's event log or waits records of one file, from before they kept days, are left
@@ -117,9 +90,7 @@ async function expireDays(home, now, manifest) {
   const deleted = [];
   for (const [base, days, options] of logs) deleted.push(...await sweepDays(base, days, at, options));
   trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
-  for (const name of await list(logsDir(home))) {
-    if (name.endsWith('.log') && !runLogDays(name) && manifest.sites?.[name.slice(0, -4)]) trimTimedLog(path.join(logsDir(home), name), RETENTION['board-server'], at);
-  }
+  for (const route of Object.keys(manifest.sites || {})) trimTimedLog(path.join(logsDir(home), `${route}.log`), RETENTION['board-server'], at);
   return deleted;
 }
 
@@ -191,7 +162,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
   await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   const home = os.homedir();
-  const logs = [...await expireLogs(logsDir(home), now, manifest), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
+  const logs = [...await expireLogs({ manifest, now }), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
   const runs = await sweepRunDirs();
   const old = await sweepUserTemp();
   const temps = [...runs.removed, ...old.removed];

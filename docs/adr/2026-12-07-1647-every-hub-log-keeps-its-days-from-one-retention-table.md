@@ -1,5 +1,7 @@
 # Every hub log keeps its days from one retention table
 
+Amended by [every file in the logs folder goes past its days but the named ones](2026-12-30-2253-every-file-in-the-logs-folder-goes-past-its-days.md): run logs are pruned as an agent launches too, and updates' logs share the run logs' row.
+
 Amended by [a run's log is named by logName](2026-12-30-1652-a-runs-log-is-named-by-logname.md): a Merge tap's log keeps 7 days with the agent and land logs.
 
 Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): limbo-waits is gone, with its row.

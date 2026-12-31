@@ -22,6 +22,7 @@ import { readBoardRules } from './settings.mjs';
 import { editRecord } from './edit-item.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { markTold, tell } from './run-notes.mjs';
+import { expireLogs } from './log-expiry.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
 import { builderBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, threadCommand } from './agent-briefs.mjs';
@@ -180,7 +181,8 @@ async function launchLevel(site, key, agent, { kind, model = adapterOf(kind).mod
 // Its prompt is kept with the run's notes before the launch, as tells (run-notes.mjs: brief, or pause for a cleared
 // pause's words), and read once it is up; none for a prompt that only carries news, which is kept already. A lander's
 // goes on the build it lands, whose row its lines are in.
-// → launch's answer with ran, the {model, effort} it was launched with, null when another process holds the claim, or ENDED.
+// → launch's answer with ran, the {model, effort} it was launched with, and expired, which settles once the old logs'
+// pruning it set going (log-expiry.mjs) has ended, null when another process holds the claim, or ENDED.
 async function launchClaimed(site, key, agent, label, launch, { tells = null, ...args }, claim) {
   if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, { tells, ...args }, won));
   const ended = () => launchEnded(site, key, agent);
@@ -206,8 +208,10 @@ async function launchClaimed(site, key, agent, label, launch, { tells = null, ..
   } });
   if (!await atSpawn) return ENDED;
   claim.settle(launched.pid, true);
+  // Not waited on: the agent is up, whatever becomes of the old logs.
+  const expired = expireLogs().catch((e) => console.error(`expiring old logs: ${e.message}`));
   if (told) await markTold(site, await readRecord(file), [told.id]);
-  return { ...launched, ran };
+  return { ...launched, ran, expired };
 }
 
 // The folders a run may work in: repo, the board's own; own, the worktree made for a helper that writes; worktree, the

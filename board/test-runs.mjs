@@ -230,8 +230,7 @@ async function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) 
 }
 
 // A failed run's output, with the processes still running when it was stopped, saved to ~/.claude/kickflip/logs as
-// land-<uuid>.tap or .log, which LAND_LOG matches. → {log: the file} or {logError}
-export const LAND_LOG = /^land-[0-9a-f-]{36}\.(?:tap|log)$/;
+// land-<uuid>.tap or .log. → {log: the file} or {logError}
 function saveLog(output, left, extension) {
   const logs = logsDir();
   try {

@@ -13,12 +13,10 @@ import { failedRead } from './sure-read.mjs';
 export const RETENTION = {
   // hub/host-load-log.mjs, ~3 KB a tick: its own days, which its writer sweeps.
   'host-load': 7,
-  // Agent logs and Merge taps' logs (shared/run-log.mjs AGENT_LOG, MERGE_LOG) and land logs and taps (board/test-runs.mjs
-  // LAND_LOG), about 2 GB a week
+  // Each file in ~/.claude/kickflip/logs that board/log-expiry.mjs neither leaves nor gives 'script-logs': the agents',
+  // Merge taps', lands' and kickflip updates' logs, about 2 GB a week
   // (docs/adr/2026-12-01-2200-run-logs-and-land-taps-keep-7-days-and-a-live-run-keeps-its-log.md).
   'run-logs': 7,
-  // Each kickflip update's log (hub/hub.mjs runUpdate), one file per pull.
-  'kickflip-update': 7,
   // A script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName).
   'script-logs': 30,
   // The hub's and each board's audit (shared/audit.mjs), whose setting lines stay past it (shared/setting-audit.mjs).

@@ -1,5 +1,7 @@
 # The sweep's log names come from the agent kinds
 
+Amended by [every file in the logs folder goes past its days but the named ones](2026-12-30-2253-every-file-in-the-logs-folder-goes-past-its-days.md): the prune reads no log names, and a live run still keeps its log.
+
 #2142. `AGENT_LOG` (shared/run-log.mjs) listed by hand the first words of the agent logs, and had no `reader`, so the hub's daily sweep never deleted a reader's log.
 
 ## Decision

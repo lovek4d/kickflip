@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2167)
 
+Superseded by [every file in the logs folder goes past its days but the named ones](2026-12-30-2253-every-file-in-the-logs-folder-goes-past-its-days.md): no name is taught to the prune, and the test is gone.
+
 Amends [Every hub log keeps its days from one retention table](2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md).
 
 ## Context
