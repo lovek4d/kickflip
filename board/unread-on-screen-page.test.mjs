@@ -42,7 +42,7 @@ function mount({ thread, readAt, othersAt, askedAt }) {
     return json(p.endsWith('/api/board') ? board() : p.endsWith('/api/thread') ? lines : p.endsWith('/api/sync') ? { threads: { 'w/T-21': lines }, notes: {}, questions: {} } : {});
   };
   win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
-  win.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
+  win.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, resume() {}, onChange: () => () => {} };
   const root = document.body.appendChild(document.createElement('div'));
   root.className = 'view-board';
   root.innerHTML = win.BoardView.markup({ title: 'Shop' });
@@ -89,7 +89,7 @@ after(() => { pages.close(); });
 // Runs in the page: the task's new-message count, the lines watched as unread, and whether its thread has n messages.
 function measure() {
   return {
-    count: document.querySelector('details.item summary .card-alert')?.textContent ?? null,
+    count: document.querySelector('details.item summary .card-unread')?.textContent ?? null,
     watched: [...document.querySelectorAll('.thread [data-unread]')].map((el) => el.getAttribute('data-unread')),
     messages: document.querySelectorAll('.thread .msg').length,
   };

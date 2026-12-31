@@ -136,7 +136,7 @@
       function fill(ids) {
         for (const key of ids.map((id) => 'q:' + id)) {
           const files = copies.get(key)?.files ?? [];
-          if (BoardAttach.busy(key, root) || sameFiles(files, BoardAttach.files(key, root))) continue;
+          if (sameFiles(files, BoardAttach.files(key, root))) continue;
           filling = true;
           try { BoardAttach.clear(key, root); BoardAttach.restore(key, files, root); } finally { filling = false; }
         }

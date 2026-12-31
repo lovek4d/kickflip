@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { readUpload, saveUpload } from './uploads.mjs';
+import { readUpload, saveUpload, takeUpload } from './uploads.mjs';
 
 // docs/adr/2026-12-14-1345-a-heic-upload-is-stored-as-a-png.md
 const run = promisify(execFile);
@@ -132,6 +132,31 @@ test('a body past the limit with no length is read to its end only when asked, a
     assert.equal(ended, drain);
     assert.deepEqual(stored(site), []);
   }
+});
+
+// [A picked file is kept on the device until the board has it](../docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)
+// A page's upload request. held: a promise its body waits for before it ends.
+const request = (id, bytes, held = null) => Object.assign((async function* body() { yield bytes; await held; })(),
+  { headers: { 'x-filename': 'shot.png', 'content-type': 'image/png', 'content-length': String(bytes.length), 'x-kickflip-upload': id }, resume() {} });
+
+test('an upload sent again under its id answers as it did and stores nothing, side by side too, and goes in again once its file is gone', async () => {
+  const site = tempDir('uploads-site-');
+  const first = await takeUpload(site, request('up-1', PNG));
+  assert.deepEqual(await takeUpload(site, request('up-1', PNG)), first);
+  assert.equal(stored(site).length, 1);
+  const other = await takeUpload(site, request('up-2', PNG));
+  assert.notEqual(other.url, first.url);
+
+  let end;
+  const cutOff = takeUpload(site, request('up-3', PNG, new Promise((resolve) => { end = resolve; })));
+  const again = await takeUpload(site, request('up-3', PNG));
+  end();
+  assert.deepEqual([await cutOff, stored(site).length], [again, 3]);
+
+  fs.rmSync(first.path);
+  const anew = await takeUpload(site, request('up-1', PNG));
+  assert.ok(fs.existsSync(anew.path));
+  await assert.rejects(takeUpload(site, request('../x', PNG)), /not an upload id/);
 });
 
 test('any other upload is stored as sent', async () => {

@@ -122,6 +122,12 @@ BoardView.part((B) => {
       return m ? stateOf(m) : withdrawn.has(id) ? { state: 'sending' } : null;
     };
   }
+  // The files of each send in the outbox whose box is empty here go back in it (attach.js restore), as a reload or
+  // another tab left them: as the view mounts, so its line draws them with the board out of reach too, and before a resend.
+  function boxesBack() {
+    for (const m of outbox()) if (m.uploads && !BoardAttach.list(sendBox(m), B.site.root).length) BoardAttach.restore(sendBox(m), m.uploads, B.site.root);
+  }
+  boxesBack();
   // A New task's box changing, an upload's progress, its end or an X on a failed file, repaints its row and keeps the
   // box for a reload. One refused for a file that can never go up sends again once that file is off it.
   B.atUnmount(BoardAttach.onChange((id) => {
@@ -534,11 +540,9 @@ BoardView.part((B) => {
     outgoing.flush(key);
     repaint(key);
   }
-  // Whatever a reload left in the outbox goes out again, once the board first lands (app.js land). A send's files a reload
-  // left are put back in its box (attach.js restore): the uploaded ones go with it, and one still uploading was lost, so
-  // the send is refused until that file is off it.
+  // Whatever a reload left in the outbox goes out again, once the board first lands (app.js land).
   function resendOutbox() {
-    for (const m of outbox()) if (m.uploads && !BoardAttach.list(sendBox(m), B.site.root).length) BoardAttach.restore(sendBox(m), m.uploads, B.site.root);
+    boxesBack();
     outgoing.resume();
     for (const key of new Set(outbox().map((m) => m.key))) repaint(key);
     sendLapsed();

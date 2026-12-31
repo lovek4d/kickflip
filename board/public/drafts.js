@@ -149,8 +149,8 @@ globalThis.BoardDrafts = (function () {
       const text = BoardDraftBox.fit(mine.text) === d.text ? mine.text : d.text;
       sync(id, { text, files: d.files });
       if (ta && ta.value !== text) ta.value = text;
-      if (BoardAttach.busy(id, site) || sameFiles(mine, d)) return;
-      // The box's files change to the draft's, which saves nothing back.
+      if (sameFiles(mine, d)) return;
+      // The box's uploaded files change to the draft's, which saves nothing back. One not up yet stays (attach.js clear).
       restoring = id;
       try {
         BoardAttach.clear(id, site);

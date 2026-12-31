@@ -51,7 +51,7 @@ const PLACES = [
   ["a run's tool call", 12, '.act-tool', `<div class="reader-activity">${ui.runActivity([{ at: AT, tool: 'Bash', arg: 'npm test' }, { at: AT, tool: 'Read' }], []).steps}</div>`],
   ['a process in Host load', 13, '.ls-cpu, .ls-stop', `<div id="loadSheet">${ui.loadSheet({ load: 14, cores: 10, busy: 'load', samples: [{ at: AT, load: 8, used: GB }], memory: { used: GB, total: 2 * GB, pressure: 'normal' },
     groups: [{ key: 'orphan', title: 'Left behind', rows: [{ cmd: 'node --test', owner: 'T-43 builder', pid: 4121, cpu: 212, startedAt: AT }] }] }, { open: new Set(['orphan']) })}</div>`],
-  ["a file's chip", 12, '.file-link', ui.uploadTiles([{ id: 'a', name: 'a.zip', status: 'error', error: 'Upload failed' }, { id: 'b', name: 'b.zip', status: 'uploading' }])],
+  ["a file's chip", 12, '.file-link', ui.uploadTiles([{ id: 'a', name: 'a.zip', status: 'error', tries: 1 }, { id: 'b', name: 'b.zip', status: 'uploading' }])],
   ["a card's labels", 12, '.line1 .chip, .line1 .tag-chip', ui.workLines({ key: 'w/T-43', id: 'T-43', ref: 'T-43', kind: 'work', lane: 'progress', title: 'Limits', tags: ['limits', 'api'], deps: [], blockedBy: [], reviewers: [], extraReviewers: [], review: {}, waits: [], othersAt: [], prs: [], manualSteps: [], footer: [], next: null, laneSince: AT })],
   ["the menu's Waits count", 12, '.menu-count', [0, 2].map((count) => `<div class="board-menu">${ui.boardMenu('working', { waits: { count } })}</div>`).join('')],
   ["a New board field's name", 13, '.nb-field > span:first-child', '<div id="newBoardSheet"><label class="nb-field"><span>Name <span class="nb-optional">optional</span></span><input></label></div>'],

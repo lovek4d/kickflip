@@ -217,26 +217,24 @@
   // a final one ("Over 20 MB", or lost in a reload) says why, since no try can change it.
   const uploadBar = (p) => (p.status === 'uploading' ? `<span class="pbar" role="progressbar" aria-label="Uploading ${esc(p.name)}" aria-valuenow="${Math.round((p.progress || 0) * 100)}"><span style="width:${Math.max(4, Math.round((p.progress || 0) * 100))}%"></span></span>` : '');
   const unattach = (p) => `<button type="button" class="unattach" data-unattach="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button>`;
-  const pendingFiles = (list) => list.map((p) => {
-    const retry = Boolean(p.tries) && p.status !== 'done' && !p.final;
-    const title = retry ? `${p.name}: not attached yet, retrying` : p.status === 'error' ? `${p.name}: ${p.error}, remove it` : p.name;
-    return `<span class="pfile ${esc(p.status)}${retry ? ' retry' : ''}" title="${esc(title)}"${retry ? ` data-retry="${esc(p.id)}"` : ''}>
+  const retries = (p) => Boolean(p.tries) && p.status !== 'done' && !p.final;
+  const uploadMark = (p) => (retries(p) ? 'retrying…' : p.status === 'error' ? p.error : '');
+  const uploadWhy = (p) => (uploadMark(p) ? `<span class="perr">${esc(uploadMark(p))}</span>` : '');
+  const uploadAttrs = (p, cls) => `class="${cls} ${esc(p.status)}${retries(p) ? ' retry' : ''}" title="${esc(p.name + (retries(p) ? ': not attached yet, retrying' : p.status === 'error' ? `: ${p.error}, remove it` : ''))}"`;
+  const pendingFiles = (list) => list.map((p) => `<span ${uploadAttrs(p, 'pfile')}${retries(p) ? ` data-retry="${esc(p.id)}"` : ''}>
       ${isImage(p) && p.preview ? `<img src="${esc(p.preview)}" alt="${esc(p.name)}">` : `<span class="pname">${esc(p.name)}</span>`}
       ${uploadBar(p)}
-      ${retry || p.status === 'error' ? `<span class="perr">${esc(retry ? 'retrying…' : p.error)}</span>` : ''}
-      ${unattach(p)}</span>`;
-  }).join('');
+      ${uploadWhy(p)}
+      ${unattach(p)}</span>`).join('');
   // docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md
-  // A New task's files on its strip row while the page sends it (ui-cards.js newEntry), the same list as pendingFiles,
-  // drawn as attachments draws sent files: a thumbnail for an image, a chip for another file. One uploading is dimmed
-  // under its progress bar; one that failed is marked with why and an X to remove it. The send's own retry
-  // uploads again what failed (app-sends.js filesUp).
+  // A send's files on its row or line while it goes (ui-cards.js newEntry), the same list as pendingFiles, drawn as
+  // attachments draws sent files. One uploading is dimmed under its progress bar. One that failed reads as pendingFiles
+  // has it, with an X, and goes again with the send's next try (app-sends.js filesUp).
   const uploadTiles = (list) => `<div class="files">${list.map((p) => {
-    const failed = p.status === 'error' ? `<span class="perr">${esc(p.error || 'Upload failed')}</span>${unattach(p)}` : '';
-    const title = p.status === 'error' ? `${p.name}: ${p.error || 'Upload failed'}` : p.name;
+    const marks = uploadBar(p) + (uploadMark(p) ? uploadWhy(p) + unattach(p) : '');
     return isImage(p) && p.preview
-      ? `<span class="file-thumb ${esc(p.status)}" title="${esc(title)}"><img src="${esc(p.preview)}" alt="${esc(p.name)}">${uploadBar(p)}${failed}</span>`
-      : `<span class="file-link ${esc(p.status)}" title="${esc(title)}">${esc(p.name)}${uploadBar(p)}${failed}</span>`;
+      ? `<span ${uploadAttrs(p, 'file-thumb')}><img src="${esc(p.preview)}" alt="${esc(p.name)}">${marks}</span>`
+      : `<span ${uploadAttrs(p, 'file-link')}>${esc(p.name)}${marks}</span>`;
   }).join('')}</div>`;
   // A sent message's files, or, while the page still sends it (an outbox entry's uploads {box, list}, or a list of them
   // for an answer set's boxes), each box's tiles inside the [data-uploads] wrapper attach.js's X reads.

@@ -250,7 +250,8 @@
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
 //                                upload {name, url, path, type, size}: url is relative to the site
-//                                (uploads/<file>) and path is absolute. Over 20 MB → 413
+//                                (uploads/<file>) and path is absolute. Over 20 MB → 413. One whose
+//                                x-kickflip-upload id is stored answers as it did
 //   GET  /uploads/<file>         a stored upload with its type; nothing else under data/ is served
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
 //                                forward, without waking Claude; every board answer carries each card's mark as its
@@ -365,7 +366,7 @@ import { answerDrafts, readDrafts } from '../shared/drafts.mjs';
 import { pruneGoneDrafts } from './gone-drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
-import { saveUpload, sendUpload } from './uploads.mjs';
+import { sendUpload, takeUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges, tapPRMerge } from './merge-card.mjs';
 import { settleReadying } from './ready-tap.mjs';
@@ -757,8 +758,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   async function upload(req, res) {
     try {
-      const name = decodeURIComponent(String(req.headers['x-filename'] || ''));
-      return json(res, 200, await saveUpload(here, req, { name, type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0, drain: true }));
+      return json(res, 200, await takeUpload(here, req));
     } catch (e) {
       if (!(e instanceof BoardError) && !(e instanceof URIError)) throw e;
       // Drain, not close: a close mid-body gets the hub's proxy a 502, not this 413.

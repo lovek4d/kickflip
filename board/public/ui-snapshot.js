@@ -53,14 +53,16 @@
     return { shape, savedAt: s.savedAt, board: s.board, ...Object.fromEntries(TASK_KEPT.map((name) => [name, entries(s[name], READS[KEPT[name].sent])])), owes: s.owes || [] };
   }
 
-  // One transaction on a store of the copies' database: 'boards', each board's copy, or 'pages', a side page's answers
-  // (pageCopy). fn(store) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
+  // One transaction on a store this device keeps: 'boards', each board's copy, 'pages', a side page's answers (pageCopy),
+  // or, in a database of its own, 'files', the picked files the board doesn't have yet (attach.js).
+  // fn(store) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
   // A browser may answer an open with no event at all, so this may never settle and nothing drawn from the network waits
   // for it ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).
   function copyStore(name, mode, fn) {
     return new Promise((resolve, reject) => {
-      const open = indexedDB.open('kickflip-boards', 2);
-      open.onupgradeneeded = () => { for (const s of ['boards', 'pages']) if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s); };
+      const files = name === 'files';
+      const open = files ? indexedDB.open('kickflip-files', 1) : indexedDB.open('kickflip-boards', 2);
+      open.onupgradeneeded = () => { for (const s of files ? ['files'] : ['boards', 'pages']) if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s); };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
@@ -194,7 +196,7 @@
       const route = decodeURIComponent(new URL(url, location.href).pathname.split('/')[1]);
       return route !== '' && route !== '_hub' && !routes.has(route);
     };
-    for (const name of ['boards', 'pages']) {
+    for (const name of ['boards', 'pages', 'files']) {
       await copyStore(name, 'readwrite', (store) => {
         const urls = store.getAllKeys();
         urls.onsuccess = () => { for (const url of urls.result) if (gone(url)) store.delete(url); };

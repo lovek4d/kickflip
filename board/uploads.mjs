@@ -6,7 +6,7 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { readJSON, replaceJSON } from './files.mjs';
+import { editJSON, readJSON, replaceJSON } from './files.mjs';
 import { BoardError, needSite } from './checks.mjs';
 
 export const UPLOAD_LIMIT = 20 * 1024 * 1024;
@@ -112,6 +112,36 @@ export async function saveUpload(site, body, { name, type, length, drain = false
   await stored.handle.close();
   const original = await record(site, stored.file, { name: shown, type: kind, size });
   return (isHeic(kind, shown) && await asPNG(site, stored, shown)) || original;
+}
+
+// [A picked file is kept on the device until the board has it](../docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)
+// Stores a page's upload request: the raw file as its body, its name URI-encoded in x-filename, its type in content-type
+// and the page's id for it in x-kickflip-upload. An id already stored answers as it did and stores nothing, and of two
+// requests with one id side by side, the first to end is the one kept. → saveUpload's answer
+export async function takeUpload(site, req) {
+  const name = decodeURIComponent(String(req.headers['x-filename'] || ''));
+  const id = String(req.headers['x-kickflip-upload'] || '');
+  const save = () => saveUpload(site, req, { name, type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0, drain: true });
+  if (!id) return save();
+  if (!/^[\w-]{1,64}$/.test(id)) throw new BoardError('not an upload id');
+  const held = uploadMeta(site, `ids/${id}`);
+  const before = await storedAs(site, (await readJSON(held, {})).file);
+  if (before) { req.resume(); return before; }
+  const mine = await save();
+  const file = path.basename(mine.path);
+  const first = await editJSON(held, async (kept) => {
+    const other = await storedAs(site, kept.file);
+    if (!other) kept.file = file;
+    return other;
+  });
+  if (!first) return mine;
+  await Promise.all([fs.rm(mine.path, { force: true }), fs.rm(uploadMeta(site, file), { force: true })]);
+  return first;
+}
+// saveUpload's answer for a stored file, or null for one that isn't here.
+async function storedAs(site, file) {
+  const u = await readUpload(site, file);
+  return u && { name: u.name, url: `uploads/${file}`, path: u.path, type: u.type, size: u.size };
 }
 
 // A stored upload by its file name under data/uploads, or null for any other name. → {path, name, type, size}

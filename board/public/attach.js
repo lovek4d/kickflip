@@ -7,11 +7,12 @@
 // again, and a board the app shell switches away from keeps its own. site defaults to the page's own below.
 //   BoardAttach.files(id, site)  the uploaded files, ready for an event's data.files
 //   BoardAttach.busy(id, site)   true while any upload is running
-//   BoardAttach.clear(id, site)  after sending
+//   BoardAttach.clear(id, site)  takes the uploaded files out, after sending or for a draft's in their place; one not up
+//                                yet stays
 //   BoardAttach.settled(id, site) a promise, once no upload runs, of whether every file is up (none failed)
-//   BoardAttach.restore(id, files, site) puts files back as chips: each an uploaded file, an image drawn from its
-//                                upload on the site, or one of saved()'s {name, type, lost} as failed, Lost in a reload,
-//                                which no retry can change
+//   BoardAttach.restore(id, files, site) puts files back as chips, ahead of any not up yet: each an uploaded file, an
+//                                image drawn from its upload on the site, or one as saved() has it
+//   BoardAttach.resume(site)     uploads the files a reload left in the site's composers, once the page has their drafts
 //   BoardAttach.onChange(fn)     fn(id) after each change, such as to repaint a New strip row; it returns the
 //                                unsubscribe. Each composer painted also gets a bubbling attach-change event with detail {id}
 // A New task's, a thread reply's and a question's answer's send takes its composer's files, uploads still running, into a
@@ -20,12 +21,16 @@
 //   BoardAttach.move(from, to, site)  moves every file, its upload with it, from one id to another, after any already there
 //   BoardAttach.list(id, site)   the files as pendingFiles reads them, for a page that draws them itself
 //   BoardAttach.retryFailed(id, site) uploads again every failed file a retry can change
-//   BoardAttach.saved(id, site)  the files as JSON for a reload: an uploaded one as sent, another {name, type, lost: true}
+//   BoardAttach.saved(id, site)  the files as JSON for a reload: an uploaded one as sent, with its upload id, one on its
+//                                way {name, type, upload: <its upload id>}, by which restore reads it back from this
+//                                device, one that can never go {name, type, error}, and one the device had no room for
+//                                {name, type, lost: true}, which restore puts back as Lost in a reload
 // A [data-uploads="<id>"] box's X removes its file as a composer's does.
+// Load it after ui-snapshot.js.
 window.BoardAttach = (function () {
   const LIMIT = 20 * 1024 * 1024;
   const OVER = 'Over 20 MB';
-  const FAILED = 'Upload failed';
+  const LOST = 'Lost in a reload';
   const state = new Map();
   const listeners = [];
   // By site and composer id, the resolves of settled() calls waiting for its uploads.
@@ -59,7 +64,9 @@ window.BoardAttach = (function () {
   // A composer's failed uploads go again by themselves on a retry's own times (app-sends.js retryClock), while a send's
   // box goes with its send. online: whether the last upload got an answer.
   let online = true, clock = null;
-  const retrying = () => [...state.values()].flat().filter((p) => retryable(p) && !p.box.startsWith('send:'));
+  const all = () => [...state.values()].flat();
+  const isSend = (box) => box.startsWith('send:');
+  const retrying = () => all().filter((p) => retryable(p) && !isSend(p.box));
   function onScreen(p) {
     if (document.hidden) return false;
     return composers(p.site, p.box).some((c) => {
@@ -76,19 +83,77 @@ window.BoardAttach = (function () {
   document.addEventListener('visibilitychange', () => { if (document.hidden) clock?.hide(); else clock?.look(); });
   globalThis.addEventListener?.('online', () => { online = true; clock?.all(); });
 
-  // Each file knows the id it is under (box), which move changes, so an upload still running paints where it now is.
-  // A final error (over 20 MB, refused by the board, lost in a reload) is one a retry can't change.
-  function upload(site, id, file) {
-    const n = 'f' + ++seq;
-    const p = { id: n, sendId: n, ts: new Date().toISOString(), site, box: id, name: file.name || 'file', type: file.type || 'application/octet-stream', status: 'uploading', progress: 0, tries: 0, source: file };
-    if (isImageType(p.type)) p.preview = URL.createObjectURL(file);
-    state.set(keyOf(site, id), [...list(site, id), p]);
-    if (file.size > LIMIT) { Object.assign(p, { status: 'error', error: OVER, final: true }); paint(id, site); return; }
+  // [A picked file is kept on the device until the board has it](../../docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)
+  // Each picked file is kept in this device's 'files' store (ui-snapshot.js copyStore) under its site and upload id, as
+  // {site, upload, box, file}, from the pick until the board has it, or, in a send's box, until the send takes it.
+  const rowOf = (p) => `${p.site}/${p.upload}`;
+  const disk = (mode, fn) => globalThis.BoardUI.copyStore('files', mode, fn);
+  const here = (row) => all().find((p) => p.upload && rowOf(p) === row);
+  // The rows this page has the lock of. A page waits for a row's lock before it takes the file up in a composer, so one
+  // open in another tab stays that tab's until the tab closes.
+  const mine = new Set();
+  function hold(row) {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) { mine.add(row); return Promise.resolve(); }
+    return new Promise((held) => { locks.request(`kickflip-file ${row}`, () => { mine.add(row); held(null); return new Promise(() => {}); }); });
+  }
+  // One change to p's row after another.
+  const inTurn = (p, fn) => { p.disk = (p.disk ?? Promise.resolve()).then(fn).catch(() => {}); };
+  function keep(p) {
+    hold(rowOf(p));
+    inTurn(p, () => disk('readwrite', (store) => store.put({ site: p.site, upload: p.upload, box: p.box, file: p.source }, rowOf(p)))
+      .catch(() => { p.unkept = true; if (p.status !== 'done') paint(p.box, p.site); }));
+  }
+  const drop = (p) => { if (p.upload) inTurn(p, () => disk('readwrite', (store) => store.delete(rowOf(p)))); };
+  // p's row after its box or its status changed.
+  function follow(p) {
+    if (p.final || (p.status === 'done' && !isSend(p.box))) { drop(p); return; }
+    if (!p.upload) return;
+    inTurn(p, () => disk('readwrite', (store) => {
+      const was = store.get(rowOf(p));
+      was.onsuccess = () => { if (was.result) store.put({ ...was.result, box: p.box }, rowOf(p)); };
+      return was;
+    }));
+  }
+  // The files a reload left in composers, each drawn in its own at once. A send's come back with its outbox entry
+  // (restore). waits: not sent before its site's drafts are in, as a composer's upload saves its draft, whose other files
+  // the page must have by then.
+  const ready = new Set();
+  async function takeKept() {
+    for (const row of await disk('readonly', (store) => store.getAllKeys())) hold(row).then(async () => {
+      const kept = await disk('readonly', (store) => store.get(row));
+      if (!kept || isSend(kept.box) || here(row)) return;
+      const p = { ...picked(kept.site, kept.box, kept.file), upload: kept.upload, waits: !ready.has(kept.site) };
+      state.set(keyOf(p.site, p.box), [...list(p.site, p.box), p]);
+      if (p.waits) paint(p.box, p.site); else send(p);
+    }).catch(() => {});
+  }
+  function goNow(p) {
+    if (!p.waits) return;
+    p.waits = false;
     send(p);
   }
 
-  // Sends p's File and paints it uploading, still reading as retrying after a failed try. One that gets no answer and
-  // moves no further for SEND_LIMIT_MS has failed. → a promise of the try's end
+  // Each file knows the id it is under (box), which move changes, so an upload still running paints where it now is.
+  // A final error (over 20 MB, refused by the board, lost in a reload) is one a retry can't change.
+  /** @param {string} site @param {string} box @param {any} file */
+  function entry(site, box, { name, type }) {
+    const id = 'f' + ++seq;
+    return { id, sendId: id, ts: new Date().toISOString(), site, box, name: name || 'file', type: type || 'application/octet-stream', status: 'uploading', progress: 0, tries: 0 };
+  }
+  const drawnFrom = (p, file) => Object.assign(p, { source: file }, isImageType(p.type) ? { preview: URL.createObjectURL(file) } : {});
+  const picked = (site, box, file) => drawnFrom(entry(site, box, file), file);
+  function upload(site, id, file) {
+    const p = picked(site, id, file);
+    state.set(keyOf(site, id), [...list(site, id), p]);
+    if (file.size > LIMIT) { Object.assign(p, { status: 'error', error: OVER, final: true }); paint(id, site); return; }
+    p.upload = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    keep(p);
+    send(p);
+  }
+
+  // Sends p's File, read back from the device after a reload, and paints it uploading, still reading as retrying after a
+  // failed try. One that gets no answer and moves no further for SEND_LIMIT_MS has failed. → a promise of the try's end
   function send(p) {
     const { site } = p;
     const started = Date.now();
@@ -108,13 +173,15 @@ window.BoardAttach = (function () {
           p.retryAt = started + clockOf().gap(p, p.tries);
         }
         paint(p.box, site);
+        if (!retryable(p)) follow(p);
         resolve(null);
       };
-      const failed = () => { online = false; ended({ status: 'error', error: FAILED }); };
+      const failed = () => { online = false; ended({ status: 'error' }); };
       const watch = () => { clearTimeout(stalled); stalled = setTimeout(() => { failed(); xhr.abort(); }, globalThis.BoardUI.SEND_LIMIT_MS); };
       xhr.open('POST', `${site}/api/upload`);
       xhr.setRequestHeader('x-filename', encodeURIComponent(p.name));
       xhr.setRequestHeader('content-type', p.type);
+      xhr.setRequestHeader('x-kickflip-upload', p.upload);
       xhr.upload.onprogress = (e) => { watch(); if (e.lengthComputable) { p.progress = e.loaded / e.total; paint(p.box, site); } };
       xhr.onload = () => {
         let body = null;
@@ -123,13 +190,21 @@ window.BoardAttach = (function () {
         online = Boolean(body) && !xhr.getResponseHeader('x-kickflip-restarting');
         const why = xhr.status === 413 ? OVER : globalThis.BoardUI.refusedWhy({ status: xhr.status, reason: body?.error });
         if (xhr.status === 200 && body) { p.file = body; showStored(site, p); ended({ status: 'done' }); }
-        else ended({ status: 'error', error: why || FAILED, ...(why ? { final: true } : {}) });
+        else ended({ status: 'error', ...(why ? { error: why, final: true } : {}) });
         if (online && !was) clockOf().all();
       };
       xhr.onerror = failed;
       xhr.onabort = () => { clearTimeout(stalled); resolve(null); };
       watch();
-      xhr.send(p.source);
+      if (p.source) { xhr.send(p.source); return; }
+      disk('readonly', (store) => store.get(rowOf(p))).then((kept) => {
+        // Its X, or a later try, may have come while it was read.
+        if (p.xhr !== xhr || p.status !== 'uploading') { clearTimeout(stalled); resolve(null); return; }
+        if (!kept) { ended({ status: 'error', error: LOST, final: true }); return; }
+        drawnFrom(p, kept.file);
+        paint(p.box, site);
+        xhr.send(p.source);
+      }).catch(() => ended({ status: 'error' }));
     });
   }
 
@@ -151,8 +226,11 @@ window.BoardAttach = (function () {
   function remove(site, id, fileId) {
     const p = list(site, id).find((x) => x.id === fileId);
     if (!p) return;
-    if (p.status === 'uploading') p.xhr.abort();
+    const { xhr } = p;
+    p.xhr = null;
+    if (p.status === 'uploading') xhr?.abort();
     if (p.preview) URL.revokeObjectURL(p.preview);
+    drop(p);
     state.set(keyOf(site, id), list(site, id).filter((x) => x !== p));
     paint(id, site);
   }
@@ -258,6 +336,8 @@ window.BoardAttach = (function () {
     if (rc) { ev.preventDefault(); retry(siteOf(rc), rc.dataset.composer, r.dataset.retry); }
   });
 
+  takeKept().catch(() => {});
+
   return {
     files: (id, site = own()) => list(site, id).filter((p) => p.status === 'done').map((p) => p.file),
     busy: (id, site = own()) => running(site, id),
@@ -265,17 +345,47 @@ window.BoardAttach = (function () {
       if (!running(site, id)) return Promise.resolve(allUp(site, id));
       return new Promise((resolve) => waiters.set(keyOf(site, id), [...(waiters.get(keyOf(site, id)) || []), resolve]));
     },
+    /** @param {string} id @param {any[]} files @param {string} [site] */
     restore(id, files, site = own()) {
-      const back = files.map((f) => {
-        const p = { id: 'f' + ++seq, site, box: id, name: f.name || 'file', type: f.type || 'application/octet-stream' };
-        if (f.lost) return { ...p, status: 'error', error: 'Lost in a reload', final: true };
+      const back = files.map(({ upload: named, ...f }) => {
+        // One a reload left in a composer, whose send was in the outbox before its row said so, is the send's.
+        const held = named && here(`${site}/${named}`);
+        if (held) {
+          state.set(keyOf(site, held.box), list(site, held.box).filter((x) => x !== held));
+          paint(held.box, site);
+          held.box = id;
+          follow(held);
+          return held;
+        }
+        const p = { ...entry(site, id, f), ...(named ? { upload: named } : {}) };
+        if (f.lost || f.error) return { ...p, status: 'error', error: f.error || LOST, final: true };
         // The blob URL a picked image is drawn from dies with its page, so a restored one is drawn from its upload.
-        return { ...p, status: 'done', file: f, ...(isImageType(p.type) ? { preview: `${site}/${f.url}` } : {}) };
+        if (f.url) return { ...p, status: 'done', file: f, ...(isImageType(p.type) ? { preview: `${site}/${f.url}` } : {}) };
+        return { ...p, waits: true };
       });
-      state.set(keyOf(site, id), [...list(site, id), ...back]);
+      const up = (p) => p.status === 'done';
+      state.set(keyOf(site, id), [...list(site, id).filter(up), ...back, ...list(site, id).filter((p) => !up(p))]);
+      paint(id, site);
+      for (const p of back) goNow(p);
+    },
+    resume(site = own()) {
+      ready.add(site);
+      for (const p of all()) if (p.site === site) goNow(p);
+      // A send's file with no send left, as when the page ended between the two going, is nobody's.
+      for (const row of mine) {
+        if (!row.startsWith(`${site}/`) || here(row)) continue;
+        disk('readwrite', (store) => {
+          const was = store.get(row);
+          was.onsuccess = () => { if (was.result && isSend(was.result.box) && !here(row)) store.delete(row); };
+          return was;
+        }).catch(() => {});
+      }
+    },
+    clear(id, site = own()) {
+      for (const p of list(site, id).filter((x) => x.status === 'done')) { if (p.preview) URL.revokeObjectURL(p.preview); drop(p); }
+      state.set(keyOf(site, id), list(site, id).filter((p) => p.status !== 'done'));
       paint(id, site);
     },
-    clear(id, site = own()) { for (const p of list(site, id)) if (p.preview) URL.revokeObjectURL(p.preview); state.delete(keyOf(site, id)); paint(id, site); },
     onChange(fn) {
       listeners.push(fn);
       return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
@@ -287,10 +397,14 @@ window.BoardAttach = (function () {
       state.set(keyOf(site, to), [...list(site, to), ...moving]);
       paint(from, site);
       paint(to, site);
+      for (const p of moving) { follow(p); if (isSend(to)) goNow(p); }
     },
     list: (id, site = own()) => list(site, id),
     retryFailed(id, site = own()) { for (const p of list(site, id).filter(retryable)) send(p); },
-    saved: (id, site = own()) => list(site, id).map((p) => (p.status === 'done' ? p.file : { name: p.name, type: p.type, lost: true })),
+    saved: (id, site = own()) => list(site, id).map((p) => {
+      if (p.status === 'done') return p.upload ? { ...p.file, upload: p.upload } : p.file;
+      return { name: p.name, type: p.type, ...(p.final ? { error: p.error } : p.unkept ? { lost: true } : { upload: p.upload }) };
+    }),
     paint, paintAll,
   };
 })();

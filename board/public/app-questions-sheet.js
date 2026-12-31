@@ -378,10 +378,15 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     return { ...rest, answers };
   }
   const flush = () => sends.flush('answers');
+  // The files of each answer in the outbox whose box is empty here go back in it (attach.js restore), as a reload or
+  // another tab left them: as the sheet is made, so they draw with the board out of reach too, and before a resend.
+  function boxesBack() {
+    for (const m of queued()) for (const id of boxesOf(m)) if (!BoardAttach.list(boxOf(m, id), siteRoot).length) BoardAttach.restore(boxOf(m, id), m.uploads[id], siteRoot);
+  }
+  boxesBack();
   // Whatever a reload left in the answer outbox goes out again, once the board first lands.
   function resend() {
-    // A file a reload left in an answer's box goes back in it (attach.js restore): one still uploading was lost.
-    for (const m of queued()) for (const id of boxesOf(m)) if (!BoardAttach.list(boxOf(m, id), siteRoot).length) BoardAttach.restore(boxOf(m, id), m.uploads[id], siteRoot);
+    boxesBack();
     for (const m of queued()) changed(m, {});
     sends.resume();
   }

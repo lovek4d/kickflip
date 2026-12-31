@@ -8,6 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
+import { memoryIndexedDB } from './memory-idb.mjs';
 import { draftServer, serveDrafts } from './draft-server.mjs';
 import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
@@ -134,7 +135,7 @@ function fakePage(localStorage) {
     // attach.js's surface, idle; boxesOn fakes its boxes for a test. onChange keeps its listeners, which tell calls.
     BoardAttach: (() => {
       const heard = [];
-      return { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {},
+      return { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, resume() {},
         onChange(fn) { heard.push(fn); return () => heard.splice(heard.indexOf(fn), 1); }, tell: (id) => heard.forEach((fn) => fn(id)) };
     })(),
     ClaudeSite: {
@@ -2298,50 +2299,6 @@ async function drain(done, what) {
     assert.ok(turn < DRAIN_TURNS, `${what}: not done after ${DRAIN_TURNS} event-loop turns`);
     await new Promise(setImmediate);
   }
-}
-
-// IndexedDB's object stores in memory, as it answers: asynchronously, each value a copy. rows is the boards store, pages
-// the side pages', and boardPuts how often a board's copy was written. broken: every open fails, as in a browser that
-// refuses storage.
-function memoryIndexedDB({ broken = false } = {}) {
-  const stores = new Map();
-  let boardPuts = 0;
-  const later = (fn) => Promise.resolve().then(fn);
-  const db = {
-    close() {},
-    objectStoreNames: { contains: (name) => stores.has(name) },
-    createObjectStore(name) { stores.set(name, new Map()); },
-    transaction(name) {
-      const rows = stores.get(name);
-      const tx = {};
-      // A request made in another's onsuccess keeps the transaction open, so it completes once none is left.
-      let open = 0;
-      const ask = (fn) => {
-        const req = {};
-        open++;
-        later(() => { req.result = fn(); req.onsuccess?.(); if (--open === 0) tx.oncomplete?.(); });
-        return req;
-      };
-      tx.objectStore = () => ({ get: (k) => ask(() => structuredClone(rows.get(k))), put: (v, k) => ask(() => { rows.set(k, structuredClone(v)); if (name === 'boards') boardPuts++; }),
-        getAllKeys: () => ask(() => [...rows.keys()]), delete: (k) => ask(() => { rows.delete(k); }) });
-      return tx;
-    },
-  };
-  return {
-    get boardPuts() { return boardPuts; },
-    get rows() { return stores.get('boards'); },
-    get pages() { return stores.get('pages'); },
-    open() {
-      const req = {};
-      later(() => {
-        if (broken) { req.error = new Error('refused'); req.onerror?.(); return; }
-        req.result = db;
-        if (!stores.has('pages')) req.onupgradeneeded?.();
-        req.onsuccess?.();
-      });
-      return req;
-    },
-  };
 }
 
 // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md
@@ -5281,9 +5238,10 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
 // seen: card key → its readAt on the board, the read mark board/server.mjs keeps for every device.
 // streaming: {open}, the shell's change stream as the view reads it (BoardView.create's streaming), or null for a board
 // outside the shell.
-function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, exit = null, poll = null }) {
+function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, exit = null, poll = null, device = null }) {
   const { storage, localStorage } = memoryStorage(stored);
   const page = fakePage(localStorage);
+  device?.onPage(page.win);
   page.win.innerWidth = width;
   const { Element } = miniDom(page.Target, page.win.document);
   const server = { board: { ...board, items: board.items.map((it) => (seen[it.key] ? { ...it, readAt: seen[it.key] } : it)) }, threads, notes };
@@ -5989,7 +5947,7 @@ function boxesOn(win) {
     // Ends the named file's upload in whichever box holds it: up as its file, or failed.
     finish(name, ok) {
       const [id, p] = [...boxes].flatMap(([k, l]) => l.filter((x) => x.name === name).map((x) => [k, x]))[0];
-      Object.assign(p, ok ? { status: 'done', file: p.sent } : { status: 'error', error: 'Upload failed' });
+      Object.assign(p, ok ? { status: 'done', file: p.sent } : { status: 'error', tries: (p.tries || 0) + 1 });
       changed(id);
     },
     remove(id, name) { boxes.set(id, get(id).filter((p) => p.name !== name)); changed(id); },
@@ -6034,10 +5992,10 @@ test("an upload that fails sends nothing: the row reads retrying, the file marke
   const row = () => b.root.querySelector(`#newStrip .new-entry[data-send="${sendId}"]`);
   boxes.finish('run.log', false);
   await b.settle();
-  assert.deepEqual([b.sent, askOut(b), tilesOf(row())], [[], [['Look at this', 'retrying…']], [['shot.png', 'done'], ['run.log: Upload failed', 'error']]]);
+  assert.deepEqual([b.sent, askOut(b), tilesOf(row())], [[], [['Look at this', 'retrying…']], [['shot.png', 'done'], ['run.log: not attached yet, retrying', 'error']]]);
   assert.ok(row().querySelector('[data-uploads] .file-link.error [data-unattach]'), 'the failed file has its X');
   await retried(b);
-  assert.deepEqual([boxes.retried, tilesOf(row())[1]], [[`send:${sendId}`], ['run.log', 'uploading']]);
+  assert.deepEqual([boxes.retried, tilesOf(row())[1]], [[`send:${sendId}`], ['run.log: not attached yet, retrying', 'uploading']]);
   boxes.finish('run.log', true);
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['ask', { text: 'Look at this', files: [shot, log], quick: true }]]);
@@ -6090,7 +6048,7 @@ test("after a reload a New task's kept files go back in its box: with every one 
   sends.answer();
   await b.settle();
   assert.deepEqual([b.sent.length, askOut(b)], [1, [['Cut', 'refused: run.log: Lost in a reload']]]);
-  assert.deepEqual(tilesOf(b.root.querySelector('#newStrip .new-entry[data-send="s-cut"]')), [['shot.png', 'done'], ['run.log: Lost in a reload', 'error']]);
+  assert.deepEqual(tilesOf(b.root.querySelector('#newStrip .new-entry[data-send="s-cut"]')), [['shot.png', 'done'], ['run.log: Lost in a reload, remove it', 'error']]);
   boxes.remove('send:s-cut', 'run.log');
   await b.settle();
   assert.deepEqual(sentNoIds(b).at(-1), ['ask', { text: 'Cut', files: [shot] }]);
@@ -13144,11 +13102,11 @@ test("a thread reply whose upload failed sends nothing: it reads retrying… wit
   boxes.finish('run.log', false);
   await b.settle();
   const line = () => b.root.querySelector(`[data-thread="w/T1"] .msg[data-send="${sendId}"]`);
-  assert.deepEqual([b.sent, footOf(line()), replyTiles(b, 'w/T1')], [[], 'retrying…', [['shot.png', 'done'], ['run.log: Upload failed', 'error']]]);
+  assert.deepEqual([b.sent, footOf(line()), replyTiles(b, 'w/T1')], [[], 'retrying…', [['shot.png', 'done'], ['run.log: not attached yet, retrying', 'error']]]);
   assert.ok(line().querySelector('[data-uploads] .file-link.error [data-unattach]'), 'the failed file has its X');
   b.page.fire(b.root, 'click', { target: line().querySelector(`button[data-try="${sendId}"]`) });
   await b.settle();
-  assert.deepEqual([boxes.retried, footOf(line()), replyTiles(b, 'w/T1')[1]], [[`send:${sendId}`], 'retrying…', ['run.log', 'uploading']]);
+  assert.deepEqual([boxes.retried, footOf(line()), replyTiles(b, 'w/T1')[1]], [[`send:${sendId}`], 'retrying…', ['run.log: not attached yet, retrying', 'uploading']]);
   boxes.finish('run.log', true);
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['item-message', { key: 'w/T1', text: 'First', files: [shot, log], intent: 'reply' }]]);
@@ -13177,7 +13135,114 @@ test("a reload puts a thread reply's kept files back in its box: with every one 
   await b.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(b.sent)).map(([kind, d]) => [kind, d.text, d.files]), [['item-message', 'Whole', [shot]]]);
   assert.ok(boxes.boxes.has('send:s-cut'));
-  assert.deepEqual(replyTiles(b, 'w/T1').slice(-2), [['shot.png', 'done'], ['run.log: Lost in a reload', 'error']]);
+  assert.deepEqual(replyTiles(b, 'w/T1').slice(-2), [['shot.png', 'done'], ['run.log: Lost in a reload, remove it', 'error']]);
+  b.view.unmount();
+});
+
+// [A picked file is kept on the device until the board has it](../docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)
+// A device whose pages run the real attach.js over the files it keeps, and uploads that reach the board while online.
+// stored: by upload id, what the board has.
+function deviceWithFiles() {
+  const idb = memoryIndexedDB();
+  const device = { idb, online: false, stored: new Map(),
+    onPage(win) {
+      class XMLHttpRequest {
+        constructor() { this.upload = {}; this.headers = {}; }
+        open() {}
+        setRequestHeader(name, value) { this.headers[name] = value; }
+        getResponseHeader() { return null; }
+        abort() {}
+        send(file) {
+          setImmediate(() => {
+            if (!device.online) { this.onerror(); return; }
+            const id = this.headers['x-kickflip-upload'];
+            if (!device.stored.has(id)) device.stored.set(id, { name: file.name, url: `uploads/${device.stored.size + 1}-${file.name}`, type: file.type });
+            Object.assign(this, { status: 200, responseText: JSON.stringify(device.stored.get(id)) });
+            this.onload();
+          });
+        }
+      }
+      Object.assign(win, { window: win, indexedDB: idb, XMLHttpRequest, CustomEvent: class extends Event {},
+        URL: class extends URL { static createObjectURL(f) { return `blob:${f.name}`; } static revokeObjectURL() {} } });
+      win.document.querySelectorAll = (sel) => win.document.body.querySelectorAll(sel);
+      vm.runInContext(fs.readFileSync(new URL('./public/attach.js', import.meta.url), 'utf8'), win);
+    } };
+  return device;
+}
+const pasteFile = (b, target, name) => b.page.fire(b.page.win.document, 'paste', { target, clipboardData: { files: [{ name, type: 'image/png', size: 10 }] } });
+
+test("with no network, a reply with a picture and the picture both read retrying…, a reload draws both again from this device, and once the network is back they go, the picture stored once", async () => {
+  const device = deviceWithFiles();
+  const send = (kind, _data, server) => { if (!device.online) throw Object.assign(new Error('no network'), { unreachable: true }); return { id: 'e1', board: structuredClone(server.board) }; };
+  const page = (stored) => boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send, device, stored });
+  const line = (b) => b.root.querySelector('[data-thread="w/T1"] .msg[data-send]');
+  const RETRYING = ['retrying…', [['shot.png: not attached yet, retrying', 'error']]];
+
+  const b = page([]);
+  await b.settle();
+  const form = b.root.querySelector('form[data-reply="w/T1"]');
+  pasteFile(b, form.querySelector('textarea'), 'shot.png');
+  form.querySelector('textarea').value = 'See this';
+  b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
+  await b.settle();
+  assert.deepEqual([footOf(line(b)), replyTiles(b, 'w/T1')], RETRYING);
+  assert.equal(line(b).querySelector('[data-uploads] .perr').textContent, 'retrying…');
+  b.view.unmount();
+
+  const again = page([...b.storage]);
+  await again.settle();
+  assert.deepEqual([footOf(line(again)), replyTiles(again, 'w/T1'), again.sent], [...RETRYING, []]);
+  device.online = true;
+  await retried(again);
+  await again.settle();
+  assert.deepEqual(sentNoIds(again), [['item-message', { key: 'w/T1', text: 'See this', files: [{ name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' }], intent: 'reply' }]]);
+  assert.deepEqual([device.stored.size, device.idb.files.size, JSON.parse(again.storage.get(OUTBOX))], [1, 0, []]);
+  again.view.unmount();
+});
+
+test("a picture still going up in a text box at a reload comes back in it beside the draft's own files, goes up, and the draft then has them all in order", async () => {
+  const device = deviceWithFiles();
+  const first = { name: 'first.png', url: 'uploads/0-first.png', type: 'image/png' };
+  const board = { ...boardOf([workCard('T1')]), drafts: { 'item:w/T1': { text: 'Look', files: [first], at: draftAt(1) } } };
+  const page = () => boardOnDom({ open: ['w/T1'], board, threads: { 'w/T1': [] }, device });
+  const chips = (b) => b.root.querySelectorAll('form[data-reply="w/T1"] .pfile').map((el) => el.querySelector('img').getAttribute('alt'));
+  const b = page();
+  await b.settle();
+  pasteFile(b, b.root.querySelector('form[data-reply="w/T1"] textarea'), 'second.png');
+  await b.settle();
+  assert.deepEqual(chips(b), ['first.png', 'second.png']);
+  b.view.unmount();
+
+  device.online = true;
+  const again = page();
+  await again.settle();
+  await again.settle();
+  assert.deepEqual(chips(again), ['first.png', 'second.png']);
+  assert.deepEqual(draftPosts(again).map((d) => [d.id, d.text, d.files.map((f) => f.url)]), [['item:w/T1', 'Look', ['uploads/0-first.png', 'uploads/1-second.png']]]);
+  assert.equal(device.idb.files.size, 0);
+  again.view.unmount();
+});
+
+test("an answer's picture and a New task's come back after a reload too, and go with them", async () => {
+  const device = deviceWithFiles();
+  const answers = JSON.stringify([{ sendId: 's-a', topic: 'item:w/A1', key: 'w/A1', ts: '2026-11-13T11:00:00.000Z', text: 'A', answers: [{ id: 'qa', choice: 'A', note: '', sendId: 's-a' }], uploads: { qa: [{ name: 'a.png', type: 'image/png', upload: 'up-a' }] } }]);
+  const asks = JSON.stringify([{ sendId: 's-n', kind: 'ask', text: 'New', files: [], uploads: [{ name: 'n.png', type: 'image/png', upload: 'up-n' }], ts: '2026-11-13T11:00:00.000Z' }]);
+  const setUp = memoryStorage();
+  const seed = fakePage(setUp.localStorage).win;
+  seed.indexedDB = device.idb;
+  const site = 'https://mac.ts.net/board-a';
+  for (const [upload, name, box] of [['up-a', 'a.png', 'send:s-a:qa'], ['up-n', 'n.png', 'send:s-n']]) {
+    await seed.BoardUI.copyStore('files', 'readwrite', (store) => store.put({ site, upload, box, file: { name, type: 'image/png', size: 10 } }, `${site}/${upload}`));
+  }
+  device.online = true;
+  const items = [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } })];
+  const b = boardOnDom({ board: { ...questionsBoard([openQuestion('qa', 'item:w/A1')], []), items }, threads: { 'w/A1': [] }, device,
+    stored: [[OUTBOX, asks], ['site:board-a:answer-sets', answers]] });
+  await b.settle();
+  await b.settle();
+  const files = Object.fromEntries(b.sent.map(([kind, d]) => [kind, Array.from(d.answers?.[0].files ?? d.files, (f) => f.name)]));
+  assert.deepEqual(files, { ask: ['n.png'], 'owner-answers': ['a.png'] });
+  assert.equal(device.idb.files.size, 0);
   b.view.unmount();
 });
 
@@ -13203,10 +13268,10 @@ test("an answer on the questions sheet with a file still uploading sends once ev
   await s.settle();
   assert.equal(s.sent.length, 0, 'an upload that failed sends nothing');
   assert.match(s.sheet().querySelector('section.q[data-q="qb"] .sent-line').textContent, /retrying…/);
-  assert.deepEqual(cardTiles()[1], ['run.log: Upload failed', 'error']);
+  assert.deepEqual(cardTiles()[1], ['run.log: not attached yet, retrying', 'error']);
   s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('section.q[data-q="qb"] [data-try]') });
   await s.settle();
-  assert.deepEqual([boxes.retried.length, cardTiles()[1]], [1, ['run.log', 'uploading']]);
+  assert.deepEqual([boxes.retried.length, cardTiles()[1]], [1, ['run.log: not attached yet, retrying', 'uploading']]);
   boxes.finish('run.log', true);
   await s.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(s.sent.map(([kind, d]) => [kind, d.answers[0].id, d.answers[0].files]))), [['owner-answers', 'qb', [shot, log]]]);

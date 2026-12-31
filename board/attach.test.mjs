@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from './mini-dom.mjs';
+import { memoryIndexedDB } from './memory-idb.mjs';
 
 // attach.js on a mini DOM with document-level listeners, a fake XMLHttpRequest that records each upload, and fake
-// drag and paste events (a dataTransfer or clipboardData with types and files).
-function attachPage() {
+// drag and paste events (a dataTransfer or clipboardData with types and files). device: what the page keeps its files
+// on (deviceOf), none by default, as in a browser with no IndexedDB. close() ends the page, which frees its locks.
+function attachPage(device = null) {
   const listeners = [];
   class Target {
     addEventListener(type, fn) { listeners.push({ target: this, type, fn }); }
@@ -27,8 +29,8 @@ function attachPage() {
   class XMLHttpRequest {
     constructor() { this.upload = {}; this.headers = {}; }
     open(method, url) { this.url = url; }
-    setRequestHeader() {}
-    send(file) { uploads.push({ url: this.url, file, xhr: this }); }
+    setRequestHeader(name, value) { this.sent = { ...this.sent, [name]: value }; }
+    send(file) { uploads.push({ url: this.url, file, xhr: this, id: this.sent['x-kickflip-upload'] }); }
     getResponseHeader(name) { return this.headers[name] ?? null; }
     abort() {}
   }
@@ -37,6 +39,8 @@ function attachPage() {
     XMLHttpRequest, URL: { createObjectURL: (f) => `blob:${f.name}`, revokeObjectURL() {} }, ClaudeSite: { root: '/board-a' },
   };
   win.window = win;
+  const locks = device?.locks();
+  if (device) Object.assign(win, { indexedDB: device.idb, navigator: { locks } });
   // The page's clock, which pass moves on.
   let now = 0;
   const timers = new Map();
@@ -56,15 +60,42 @@ function attachPage() {
     now = until;
   }
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'app-sends.js', 'draft-box.js', 'attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
-  document.body.innerHTML = `<div data-site="/board-a"><form data-composer="ask">${win.BoardUI.dropZone('<textarea></textarea>')}
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-snapshot.js', 'app-sends.js', 'draft-box.js', 'attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  document.body.innerHTML =`<div data-site="/board-a"><form data-composer="ask">${win.BoardUI.dropZone('<textarea></textarea>')}
     <div class="pending-files" data-files></div><div class="row">${win.BoardUI.attachButton()}</div></form><p class="outside">Not a box</p></div>`;
   const composer = document.body.querySelector('[data-composer]');
   const box = composer.querySelector('textarea');
   const dragging = () => composer.classList.contains('dragging');
   const file = (name, type) => ({ name, type, size: 10 });
   const drag = (types, files = []) => ({ dataTransfer: { types, files } });
-  return { win, fire, uploads, pass, composer, box, dragging, file, drag, outside: document.body.querySelector('.outside') };
+  return { win, fire, uploads, pass, composer, box, dragging, file, drag, outside: document.body.querySelector('.outside'), close: () => locks?.close() };
+}
+// A device: the files it keeps, which outlive a page, and the web locks its pages take, each freed as its page closes.
+// full(): whether it has no room.
+/** @param {{full?: () => boolean}} [options] */
+function deviceOf({ full = () => false } = {}) {
+  /** @type {Map<string, {page: object, fn: Function}[]>} the pages waiting for each lock, the first one holding it */
+  const lines = new Map();
+  return {
+    idb: memoryIndexedDB({ full }),
+    locks() {
+      const page = {};
+      return {
+        async request(name, fn) {
+          lines.set(name, [...(lines.get(name) ?? []), { page, fn }]);
+          await null;
+          if (lines.get(name)[0].page === page) fn({ name });
+        },
+        close() {
+          for (const [name, line] of lines) {
+            const left = line.filter((l) => l.page !== page);
+            lines.set(name, left);
+            if (left.length && line[0].page === page) left[0].fn({ name });
+          }
+        },
+      };
+    },
+  };
 }
 
 test("a composer's text box sits in a drop zone with a Drop to attach hint", () => {
@@ -155,6 +186,8 @@ test('an upload with no answer that moves no further for 15 seconds has failed, 
   assert.equal(p.uploads.length, 2, 'it goes again');
   p.uploads[1].xhr.onerror();
   p.win.BoardAttach.clear('ask', '/board-a');
+  assert.equal(p.composer.querySelectorAll('.pfile').length, 1, 'clear takes out the uploaded files alone');
+  p.fire(p.composer.querySelector('[data-unattach]'), 'click');
   await p.pass(60_000);
   assert.equal(p.uploads.length, 2);
 });
@@ -333,19 +366,151 @@ test("retryFailed re-uploads every failed file but a final one, and an X in a [d
   assert.deepEqual(listOf(p, 'send:s1').map((f) => f.name), ['a.png', 'b.pdf']);
 });
 
-test("saved keeps a box's files for a reload: uploaded ones as sent, the rest by name; restore puts the uploaded back up and the rest as Lost in a reload, which no retry can change", () => {
-  const p = attachPage();
-  const { BoardAttach } = p.win;
-  p.fire(p.box, 'paste', { clipboardData: { types: ['Files'], files: [p.file('a.png', 'image/png'), p.file('b.pdf', 'application/pdf')] } });
-  const [a] = p.uploads.map((u) => u.xhr);
-  Object.assign(a, { status: 200, responseText: JSON.stringify({ name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' }) });
-  a.onload();
-  const kept = JSON.parse(JSON.stringify(BoardAttach.saved('ask', '/board-a')));
-  assert.deepEqual(kept, [{ name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' }, { name: 'b.pdf', type: 'application/pdf', lost: true }]);
-  BoardAttach.restore('send:s2', kept, '/board-a');
-  assert.deepEqual(listOf(p, 'send:s2').map((f) => [f.name, f.status, f.error || '', Boolean(f.final)]), [['a.png', 'done', '', false], ['b.pdf', 'error', 'Lost in a reload', true]]);
-  BoardAttach.retryFailed('send:s2', '/board-a');
-  assert.equal(p.uploads.length, 2, 'a lost file has nothing to send again');
+// [A picked file is kept on the device until the board has it](../docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)
+const pick = (p, ...files) => p.fire(p.box, 'paste', { clipboardData: { types: ['Files'], files: files.map((f) => (typeof f === 'string' ? p.file(f, 'image/png') : f)) } });
+const savedOf = (p, id) => JSON.parse(JSON.stringify(p.win.BoardAttach.saved(id, '/board-a')));
+const shown = (p, id) => listOf(p, id).map((f) => [f.name, f.status, f.error || '', Boolean(f.final)]);
+const keptOn = (device) => [...device.idb.files.values()].map((row) => [row.file.name, row.box]);
+const rested = async () => { for (let i = 0; i < 5; i++) await settle(); };
+
+test("a device with no room, or no storage, keeps a send's file in the page as before: it still goes up, and a reload says it was lost", async () => {
+  for (const device of [null, deviceOf({ full: () => true })]) {
+    const p = attachPage(device);
+    pick(p, 'a.png', 'b.png');
+    p.win.BoardAttach.move('ask', 'send:s1', '/board-a');
+    answer(p.uploads[0], 200, { name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' });
+    await rested();
+    const [a, b] = savedOf(p, 'send:s1');
+    assert.deepEqual([a.url, b], ['uploads/1-a.png', { name: 'b.png', type: 'image/png', lost: true }]);
+    p.close();
+    const again = attachPage(device);
+    again.win.BoardAttach.restore('send:s1', [a, b], '/board-a');
+    assert.deepEqual(shown(again, 'send:s1'), [['a.png', 'done', '', false], ['b.png', 'error', 'Lost in a reload', true]]);
+    again.win.BoardAttach.retryFailed('send:s1', '/board-a');
+    await rested();
+    assert.equal(again.uploads.length, 0, 'a lost file has nothing to send again');
+    assert.deepEqual(savedOf(again, 'send:s1')[1], { name: 'b.png', type: 'image/png', error: 'Lost in a reload' });
+    answer(p.uploads[1], 200, { name: 'b.png', url: 'uploads/2-b.png', type: 'image/png' });
+    assert.equal(p.win.BoardAttach.files('send:s1', '/board-a').length, 2, 'the page that picked it sends it');
+  }
+});
+
+test("a composer's file is on the device from the pick until it is up; after a reload it shows at once and goes up, under the same id, once the page has the board's drafts", async () => {
+  const device = deviceOf();
+  const p = attachPage(device);
+  pick(p, 'a.png');
+  await rested();
+  assert.deepEqual(keptOn(device), [['a.png', 'ask']]);
+  p.close();
+
+  const again = attachPage(device);
+  await rested();
+  const chip = () => again.composer.querySelector('.pfile');
+  assert.deepEqual([chip().getAttribute('title'), chip().querySelector('img').getAttribute('src'), again.uploads.length], ['a.png', 'blob:a.png', 0]);
+  again.win.BoardAttach.resume('/board-a');
+  assert.deepEqual(again.uploads.map((u) => [u.file.name, u.id]), [['a.png', p.uploads[0].id]]);
+  answer(again.uploads[0], 200, { name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' });
+  await rested();
+  assert.deepEqual(keptOn(device), []);
+});
+
+test("a send's file is kept until the send takes it: a reload after its upload, which no view heard of, sends it again under its id", async () => {
+  const device = deviceOf();
+  const p = attachPage(device);
+  pick(p, 'a.png');
+  p.win.BoardAttach.move('ask', 'send:s1', '/board-a');
+  const outbox = savedOf(p, 'send:s1');
+  answer(p.uploads[0], 200, { name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' });
+  await rested();
+  assert.deepEqual(keptOn(device), [['a.png', 'send:s1']]);
+  p.close();
+
+  const again = attachPage(device);
+  again.win.BoardAttach.restore('send:s1', outbox, '/board-a');
+  await rested();
+  assert.deepEqual(again.uploads.map((u) => u.id), [p.uploads[0].id]);
+  assert.equal(listOf(again, 'send:s1')[0].preview, 'blob:a.png');
+  answer(again.uploads[0], 200, { name: 'a.png', url: 'uploads/1-a.png', type: 'image/png' });
+  again.win.BoardAttach.clear('send:s1', '/board-a');
+  await rested();
+  assert.deepEqual(keptOn(device), []);
+});
+
+test("a file's X takes it off the device: while it goes up, while it retries, after a reload, and once it is back from a send taken back", async () => {
+  const device = deviceOf();
+  const off = async (p) => { p.fire(p.composer.querySelector('[data-unattach]'), 'click'); await rested(); };
+  const p = attachPage(device);
+  pick(p, 'going.png');
+  await off(p);
+  assert.deepEqual(keptOn(device), []);
+  pick(p, 'retrying.png');
+  p.uploads[1].xhr.onerror();
+  await off(p);
+  assert.deepEqual(keptOn(device), []);
+  pick(p, 'back.png');
+  p.win.BoardAttach.move('ask', 'send:s1', '/board-a');
+  p.win.BoardAttach.move('send:s1', 'ask', '/board-a');
+  await rested();
+  assert.deepEqual(keptOn(device), [['back.png', 'ask']]);
+  await off(p);
+  assert.deepEqual(keptOn(device), []);
+  pick(p, 'left.png');
+  await rested();
+  p.close();
+  const again = attachPage(device);
+  await rested();
+  await off(again);
+  again.win.BoardAttach.resume('/board-a');
+  assert.deepEqual([keptOn(device), again.uploads.length], [[], 0]);
+});
+
+test('a file over the limit, or one the board refuses, is not kept on the device, and says why again after a reload', async () => {
+  const device = deviceOf();
+  const p = attachPage(device);
+  pick(p, { ...p.file('big.zip', 'application/zip'), size: 21 * 1024 * 1024 }, 'odd.png');
+  answer(p.uploads[0], 400, { error: 'This file can’t be read' });
+  p.win.BoardAttach.move('ask', 'send:s1', '/board-a');
+  await rested();
+  assert.equal(device.idb.files.size, 0);
+  const outbox = savedOf(p, 'send:s1');
+  p.close();
+  const again = attachPage(device);
+  again.win.BoardAttach.restore('send:s1', outbox, '/board-a');
+  assert.deepEqual(shown(again, 'send:s1'), [['big.zip', 'error', 'Over 20 MB', true], ['odd.png', 'error', 'This file can’t be read', true]]);
+});
+
+test("a composer's file stays with the tab it was picked in until that tab closes", async () => {
+  const device = deviceOf();
+  const p = attachPage(device);
+  pick(p, 'a.png');
+  await rested();
+  const other = attachPage(device);
+  other.win.BoardAttach.resume('/board-a');
+  await rested();
+  assert.equal(listOf(other, 'ask').length, 0);
+  p.close();
+  await rested();
+  assert.deepEqual([shown(other, 'ask'), other.uploads.length], [[['a.png', 'uploading', '', false]], 1]);
+});
+
+test("a page that ended as a send left its composer: the send's file is the send's alone, and one whose send is gone leaves the device", async () => {
+  const device = deviceOf();
+  const p = attachPage(device);
+  pick(p, 'sent.png');
+  await rested();
+  const outbox = savedOf(p, 'ask');
+  pick(p, 'orphan.png');
+  await rested();
+  const [, orphan] = [...device.idb.files.values()];
+  orphan.box = 'send:gone';
+  p.close();
+  const again = attachPage(device);
+  await rested();
+  assert.equal(listOf(again, 'ask').length, 1, 'its row still names the composer');
+  again.win.BoardAttach.restore('send:s1', outbox, '/board-a');
+  again.win.BoardAttach.resume('/board-a');
+  await rested();
+  assert.deepEqual([shown(again, 'ask'), shown(again, 'send:s1'), keptOn(device)], [[], [['sent.png', 'uploading', '', false]], [['sent.png', 'send:s1']]]);
 });
 
 // The Paste chip: a tap reads the clipboard (a fake navigator.clipboard) and, once it settles, the page has what it gave.

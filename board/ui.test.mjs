@@ -1684,20 +1684,21 @@ test("a New task's files show as the thread's thumbnails and file chips on its s
   assert.ok(ui.threadMessages([{ ts: sent, who: 'love', via: 'ask', kind: 'ask', text: 'Fix', files: [shot, log], eventId: 'a1', state: 'waiting' }]).includes(ui.attachments([shot, log])));
 });
 
-test("an unsent New task's files still uploading show as dimmed thumbnails or chips with a progress bar; a failed one is marked with why and an X to remove it, and no per-file retry", () => {
+test("an unsent New task's files still uploading show as dimmed thumbnails or chips with a progress bar; one whose try failed reads retrying… until it is up, one that can never go says why, each with an X, and none has a retry of its own", () => {
   const list = [
     { id: 'f1', name: 'up.png', type: 'image/png', preview: 'blob:up', status: 'done', file: { name: 'up.png', url: 'uploads/1-up.png', type: 'image/png' } },
     { id: 'f2', name: 'busy.png', type: 'image/png', preview: 'blob:busy', status: 'uploading', progress: 0.42 },
-    { id: 'f3', name: 'bad.png', type: 'image/png', preview: 'blob:bad', status: 'error', error: 'Upload failed' },
+    { id: 'f3', name: 'bad.png', type: 'image/png', preview: 'blob:bad', status: 'error', tries: 1 },
     { id: 'f4', name: 'big.log', type: 'text/plain', status: 'error', error: 'Over 20 MB', final: true },
+    { id: 'f5', name: 'again.png', type: 'image/png', preview: 'blob:again', status: 'uploading', progress: 0.1, tries: 1 },
   ];
   const html = ui.uploadTiles(list);
-  const tiles = [...html.matchAll(/<span class="(file-thumb|file-link) (\w+)"/g)].map((m) => [m[1], m[2]]);
-  assert.deepEqual(tiles, [['file-thumb', 'done'], ['file-thumb', 'uploading'], ['file-thumb', 'error'], ['file-link', 'error']]);
+  const tiles = [...html.matchAll(/<span class="(file-thumb|file-link) ([\w ]+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(tiles, [['file-thumb', 'done'], ['file-thumb', 'uploading'], ['file-thumb', 'error retry'], ['file-link', 'error'], ['file-thumb', 'uploading retry']]);
   assert.match(html, /<img src="blob:busy" alt="busy\.png">/);
   assert.match(html, /role="progressbar" aria-label="Uploading busy\.png" aria-valuenow="42"/);
-  assert.deepEqual([...html.matchAll(/data-unattach="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]]), [['f3', 'Remove bad.png'], ['f4', 'Remove big.log']]);
-  assert.deepEqual([...html.matchAll(/<span class="perr">([^<]+)<\/span>/g)].map((m) => m[1]), ['Upload failed', 'Over 20 MB']);
+  assert.deepEqual([...html.matchAll(/data-unattach="(\w+)" aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]]), [['f3', 'Remove bad.png'], ['f4', 'Remove big.log'], ['f5', 'Remove again.png']]);
+  assert.deepEqual([...html.matchAll(/<span class="perr">([^<]+)<\/span>/g)].map((m) => m[1]), ['retrying…', 'Over 20 MB', 'retrying…']);
   assert.doesNotMatch(html, /data-retry/);
   // The row draws them inside its uploads box, which attach.js's X reads, with the footer's sending… or retrying….
   const row = ui.newStrip([{ id: 's1', sent: ago(1), text: 'Look', files: [], uploads: { box: 'send:s1', list }, unsent: { sendId: 's1', state: 'retrying' } }]);

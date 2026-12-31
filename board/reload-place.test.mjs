@@ -70,7 +70,7 @@ function scenario() {
     return json({});
   };
   win.ClaudeSite ={ site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
-  win.BoardAttach ={ files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
+  win.BoardAttach ={ files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, resume() {}, onChange: () => () => {} };
 
   // Room below the board, so any card can scroll to the top of the screen.
   document.body.style.paddingBottom = '3000px';
