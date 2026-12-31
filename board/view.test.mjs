@@ -3048,21 +3048,24 @@ async function shellPage(path, { fetch, sidebarData = { sites: [{ route: 'shop',
   doc.getElementById('sidebarData').textContent = JSON.stringify(sidebarData);
   const scrim = doc.getElementById('sidebarScrim');
   scrim.after = (root) => doc.body.insertBefore(root, scrim.nextSibling);
-  let entries = [{ href: `https://mac.ts.net${path}`, state: null }];
-  let at = 0;
-  const locate = (url) => { win.location = new URL(url, win.location.href); if (reload) win.location.reload = reload; };
+  // The browser's history, the last entry the one shown. As in a browser, a push and a hash set on the location each add one.
+  const entries = [{ href: `https://mac.ts.net${path}`, state: null }];
+  const locate = (url) => {
+    const to = new URL(url, win.location.href);
+    const { hash } = to;
+    Object.defineProperty(to, 'hash', { get: () => hash, set(next) { history.pushState(null,'', `#${next.replace(/^#/, '')}`); page.fire(win, 'hashchange'); } });
+    win.location = to;
+    if (reload) win.location.reload = reload;
+  };
+  /** @type {any} */
+  const history = {
+    get length() { return entries.length; },
+    get state() { return entries.at(-1).state; },
+    replaceState(state, _, url) { locate(url || win.location.href); entries[entries.length - 1] = { href: win.location.href, state }; },
+    pushState(state, _, url) { entries.push(entries.at(-1)); this.replaceState(state, '', url); },
+  };
+  win.history = history;
   locate(entries[0].href);
-  const write = (state, url) => {
-    locate(url || win.location.href);
-    entries[at] = { href: win.location.href, state };
-  };
-  win.history = {
-    get state() { return entries[at].state; },
-    replaceState: (state, _, url) => write(state, url),
-    pushState(state, _, url) { entries = entries.slice(0, ++at); write(state, url); },
-    go(n) { at += n; locate(entries[at].href); page.fire(win, 'popstate', { state: entries[at].state }); },
-    back() { this.go(-1); },
-  };
   win.scrollTo = () => {};
   win.addEventListener = win.addEventListener.bind(win);
   win.removeEventListener = win.removeEventListener.bind(win);
@@ -3079,8 +3082,74 @@ async function shellPage(path, { fetch, sidebarData = { sites: [{ route: 'shop',
   await win.AppShell.start();
   const tap = (a) => page.fire(doc, 'click', { target: a, button: 0 });
   return { page, win, doc, jank, tap, resize, selected: () => doc.querySelectorAll('.sb-row[aria-current="page"]').map((a) => a.getAttribute('href')),
-    entries: () => entries, position: () => at, boardUnmounts: () => boardUnmounts };
+    entries: () => entries, boardUnmounts: () => boardUnmounts };
 }
+
+// docs/adr/2026-12-30-1900-the-app-makes-no-browser-history.md
+test('no move in the app adds a history entry: a board, the Hub page, a framed page, its back arrow, a card\'s link, a row of a list and a refused move each leave the one entry at the URL shown, where a reload lands', async () => {
+  const board = boardOf([workCard('A1'), workCard('A2')]);
+  board.orchestratorWaits = [{ key: 'w/A2', ref: 'A2', title: 'Work A2', kind: 'calls', since: new Date(NOW - 60000).toISOString(), tone: 'red' }];
+  // The Hub page's own answers never come: only its place in the history counts here.
+  const fetch = (url) => (String(url).startsWith('/_hub/') ? new Promise(() => {})
+    : Promise.resolve({ ok: true, status: 200, json: async () => structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? board : []) }));
+  /** @type {any} */
+  const s = await shellPage('/shop/', { fetch, realBoards: true });
+  const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+  await settle();
+  const link = (href, cls) => {
+    const a = s.doc.createElement('a');
+    a.setAttribute('href', href);
+    if (cls) a.setAttribute('class', cls);
+    return s.doc.body.appendChild(a);
+  };
+  const follow = async (href, cls) => { s.tap(link(href, cls)); await settle(); };
+  const at = () => [s.win.history.length, s.win.location.href.replace('https://mac.ts.net', '')];
+  const open = (key) => Boolean(s.doc.querySelector(`.view-board details.item[data-key="${key}"]`)?.hasAttribute('open'));
+
+  s.tap(s.doc.querySelector('.sb-row[href="/other/"]'));
+  await settle();
+  assert.deepEqual(at(), [1, '/other/'], 'another board');
+  await follow('/_hub/');
+  assert.deepEqual(at(), [1, '/_hub/'], 'the Hub page');
+  await follow('/learn/lesson.html?from=push');
+  assert.deepEqual([at(), Boolean(s.doc.querySelector('.view-frame'))], [[1, '/learn/lesson.html'], true], 'a framed page, whose URL drops the mark of a push');
+  await follow('/shop/', 'back');
+  assert.deepEqual([at(), Boolean(s.doc.querySelector('.view-board'))], [[1, '/shop/'], true], 'a back arrow follows its link');
+
+  const root = s.doc.querySelector('.view-board');
+  await follow('#selectedCard=w%2FA1');
+  assert.deepEqual([at(), s.doc.querySelector('.view-board') === root, open('w/A1')], [[1, '/shop/#selectedCard=w%2FA1'], true, true], "a card's link on its own board");
+  const waits = root.querySelector('#waitsSheet');
+  s.page.fire(root.querySelector('#boardMenu'), 'click', { target: Object.assign(s.doc.createElement('button'), { closest: (sel) => (sel.includes('data-waits') ? {} : null) }) });
+  s.page.fire(waits, 'click', { target: waits.querySelector('[data-wait-open="w/A2"]') });
+  await settle();
+  assert.deepEqual([at(), open('w/A2')], [[1, '/shop/#selectedCard=w%2FA2'], true], 'a row of the Waits list');
+
+  s.win.BoardDialogs.confirm = async () => false;
+  root.appendChild(s.doc.createElement('form')).setAttribute('data-dirty', '');
+  await follow('/other/');
+  assert.deepEqual([at(), s.doc.querySelector('.view-board') === root], [[1, '/shop/#selectedCard=w%2FA2'], true], 'a move the owner refuses, to keep an unsaved edit');
+
+  /** @type {any} */
+  const reloaded = await shellPage(at()[1], { fetch, realBoards: true });
+  await settle();
+  assert.deepEqual([reloaded.win.location.pathname + reloaded.win.location.hash, reloaded.doc.querySelector('details.item[data-key="w/A2"]').hasAttribute('open')], ['/shop/#selectedCard=w%2FA2', true]);
+});
+
+test("under a board's open Settings, a link to a card opens the card and leaves Settings open, with no history entry", async () => {
+  const fetch = async (url) => ({ ok: true, status: 200, json: async () => structuredClone(new URL(url, 'https://mac.ts.net/').pathname.endsWith('/api/board') ? boardOf([workCard('A1')]) : []) });
+  /** @type {any} */
+  const s = await shellPage('/shop/settings.html', { fetch, realBoards: true });
+  const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+  await settle();
+  const a = s.doc.createElement('a');
+  a.setAttribute('href', '#selectedCard=w%2FA1');
+  s.doc.querySelector('.view-settings').appendChild(a);
+  s.tap(a);
+  await settle();
+  assert.deepEqual([s.entries().length, s.win.location.pathname, s.doc.querySelector('#boardSettingsModal').open, s.doc.querySelector('details.item[data-key="w/A1"]').hasAttribute('open')],
+    [1, '/shop/settings.html', true, true]);
+});
 
 test("the browser's scroll restore stays on, and is off only for the reload an update triggers, until that page is left", async () => {
   const { win, doc, page } = await shellPage('/shop/');
@@ -3519,7 +3588,7 @@ test('an open shell shows new hub code before the next Hub paint and reloads onl
   assert.equal(reloads, 1);
 });
 
-test('the Hub row stays selected on old Settings URLs, hub sections, the old Polling page and browser back', async () => {
+test('the Hub row stays selected on old Settings URLs, hub sections, the old Polling page and a return from a board', async () => {
   for (const path of ['/_hub/', '/_hub/settings', '/_hub/settings#rules', '/_hub/settings/polling?w=09%3A00']) {
     const { win, doc, selected, tap } = await shellPage(path);
     assert.deepEqual(selected(), ['/_hub/'], path);
@@ -3530,9 +3599,7 @@ test('the Hub row stays selected on old Settings URLs, hub sections, the old Pol
     win.AppShell.open('/_hub/settings/polling?w=18%3A00');
     assert.deepEqual(selected(), ['/_hub/']);
     win.AppShell.open('/shop/');
-    win.history.back();
-    await new Promise((r) => setImmediate(r));
-    assert.deepEqual(selected(), ['/_hub/']);
+    assert.deepEqual(selected(), ['/shop/']);
     tap(doc.querySelector('.sb-utility a[href="/_hub/"]'));
     assert.deepEqual(selected(), ['/_hub/']);
   }
@@ -9238,7 +9305,7 @@ test("on a phone a card's question link opens that card on the board with its qu
   assert.deepEqual([s.sheet().open, s.shown().card], [false, true], 'closing the sheet leaves the card open');
 });
 
-test("on a phone a cold load or a push of a card's question shows the board at its URL with the card open under its questions sheet, and Back returns where the push came from", async () => {
+test("on a phone a cold load or a push of a card's question shows the board at its URL with the card open under its questions sheet, with no history entry", async () => {
   const cold = await phoneQuestions('/shop/questions.html#qb');
   assert.deepEqual(cold.shown(), { url: '/shop/#selectedCard=w%2FA1', card: true, sheet: true, asked: ['qa', 'qb'] }, 'a cold load');
 
@@ -9248,9 +9315,7 @@ test("on a phone a cold load or a push of a card's question shows the board at i
   s.page.runTimers?.();
   await s.settle();
   assert.deepEqual(s.shown(), { url: '/shop/#selectedCard=w%2FA1', card: true, sheet: true, asked: ['qa', 'qb'] }, 'a push');
-  s.win.history.back();
-  await s.settle();
-  assert.equal(s.win.location.pathname, '/other/');
+  assert.equal(s.entries().length, 1);
 });
 
 test("on a phone a questions link of no question shows the board with only the Questions box checked, and one of a topic of no card opens its sheet over the board, by a link or a cold load", async () => {
@@ -9355,9 +9420,7 @@ test("at 390px and from 900px a task's notes link opened cold, from a link and f
     pushed.win.AppShell.open('/shop/notes.html?item=w%2FA1&from=push');
     await pushed.settle();
     assert.deepEqual(pushed.shown(), NOTES_OPEN, `a push at ${width}`);
-    pushed.win.history.back();
-    await pushed.settle();
-    assert.equal(pushed.win.location.pathname, '/other/', 'Back returns where the push came from');
+    assert.equal(pushed.entries().length, 1, 'with no history entry');
   }
 });
 
@@ -9366,8 +9429,8 @@ test('a notes link of no task shows the board', async () => {
   assert.deepEqual(s.shown(), { url: '/shop/', card: false, notes: null });
 });
 
-test('the board menu\'s Settings opens a board-only modal over the same board, closes without history entries and keeps back to Hub', async () => {
-  const { win, doc, page, entries, position, boardUnmounts } = await shellPage('/_hub/');
+test('the board menu\'s Settings opens a board-only modal over the same board and closes, without history entries', async () => {
+  const { win, doc, page, entries, boardUnmounts } = await shellPage('/_hub/');
   win.AppShell.open('/shop/#selectedCard=w%2FA1');
   const board = doc.querySelector('.view-board');
   const count = entries().length;
@@ -9382,7 +9445,6 @@ test('the board menu\'s Settings opens a board-only modal over the same board, c
   assert.equal(doc.querySelector('.view-board'), board);
   assert.equal(boardUnmounts(), 0);
   assert.equal(entries().length, count);
-  assert.equal(position(), 1);
   assert.equal(win.location.pathname, '/shop/settings.html');
   assert.match(modal.textContent, /Board settingsThe Shop/);
   assert.match(modal.textContent, /Reviewers|Device installs|Auto merge|Rules|Close board/);
@@ -9396,8 +9458,6 @@ test('the board menu\'s Settings opens a board-only modal over the same board, c
   assert.equal(doc.activeElement, gear);
   assert.equal(entries().length, count);
   assert.deepEqual(page.left(), baseline);
-  win.history.back();
-  assert.equal(win.location.pathname, '/_hub/');
 });
 
 test('old board settings deep links open the board and modal, and Escape and Done guard unsaved edits', async () => {
@@ -9424,7 +9484,8 @@ test('old board settings deep links open the board and modal, and Escape and Don
   assert.equal(entries().length, 1);
 });
 
-test('leaving a board with its settings open releases the modal and returning with back restores the modal over the board', async () => {
+test('leaving a board with its settings open releases the modal, and a link to them opens it over the board again', async () => {
+  /** @type {any} */
   const { win, doc, boardUnmounts } = await shellPage('/shop/settings.html');
   const modal = doc.querySelector('#boardSettingsModal');
   win.AppShell.open('/_hub/');
@@ -9432,7 +9493,7 @@ test('leaving a board with its settings open releases the modal and returning wi
   assert.equal(modal.open, false);
   assert.equal(boardUnmounts(), 1);
   assert.equal(doc.querySelector('.view-settings'), null);
-  win.history.back();
+  win.AppShell.open('/shop/settings.html');
   await new Promise((r) => setImmediate(r));
   assert.ok(doc.querySelector('.view-board'));
   assert.ok(doc.querySelector('#boardSettingsModal').open);
@@ -9507,7 +9568,7 @@ test("switching to another board through the sidebar and back returns to the pag
 
 // docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md
 // Two boards in the shell, shop and other, each drawn from boards[route]: to(route) switches through the sidebar,
-// link(href) follows a fresh link, back() is the browser's Back; $ finds in the board on screen.
+// link(href) follows a fresh link; $ finds in the board on screen.
 /** @param {any} opts */
 async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/shop/', stored = [], done = () => ({ cards: [], left: 0 }), width = 390 }) {
   const boards = { shop, other };
@@ -9544,12 +9605,11 @@ async function twoBoards({ shop, other = boardOf([workCard('O1')]), path = '/sho
   };
   const to = async (route) => { tap(doc.querySelector(`.sb-row[href="/${route}/"]`)); await settle(); };
   const link = async (href) => { win.AppShell.open(href); await settle(); };
-  const back = async () => { win.history.back(); await settle(); };
   const away = async () => { await to('other'); await to('shop'); };
   const type = async (text) => { $('#searchField').value = text; page.fire(root(), 'input', { target: $('#searchField') }); await settle(); };
   const keys = () => root().querySelectorAll('#lanes details.item').map((el) => el.dataset.key);
   const laneOpen = (id) => $(`details.lane[data-lane="${id}"]`).hasAttribute('open');
-  return { ...shell, boards, asked, confirms, settle, root, $, click, toggle, to, link, back, away, type, keys, laneOpen };
+  return { ...shell, boards, asked, confirms, settle, root, $, click, toggle, to, link, away, type, keys, laneOpen };
 }
 const doneCard = (n) => workCard(`D${n}`, { lane: 'done', sortAt: new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60_000).toISOString() });
 
@@ -9653,7 +9713,7 @@ test("the archive pages Done's Show more loaded are kept over a switch, with not
   assert.equal(s.$('[data-lane-more]').textContent, 'Show more · 20 older tasks');
 });
 
-test("Back to a board whose address names a card returns to its scroll and sheets, and asks nothing when the filter hides that card; a fresh link still lands on its card", async () => {
+test("a board left with its address naming a card returns to its scroll and sheets, and asks nothing when the filter hides that card; a fresh link still lands on its card", async () => {
   const s = await twoBoards({ shop: boardOf([workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'grilling' })]) });
   await s.link('/shop/#selectedCard=w%2FH1');
   s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') });
@@ -9662,8 +9722,8 @@ test("Back to a board whose address names a card returns to its scroll and sheet
   s.win.scrollY = 900;
   await s.link('/other/');
   assert.equal(s.win.scrollY, 0);
-  await s.back();
-  assert.deepEqual([s.win.location.pathname, s.win.location.hash, s.win.scrollY], ['/shop/', '#selectedCard=w%2FH1', 900]);
+  await s.to('shop');
+  assert.deepEqual([s.win.location.pathname, s.win.location.hash, s.win.scrollY], ['/shop/', '', 900]);
   assert.deepEqual([s.confirms, s.keys()], [[], ['w/R1']]);
   assert.equal(s.$('#sheet').open, true);
 
@@ -9770,7 +9830,6 @@ test('a stored link to the old Polling page opens Hub with Overnight work, and m
   assert.ok(requests.includes('/_hub/api/settings'));
   assert.equal(win.location.pathname, '/_hub/');
   assert.equal(win.location.hash, '#nightly');
-  assert.equal(win.history.state.pushed, true);
   const count = entries().length;
   const dismiss = modal.querySelector('.settings-footer button');
   page.fire(doc.querySelector('.hub-settings'), 'click', { target: dismiss });
@@ -9801,9 +9860,10 @@ test('a stored link to the old Polling page opens Hub with Overnight work, and m
   assert.equal(entries().length, count);
   win.AppShell.open('/shop/');
   assert.equal(doc.querySelector('#hubSettingsModal'), null);
-  win.history.back(); await settle();
+  win.AppShell.open('/_hub/#nightly'); await settle();
   assert.equal(doc.querySelector('#hubSettingsModal').open, true);
   assert.equal(doc.querySelector('#hubSettingsTitle').textContent, 'Overnight work');
+  assert.equal(entries().length, count);
 });
 
 test('legacy hub links open one modal, guard dirty rules on every dismissal, restore focus and clean up', async () => {

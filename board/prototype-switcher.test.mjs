@@ -210,7 +210,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
     win.frameElement = { closest: (sel) => (sel === '.reader-sheet' ? sheet : null), pillBoard, parentElement: null, ownerDocument: { defaultView: outer },
       getBoundingClientRect: () => ({ left: 0, top: 0, right: 390, bottom: 800 }) };
   }
-  win.top = framed || inSheet ? { AppShell: { open: (to, opts) => { moves.push(['app', to, { ...opts }]); return true; } } } : win;
+  win.top = framed || inSheet ? { AppShell: { open: (to) => { moves.push(['app', to]); return true; } } } : win;
   vm.createContext(win);
   for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
@@ -247,7 +247,7 @@ test('the check picks the design and goes back to the question with the pick and
     assert.deepEqual(page.sent, []);
     assert.deepEqual(page.draft('q1'), { choice: 'A', note: 'On a phone' });
     assert.equal(page.saved.at(-1).keepalive, true, 'the save outlives the page');
-    assert.deepEqual(plain(page.moves), [framed ? ['app', QUESTION_URL, { replace: true }] : ['load', QUESTION_URL]]);
+    assert.deepEqual(plain(page.moves), [framed ? ['app', QUESTION_URL] : ['load', QUESTION_URL]]);
   }
 });
 
@@ -514,7 +514,7 @@ test("the viewer is full bleed: its header hides, ✕ goes back the way the head
   click({ '[data-ps-top]': { dataset: { psTop: 'pages' } } });
   assert.match(top.innerHTML, /Rounds on INT-1/);
   click({ '[data-ps-page]': { dataset: { psPage:'prototype-snooze.html?q=q0' } } });
-  assert.deepEqual(plain(page.moves), [['app', 'https://mac.ts.net/orch/prototype-snooze.html?q=q0', { replace: true }]]);
+  assert.deepEqual(plain(page.moves), [['app', 'https://mac.ts.net/orch/prototype-snooze.html?q=q0']]);
 });
 
 // docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md

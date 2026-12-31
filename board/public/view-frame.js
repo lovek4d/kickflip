@@ -41,12 +41,10 @@
         if (!view) return;
         const to = new URL(a.href);
         if (to.pathname === win.location.pathname && to.search === win.location.search && to.hash) return;
-        // The page's own back arrow (ui-page-header.js) already went back when a page before it is in this frame.
         const back = a.classList.contains('back') && Boolean(a.closest('header.top'));
         if (!back && view.kind === 'frame' && !AppRouter.isCardPage(view, ctx.boards()) && (a.target || '_self') === '_self') return;
         e.preventDefault();
-        if (back && BoardUI.backStep({ pushed: history.state?.pushed === true, href: location.href, idx: history.state?.idx }) === 'back') history.back();
-        else ctx.open(a.href);
+        ctx.open(a.href);
       }
 
       globalThis.BoardUI.showOnLoad(frame);

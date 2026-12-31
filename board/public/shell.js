@@ -10,7 +10,7 @@
 // leaves is unmounted, and paints live from its saved copy when it comes back
 // (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
 // A push tap reaches it from hub/sw.js as {open: url}, and a page framed inside it hands it a view's URL through
-// AppShell.open(url, {replace, frames}) → true when the shell shows it in place; frames false refuses a frame view.
+// AppShell.open(url, {frames}) → true when the shell shows it in place; frames false refuses a frame view.
 // AppShell.reload() reloads the app past the shell the service worker keeps.
 window.AppShell = (function () {
   const LAST_KEY = 'hub:lastBoard';
@@ -118,6 +118,7 @@ window.AppShell = (function () {
     data ||= read(DATA_KEY);
     sidebar = Sidebar.mount({ data, poll: false, reload, open: (href) => { if (!open(href)) location.assign(href); } });
     const boards = () => new Set((data?.sites || []).filter((s) => s.board).map((s) => s.route));
+    const viewAt = (href) => AppRouter.viewOf(href, { boards: boards() });
     const titleOf = (route) => [...(data?.sites || []), ...(data?.starting || [])].find((s) => s.route === route)?.title || route;
 
     // route → the views' change listeners; a view subscribes through BoardView.create's signal.
@@ -283,7 +284,7 @@ window.AppShell = (function () {
       const finish = () => {
         if (settings !== closing) return;
         removeSettings();
-        router.replace(AppRouter.urlOf(current.view));
+        AppRouter.replace(AppRouter.urlOf(current.view));
       };
       if (!settings?.root.querySelector('[data-dirty]')) { finish(); return; }
       BoardDialogs.confirm('Leave without saving? Your unsaved edits here will be lost.').then((leave) => { if (leave) finish(); });
@@ -314,8 +315,7 @@ window.AppShell = (function () {
     }
 
     // current: {view, route, root, v}, the router's view shown, its root element and its mounted {B, mount, unmount}.
-    // popped: the browser's Back or forward opened it.
-    function show(view, { popped = false } = {}) {
+    function show(view) {
       const modal = view.kind === 'settings';
       if (modal) view = { kind: 'board', route: view.route, hash: '' };
       removeSettings();
@@ -334,10 +334,10 @@ window.AppShell = (function () {
       let v;
       if (board) {
         const mine = () => data?.sites?.find((x) => x.route === route);
-        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, popped, pause: () => data?.pause, context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
+        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, pause: () => data?.pause, context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
       } else {
         v = page.create(root, siteRoot, { view, siteTitle, boards, open: openHere, toggleSidebar: sidebar.toggle, keydown: sidebar.keydown, pointerdown: sidebar.pointerdown,
-          reload: () => go(AppRouter.viewOf(location.href, { boards: boards() }), location.href, 'reload'), closeSidebar: sidebar.close,
+          reload: () => go(viewAt(location.href), location.href, { reload: true }), closeSidebar: sidebar.close,
           loaded: (url, title) => { if (current?.v === v) framed(url, title); }, sidebarChanged: refreshSidebar, signal: signalFor(route), streaming });
       }
       current = { view, route, root, v };
@@ -350,9 +350,9 @@ window.AppShell = (function () {
     // A framed page loaded url in the frame: the top's URL and title follow it, without a history entry of their own,
     // since the frame's navigation made one. Any other view, a board's card page included, shows in the top instead.
     function framed(url, title) {
-      const { href } = AppRouter.entryOf(url);
-      const view = AppRouter.viewOf(href, { boards: boards() });
-      if (view && (view.kind !== 'frame' || AppRouter.isCardPage(view, boards()))) { if (!opener(href, { replace: true })) location.replace(href); return; }
+      const href = AppRouter.addressOf(url);
+      const view = viewAt(href);
+      if (view && (view.kind !== 'frame' || AppRouter.isCardPage(view, boards()))) { if (!opener(href)) location.replace(href); return; }
       document.title = title;
       if (!view) return;
       history.replaceState(history.state, '', href);
@@ -366,12 +366,11 @@ window.AppShell = (function () {
     const dirty = () => Boolean(current?.root.querySelector('[data-dirty]'));
     addEventListener('beforeunload', (e) => { if (dirty()) { e.preventDefault(); e.returnValue = ''; } });
 
-    // go(view, href, how): router.js's, with how 'replace' for a framed page's hand-off and 'reload' for a view's own
-    // refresh. → true, or a promise of whether the view switched once the owner answers about an unsaved edit.
-    let router = null;
+    // go(view, href, {reload}): router.js's, with reload for a view's own refresh, which draws the view shown anew.
+    // → true, or a promise of whether the view switched once the owner answers about an unsaved edit.
     // A questions URL, the old Waiting on you page's (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md),
     // a task's notes and a board's card page, a prototype or a visual, are no views of their own: every way to one, a
-    // link, a push, a hand-off, a history entry or a cold load, shows the board at its own URL and asks it there. The
+    // link, a push, a hand-off or a cold load, shows the board at its own URL and asks it there. The
     // board opens a question's card under its questions sheet, or with no card shows the Questions filter (app-pane.js
     // focusQuestion), opens a task's card under its notes (app-reader.js focusNotes), and opens a card page in its reader
     // sheet (docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md).
@@ -387,55 +386,53 @@ window.AppShell = (function () {
       if (mine !== asked || current?.view.kind !== 'board' || ask(current.v.B) || tries <= 0) return;
       setTimeout(() => askPane(ask, tries - 1, mine), 100);
     }
-    function go(view, href, how) {
+    function go(view, href, { reload = false } = {}) {
       if (!AppRouter.mounted(view)) return false;
       if (needsLate(view)) {
-        return loadLate().then(() => go(view, href, how),() => { current.v.B.toast('That didn’t load. Is the host awake?'); return false; });
+        return loadLate().then(() => go(view, href, { reload }), () => { current.v.B.toast('That didn’t load. Is the host awake?'); return false; });
       }
       if (inPane(view)) {
         const ask = paneAsk(view, href);
         const board = { kind: 'board', route: view.route, hash: '' };
         const boardHref = new URL(AppRouter.urlOf(board), location.href).href;
-        if (how === 'pop') history.replaceState(history.state, '', boardHref);
-        // On its own board it only asks the board, which opens its card (app.js focusCard), so the history stays as it is.
-        else if (current?.view.kind === 'board' && current.route === view.route && !settings) {
+        // On its own board it only asks the board, which opens its card (app.js focusCard) and writes the URL itself.
+        if (current?.view.kind === 'board' && current.route === view.route && !settings) {
           askPane(ask);
           sidebar.close();
           return true;
         }
-        return Promise.resolve(go(board, boardHref, how)).then((shown) => { if (shown) askPane(ask); return shown; });
+        return Promise.resolve(go(board, boardHref)).then((shown) => { if (shown) askPane(ask); return shown; });
       }
       if (view.kind === 'settings') {
         if (current?.view.kind === 'board' && current.route === view.route) {
-          const here = AppRouter.viewOf(location.href, { boards: boards() });
+          const here = viewAt(location.href);
           if (here?.kind === 'board') current.view = here;
-          router.replace(href);
+          AppRouter.replace(href);
           showSettings();
           sidebar.close();
           return true;
         }
         const board = { kind: 'board', route: view.route, hash: '' };
-        return Promise.resolve(go(board, AppRouter.urlOf(board), how)).then((shown) => {
+        return Promise.resolve(go(board, AppRouter.urlOf(board))).then((shown) => {
           if (!shown) return false;
-          router.replace(href);
+          AppRouter.replace(href);
           showSettings();
           return true;
         });
       }
-      if (view.kind === 'hub' && current?.view.kind === 'hub' && how !== 'reload') {
+      if (view.kind === 'hub' && current?.view.kind === 'hub' && !reload) {
         return Promise.resolve(current.v.B.openSettings(view)).then((shown) => {
           if (shown) { current.view = view; sidebar.close(); }
           return shown;
         });
       }
-      const stays = how !== 'reload' && current && sameView(current.view, view);
+      const stays = !reload && current && sameView(current.view, view);
       const finish = () => {
-        if (how === 'push') router.push(href);
-        if (how === 'replace') router.replace(href);
-        if (!stays) show(view, { popped: how === 'pop' });
+        AppRouter.replace(href);
+        if (!stays) show(view);
         else {
           current.view = view;
-          if (how !== 'pop') dispatchEvent(new HashChangeEvent('hashchange'));
+          dispatchEvent(new HashChangeEvent('hashchange'));
         }
         sidebar.close();
         return true;
@@ -448,13 +445,13 @@ window.AppShell = (function () {
 
     // `/` opens this device's last board, else the board the hub picks (sidebar data's start), else the hub's page
     // (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
-    let first = AppRouter.viewOf(location.href, { boards: boards() });
+    let first = viewAt(location.href);
     if (first?.kind === 'start') {
       let last = null;
       try { last = localStorage.getItem(LAST_KEY); } catch {}
       const pick = boards().has(last) ? last : data?.start || null;
       history.replaceState(history.state, '', boards().has(pick) ? `/${encodeURIComponent(pick)}/` : '/_hub/');
-      first = AppRouter.viewOf(location.href, { boards: boards() });
+      first = viewAt(location.href);
     }
     if (!AppRouter.mounted(first)) { location.replace('/_hub/'); return; }
 
@@ -465,11 +462,11 @@ window.AppShell = (function () {
       history.replaceState(history.state, '', AppRouter.urlOf(first));
     }
     if (needsLate(first)) await loadLate();
-    router = AppRouter.listen({ boards, go });
-    opener = (url, { replace = false, frames = true } = {}) => {
-      const view = AppRouter.viewOf(url, { boards: boards() });
+    AppRouter.listen({ boards, go });
+    opener = (url, { frames = true } = {}) => {
+      const view = viewAt(url);
       if (!AppRouter.mounted(view) || (!frames && view.kind === 'frame')) return false;
-      go(view, new URL(url, location.href).href, replace ? 'replace' : 'push');
+      go(view, new URL(url, location.href).href);
       return true;
     };
     // Answered at once, since the switch may wait on the owner's answer about an unsaved edit.

@@ -1,5 +1,7 @@
 # A board's view state lives in its place
 
+Amended by [the app makes no browser history](2026-12-30-1900-the-app-makes-no-browser-history.md): no Back or forward reaches a board inside the app, so only a switch and a reload return to one.
+
 Switching to another board unmounts the one left, and whatever a part held in its own variables went with it: the search,
 a tag's banner, a Linked chain, Done's extra rows and most open sheets. Only the parts that had registered with `B.keep`
 came back, so each new piece of view state was lost until someone noticed.

@@ -9,7 +9,6 @@
 // opts, from the app shell (shell.js):
 //   signal(fn) → off   calls fn on each change signal for this board, from the hub's one stream
 //   streaming() → bool true while that stream is open, when the page's down-check rests
-//   popped             whether the browser's Back or forward opened this view
 // A board's view state, whatever the owner set on it, is kept through B.keep and read back from B.place
 // ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
 // A board view's B.drafts is its composer drafts (drafts.js), made as it mounts.
@@ -201,9 +200,8 @@ window.BoardView = (function () {
     // and as the page hides or goes (keepForReload).
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
-    // returning: a reload, or Back or forward to a board this page kept, returns the owner to it, so its address opens
-    // no card (readFragment).
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, context: opts.context, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place && (opts.popped || place.returns)) });
+    // returning: a reload returns the owner to the board, so its address opens no card (readFragment).
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, context: opts.context, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place?.returns) });
 
     function mount() {
       if (B.alive()) return;
@@ -393,8 +391,8 @@ window.BoardView = (function () {
       B.land(el, find);
       if (pending) pending.landedAt = B.ownerMoves();
     }
-    // A board this page left goes back to where the owner left it once it first renders, unless a fresh link, not Back,
-    // names a card ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
+    // A board this page left goes back to where the owner left it once it first renders, unless a fresh link names a card
+    // ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
     const returnToPlace = () => B.restorePlace({ linked: Boolean(pending) });
     // The first load has landed: a card a reload brought back that the board no longer holds, such as a Done one the
     // archive took, stays closed should Show more page it in.
@@ -467,12 +465,6 @@ window.BoardView = (function () {
     function unshown(it) {
       B.saveFragment({ selectedCard: null });
       B.notice(`Task ${it.ref || it.key} is on this board but couldn't be shown.`);
-    }
-    // A tap that opens card key: a new address adds a Back entry and its hashchange opens the card; the address already
-    // naming it fires none, so the card opens here.
-    function openCard(key) {
-      const hash = `#selectedCard=${encodeURIComponent(key)}`;
-      if (location.hash === hash) focusCard(key); else location.hash = hash;
     }
     // The owner's own moves rewrite the fragment in place, with no history entry and no hashchange.
     B.saveFragment = (changes) => {
@@ -753,7 +745,7 @@ window.BoardView = (function () {
       return sent;
     }
     function checkShown() { for (const check of [...showing]) check(); }
-    Object.assign(B, { render, focusCard, openCard, loadBoard, send, failed, stillWaiting, spinUntil, checkShown, reload: signalled });
+    Object.assign(B, { render, focusCard, loadBoard, send, failed, stillWaiting, spinUntil, checkShown, reload: signalled });
     B.headerWired();
     B.on(document, 'visibilitychange', () => {
       if (document.hidden) return;

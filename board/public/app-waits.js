@@ -31,7 +31,7 @@ BoardView.part((B) => {
   B.on(sheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('#waitsClose')) { sheet.close(); return; }
     const open = ev.target.closest('[data-wait-open]');
-    if (open) { sheet.close(); B.openCard(open.dataset.waitOpen); }
+    if (open) { sheet.close(); B.focusCard(open.dataset.waitOpen); }
   });
 
   Object.assign(B, { renderWaits });

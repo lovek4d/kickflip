@@ -2,6 +2,8 @@
 
 Superseded by [one board filter replaces Waiting on you](2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md): with one page left there is no tree; Back is the browser's.
 
+Amended by [the app makes no browser history](2026-12-30-1900-the-app-makes-no-browser-history.md): no move in the app adds an entry, so Back leaves it.
+
 Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): no page opens alone.
 
 The pages that lead the owner to a pick form a tree: a board, its Waiting on you, and a prototype page tied to one of its questions. Back goes up one level of that tree, not one step of history: from a prototype to Waiting on you on that prototype's question, and from Waiting on you to the board. History is built to match, so the back arrow, the browser's back and the phone's swipe all go the same way.

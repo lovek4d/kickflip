@@ -595,17 +595,17 @@ test("switch mode numbers the first nine boards in sidebar order, and gives ever
   assert.doesNotMatch(ui.sidebar({ sites: live }, { here: 'ios-orchestrator' }), /ks-(?!label(-text)?")/);
 });
 
-test("a back arrow goes one step back after a page on this hub, and to its href after a push, on that push's reloads, or with nothing before it", () => {
+test("a back arrow goes one step back after a page on this hub, and to its href after a push, on that push's reloads, with nothing before it, or framed in the app", () => {
   const script = /<script>([\s\S]*)<\/script>$/.exec(ui.header({ lead: 'back', backHref: './#selectedCard=w%2FA1', title: 'Prototype' }))[1];
   const store = new Map();
-  const tap = ({ url, referrer = '', depth = 2, nav = 'navigate', state = null }) => {
+  const tap = ({ url, referrer = '', depth = 2, nav = 'navigate', framed = false }) => {
     let onClick = null;
     let back = false;
     vm.runInNewContext(script, {
-      URL, URLSearchParams,
+      URL, URLSearchParams, self: 'page', top: framed ? 'app' : 'page',
       location: new URL(url),
       document: { referrer, addEventListener: (kind, fn) => { if (kind === 'click') onClick = fn; } },
-      history: { length: depth, state, back: () => { back = true; } },
+      history: { length: depth, back: () => { back = true; } },
       sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
       performance: { getEntriesByType: () => [{ type: nav }] },
     });
@@ -621,9 +621,7 @@ test("a back arrow goes one step back after a page on this hub, and to its href 
   assert.equal(tap({ url: page, referrer: 'https://mac.ts.net/orch/questions.html' }), 'back');
   assert.equal(tap({ url: page, depth: 1 }), 'href');
   assert.equal(tap({ url: page, referrer: 'https://elsewhere.example/' }), 'href');
-  assert.equal(tap({ url: page, depth: 1, state: { idx: 2 } }), 'back');
-  assert.equal(tap({ url: page, referrer: 'https://mac.ts.net/orch/questions.html', state: { idx: 0 } }), 'href');
-  assert.equal(tap({ url: `${page}&from=push`, state: { idx: 3 } }), 'href');
+  assert.equal(tap({ url: page, referrer: 'https://mac.ts.net/orch/questions.html', framed: true }), 'href');
 });
 
 test("a board's fragment names the focused card and the filter boxes a link shows, reads the older #item= link as the card, and a card change drops the rest", () => {
@@ -687,79 +685,38 @@ test("the app's router reads every hub URL as a view and writes each view back a
       '/orch/prototype-sidebar.html?q=q1&from=push', '/orch/shots-gallery.html', '/learn/', '/learn/lessons/lesson-2.html#top']);
 });
 
-function appHistory(url, state = null) {
-  let entries = [{ url: new URL(url), state }];
-  let at = 0;
-  let backs = 0;
-  const handlers = {};
-  const cur = () => entries[at];
-  const location = { get href() { return cur().url.href; }, get pathname() { return cur().url.pathname; }, get search() { return cur().url.search; }, get hash() { return cur().url.hash; } };
-  const history = {
-    get state() { return cur().state; },
-    replaceState(state, _, u) { entries[at] = { url: u ? new URL(u, location.href) : cur().url, state }; },
-    pushState(state, _, u) { entries = [...entries.slice(0, at + 1), { url: new URL(u, location.href), state }]; at++; },
-    go(n) {
-      if (n < 0) backs++;
-      if (!entries[at + n]) return;
-      at += n;
-      handlers.popstate({ state: cur().state });
-    },
-    back() { history.go(-1); },
-  };
-  const context = vm.createContext({ Date: PageDate, URL, URLSearchParams, location, history,
-    HashChangeEvent: class { constructor(type) { this.type = type; } }, dispatchEvent: (e) => handlers[e.type]?.(e),
-    document: { addEventListener: (type, fn) => { handlers[`document:${type}`] = fn; } },
-    addEventListener: (type, fn) => { handlers[type] = fn; } });
-  for (const file of ['ui-page-header.js', 'router.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
-  const shown = [];
-  const router = context.AppRouter.listen({ boards: () => new Set(['orch']),
-    go: (view, href, how) => {
-      shown.push(`${how} ${view.kind}`);
-      if (how === 'push') router.push(href);
-      if (how === 'replace') router.replace(href);
-      return true;
-    } });
-  const tap = (href, { cls = '' } = {}) => {
-    const a = { href: new URL(href, location.href).href, target: '', hasAttribute: () => false, classList: { contains: (c) => c === cls } };
-    const was = [backs, shown.length];
-    handlers['document:click']({ defaultPrevented: false, button: 0, target: { closest: () => a }, preventDefault() {} });
-    return backs > was[0] ? 'back' : shown.slice(was[1]).join(', ');
-  };
-  const stack = () => entries.slice(0, at + 1).map((e) => e.url.href.replace('https://mac.ts.net/orch/', ''));
-  return { tap, router, location, history, stack, shown };
-}
-
-test("in the app, a view's back arrow goes one step back after a view, and to its href when a push opened the view, on a reload of it, or with nothing before it", () => {
-  const app = (url, state) => {
-    const page = appHistory(url, state);
-    return { ...page, tap: (href, cls = '') => page.tap(href, { cls }) };
+// docs/adr/2026-12-30-1900-the-app-makes-no-browser-history.md
+test("the router hands the shell each tap on a link to a view, replaces the URL itself for one that only moves the hash, leaves any other link to the browser, and drops a push's mark from the URL of a load, which keeps its state", () => {
+  const app = (url, state = null) => {
+    const handlers = {};
+    const went = [];
+    const page = { location: new URL(url), state, hashchanges: 0 };
+    // No pushState: a router that adds an entry throws.
+    const history = { get state() { return page.state; }, replaceState(next, _, to) { page.state = next; page.location.href = new URL(to, page.location.href).href; } };
+    const context = vm.createContext({ Date: PageDate, URL, location: page.location, history,
+      HashChangeEvent: class { constructor(type) { this.type = type; } }, dispatchEvent: (e) => { if (e.type === 'hashchange') page.hashchanges++; },
+      document: { addEventListener: (type, fn) => { handlers[type] = fn; } } });
+    vm.runInContext(fs.readFileSync(new URL('./public/router.js', import.meta.url), 'utf8'), context);
+    context.AppRouter.listen({ boards: () => new Set(['orch']), go: (view, href) => { went.push([view.kind, href.replace('https://mac.ts.net', '')]); } });
+    const tap = (href) => {
+      let taken = false;
+      const a = { href: new URL(href, page.location.href).href, target: '', hasAttribute: () => false };
+      handlers.click({ defaultPrevented: false, button: 0, target: { closest: () => a }, preventDefault() { taken = true; } });
+      return taken;
+    };
+    return { page, went, tap };
   };
 
-  const pushed = app('https://mac.ts.net/orch/notes.html?item=w%2FA1&from=push');
-  assert.deepEqual([pushed.location.href, plain(pushed.history.state)], ['https://mac.ts.net/orch/notes.html?item=w%2FA1', { idx: 0, pushed: true }]);
-  assert.equal(pushed.tap('./', 'back'), 'push board');
-  assert.equal(pushed.tap('settings.html'), 'push settings');
-  assert.equal(pushed.tap('./', 'back'), 'back');
+  const board = app('https://mac.ts.net/orch/');
+  assert.equal(board.tap('questions.html#q1'), true);
+  assert.equal(board.tap('/_hub/'), true);
+  assert.deepEqual(board.went, [['questions', '/orch/questions.html#q1'], ['hub', '/_hub/']]);
+  assert.equal(board.tap('uploads/1-shot.png'), false);
+  assert.equal(board.tap('#selectedCard=w%2FA1'), true);
+  assert.deepEqual([board.page.location.href, board.page.hashchanges, board.went.length], ['https://mac.ts.net/orch/#selectedCard=w%2FA1', 1, 2]);
 
-  const inApp = app('https://mac.ts.net/orch/');
-  assert.equal(inApp.tap('notes.html?item=w%2FA1'), 'push notes');
-  assert.equal(inApp.tap('./#selectedCard=w%2FA1', 'back'), 'back');
-  inApp.router.push('https://mac.ts.net/orch/notes.html?item=w%2FA2&from=push');
-  assert.deepEqual([inApp.location.href, plain(inApp.history.state)], ['https://mac.ts.net/orch/notes.html?item=w%2FA2', { idx: 1, pushed: true }]);
-  assert.equal(inApp.tap('./', 'back'), 'push board');
-
-  assert.equal(app('https://mac.ts.net/orch/settings.html', { idx: 3, pushed: true }).tap('./', 'back'), 'push board');
-  assert.equal(app('https://mac.ts.net/orch/settings.html', { idx: 3 }).tap('./', 'back'), 'back');
-  assert.equal(app('https://mac.ts.net/orch/settings.html').tap('./', 'back'), 'push board');
-});
-
-// docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-test("in the app, an old Waiting on you link is a view the shell shows on the board, so a tap on one is pushed like any page and a push keeps its mark", () => {
-  const board = appHistory('https://mac.ts.net/orch/');
-  assert.equal(board.tap('questions.html#q1'), 'push questions');
-  assert.deepEqual(board.stack(), ['', 'questions.html#q1']);
-  const cold = appHistory('https://mac.ts.net/orch/questions.html?from=push#q1');
-  assert.deepEqual([cold.stack(), plain(cold.history.state)], [['questions.html#q1'], { idx: 0, pushed: true }]);
+  const cold = app('https://mac.ts.net/orch/questions.html?from=push#q1', { boardPlaces: true });
+  assert.deepEqual([cold.page.location.href, cold.page.state], ['https://mac.ts.net/orch/questions.html#q1', { boardPlaces: true }]);
 });
 
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md

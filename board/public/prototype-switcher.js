@@ -82,7 +82,7 @@
     if (sheet) { sheet.dispatchEvent(new sheet.ownerDocument.defaultView.CustomEvent('reader-leave', { detail: String(url) })); return; }
     let app = null;
     try { app = window.top !== window ? window.top.AppShell : null; } catch { app = null; }
-    if (!app?.open?.(String(url), { replace: true })) location.replace(url);
+    if (!app?.open?.(String(url))) location.replace(url);
   }
 
   const icon = (size, path, { filled = false, width = 2 } = {}) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;

@@ -314,7 +314,7 @@
         active = null;
         if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       }
-      // Also used by shell.js for legacy links, pushes, back and forward. Replacing the URL keeps Hub's history.
+      // Also used by shell.js for legacy links and pushes.
       B.openSettings = async (view, opener) => {
         const id = sectionOf(view?.hash);
         if (active && id !== active && modal.querySelector('[data-dirty]')) {

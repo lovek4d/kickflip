@@ -1,6 +1,8 @@
 // The app shell's router (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md): every URL on the hub names a view, and a view
 // names its URL, so a push link, a reload and a shared link all land on the same view. viewOf and urlOf are pure;
-// ui.test.mjs runs them in node:vm. listen() catches clicks on links to a view the shell mounts, and back and forward.
+// ui.test.mjs runs them in node:vm. listen() catches clicks on links to a view the shell mounts, and replace() writes the
+// URL of the view shown, in the app's one history entry
+// ([the app makes no browser history](../../docs/adr/2026-12-30-1900-the-app-makes-no-browser-history.md)).
 // A view is {kind, …}:
 //   start                       `/`, which the shell turns into the last board
 //   board {route, hash}         /<route>/, hash such as #selectedCard=<key>, #show=<box>,… or the older #item=<key>&reply
@@ -15,7 +17,7 @@
 //   frame {route, url}          any other page under a route, a folder or an .html file: other sites and every other
 //                               board page, shown in a frame, but a board's card page (isCardPage) opens in its sheet
 // Any other URL, such as an image or another origin, is no view (null) and loads as itself.
-// A push's from=push mark (entryOf) is no part of the view, so a push link reads as the view its page shows.
+// A push's from=push mark (addressOf) is no part of the view, so a push link reads as the view its page shows.
 globalThis.AppRouter = (function () {
   // The kinds the shell mounts in place; a link to any other kind loads its page.
   const MOUNTED = new Set(['board', 'settings', 'questions', 'notes', 'hub', 'frame']);
@@ -70,14 +72,12 @@ globalThis.AppRouter = (function () {
 
   const mounted = (view) => Boolean(view && MOUNTED.has(view.kind));
 
-  // A push to a page other than the board carries from=push (board/store.mjs pushUrl). The router keeps that mark in
-  // the entry's history.state as pushed, which a reload keeps too, and drops it from the URL.
-  // → {href without from=push, pushed}
-  function entryOf(href) {
+  // A push to a page other than the board carries from=push (board/store.mjs pushUrl), which the app's URL drops.
+  // → href without it
+  function addressOf(href) {
     const u = new URL(href, globalThis.location?.href);
-    const pushed = u.searchParams.get('from') === 'push';
-    if (pushed) u.searchParams.delete('from');
-    return { href: u.href, pushed };
+    if (u.searchParams.get('from') === 'push') u.searchParams.delete('from');
+    return u.href;
   }
 
   // A board's card page: a prototype round's page or a visual (board/store.mjs PROTOTYPE_PAGE, VISUAL_PAGE). It opens in
@@ -86,66 +86,33 @@ globalThis.AppRouter = (function () {
   const CARD_PAGE = /^\/[^/]+\/(?:prototype-[\w-]+|visuals\/[\w-]+\/[\w-]+)\.html$/;
   const isCardPage = (view, boards) => view?.kind === 'frame' && boards.has(view.route) && CARD_PAGE.test(new URL(view.url, 'http://hub').pathname);
 
-  // Each history entry carries {idx}, its distance from the shell's first entry, and pushed when a push opened it. A back
-  // arrow (a.back) goes one step back by idx and pushed (ui-page-header.js backStep), else follows its href.
-  // go(view, href, how) shows a view: how is 'push' for a link, a push tap or the start, 'pop' for back and forward. It
-  // answers false, or a promise of false, when the view stays, such as when the owner keeps an unsaved edit, and a
-  // refused pop then returns to the entry it left.
-  // boards() → the board routes now.
-  // → {push(href), replace(href)}: each writes an entry for a view go is showing.
-  function listen({ boards, go }) {
-    const mark = (pushed) => (pushed ? { pushed: true } : {});
-    let idx = Number.isInteger(history.state?.idx) ? history.state.idx : 0;
-    const first = entryOf(location.href);
-    history.replaceState({ ...(history.state || {}), idx, ...mark(first.pushed) }, '', first.href);
+  // Writes the URL of the view shown over the one before it, adding no history entry, so on an iPhone a swipe from the
+  // left edge has no page to go back to and opens the sidebar (sidebar.js).
+  const replace = (href) => history.replaceState(null, '', addressOf(href));
 
-    function write(how, href) {
-      const { href: url, pushed } = entryOf(href);
-      if (how === 'push' && url === location.href) return;
-      if (how === 'push') idx++;
-      history[how === 'push' ? 'pushState' : 'replaceState']({ idx, ...mark(pushed) }, '', url);
-    }
+  // go(view, href) shows a view. boards() → the board routes now.
+  function listen({ boards, go }) {
+    // The entry keeps its state, which marks a reload's (app.js keepForReload).
+    history.replaceState(history.state, '', addressOf(location.href));
 
     // Listens after sidebar.js, so a tap the drawer took (its logo, ✕) is already defaultPrevented.
     document.addEventListener('click', (e) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = e.target.closest?.('a[href]');
       if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
-      if (a.classList.contains('back') && BoardUI.backStep({ pushed: history.state?.pushed === true, href: location.href, idx: history.state?.idx }) === 'back') {
-        e.preventDefault();
-        history.back();
-        return;
-      }
       const url = new URL(a.href, location.href);
       const view = viewOf(url.href, { boards: boards() });
       if (!mounted(view)) return;
-      // A link to another card on this board only moves the hash, which the board follows itself; the hub's page opens
-      // the settings the hash names.
-      if (url.pathname === location.pathname && url.search === location.search && url.hash && url.hash !== location.hash) {
-        if (view.kind !== 'hub') return;
-        e.preventDefault();
-        go(view, url.href, 'push');
+      e.preventDefault();
+      // A link to another card only moves the hash, which the board follows itself, under its Settings too; the hub's page
+      // opens the settings the hash names. The browser's own move would add an entry.
+      if (view.kind !== 'hub' && url.pathname === location.pathname && url.search === location.search && url.hash && url.hash !== location.hash) {
+        replace(url.href);
+        dispatchEvent(new HashChangeEvent('hashchange'));
         return;
       }
-      e.preventDefault();
-      go(view, url.href, 'push');
+      go(view, url.href);
     });
-    let restoring = false;
-    addEventListener('popstate', (e) => {
-      const was = idx;
-      if (Number.isInteger(e.state?.idx)) idx = e.state.idx;
-      if (restoring) { restoring = false; return; }
-      const view = viewOf(location.href, { boards: boards() });
-      if (!mounted(view)) { location.reload(); return; }
-      Promise.resolve(go(view, location.href, 'pop')).then((shown) => {
-        if (shown !== false || was === idx) return;
-        restoring = true;
-        history.go(was - idx);
-      });
-    });
-    // A hash link adds an entry with no state of its own.
-    addEventListener('hashchange', () => { if (!Number.isInteger(history.state?.idx)) history.replaceState({ idx: ++idx }, ''); });
-    return { push: (href) => write('push', href), replace: (href) => write('replace', href) };
   }
 
   // A board's fragment is &-joined keys: selectedCard=<key> (the focused card) and show=<box>,…
@@ -170,5 +137,5 @@ globalThis.AppRouter = (function () {
     return next.selectedCard ? `#selectedCard=${encodeURIComponent(next.selectedCard)}` : '';
   }
 
-  return { viewOf, urlOf, mounted, entryOf, isCardPage, listen, fragmentOf, hashWith };
+  return { viewOf, urlOf, mounted, addressOf, isCardPage, replace, listen, fragmentOf, hashWith };
 })();

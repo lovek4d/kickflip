@@ -4,6 +4,8 @@ status: superseded in part by 2026-10-30-1125-back-follows-the-page-tree, 2026-1
 
 # One app for the whole hub
 
+Amended by [the app makes no browser history](2026-12-30-1900-the-app-makes-no-browser-history.md): a move between views replaces the URL and adds no entry, `idx` and `pushed` are gone, and a back arrow follows its link.
+
 Amended by [notes, prototypes and visuals open only in the board's sheet](2026-12-18-1857-notes-prototypes-and-visuals-open-only-in-the-sheet.md): Notes is no view, a frame view's header has no Open alone ↗, and a page asked for with `?alone=1` gets the shell like any other.
 
 Superseded in part by [Back follows the page tree](2026-10-30-1125-back-follows-the-page-tree.md) on back in the page tree: entries for a board, its Waiting on you and a prototype page carry `up`, the router writes the missing levels into history on every way in, and their back arrow goes up a level. `idx` and `pushed` below still steer every other view's arrow.

@@ -277,6 +277,14 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await reached('heard.length', 'the prototype draws again');
   assert.deepEqual(await run(`[location.pathname,heard[0].option, ${FRAME}.contentDocument.querySelector('.ps-seg[aria-pressed="true"]').dataset.option]`), ['/shop/', 'B', 'B']);
   await reached(`${KEPT}.then((kept) => kept === '${CART}')`, 'its device copy is as it was');
+  // [The app makes no browser history](../docs/adr/2026-12-30-1900-the-app-makes-no-browser-history.md): a move after
+  // that adds no step, though the demo did.
+  const steps = await run('history.length');
+  await run(`AppShell.open(new URL('/_hub/', location.href).href)`);
+  await reached(`location.pathname === '/_hub/'`, 'the Hub page shows');
+  await run(`AppShell.open(new URL('/shop/', location.href).href)`);
+  await reached(`location.pathname === '/shop/' && ${FRAME}`, 'the board shows again with its prototype');
+  assert.equal(await run('history.length'), steps);
 
   write(itemsFile, items('done'));
   board.changed('data/items.json');
