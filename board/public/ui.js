@@ -73,9 +73,12 @@
   // (Alt+↵ off a Mac), wherever each sits in the row, each with its key as a small gray hint that threads.css shows only
   // where there is a keyboard and room.
   // tone is its class: primary for the nth 0 one unless given, as resolves on the Send or Reply that clears Action needed.
+  // key is its hint where it takes another: the questions sheet's Send, which sends all, is SEND_ALL_KEYS.
   const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
   const SEND_KEYS = ['↵', MAC ? '⌥↵' : 'Alt+↵'];
-  const sendButton = (label, nth, attrs = '', tone = nth === 0 ? 'primary' : '') => `<button type="submit"${tone ? ` class="${tone}"` : ''} data-nth="${nth}"${attrs}>${esc(label)}<span class="key-hint" aria-hidden="true">${SEND_KEYS[nth]}</span></button>`;
+  const SEND_ALL_KEYS = [MAC ? '⌘' : 'Ctrl', '↵'];
+  const SEND_ALL_HINT = SEND_ALL_KEYS.join(MAC ? '' : '+');
+  const sendButton = (label, nth, attrs = '', tone = nth === 0 ? 'primary' : '', key = SEND_KEYS[nth]) => `<button type="submit"${tone ? ` class="${tone}"` : ''} data-nth="${nth}"${attrs}>${esc(label)}<span class="key-hint" aria-hidden="true">${key}</span></button>`;
   // Which send button, by nth, an Enter keydown presses, or -1. A plain Enter sends only where there is a keyboard:
   // elsewhere Return adds a line. Safari reports the Enter that ends an IME composition as keyCode 229.
   const sendNth = (ev) => {
@@ -679,6 +682,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, escText, viewCorner, keyboardUp, typingIn, viewHeight,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
-    attachments, pictureUrls, attachButton, dropZone, sendButton, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
+    attachments, pictureUrls, attachButton, dropZone, sendButton, SEND_ALL_KEYS, SEND_ALL_HINT, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };
 })();

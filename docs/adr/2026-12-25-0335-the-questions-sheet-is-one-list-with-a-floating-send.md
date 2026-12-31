@@ -10,6 +10,6 @@ The owner wanted the questions sheet to feel like the prototype viewer. From a p
 - **The keyboard.** `fitSheet` stands the sheet on a phone's keyboard ([a sheet fits above the keyboard](2026-12-25-1047-a-sheet-fits-above-the-keyboard-and-only-a-pull-from-its-top-closes-it.md)), and the pill sits 10px above it, with no safe area to clear there. Where `--kb` applies instead, from 900px or under a hardware keyboard's bar, the list ends at it and the pill sits above it. The sheet watches its own body's size, which changes with the keyboard, and scrolls the box being typed in to between the folded Resolved band and the pill. The list names what those two cover as its `scroll-padding`, which `revealField` reads for any sheet's scroller, so both keep the box in the same room and never pull against each other.
 - **The head has no line under it.** The head, the Resolved band and the list are one ground.
 
-What Send does is unchanged: only it sends, every answered question goes as one set, and the rest keep their drafts.
+What Send does is unchanged: every answered question goes as one set, and the rest keep their drafts. ↵ in a question sends that one alone ([Enter sends and Shift+Enter adds a line](2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md)).
 
 `questions-sheet-page.test.mjs` drives the real sheet in Chrome at 390px and 1280px.

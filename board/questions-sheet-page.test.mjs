@@ -44,6 +44,8 @@ function scenario(count) {
     $: (sel) => sheet.querySelector(sel),
     box: (sel) => { const r = (typeof sel === 'string' ? sheet.querySelector(sel) : sel).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; },
     draft: (id) => win.BoardUI.getDraft(id),
+    // Each answer set in the outbox, which keeps them since send never answers: its answers' question, pick and note.
+    sent: () => (kept['answer-sets'] ?? []).filter((m) => m.answers).map((m) => m.answers.map((a) => [a.id, a.choice, a.note])),
   };
 }
 const page = (count) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -83,9 +85,12 @@ async function withSheet({ width, count = 3, scheme = 'light' }, body) {
     // The middle of its first line, which a wrapped link is sure to cover.
     const middle = (sel) => run(`(() => { const el = t.$(${JSON.stringify(sel)}); el.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.getClientRects()[0]; return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const press = async (sel) => { const at = await middle(sel); await mouse('mousePressed', at); await frames(); return { lift: async () => { await mouse('mouseReleased', at); await frames(); } }; };
-    const key = async (name, code, text) => { await tab.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, text }); await tab.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code }); await frames(); };
+    const key = async (name, code, text, more = {}) => { await tab.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, text, ...more }); await tab.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, modifiers: more.modifiers }); await frames(); };
+    // Enter with the browser's own default: a new line in a box, the form's submit from a choice. modifiers: 2 Ctrl,
+    // 4 ⌘, 8 Shift.
+    const enter = (modifiers = 0, more = {}) => key('Enter', 'Enter', modifiers & 6 ? undefined : '\r', { windowsVirtualKeyCode: 13, modifiers, ...more });
     await frames();
-    await body({ run, frames, press, key, tap: async (sel) => (await press(sel)).lift(), type: async (text) => { await tab.cdp('Input.insertText', { text }); await frames(); } });
+    await body({ run, frames, press, key, enter, cdp: tab.cdp, tap: async (sel) => (await press(sel)).lift(), type: async (text) => { await tab.cdp('Input.insertText', { text }); await frames(); } });
   } finally { await tab.close(); }
 }
 const Q = (n) => `section.q[data-q="q${n}"]`;
@@ -268,5 +273,147 @@ test('on a phone every control is at least 44px tall, and each question keeps on
     assert.equal(await bar(1), await colour('danger'));
     await run(`Object.assign(t.board.owner[1], { state: 'resolved', resolved: 'Done', resolved_at: new Date().toISOString() }); t.qs.refresh()`);
     assert.equal(await bar(2), await colour('success'));
+  });
+});
+
+// docs/adr/2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md
+const CHOICE = (n) => `${Q(n)} input[value="A"]`;
+// The question whose note box or choice has the focus, and which of the two it is.
+const FOCUS = `[document.activeElement.closest('section.q')?.dataset.q ?? null, document.activeElement.tagName]`;
+const SHOWING = `t.sheet.open && !t.sheet.classList.contains('closing')`;
+// Whether that question's first line or note box is in what the list shows.
+const inView = (n) => `['.row', 'textarea'].some((part) => { const r = t.box('${Q(n)} ' + part); const b = t.box('.reader-body'); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; })`;
+
+for (const width of WIDTHS) {
+  test(`at ${width}px ↵ in a note sends its question alone, the sheet moves to the next unanswered one and closes after the last`, { skip: !chromeInstalled }, async () => {
+    await withSheet({ width }, async ({ run, tap, type, enter }) => {
+      await tap(`${Q(1)} .opt`);
+      await tap(`${Q(3)} textarea`);
+      await type('later');
+      await tap(`${Q(1)} textarea`);
+      await type('first');
+      await enter();
+      assert.deepEqual(await run('t.sent()'), [[['q1', 'A', 'first']]]);
+      assert.match(await run(`t.$('${Q(1)}').textContent`), /sending…/);
+      assert.deepEqual(await run(`[t.$('${Q(1)} textarea'), t.draft('q3').note, t.$('${Q(3)} textarea').value, t.$('#qstatus').textContent]`), [null, 'later', 'later', '1 of 2 answered']);
+      assert.deepEqual(await run(FOCUS), ['q2', 'TEXTAREA']);
+      assert.equal(await run(inView(2)), true);
+      await type('second');
+      await enter();
+      assert.deepEqual((await run('t.sent()')).slice(1), [[['q2', null, 'second']]]);
+      assert.deepEqual(await run(FOCUS), ['q3', 'TEXTAREA'], 'with none unanswered, the one still to send');
+      assert.equal(await run(SHOWING), true);
+      await enter();
+      assert.deepEqual((await run('t.sent()')).slice(2), [[['q3', null, 'later']]]);
+      assert.equal(await run(SHOWING), false);
+    });
+  });
+}
+
+// A send's landing can move a card a question names, which draws the whole sheet again.
+test('the box being typed in keeps the focus and the caret as the whole sheet draws again', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 1280 }, async ({ run, tap, type, enter }) => {
+    await tap(`${Q(1)} textarea`);
+    await type('first');
+    await enter();
+    await type('second');
+    await run('document.activeElement.setSelectionRange(3, 3); window.was = document.activeElement');
+    await run(`t.board.items[0].lane = 'progress'; t.qs.refresh()`);
+    assert.equal(await run('window.was.isConnected'), false, 'it did draw again');
+    assert.deepEqual(await run(FOCUS), ['q2', 'TEXTAREA']);
+    assert.deepEqual(await run('[document.activeElement.value, document.activeElement.selectionStart]'), ['second', 3]);
+  });
+});
+
+test('↵ on a choice sends its question alone, a tapped one holding the focus', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 1280 }, async ({ run, tap, type, enter }) => {
+    await tap(`${Q(3)} textarea`);
+    await type('later');
+    // Safari focuses no radio it clicks, so the sheet does.
+    await run(`t.$('${CHOICE(1)}').click()`);
+    assert.equal(await run(`document.activeElement === t.$('${CHOICE(1)}')`), true);
+    await enter();
+    assert.deepEqual(await run('t.sent()'), [[['q1', 'A', '']]]);
+    assert.deepEqual(await run(FOCUS), ['q2', 'TEXTAREA']);
+    await run(`t.$('${CHOICE(2)}').focus()`);
+    await enter();
+    await enter(8);
+    assert.equal((await run('t.sent()')).length, 1, 'no pick on it: nothing is sent, not the other answer either');
+    assert.equal(await run(`t.$('#qstatus').textContent`), 'Pick an option or write a note first.');
+  });
+});
+
+test('↵ sends nothing with neither a pick nor a note, ending an IME composition, or held down', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 1280 }, async ({ run, tap, type, enter }) => {
+    await tap(`${Q(1)} textarea`);
+    await enter();
+    assert.deepEqual(await run(`[t.sent(), t.$('#qstatus').textContent]`), [[], 'Pick an option or write a note first.']);
+    await type('words');
+    await run(`for (const how of [{ isComposing: true }, { keyCode: 229 }, { isComposing: true, metaKey: true }]) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...how }))`);
+    await enter(0, { autoRepeat: true });
+    await enter(4, { autoRepeat: true });
+    assert.deepEqual(await run('[t.sent(), document.activeElement.value]'), [[], 'words'], 'a held key adds no line either');
+    await enter(8);
+    assert.deepEqual(await run('[t.sent(), document.activeElement.value]'), [[], 'words\n']);
+  });
+});
+
+test('on a phone Return adds a line and sends nothing', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 390 }, async ({ run, tap, type, enter, cdp }) => {
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    assert.equal(await run(`matchMedia('(hover: hover) and (pointer: fine)').matches`), false);
+    await run(`t.$('${Q(1)} textarea').focus()`);
+    await type('words');
+    await enter();
+    assert.deepEqual(await run('[t.sent(), document.activeElement.value]'), [[], 'words\n']);
+  });
+});
+
+// Each way of leaving the focus somewhere in the sheet.
+const PLACES = {
+  'a note box': async ({ tap }) => tap(`${Q(3)} textarea`),
+  'a choice': async ({ run }) => run(`t.$('${CHOICE(1)}').focus()`),
+  'the list': async ({ run }) => run(`t.$('.reader-body').focus()`),
+  'the Send button': async ({ run }) => run(`t.$('#send').focus()`),
+  'the head, tapped': async ({ tap }) => tap('.reader-head h2'),
+  'the card name in the head, tapped': async ({ tap }) => tap('.reader-ref'),
+  'the pill, tapped beside its buttons': async ({ run, cdp, frames }) => {
+    const { left, top, height } = await run(`t.box('.qs-foot')`);
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, x: left + 2, y: top + height / 2, button: 'left', clickCount: 1 });
+    await frames();
+  },
+  'the Resolved head, which draws itself again': async ({ tap }) => tap('[data-qs="resolved"]'),
+  'a request, which draws its question again': async ({ tap }) => tap(`${Q(2)} [data-grill]`),
+};
+
+for (const [place, go] of Object.entries(PLACES)) {
+  test(`⌘↵ sends all that is answered, once, with the focus on ${place}`, { skip: !chromeInstalled }, async () => {
+    await withSheet({ width: 1280 }, async (page) => {
+      const { run, tap, type, enter } = page;
+      await run(`t.board.owner.push(t.make(4, { state: 'resolved', resolved: 'Done', resolved_at: new Date().toISOString() })); t.board.ownerTopics[0].questions.push('q4'); t.board.ownerTopics[0].resolved = 1; t.qs.redraw()`);
+      await tap(`${Q(1)} .opt`);
+      await tap(`${Q(3)} textarea`);
+      await type('note');
+      await go(page);
+      await enter(place === 'a choice' ? 2 : 4);
+      assert.deepEqual(await run('t.sent()'), [[['q1', 'A', ''], ['q3', null, 'note']]]);
+    });
+  });
+}
+
+test('⌘↵ and Ctrl+↵ say there is nothing to send, and leave a box outside the sheet its own', { skip: !chromeInstalled }, async () => {
+  await withSheet({ width: 1280 }, async ({ run, tap, enter }) => {
+    assert.match(await run(`t.$('#send .key-hint').textContent`), /^(⌘|Ctrl\+)↵$/);
+    await run(`t.$('.reader-body').focus()`);
+    for (const modifiers of [4, 2]) {
+      await run(`t.$('#qstatus').textContent = ''`);
+      await enter(modifiers);
+      assert.equal(await run(`t.$('#qstatus').textContent`), 'Pick an option or write a note first.');
+    }
+    await tap(`${Q(1)} .opt`);
+    await run(`document.body.appendChild(document.createElement('textarea')).focus()`);
+    await enter(4);
+    await enter();
+    assert.deepEqual(await run('t.sent()'), []);
   });
 });

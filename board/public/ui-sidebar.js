@@ -133,7 +133,12 @@
       { keys: ['Esc'], what: 'Close', sub: 'The help, a sheet, the drawer or switch mode' },
     ] },
     { group: 'On a board', rows: [{ keys: ['n', 'n'], what: 'New task' }, { keys: ['f', 'f'], what: 'Search tasks', sub: 'Or /' }] },
-    { group: 'Writing', rows: [{ keys: ['↵'], what: 'Send' }, { keys: ['⇧', '↵'], what: 'New line' }] },
+    { group: 'Writing', rows: [
+      { keys: ['↵'], what: 'Send', sub: 'In a question, that one alone' },
+      // A server's render runs this file without ui.js, so its keys are read only as the sheet draws.
+      { get keys() { return globalThis.BoardUI.SEND_ALL_KEYS; }, what: 'Send all answers', sub: 'In the questions sheet' },
+      { keys: ['⇧', '↵'], what: 'New line' },
+    ] },
   ];
   // The shortcuts sheet's content, inside its <dialog aria-labelledby="shortcutsTitle">.
   function shortcuts() {

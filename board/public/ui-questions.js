@@ -229,9 +229,10 @@
     return { id: q.id, question: q.question, choice, label: choiceLabel(q, choice), note: noteOf(q, getDraft(q.id)).trim(), ...(files.length ? { files } : {}) };
   }
   // The handlers that write a question's draft as the owner picks and types in root's forms, the questions
-  // sheet's (on is a view's B.on); changed runs after each write. A radio can't be unchecked natively: a pointer press
-  // on a checked radio is noted and its click clears it, and Space clears it on the key, since a browser sends no click
-  // for Space on a checked radio.
+  // sheet's (on is a view's B.on); changed runs after each write. Enter is the sheet's own (app-questions-sheet.js). A
+  // clicked radio takes the focus, which Safari doesn't give it, so ↵ sends its question. A radio can't be unchecked
+  // natively: a pointer press on a checked radio is noted and its click clears it, and Space clears it on the key, since
+  // a browser sends no click for Space on a checked radio.
   // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md: a tap anywhere in a drawn option's
   // box is a tap on that option, except on a link or as a drag that selected words.
   function wireAnswerForm(on, root, changed) {
@@ -263,6 +264,7 @@
     });
     on(root, 'click', (ev) => {
       if (ev.target.type === 'radio') {
+        ev.target.focus({ preventScroll: true });
         if (pressed === ev.target) unpick(ev.target);
         pressed = null;
         return;
@@ -281,11 +283,7 @@
     on(root, 'keydown', (ev) => {
       if (ev.target.tagName !== 'TEXTAREA') return;
       const request = globalThis.BoardUI.keyedRequest(ev, ev.target.closest('.composer'));
-      if (request) { ev.preventDefault(); request.click(); return; }
-      const form = ev.target.closest('form');
-      if (!form || !globalThis.BoardUI.keyedSend(ev, form)) return;
-      ev.preventDefault();
-      form.requestSubmit();
+      if (request) { ev.preventDefault(); request.click(); }
     });
   }
   const suggestedLine = (q, o, links) => q.suggested?.option === o.id ? linkText(q.suggested.reason ?? `you answered this on ${q.suggested.task}: "${q.suggested.answer}"`, links) : '';

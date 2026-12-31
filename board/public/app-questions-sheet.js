@@ -1,9 +1,9 @@
 // The questions sheet (docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md,
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md): every way into a topic's
 // questions opens this one sheet with that topic's open questions, a card's or a topic of no card's, drawn by questionCard
-// (ui-questions.js) with each question's Visual, Grill, Prototype and attach, and answered with Send. A prototype question shows
-// its options and its View prototypes link. The questions group by the batch that asked them, oldest first, as are the
-// questions in each, where the thread is at hand; one batch shows no heading.
+// (ui-questions.js) with each question's Visual, Grill, Prototype and attach, and answered with Send, or one at a time
+// with ↵. A prototype question shows its options and its View prototypes link. The questions group by the batch that
+// asked them, oldest first, as are the questions in each, where the thread is at hand; one batch shows no heading.
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md: above them the topic's sent and
 // resolved questions fold into a Resolved section, collapsed and stuck to the top until opened. A question that arrives
 // while the sheet is open is added after the last one, marked new until a pick on it or its note box; one that resolves
@@ -13,11 +13,13 @@
 // it with one (ui-sheet.js openSheet).
 // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md: Send puts the answered questions in the answer
 // outbox as one set, sends it as one owner-answers and closes the sheet at once; the unanswered questions stay open
-// with their picks and notes. The set reads as one message in the card's thread, "sending…" at once, then "retrying…" with
-// an X, which takes the set back, its questions open again with their picks and notes. Opened again meanwhile, the
-// sheet draws each question of the set read-only, "<time> · sending…" or retrying… in its footer, then Sent. The sheet
-// keeps the questions it opened with, sent ones included, and closes once the board has every question of its topic
-// answered, leaving the page where it was.
+// with their picks and notes. ↵ in a question's note box or on a choice sends a set of that question alone, and the
+// sheet stays while another is still to send (docs/adr/2026-12-21-0400-enter-sends-and-shift-enter-adds-a-line.md).
+// A set reads as one message in the card's thread, "sending…" at once, then "retrying…" with an X, which takes the set
+// back, its questions open again with their picks and notes. Opened again meanwhile, the sheet draws each question of
+// the set read-only, "<time> · sending…" or retrying… in its footer, then Sent. The sheet keeps the questions it opened
+// with, sent ones included, and closes once the board has every question of its topic answered, leaving the page where
+// it was.
 // BoardQuestionsSheet(dialog, deps) makes one: the board's (the part below), opened by a thread's "N questions added"
 // line, a card's Questions and a question link (shell.js, app-pane.js).
 // deps: board() the board shown; threads(key) a card's thread held, or none; send(kind, data, signal) the board's send, which
@@ -27,7 +29,7 @@
 // the board's own keys, which hold the answer outbox; changed(entry, {sent, gone, why}) after an answer outbox entry changes, sent
 // once the board has it, gone once its X took it out, with why when it stays; fetchResolved(topic) the topic's resolved questions, as GET api/questions answers; on, atUnmount and alive, the view's own.
 globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unreachable, clock, heldUrl, takeBack, shown, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
-  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, REQUEST_BUTTON } = BoardUI;
+  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, sendNth, REQUEST_BUTTON } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
   // The view's timer: a close still playing when the view goes is dropped with it.
@@ -125,12 +127,25 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     };
     return `<div class="qs-resolved${open ? ' open' : ''}"><button type="button" class="qs-res-head" data-qs="resolved" aria-expanded="${open}"${count ? '' : ' disabled'}><span class="tri" aria-hidden="true">${open ? '▾' : '▸'}</span><b>Resolved (${count})</b><span class="when">${last ? `last ${esc(ago(last))}` : ''}</span></button>${open ? list.map(row).join('') : ''}</div>`;
   }
+  // Runs replace, which draws part of the sheet again. The focus, where it was on what that took out, stays in the sheet:
+  // back in the same question's note box with its caret, such as as a send lands while the next answer is typed, else on
+  // the body, so ⌘↵ still sends.
+  function holdingFocus(replace) {
+    const at = /** @type {any} */ (document.activeElement);
+    const held = sheet.contains(at);
+    const typing = held && at.matches('textarea.note') ? { id: at.closest('section.q').dataset.q, caret: [at.selectionStart, at.selectionEnd] } : null;
+    replace();
+    if (!held || sheet.contains(document.activeElement)) return;
+    const box = typing && /** @type {any} */ (body.querySelector(`section.q[data-q="${CSS.escape(typing.id)}"] textarea.note`));
+    (box || body).focus({ preventScroll: true });
+    box?.setSelectionRange(...typing.caret);
+  }
   // The Resolved section drawn again in place; with hold, the cards under it stay where they were on the screen.
   function drawResolved({ hold = false } = {}) {
     const el = body.querySelector('.qs-resolved');
     if (!el) return;
     const before = el.offsetHeight;
-    el.outerHTML = resolvedSection(linksOf());
+    holdingFocus(() => { el.outerHTML = resolvedSection(linksOf()); });
     noteRings();
     if (hold && body.scrollTop > 0) body.scrollTop += body.querySelector('.qs-resolved').offsetHeight - before;
   }
@@ -162,9 +177,10 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const links = linksOf();
     head.innerHTML = it ? `${esc(it.ref)} · ${refText(it.title, links)}` : refText(d.ownerTopics.find((t) => t.id === topic)?.title, links);
     const groups = batches();
-    body.innerHTML = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">${resolvedSection(links)}
+    const html = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">${resolvedSection(links)}
       ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${linkText(g.line.text, links)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => listedCard(q, links)).join('')}`).join('')}
     </div>`;
+    holdingFocus(() => { body.innerHTML = html; });
     noteRings();
     BoardAttach.paintAll();
     updateBar();
@@ -174,7 +190,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const sec = body.querySelector(`section.q[data-q="${CSS.escape(id)}"]`);
     const q = kept.has(id) ? drawnOf(id) : questionsOf(topic).find((x) => x.id === id);
     if (!sec || !q) return;
-    sec.outerHTML = kept.has(id) ? listedCard(q, linksOf()) : card(q, linksOf());
+    holdingFocus(() => { sec.outerHTML = kept.has(id) ? listedCard(q, linksOf()) : card(q, linksOf()); });
     BoardAttach.paintAll();
     updateBar();
   }
@@ -192,12 +208,15 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   const clearTop = () => body.getBoundingClientRect().top + parseFloat(getComputedStyle(body).scrollPaddingTop);
   // A question's first line brought just under the band.
   const show = (sec) => sec?.querySelector('.row').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const listed = () => [...body.querySelectorAll('.qs-body > section.q')];
+  // The ids of the open questions not yet sent, and of those the unanswered ones.
+  const unsent = () => openOf().filter((q) => q.options && !entryOf(q.id)).map((q) => q.id);
+  const unanswered = () => { const answered = new Set(pending().map((q) => q.id)); return unsent().filter((id) => !answered.has(id)); };
   // To the first unanswered question starting below the one at the top of the view, else the first of all, as it is once
   // the list is at its end and can bring no other to the top.
   function nextUnanswered() {
-    const answered = new Set(pending().map((q) => q.id));
-    const left = openOf().filter((q) => q.options && !entryOf(q.id) && !answered.has(q.id)).map((q) => q.id);
-    const secs = [...body.querySelectorAll('.qs-body > section.q')].filter((sec) => left.includes(sec.dataset.q));
+    const left = unanswered();
+    const secs = listed().filter((sec) => left.includes(sec.dataset.q));
     const top = clearTop();
     const under = (sec) => { const row = sec.querySelector('.row'); return row.getBoundingClientRect().top > top + parseFloat(getComputedStyle(row).scrollMarginTop) + 1; };
     const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
@@ -369,10 +388,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
 
   const newSendId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-  on(sheet, 'submit', (ev) => {
-    ev.preventDefault();
-    const list = pending();
-    if (!list.length) { status('Pick an option or write a note first.'); return; }
+  const NOTHING = 'Pick an option or write a note first.';
+  // Puts the answers to list's questions in the outbox as one set, with their files.
+  function file(list) {
     status('');
     const sendId = newSendId();
     const key = keyOf(topic);
@@ -384,8 +402,50 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     if (filed.length) entry.uploads = Object.fromEntries(filed.map((q) => [q.id, BoardAttach.saved(boxOf(entry, q.id), siteRoot)]));
     setQueued([...queued(), entry]);
     changed(entry, {});
+  }
+  // Send, and ⌘↵ with it: all that is answered.
+  on(sheet, 'submit', (ev) => {
+    ev.preventDefault();
+    const list = pending();
+    if (!list.length) { status(NOTHING); return; }
+    file(list);
     close();
     flush();
+  });
+  // ↵ on question id alone. The sheet stays while another is still to send, the focus on the next unanswered one's note
+  // box in the list's order, round to the first, else on the next answered one's.
+  function sendOne(id) {
+    const q = pending().find((x) => x.id === id);
+    if (!q) { status(NOTHING); return; }
+    file([q]);
+    if (openOf().every((x) => entryOf(x.id))) close();
+    else {
+      drawOne(id);
+      const secs = listed();
+      const at = secs.findIndex((sec) => sec.dataset.q === id);
+      const after = [...secs.slice(at + 1), ...secs.slice(0, at)];
+      const [left, rest] = [unanswered(), unsent()];
+      const next = after.find((sec) => left.includes(sec.dataset.q)) ?? after.find((sec) => rest.includes(sec.dataset.q));
+      next?.querySelector('textarea.note').focus({ preventScroll: true });
+      show(next);
+    }
+    flush();
+  }
+  // ↵ sends the question it is pressed in, from its note box or a choice; ⌘↵ and Ctrl+↵ send all, from anywhere the focus
+  // is in the sheet. A choice's Enter never submits the form as the browser would.
+  on(sheet, 'keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
+    const all = (ev.metaKey || ev.ctrlKey) && !ev.altKey;
+    const choice = ev.target.type === 'radio';
+    const note = !choice && ev.target.matches('textarea.note');
+    // A held key's repeats send nothing, and add no line to the box the focus moved to.
+    if (ev.repeat) { if (all || choice || (note && !ev.shiftKey)) ev.preventDefault(); return; }
+    if (all) { ev.preventDefault(); sheet.querySelector('form').requestSubmit(); return; }
+    if (choice) ev.preventDefault();
+    // In a box a plain ↵ sends only where there is a keyboard (ui.js sendNth), else it adds a line.
+    if (choice ? ev.shiftKey || ev.altKey : !note || sendNth(ev) !== 0) return;
+    ev.preventDefault();
+    sendOne(ev.target.closest('section.q').dataset.q);
   });
 
   // docs/adr/2026-11-02-1822-each-question-has-its-own-prototype-eye.md, docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
@@ -488,11 +548,11 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
 };
 // docs/adr/2026-12-25-0335-the-questions-sheet-is-one-list-with-a-floating-send.md
 // The sheet's dialog: the reader sheet's head, the questions scrolling in its body, and a pill with the status and Send
-// floating over their end. One form holds the body and the pill, so Send and ↵ in a note submit the questions.
+// floating over their end. One form holds the body and the pill, so Send and ⌘↵ submit the questions.
 BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet questions-sheet"${attrs}>
   <div class="reader-head"><h2>questions</h2><span class="reader-ref"></span><button type="button" class="ghost" data-qs="close" aria-label="Close">✕</button></div>
   <form class="qs-form"><div class="reader-body" tabindex="0"></div>
-    <div class="qs-foot"><span id="qstatus" role="status"></span>${BoardUI.sendButton('Send', 0, ' id="send"')}</div></form>
+    <div class="qs-foot"><span id="qstatus" role="status"></span>${globalThis.BoardUI.sendButton('Send', 0, ' id="send"', 'primary', globalThis.BoardUI.SEND_ALL_HINT)}</div></form>
 </dialog>`;
 
 // The board's sheet, over the lanes and the pane. Needs app-core.js and app-threads.js, whose card threads draw the

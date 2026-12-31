@@ -5074,7 +5074,7 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
     [...g.querySelectorAll('.sc-row')].map((r) => [r.querySelector('.sc-what').firstChild.textContent, [...r.querySelectorAll('kbd')].map((k) => k.textContent).join(' ')])]), [
     ['Anywhere', [['Switch boards and pages', 's s'], ['This help', 'h h'], ['Close', 'Esc']]],
     ['On a board', [['New task', 'n n'], ['Search tasks', 'f f']]],
-    ['Writing', [['Send', '↵'], ['New line', '⇧ ↵']]],
+    ['Writing', [['Send', '↵'], ['Send all answers', '⌘ ↵'], ['New line', '⇧ ↵']]],
   ]);
   assert.equal(press('Escape').defaultPrevented, true);
   assert.equal(sheet(), null);
@@ -12925,7 +12925,7 @@ test("an answer on the questions sheet with a file still uploading sends once ev
   s.pick('qb');
   boxes.put('q:qb', [boxes.up(shot), boxes.uploading(log)]);
   const sendButton = () => s.sheet().querySelector('#send');
-  assert.deepEqual([sendButton().disabled, sendButton().textContent.replace(/↵/, '').trim()], [false, 'Send'], 'Send does not wait on an upload');
+  assert.deepEqual([sendButton().disabled, sendButton().textContent.replace(/⌘↵/, '').trim()], [false, 'Send'], 'Send does not wait on an upload');
   s.page.fire(s.sheet(), 'submit', { target: s.sheet().querySelector('form') });
   await s.settle();
   assert.equal(s.sent.length, 0, 'nothing is sent while a file uploads');
