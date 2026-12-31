@@ -1,0 +1,1 @@
+A board's saved copy is a head and a record for each thread, note and card in the store `records`, no longer one record in `boards`. An older copy's store is dropped as the page opens it, so its number in `copyVersion` would ask for the changes since a copy that is gone.

@@ -53,16 +53,21 @@
     return { shape, savedAt: s.savedAt, board: s.board, ...Object.fromEntries(TASK_KEPT.map((name) => [name, entries(s[name], READS[KEPT[name].sent])])), owes: s.owes || [] };
   }
 
-  // One transaction on a store this device keeps: 'boards', each board's copy, 'pages', a side page's answers (pageCopy),
-  // or, in a database of its own, 'files', the picked files the board doesn't have yet (attach.js).
+  // One transaction on a store this device keeps: 'records', the boards' copies (saveBoard), 'pages', a side page's answers
+  // (pageCopy), or, in a database of its own, 'files', the picked files the board doesn't have yet (attach.js). The
+  // upgrade drops 'boards', which held each board's copy as one record.
   // fn(store) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
   // A browser may answer an open with no event at all, so this may never settle and nothing drawn from the network waits
   // for it ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).
   function copyStore(name, mode, fn) {
     return new Promise((resolve, reject) => {
       const files = name === 'files';
-      const open = files ? indexedDB.open('kickflip-files', 1) : indexedDB.open('kickflip-boards', 2);
-      open.onupgradeneeded = () => { for (const s of files ? ['files'] : ['boards', 'pages']) if (!open.result.objectStoreNames.contains(s)) open.result.createObjectStore(s); };
+      const open = files ? indexedDB.open('kickflip-files', 1) : indexedDB.open('kickflip-boards', 3);
+      open.onupgradeneeded = () => {
+        const db = open.result;
+        if (db.objectStoreNames.contains('boards')) db.deleteObjectStore('boards');
+        for (const s of files ? ['files'] : ['records', 'pages']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
+      };
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
@@ -196,7 +201,7 @@
       const route = decodeURIComponent(new URL(url, location.href).pathname.split('/')[1]);
       return route !== '' && route !== '_hub' && !routes.has(route);
     };
-    for (const name of ['boards', 'pages', 'files']) {
+    for (const name of ['records', 'pages', 'files']) {
       await copyStore(name, 'readwrite', (store) => {
         const urls = store.getAllKeys();
         urls.onsuccess = () => { for (const url of urls.result) if (gone(url)) store.delete(url); };
@@ -206,18 +211,80 @@
     await dropSaved((url) => /^\/[^/]+\//.test(url.pathname) && gone(url.href)).catch(() => {});
   }
 
-  // The copy of the board at key, the board view's site URL, whatever its shape. → readCopy's answer
-  const boardCopy = (key) => copyStore('boards', 'readonly', (store) => store.get(key)).then((s) => readCopy(s, s?.shape), () => null);
+  // [The device saves only what changed](../../docs/adr/2026-12-31-1640-the-device-saves-only-what-changed.md)
+  // The copy of the board at key, the board view's site URL, is a head at key, {shape, savedAt, version, owes, order, save},
+  // order the cards' keys and save naming the save that wrote it, and a record for each part of the copy at `<key>#<part>`:
+  // `board/<field>` for each of the board's fields but its cards, `items/<task>` for each card and `<row>/<task>` for each
+  // thing of TASK_KEPT. The head and its parts are written, and read, in one transaction.
+  const partsOf = ({ board: { items, ...fields }, ...copy }) => new Map([
+    ...Object.entries(fields).map(([name, field]) => [`board/${name}`, field]),
+    ...items.map((i) => [`items/${i.key}`, i]),
+    ...TASK_KEPT.flatMap((name) => Object.entries(copy[name]).map(([key, thing]) => [`${name}/${key}`, thing])),
+  ]);
+  const recordsAt = (key) => IDBKeyRange.bound(key, `${key}#\uffff`);
+
+  // Saves copy (copyOf) as the board at key's. held: what this page last read or saved there, {save, parts}, or null. While
+  // the stored copy is still that one, only the parts that aren't held's own objects are written, as a patch leaves what
+  // it doesn't change the same object. Over any other copy every part is written, but one of the same shape that is newer,
+  // or as new with nothing owed, is left as it is. → {held, version}: held for the next save, and the stored copy's number
+  async function saveBoard(key, copy, held) {
+    const parts = partsOf(copy);
+    const { version } = copy.board;
+    const save = `${Date.now()}-${Math.random()}`;
+    let stored = { held: { save, parts }, version };
+    await copyStore('records', 'readwrite', (store) => {
+      const was = store.get(key);
+      was.onsuccess = () => {
+        const head = was.result;
+        const before = held && head?.save === held.save ? held.parts : new Map();
+        if (!before.size) {
+          if (head?.shape === copy.shape && (head.version > version || (head.version === version && !head.owes.length))) {
+            stored = { held, version: head.version };
+            return;
+          }
+          store.delete(recordsAt(key));
+        }
+        for (const id of before.keys()) if (!parts.has(id)) store.delete(`${key}#${id}`);
+        for (const [id, part] of parts) if (!before.has(id) || before.get(id) !== part) store.put(part, `${key}#${id}`);
+        store.put({ shape: copy.shape, savedAt: copy.savedAt, version, owes: copy.owes, order: copy.board.items.map((i) => i.key), save }, key);
+      };
+      return was;
+    });
+    return stored;
+  }
+
+  // The copy of the board at key, whatever its shape. → readCopy's answer and held, for saveBoard, or null
+  async function storedCopy(key) {
+    // The head comes first, as its key leads its parts'. getAllRecords, where the browser has it, takes Chrome about half
+    // the time.
+    let keys;
+    const found = await copyStore('records', 'readonly', (store) => {
+      if (store.getAllRecords) return store.getAllRecords({ query: recordsAt(key) });
+      keys = store.getAllKeys(recordsAt(key));
+      return store.getAll(recordsAt(key));
+    });
+    if (!found.length) return null;
+    const [[, head], ...records] = keys ? keys.result.map((at, n) => [at, found[n]]) : found.map((r) => [r.key, r.value]);
+    const parts = new Map(records.map(([at, thing]) => [at.slice(key.length + 1), thing]));
+    const rows = {};
+    for (const [id, thing] of parts) {
+      const cut = id.indexOf('/');
+      (rows[id.slice(0, cut)] ||= {})[id.slice(cut + 1)] = thing;
+    }
+    const { board, items = {}, ...kept } = rows;
+    const copy = readCopy({ ...kept, ...head, board: { ...board, items: head.order.map((k) => items[k]) } }, head.shape);
+    return copy && { ...copy, held: { save: head.save, parts } };
+  }
+  const boardCopy = (key) => storedCopy(key).catch(() => null);
 
   // Catches the saved copy of the board at key up to the hub's board with no page on it (shell.js keepFresh;
   // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md): by the changes since the copy's
   // number when it was saved in shape, else whole, then the parts it owes. get(url) → the answer's JSON, rejecting on a
-  // failed one. → the saved board's number, or null when the copy was replaced meanwhile, which the board's own page saved
-  // and so is no older.
+  // failed one. → the stored copy's number, which is the board's own page's where that saved one no older meanwhile
+  // (saveBoard).
   async function syncCopy(key, shape, get) {
-    const read = () => copyStore('boards', 'readonly', (store) => store.get(key));
-    const was = await read();
-    const copy = readCopy(was, shape);
+    const was = await storedCopy(key);
+    const copy = was?.shape === shape ? was : null;
     const answer = await get(`${key}api/board${copy ? `?since=${copy.board.version}` : ''}`);
     const patched = copy && answer.since !== undefined;
     const kept = keptMaps(patched ? copy : {});
@@ -233,9 +300,8 @@
       for (const name of TASK_KEPT) takeAnswer(kept[name], Object.keys(rest.threads), rest[name]);
       board = withQuestions(board, rest.questions);
     }
-    const now = await read();
-    if (now?.savedAt !== was?.savedAt || now?.shape !== was?.shape) return null;
-    await copyStore('boards', 'readwrite', (store) => store.put(copyOf(board, kept, { shape, savedAt: board.generatedAt }), key));
+    const { version } = await saveBoard(key, copyOf(board, kept, { shape, savedAt: board.generatedAt }), was?.held ?? null);
+    if (version !== board.version) return version;
     await dropOpened(key, board.items);
     await dropPages(key, board.items);
     // Not waited for: the next board's copy needn't wait for this one's files.
@@ -456,5 +522,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, sendWords, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, saveBoard, syncCopy, pageCopy, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, sendWords, changedLines, updateSign });
 })();

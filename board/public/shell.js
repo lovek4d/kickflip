@@ -164,7 +164,7 @@ window.AppShell = (function () {
       const key = new URL(`/${encodeURIComponent(route)}/`, location.href).href;
       try {
         const version = await ui.syncCopy(key, SHAPE, getJSON);
-        if (version !== null) localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ shape: SHAPE, version }));
+        localStorage.setItem(`site:${route}:copyVersion`, JSON.stringify({ shape: SHAPE, version }));
       } catch { /* the copy stays as it was until the next change */ }
     }
     // What readies the device to lose signal, out of the first draw's way: once the first view shows, the service worker,

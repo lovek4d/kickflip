@@ -72,10 +72,11 @@ function host() {
     w.view = w.BoardView.create(w.root, '/shop', { signal: () => () => {}, streaming: () => true });
     w.view.mount();
   };
-  // Saves a copy of board 5 in this browser, as an earlier visit in shape did.
+  // Saves a copy of board 5 in this browser, as an earlier visit in shape did, in place of any an earlier test's page left.
   w.seed = async (shape = '1') => {
+    await w.BoardUI.dropGone(new Set());
     const copy = w.BoardUI.copyOf(w.board(5, 'From the copy'), w.BoardUI.keptMaps({ threads: { 'w/A': [] } }), { shape, savedAt: '2026-12-21T10:00:05.000Z' });
-    await w.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(copy, new URL('/shop/', location.origin).href));
+    await w.BoardUI.saveBoard(new URL('/shop/', location.origin).href, copy, null);
     localStorage.setItem('site:shop:copyVersion', JSON.stringify({ shape, version: 5 }));
   };
   w.title = () => document.querySelector('#lanes details.item[data-key="w/A"] > summary')?.textContent.replace(/\s+/g, ' ') ?? '';

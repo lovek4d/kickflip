@@ -1,0 +1,141 @@
+// [The device saves only what changed](../docs/adr/2026-12-31-1640-the-device-saves-only-what-changed.md)
+// BoardUI's saveBoard, boardCopy and syncCopy (public/ui-snapshot.js) over IndexedDB in memory.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { keyRange, memoryIndexedDB } from './memory-idb.mjs';
+import { freshSync, patchSince, stamp } from './sync.mjs';
+
+const KEY = 'https://mac.ts.net/shop/';
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const line = (text) => ({ ts: '2026-12-31T10:00:00.000Z', who: 'claude', text });
+const card = (key, title = key) => ({ key, lane: 'todo', title });
+
+// A page's scripts over the device's storage idb.
+function pageOn(idb) {
+  const context = vm.createContext({ indexedDB: idb, IDBKeyRange: keyRange, URL, location: { href: KEY, hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, setTimeout, clearTimeout });
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  return context.BoardUI;
+}
+
+// A server's board, which moves on by a change number at each set(), and the answers a page's syncCopy asks it for.
+function server() {
+  let sync = freshSync(1000);
+  let now;
+  let at = 0;
+  const set = (items, threads, notes = {}) => {
+    const kept = { threads: new Map(Object.entries(threads)), notes: new Map(items.map((i) => [i.key, notes[i.key] ?? null])), prototypes: new Map() };
+    const stamped = stamp(sync, { generatedAt: `2026-12-31T10:00:${String(at++).padStart(2, '0')}.000Z`, title: 'Shop', items, owner: [], ownerTopics: [] }, kept);
+    sync = stamped.sync;
+    now = { ...stamped, kept };
+  };
+  const answer = (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith('/api/sync')) return searchParams.get('cards') === 'open' ? { threads: Object.fromEntries(now.kept.threads), notes: Object.fromEntries([...now.kept.notes].filter(([, n]) => n)), questions: {} } : { threads: {}, notes: {}, questions: {} };
+    return { ...(searchParams.has('since') ? patchSince(now.sync, now.board, Number(searchParams.get('since')), now.kept) : now.board), onHost: true };
+  };
+  return { set, get: async (url) => plain(answer(url)) };
+}
+
+const three = () => [card('w/A'), card('w/B'), card('w/C')];
+const said = () => ({ 'w/A': [line('a')], 'w/B': [line('b')], 'w/C': [line('c')] });
+// A device that holds the copy of a board of three tasks, whose server is at.
+async function savedDevice(options = {}) {
+  const idb = memoryIndexedDB(options);
+  const ui = pageOn(idb);
+  const at = server();
+  at.set(three(), said(), { 'w/A': '# A', 'w/B': '# B' });
+  await ui.syncCopy(KEY, '1', at.get);
+  const wrote = async (fn) => { idb.written.length = 0; await fn(); return idb.written.map((k) => k.slice(KEY.length)).sort(); };
+  const read = async () => plain(await ui.boardCopy(KEY));
+  return { idb, ui, at, wrote, read, sync: () => ui.syncCopy(KEY, '1', at.get) };
+}
+const HEAD = ['', '#board/generatedAt', '#board/version'];
+// A page's copy of a board at version, whose card w/A reads title.
+const copyAt = (ui, version, title, { owes = [], shape = '1' } = {}) => ui.copyOf({ version, title: 'Shop', items: [card('w/A', title)], owner: [], ownerTopics: [] }, ui.keptMaps({ threads: { 'w/A': [line(title)] } }), { shape, savedAt: '2026-12-31T10:00:00.000Z', owes });
+
+test("a new line writes its thread's record and no other thread, note or card", async () => {
+  const d = await savedDevice();
+  assert.deepEqual(await d.wrote(async () => {
+    d.at.set(three(), { ...said(), 'w/B': [line('b'), line('b2')] }, { 'w/A': '# A', 'w/B': '# B' });
+    await d.sync();
+  }), [...HEAD, '#threads/w/B']);
+  assert.deepEqual((await d.read()).threads['w/B'].map((m) => m.text), ['b', 'b2']);
+  assert.deepEqual(await d.wrote(async () => {
+    d.at.set([card('w/A'), card('w/B'), card('w/C', 'Renamed')], { ...said(), 'w/B': [line('b'), line('b2')] }, { 'w/A': '# A, edited', 'w/B': '# B' });
+    await d.sync();
+  }), [...HEAD, '#items/w/C', '#notes/w/A']);
+});
+
+test('a copy patched many times, with tasks added, deleted, moved and given another key, reads the same as one saved whole', async () => {
+  const d = await savedDevice();
+  const steps = [
+    [[card('w/C'), card('w/A')], { 'w/A': [line('a')], 'w/C': [line('c')] }, { 'w/A': '# A' }],
+    [[card('w/C'), card('w/Z', 'w/A')], { 'w/Z': [line('a')], 'w/C': [line('c'), line('c2')] }, { 'w/Z': '# A' }],
+    [[card('w/N'), card('w/C'), card('w/Z', 'w/A')], { 'w/N': [], 'w/Z': [line('a')], 'w/C': [line('other')] }, {}],
+  ];
+  for (const step of steps) {
+    d.at.set(...step);
+    await d.sync();
+    const whole = memoryIndexedDB();
+    await pageOn(whole).syncCopy(KEY, '1', d.at.get);
+    const { save: _, ...patched } = plain(d.idb.rows.get(KEY));
+    const { save: __, ...fresh } = plain(whole.rows.get(KEY));
+    assert.deepEqual(patched, fresh);
+    assert.deepEqual([...d.idb.records.keys()].sort(), [...whole.records.keys()].sort(), 'a task that left keeps no record');
+  }
+});
+
+test('a save cut off halfway, as on a full phone, leaves the copy before it whole, and the next save writes all it missed', async () => {
+  // How many more records the device has room for.
+  let room = Infinity;
+  const d = await savedDevice({ full: () => room-- <= 0 });
+  const before = await d.read();
+  const copy = await d.ui.boardCopy(KEY);
+  const next = d.ui.copyOf({ ...copy.board, version: copy.board.version + 1, items: [card('w/A', 'New'), copy.board.items[1]] }, d.ui.keptMaps({ ...copy, threads: { ...copy.threads, 'w/A': [line('new')] } }), { shape: '1', savedAt: copy.savedAt });
+  room = 2;
+  await assert.rejects(d.ui.saveBoard(KEY, next, copy.held));
+  assert.deepEqual(await d.read(), before);
+  room = Infinity;
+  await d.ui.saveBoard(KEY, next, copy.held);
+  const after = await d.read();
+  assert.deepEqual([after.board.version, after.board.items.map((i) => i.title), after.threads['w/A'][0].text, 'w/C' in after.threads], [before.board.version + 1, ['New', 'w/B'], 'new', false]);
+});
+
+test('two tabs never leave a mix: one saves over the other only when newer, and then whole', async () => {
+  const idb = memoryIndexedDB();
+  const [a, b] = [pageOn(idb), pageOn(idb)];
+  const stored = async () => { const { board, threads, shape } = plain(await a.boardCopy(KEY)); return [shape, board.version, board.items[0].title, threads['w/A'][0].text]; };
+  let first = await a.saveBoard(KEY, copyAt(a, 5, 'a5'), null);
+  const second = await b.saveBoard(KEY, copyAt(b, 7, 'b7'), null);
+  first = await a.saveBoard(KEY, copyAt(a, 6, 'a6'), first.held);
+  assert.deepEqual([first.version, await stored()], [7, ['1', 7, 'b7', 'b7']], 'the tab behind leaves the newer copy, and hears its number');
+  idb.written.length = 0;
+  assert.equal((await a.saveBoard(KEY, copyAt(a, 7, 'a7'), first.held)).version, 7);
+  assert.deepEqual(idb.written, [], 'one as new, with nothing owed, is left');
+  first = await a.saveBoard(KEY, copyAt(a, 8, 'a8'), first.held);
+  assert.deepEqual(await stored(), ['1', 8, 'a8', 'a8']);
+  await b.saveBoard(KEY, copyAt(b, 9, 'b9', { owes: ['done'] }), second.held);
+  await a.saveBoard(KEY, copyAt(a, 9, 'a9'), first.held);
+  assert.deepEqual(await stored(), ['1', 9, 'a9', 'a9'], 'one as new that owes a part gives way to the full one');
+  await a.saveBoard(KEY, copyAt(a, 2, 'next', { shape: '2' }), null);
+  assert.deepEqual(await stored(), ['2', 2, 'next', 'next'], 'a copy of another shape counts for nothing');
+});
+
+test("the copies an earlier version kept as one record each go with their store, and the side pages' answers stay", async () => {
+  const idb = memoryIndexedDB();
+  idb.stores.set('boards', new Map([[KEY, { shape: '0', board: { version: 5, items: [] } }]]));
+  idb.stores.set('pages', new Map([['/_hub/api/hub', { savedAt: '2026-12-31T10:00:00.000Z', body: {} }]]));
+  const ui = pageOn(idb);
+  assert.equal(await ui.boardCopy(KEY), null);
+  assert.deepEqual([[...idb.stores.keys()].sort(), idb.pages.size], [['pages', 'records'], 1]);
+});
+
+test("a closed board's records all go, and another board's stay", async () => {
+  const d = await savedDevice();
+  const other = 'https://mac.ts.net/other/';
+  await d.ui.saveBoard(other, copyAt(d.ui, 5, 'kept'), null);
+  await d.ui.dropGone(new Set(['other']));
+  assert.deepEqual([[...d.idb.rows.keys()], [...d.idb.records.keys()].every((k) => k.startsWith(other))], [[other], true]);
+});

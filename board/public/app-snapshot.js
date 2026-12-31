@@ -5,16 +5,20 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, copyStore, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, saveBoard, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
 
-  const copies = (mode, fn) => copyStore('boards', mode, fn);
-
+  // The copy this page last read or saved (ui-snapshot.js saveBoard), so a save writes only what changed since.
+  let held = null;
   // This board's copy of any shape (ui-snapshot.js boardCopy), of which app.js paintCopy paints another shape's only
   // while the board is out of reach.
-  const readCopy = () => boardCopy(KEY);
+  async function readCopy() {
+    const copy = await boardCopy(KEY);
+    held ??= copy?.held ?? null;
+    return copy;
+  }
   // The number of the copy saved in this page's shape, or null: known without reading the copy, which may never answer.
   function copyNumber() {
     const saved = B.store.get('copyVersion', null);
@@ -33,18 +37,10 @@ BoardView.part((B) => {
     if (!owed || state.view !== 'fresh' || !state.board) return;
     owed = false;
     const copy = copyOf(state.board, state.kept, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
-    let older = false;
     try {
-      // Read and written in one transaction, so a tab that is behind never saves over a newer copy.
-      await copies('readwrite', (store) => {
-        const was = store.get(KEY);
-        was.onsuccess = () => {
-          older = Boolean(was.result) && was.result.shape === SHAPE && copy.board.version < was.result.board.version;
-          if (!older) store.put(copy, KEY);
-        };
-        return was;
-      });
-      if (!older) B.store.set('copyVersion', { shape: SHAPE, version: copy.board.version });
+      const stored = await saveBoard(KEY, copy, held);
+      held = stored.held;
+      B.store.set('copyVersion', { shape: SHAPE, version: stored.version });
     } catch { B.store.set('copyVersion', null); }
   }
   // A change to the board is saved at the page's next check; a board that loads whole, and the answers that fill it in,

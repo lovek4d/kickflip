@@ -1,5 +1,7 @@
 # The saved copy waits for the page's own check
 
+Amended by [The device saves only what changed](2026-12-31-1640-the-device-saves-only-what-changed.md): each save writes a record for each part that changed, not the whole copy. When it saves stays as here.
+
 The saved copy is one record with the whole board and every task's thread, notes and prototypes, about 9.7 MB. It was written a second after each change, up to once a second while agents worked, each save writing about 27 to 31 MB to the phone's storage (measured in a simulated iPhone, on a busy Mac). Sending a change is already only the change; only this save writes everything.
 
 The owner, 2026-12-26, asked how the phone should save while the board changes, picked "Save every 30 seconds, and when you leave the app", with "15 seconds aligned with heartbeat. For now, file a task to save only deltas for performance fun".

@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
-import { memoryIndexedDB } from './memory-idb.mjs';
+import { keyRange, memoryIndexedDB } from './memory-idb.mjs';
 import { draftServer, serveDrafts } from './draft-server.mjs';
 import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
@@ -123,7 +123,7 @@ function fakePage(localStorage) {
     visualViewport: Object.assign(new Target(), { height: 844, offsetTop: 0, width: 390, offsetLeft: 0, scale: 1 }),
     getComputedStyle: () => ({ getPropertyValue: () => '', scrollMarginTop: '8px', scrollMarginRight: '8px', scrollMarginBottom: '8px', scrollMarginLeft: '8px' }),
     matchMedia: (query) => Object.assign(new Target(), { matches: query === '(min-width: 900px)' && win.innerWidth >= 900 }), MutationObserver, ResizeObserver, IntersectionObserver,
-    performance: { now: () => now },
+    performance: { now: () => now }, IDBKeyRange: keyRange,
     queueMicrotask,
     requestAnimationFrame: (fn) => { frames.set(++ids, fn); return ids; },
     cancelAnimationFrame: (id) => frames.delete(id),
@@ -2536,8 +2536,8 @@ test("a saved copy the board can't draw is dropped and the whole board loads", a
   win.indexedDB = memoryIndexedDB();
   const site = 'https://mac.ts.net/board-a';
   const board = { title: 'A', version: 9, generatedAt: '2026-10-29T10:00:00.000Z', items: [{ key: 'w/A', lane: 'todo', title: 'Kept', changed: 9 }], files: [], needs: [], answers: [], owner: [], ownerTopics: [] };
-  const undrawable = { shape: '1', savedAt: '2026-10-29T09:00:00.000Z', board: { ...board, version: 7, items: [null] }, threads: {}, notes: {} };
-  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(undrawable, `${site}/`));
+  const undrawable = { ...board, version: 7, items: [{ ...board.items[0], prs: 'not a list' }] };
+  await win.BoardUI.saveBoard(`${site}/`, win.BoardUI.copyOf(undrawable, win.BoardUI.keptMaps(), { shape: '1', savedAt: '2026-10-29T09:00:00.000Z' }), null);
   const asked = [];
   win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => board }; };
   const root = /** @type {any} */ (new page.El());
@@ -2722,7 +2722,8 @@ test("out of reach with nothing on screen, the board paints the copy another bui
     view.mount();
     await drain(() => view.B.state.down, 'the load reads as unanswered');
     view.unmount();
-    idb.rows.set(`${site}/`, { build: 'build-0', savedAt: board.generatedAt, board: saved, threads: {} });
+    const { BoardUI } = /** @type {any} */ (page.win);
+    await BoardUI.saveBoard(`${site}/`, BoardUI.copyOf(saved, BoardUI.keptMaps(), { shape: '0', savedAt: board.generatedAt }), null);
 
     const asked = [];
     page.win.fetch = async (url) => { asked.push(url); throw new TypeError('Failed to fetch'); };
@@ -2931,7 +2932,7 @@ test("a page closed before the Done cards' answer came saves what it still owes,
   await drain(() => asked.includes('api/sync?cards=done'), "the open cards' answer came");
   left.unmount();
   await left.B.synced;
-  await drain(() => saved(), 'the copy saved');
+  await drain(() => left.B.store.get('copyVersion', null), 'the copy saved');
   assert.deepEqual([saved().owes, Object.keys(saved().threads), saved().notes], [['done'], ['w/A1'], { 'w/A1': '# Open' }]);
 
   asked = [];
@@ -2991,9 +2992,11 @@ test("a board already saved takes all that changed in 15 seconds in one save, at
   b.page.runTimers(1000);
   await b.settle();
   assert.equal(b.idb.boardPuts, 1, 'no save before the check');
+  const first = b.idb.written.length;
   b.page.runIntervals(15000);
   await b.settle();
   assert.deepEqual([b.idb.boardPuts, b.saved().board.version], [2, 4]);
+  assert.deepEqual(b.idb.written.slice(first).filter((k) => /#(items|threads|notes)\//.test(k)), [], 'no card, thread or note the changes left alone');
   assert.deepEqual(JSON.parse(b.storage.get('site:board-a:copyVersion')), { shape: '1', version: 4 });
   b.page.runIntervals(15000);
   await b.settle();
@@ -3036,7 +3039,7 @@ test("going to the background, closing or leaving the board saves at once what c
 test("a tab whose copy is older than the stored one leaves it, and copyVersion with it", async () => {
   const b = await savedBoard();
   const newer = { ...b.saved(), board: { ...b.saved().board, version: 9 } };
-  const put = (copy) => b.page.win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(copy, `${SAVED_SITE}/`));
+  const put = (copy) => b.page.win.BoardUI.saveBoard(`${SAVED_SITE}/`, copy, null);
   await put(newer);
   b.storage.set('site:board-a:copyVersion', JSON.stringify({ shape: '1', version: 9 }));
   await b.change();
@@ -13710,7 +13713,7 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 6 });
 
   // A copy of another shape is fetched whole again.
-  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put({ ...saved(), shape: '0' }, 'https://mac.ts.net/other/'));
+  await win.BoardUI.saveBoard('https://mac.ts.net/other/', { ...saved(), shape: '0' }, null);
   page.advance(61_000);
   const before = asked.length;
   sources[0].listeners.get('change')({ data: JSON.stringify({ route: 'other' }) });
@@ -13779,15 +13782,14 @@ test("a catch-up that finds the saved copy replaced meanwhile, by the board's ow
   const idb = memoryIndexedDB();
   const { win } = await shellPage('/shop/', { indexedDB: idb, fetch: () => new Promise(() => {}) });
   const key = 'https://mac.ts.net/other/';
-  const old = { shape: '1', savedAt: '2026-11-15T10:00:00.000Z', board: { version: 5, items: [], owner: [], ownerTopics: [] }, threads: {}, notes: {} };
-  const newer = { ...old, savedAt: '2026-11-15T10:09:00.000Z', board: { ...old.board, version: 9 } };
-  await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(old, key));
-  const result = await win.BoardUI.syncCopy(key, '1', async () => {
-    await win.BoardUI.copyStore('boards', 'readwrite', (store) => store.put(newer, key));
+  const { BoardUI } = /** @type {any} */ (win);
+  const put = (version) => BoardUI.saveBoard(key, BoardUI.copyOf({ version, items: [], owner: [], ownerTopics: [] }, BoardUI.keptMaps(), { shape: '1', savedAt: '2026-11-15T10:00:00.000Z' }), null);
+  await put(5);
+  const result = await BoardUI.syncCopy(key, '1', async () => {
+    await put(9);
     return { since: 5, version: 6, generatedAt: '2026-11-15T10:05:00.000Z', set: {}, unset: [], lists: {} };
   });
-  assert.equal(result, null);
-  assert.equal(idb.rows.get(key).board.version, 9);
+  assert.deepEqual([result, idb.rows.get(key).board.version], [9, 9], "it hears that copy's number");
 });
 
 // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
