@@ -1,13 +1,25 @@
 {
   "checks": [
+    "bin/event-lines.test.mjs",
     "bin/skill-size.test.mjs",
     "board/affected.test.mjs",
+    "board/blocker-lines.test.mjs",
+    "board/board-threads.test.mjs",
     "board/temp-dirs.test.mjs",
+    "board/ticket-paths.test.mjs",
     "board/timer-free.test.mjs",
+    "board/todo-phase.test.mjs",
+    "board/wait-kinds.test.mjs",
+    "hub/our-posts.test.mjs",
+    "shared/agent-seam.test.mjs",
+    "shared/board-saves.test.mjs",
+    "shared/endless-animations.test.mjs",
     "shared/no-sync-node-spawn.test.mjs",
     "shared/polls.test.mjs",
+    "shared/radius.test.mjs",
     "shared/source-size.test.mjs",
-    "shared/typecheck.test.mjs"
+    "shared/typecheck.test.mjs",
+    "shared/waiting-command.test.mjs"
   ],
   "core": [
     "board/suite-run.test.mjs"

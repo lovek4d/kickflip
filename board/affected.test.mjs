@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { affectedTests, browserTests, literalPaths, ownTests, testDependencies } from './affected.mjs';
+import { affectedTests, browserTests, checkTests, literalPaths, ownTests, testDependencies } from './affected.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-11-12-2104-lands-and-builders-run-only-the-tests-a-change-affects.md
@@ -318,6 +318,38 @@ test('every test file that starts a Chrome is one of the browser tests', () => {
   assert.ok(starts.length);
   const known = browserTests(repoRoot, tests);
   assert.deepEqual(starts.filter((f) => !known.includes(f)), []);
+});
+
+// [A test that lists the repo's files is one of the checks](../docs/adr/2026-12-31-1124-a-test-that-lists-the-repos-files-is-one-of-the-checks.md)
+// Such a test reads files no import or quoted path leads the selector to. These patterns tell git ls-files on the repo,
+// and a readdirSync of its root or of a folder joined from it.
+const LISTS_REPO = [
+  /(?:'-C', |\bgit\()(?:ROOT|root|repoRoot), 'ls-files'/,
+  /'ls-files'.*\bcwd: (?:ROOT|root|repoRoot)\b/,
+  /\breaddirSync\((?:path\.join\()?(?:ROOT|root|repoRoot)\b/,
+];
+// Tests that only write such a line into a scratch repo.
+const WRITES_A_SCAN = new Set(['board/hand-back-tests.test.mjs']);
+const unlisted = (sources, checks) => Object.entries(sources)
+  .filter(([file, source]) => !checks.includes(file) && !WRITES_A_SCAN.has(file) && LISTS_REPO.some((lists) => lists.test(source)))
+  .map(([file]) => file);
+
+test('every test that lists the repo\'s files is one of the checks', () => {
+  const sources = Object.fromEntries([...repoDependencies().keys()].map((f) => [f, fs.readFileSync(path.join(repoRoot, f), 'utf8')]));
+  assert.deepEqual(unlisted(sources, checkTests(repoRoot)), []);
+});
+
+test("a scan of the repo that the checks don't list is refused, and a listing of a scratch folder isn't", () => {
+  const scans = {
+    'a.test.mjs': "execFileSync('git', ['ls-files', '-z'], { cwd: ROOT });",
+    'b.test.mjs': "execFileSync('git', ['-C', root, 'ls-files']);",
+    'c.test.mjs': "git(repoRoot, 'ls-files', '--others');",
+    'd.test.mjs': 'fs.readdirSync(root, { recursive: true });',
+    'e.test.mjs': 'fs.readdirSync(path.join(ROOT, folder));',
+  };
+  assert.deepEqual(unlisted(scans, []), Object.keys(scans));
+  assert.deepEqual(unlisted(scans, Object.keys(scans)), []);
+  assert.deepEqual(unlisted({ 'f.test.mjs': "git(dir, 'ls-files'); fs.readdirSync(path.join(dir, 'data'));" }, []), []);
 });
 
 test('every repo file a test names in a quote is in its computed set', () => {

@@ -39,7 +39,7 @@ import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, followOwnFolder, skillRepo, worktreePath } from './worktree.mjs';
-import { git, hasOrigin, pushReason } from './git.mjs';
+import { git, gitAsync, hasOrigin, pushReason } from './git.mjs';
 import { checksRun, repoRun } from './test-runs.mjs';
 import { scriptFileOf } from './build-script.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
@@ -133,7 +133,7 @@ export async function testHandBack(site, key, check) {
     failing = e.message;
   });
   // A check of the board's asks check.holds instead.
-  if (!check && head) refuseMoved(tree, head);
+  if (!check && head) await refuseMoved(tree, head);
   // The tests ran long enough for the run to have been closed or another started, whose record this is no part of.
   if (rebasing) await editRecord(file, (record) => { if (record.started === started && record.done === done) record.failing = failing; });
 }
@@ -142,8 +142,8 @@ export async function testHandBack(site, key, check) {
 // meanwhile ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
 const under = (dir, on) => ({ head: git(dir, 'rev-parse', 'HEAD').out, testedOn: git(dir, 'merge-base', 'HEAD', on).out });
 // Refuses to push or hand back a commit made after the tests began on head.
-const refuseMoved = ({ path: dir, branch }, head) => {
-  if (git(dir, 'rev-parse', 'HEAD').out !== head) fail(`${branch} got a new commit after its tests began, so nothing was pushed or handed back; run builder done again`);
+const refuseMoved = async ({ path: dir, branch }, head) => {
+  if ((await gitAsync(dir, 'rev-parse', 'HEAD')).out !== head) fail(`${branch} got a new commit after its tests began, so nothing was pushed or handed back; run builder done again`);
 };
 
 // Where the card's finish works and goes: tree, its recorded worktree and branch, their repo and what its land goes to;
@@ -604,7 +604,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
     runTests: await buildTests(site, key, { dir, branch, on, tests: tests.runTests }),
     runOnBase: tests.runOnBase,
   });
-  refuseMoved({ path: dir, branch }, head);
+  await refuseMoved({ path: dir, branch }, head);
   await lastCheck();
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found
