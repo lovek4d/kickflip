@@ -280,6 +280,34 @@ export async function settlePending(route, { live = liveSessions, run = runClaud
   return null;
 }
 
+// Refuses act, 'exit', 'close' or 'rename', while another open board records the session route's board does: stopping
+// it would take theirs too.
+export function refuseSharedSession(manifest, route, act) {
+  const session = sessionOf(manifest, route)?.session;
+  const others = session ? listBoards(manifest).filter((other) => other.route !== route && other.owner?.session === session) : [];
+  if (!others.length) return;
+  throw Object.assign(new Error(`This session is also recorded by ${others.map((other) => `${other.title} (/${other.route})`).join(', ')}; ${act} refused.`), { status: 409 });
+}
+
+// [A board's session is taken away one way](../docs/adr/2026-12-31-1510-a-boards-session-is-taken-away-one-way.md)
+// Takes route's board's session away for act (refuseSharedSession's), under the route's session lock, which the caller
+// holds: settles a start still pending (settlePending), refuses a session two boards share, and stops the recorded one,
+// mid-turn or not, unless it is already gone. What becomes of its record is the caller's. before(board) is read just
+// before the stop, while the session still runs.
+// → {board, owner: the session's record (sessionOf), or null when the board has none, was: before's answer}
+/** @param {string} route @param {string} act @param {{live?: any, stop?: any, run?: any, before?: (board: any) => any}} [options] */
+export async function takeSession(route, act, { live, stop, run, before } = {}) {
+  await settlePending(route, { live, run });
+  const manifest = readManifest();
+  const board = listBoards(manifest).find((b) => b.route === route);
+  if (!board) throw Object.assign(new Error('That board is not open.'), { status: 404 });
+  refuseSharedSession(manifest, route, act);
+  const owner = sessionOf(manifest, route);
+  const was = before?.(board);
+  await stopSession(owner, { live, stop });
+  return { board, owner, was };
+}
+
 // Claude's background sessions, running or stopped, as `claude agents` lists them, or null when it gave no list.
 async function backgroundSessions({ run, cwd }) {
   const r = await run(['agents', '--json', '--all'], { cwd });

@@ -1,8 +1,8 @@
 // [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
 // Exit in a board's Orchestrator panel, and `kickflip join`'s restart of a board's session.
-import { listBoards, markStart, readManifest, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
+import { markStart, readManifest, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
 import { routeRecord, validRoute } from './routes.mjs';
-import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, takeSession, withSessionLock } from './sessions.mjs';
 import { tellBoard } from '../board/files.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -31,8 +31,8 @@ export async function answerExit(read, { busyRoutes, sessionCheck, stream, log }
   }
 }
 
-// Under the board's session lock: stops its recorded session, or a start's still pending (settlePending), takes it off the board's record, ends its outage record
-// (sessions.mjs clearOutage) and tells the board, whose server runs on, so its open pages redraw. With no session
+// Under the board's session lock: takes its session away (sessions.mjs takeSession) and off the board's record, ends its
+// outage record (clearOutage) and tells the board, whose server runs on, so its open pages redraw. With no session
 // recorded, the start flow starts a new one once a wait needs it, from the start mark (boards.mjs markStart): what the
 // stopped session hadn't heard, and every line since the exit began
 // ([A restart always starts a new session](../docs/adr/2026-12-24-1302-a-restart-always-starts-a-new-session.md),
@@ -42,16 +42,7 @@ export async function answerExit(read, { busyRoutes, sessionCheck, stream, log }
 export async function exitOrchestrator(route, { live, stop, run } = {}) {
   if (!validRoute(route)) refuse('Choose a board route.');
   return withSessionLock(route, async () => {
-    await settlePending(route, { live, run });
-    const manifest = readManifest();
-    const board = listBoards(manifest).find((b) => b.route === route);
-    if (!board) refuse('That board is not open.', 404);
-    const session = routeRecord(manifest.sites, route).owner?.session;
-    const shared = session ? listBoards(manifest).filter((other) => other.route !== route && other.owner?.session === session) : [];
-    if (shared.length) refuse(`This session is also recorded by ${shared.map((other) => `${other.title} (/${other.route})`).join(', ')}; exit refused.`, 409);
-    const stopped = sessionOf(manifest, route);
-    const mark = watchedCursors(board);
-    await stopSession(stopped, { live, stop });
+    const { board, owner: stopped, was: mark } = await takeSession(route, 'exit', { live, stop, run, before: watchedCursors });
     clearOutage(route);
     if (stopped) {
       await withManifestLock(async () => {

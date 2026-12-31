@@ -3,7 +3,7 @@ import path from 'node:path';
 import { gitAsync } from '../board/git.mjs';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
-import { clearOutage, settlePending, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, takeSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { closeBoardBuilders } from '../board/runs.mjs';
 import { sitesDir } from '../board/files.mjs';
@@ -34,30 +34,33 @@ export function closedBoards(manifest = readManifest()) {
     .map(([route, entry]) => ({ route, title: entry.title || entry.site.title || route, closedAt: entry.closed_at, dir: entry.site.dir, repo: copyOf(entry.site) || '' }));
 }
 
-// Stops the board's session, a start's pending one included (sessions.mjs settlePending), and builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
+// Takes the board's session away (sessions.mjs takeSession), stops its builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
 // then gives up its worktrees on disk (removeBaseBoardTrees), never the folder of the owner's they came from; its entry's base {at, settings} is the commit and permissions
 // a reopen makes the base worktree again from. → {route, filesKept, buildersClosed, kept: what stayed, each with why, next}
 /** @param {string} route @param {any} name @param {any} [options] */
 export async function closeBoard(route, name, { live, stop, run } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
-    await settlePending(route, { live, run });
-    const { site, ...closed } = await closeEntry(route, name, { live, stop });
+    checkClose(route, name);
+    const { was: cursor } = await takeSession(route, 'close', { live, stop, run, before: watcherCursor });
+    const { site, ...closed } = await closeEntry(route, cursor);
     return { ...closed, kept: site.base ? await removeBaseBoardTrees(route, site) : [], next: '/_hub/' };
   });
 }
 
-const closeEntry = (route, name, { live, stop }) =>
+// What refuses a close before anything stops.
+function checkClose(route, name) {
+  const manifest = readManifest();
+  if (name !== boardOf(route, manifest).title) refuse('Type the board’s name exactly to close it.');
+  if (routeRecord(manifest.closed, route)) refuse('That route already has a closed board.', 409);
+}
+
+// Stops the board's builders and saves it as closed, with cursor, its session watcher's place as the session stopped.
+const closeEntry = (route, cursor) =>
   withManifestLock(async () => {
     const manifest = readManifest();
     const board = boardOf(route, manifest);
     const site = routeRecord(manifest.sites, route);
-    if (name !== board.title) refuse('Type the board’s name exactly to close it.');
-    if (routeRecord(manifest.closed, route)) refuse('That route already has a closed board.', 409);
-    const shared = site.owner?.session && listBoards(manifest).filter((other) => other.route !== route && other.owner?.session === site.owner.session);
-    if (shared?.length) refuse(`This session is also recorded by ${shared.map((other) => `${other.title} (/${other.route})`).join(', ')}; close refused.`, 409);
-    const cursor = watcherCursor(board);
-    await stopSession(site.owner, { live, stop });
     const builders = await closeBoardBuilders(board.dir);
     const base = site.base && { at: (await gitAsync(site.base.path, 'rev-parse', 'HEAD')).out, settings: localSettings(site.base.path) };
     manifest.closed = { ...manifest.closed, [route]: { site, title: board.title, cursor, closed_at: new Date().toISOString(), ...(base ? { base } : {}) } };

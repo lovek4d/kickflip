@@ -7,7 +7,7 @@ import path from 'node:path';
 import { gitAsync } from '../board/git.mjs';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
-import { clearOutage, sessionOf, settlePending, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, refuseSharedSession, takeSession, withSessionLock } from './sessions.mjs';
 import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
@@ -95,9 +95,7 @@ async function checkRename(route, to) {
   const home = path.join(sitesDir(), route);
   if (!samePath(board.dir, home)) refuse(`Its folder ${board.dir} is outside the hub’s sites folder; rename refused.`, 409);
   if (!Array.isArray(site.cmd) || !site.cmd.length) refuse(`${board.title} has no server the hub runs; rename refused.`, 409);
-  const session = site.owner?.session;
-  const shared = session ? listBoards(manifest).filter((other) => other.route !== route && other.owner?.session === session) : [];
-  if (shared.length) refuse(`This session is also recorded by ${shared.map((other) => `${other.title} (/${other.route})`).join(', ')}; rename refused.`, 409);
+  refuseSharedSession(manifest, route, 'rename');
   const held = await restartHeld({ dir: board.dir });
   if (held) refuse(`${board.title} can’t be renamed now: ${held}.`, 409);
   for (const [from, dest] of foldersOf(route, to)) {
@@ -211,8 +209,8 @@ async function follow(route, to, title, moves) {
 
 // Renames the board at route to route `to`, titled title (else its title stays); to the route it has is a new title alone.
 // It refuses while a builder of the board is open or a land is queued or landing on the host. Under both routes' session
-// locks, with the board's try runs ended and none started (whileTriesStopped(dir, fn), try.mjs whileStopped), it stops its
-// session (a start's pending one too, sessions.mjs settlePending) and watcher, then its server (whileStopped(route, fn)
+// locks, with the board's try runs ended and none started (whileTriesStopped(dir, fn), try.mjs whileStopped), it takes its
+// session away (sessions.mjs takeSession) and stops its watcher, then its server (whileStopped(route, fn)
 // runs fn once it is gone), moves its folders and its manifest entry, and starts its server (serverUp(to)). Its outage
 // record ends under both routes (sessions.mjs clearOutage), and the start flow starts its orchestrator under the new
 // route, or the old one after a refusal, once a wait needs one
@@ -226,12 +224,10 @@ export async function renameBoard(route, to, { title: typed, live, stop, whileTr
   await checkRename(route, to);
   return withSessionLock(route, () => withSessionLock(to, async () => {
     const { board, back } = await checkRename(route, to);
-    await settlePending(route, { live });
-    const owner = sessionOf(readManifest(), route);
     let left;
     try {
       left = await whileTriesStopped(board.dir, async () => {
-        await stopSession(owner, { live, stop });
+        const { owner } = await takeSession(route, 'rename', { live, stop });
         await stopWatcher(board, owner?.session);
         return whileStopped(route, () => withManifestLock(async () => {
           // A builder or land may have started until the server stopped.
