@@ -103,7 +103,7 @@ const reworkLine = ({ text, after, work }, base) => [LAST_BUILD[after]?.(base), 
 
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
 // With fix, {pr, repo?, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md),
-// repo set for a PR in another repo than the board's, whose title and body the run leaves.
+// repo set for a run in a worktree for that PR alone, whose title and body it leaves.
 // takeover ({pr?, news, lines}, takeover.mjs takeoverFacts) is the earlier build this one takes the place of.
 export function builderBrief({ route, tools, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null, takeover = null }) {
   const c = commandsFor({ route, role: 'builder', tools });
@@ -187,7 +187,7 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// The brief for a rebase run, launched when the card's open PR, pr, in prRepo when that is another repo than the board's,
+// The brief for a rebase run, launched when the card's open PR, pr, in prRepo when the run has a worktree for it alone,
 // conflicts with its base. card as builderBrief's. Its
 // progress lines are the card's status line, so the brief gives their words; a conflict it can't resolve is a judgment
 // call, which hands the card to the orchestrator.

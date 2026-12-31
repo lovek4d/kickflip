@@ -98,6 +98,22 @@ test("an ask to look again gets its PR, approver and head stored, one that has t
   assert.deepEqual(await rereviews(), []);
 });
 
+// [A run on any other PR of a task works in a worktree of its own](../docs/adr/2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md)
+test("what each task kept of its last fix run goes by the head it ran on, an archived task's too, and a second run changes nothing", async (t) => {
+  onHome(t);
+  const byHead = () => MIGRATIONS.find((m) => m.id === 'fixes-by-head').run({ site: site('orch') });
+  const old = { ci_ran: { head: 'aaa', base: 'b1' }, ci_excused: { head: 'bbb', checks: ['lint'] } };
+  wave([{ id: 'A1', title: 'fix: one', ...old }, { id: 'A2', title: 'fix: unread base', ci_ran: { head: 'aaa', base: null } }, { id: 'A3', title: 'fix: none' }]);
+  write(data('fixes.json'), { 'w/A1': 'aaa:lint,unit: 2' });
+  write(data('done-archive.json'), { cards: [{ key: 'w/A9', item: { id: 'A9', title: 'fix: done', lane: 'done', ...old } }] });
+  const moved = { ci_ran: { aaa: 'b1' }, ci_excused: { bbb: ['lint'] } };
+  assert.equal((await byHead()).length, 3);
+  assert.deepEqual(items().map(({ ci_ran, ci_excused }) => ({ ci_ran, ci_excused })), [moved, { ci_ran: {}, ci_excused: undefined }, { ci_ran: undefined, ci_excused: undefined }]);
+  assert.deepEqual(read(data('fixes.json')), { 'w/A1': { aaa: 'aaa:lint,unit: 2' } });
+  assert.deepEqual(read(data('done-archive.json')).cards.map(({ item: { ci_ran, ci_excused } }) => ({ ci_ran, ci_excused })), [moved]);
+  assert.deepEqual(await byHead(), []);
+});
+
 test("a triage's own thread line is marked, and the owner's, a status line and every other line stay as they were", async (t) => {
   onHome(t);
   wave([]);

@@ -68,7 +68,7 @@ import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
 import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { endFixRun, startFix } from './fix-run.mjs';
-import { inAnotherRepo } from './pr-run-tree.mjs';
+import { inPRTree } from './pr-run-tree.mjs';
 import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
 import { runningFinish } from './land-marker.mjs';
@@ -95,7 +95,7 @@ import { appendHold, appendRecord, appendStatus, appendThreadLine, cardName, com
 import { readItem } from './done-archive.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
-import { excuseChecks } from './ci-fix.mjs';
+import { excuseChecks, withFix } from './ci-fix.mjs';
 import { unreadNews } from './run-notes.mjs';
 import { settleRuns, trackRun } from './run-figures.mjs';
 import { readUsage } from './orchestrator-usage.mjs';
@@ -413,14 +413,14 @@ async function launchRebases(site, items, due, stopped, io, pass) {
 }
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// Each card due a fix run (ci-fix.mjs fixesDue) gets one (startFix), once per red head and failing set, recorded in
-// fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the PR's head or
-// its failing checks change; one a failed read stopped stays due. The run is then tracked as any build is.
+// Each card due a fix run (ci-fix.mjs fixesDue) gets one (startFix), once per red head and failing set, kept in fixes.json.
+// A start that fails leaves a thread line and keeps its entry, so it isn't retried until the PR's head or checks change;
+// one a failed read stopped stays due. The run is then tracked as any build is.
 async function launchFixes(site, due, io, pass) {
   for (const d of due) {
     if (await heldNow(site, pass, d)) break;
     const before = (await readJSON(fileOf(site, FIXES), {}))[d.key];
-    const handled = () => saveRun(site, FIXES, d.key, before, d.fix);
+    const handled = () => saveRun(site, FIXES, d.key, before, withFix(before, d.fix));
     const ref = () => cardPRRef(site, d.key, d.pr, d.repo);
     await launchBuild(site, {
       key: d.key,
@@ -875,9 +875,9 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const refuse = () => { if (build && !dir) refuseStopped(file, askedAt); };
   // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
   // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
-  // A worktree in another repo is only the run's that works there, and its lander's (pr-run-tree.mjs).
+  // A worktree for a PR alone is only its run's, and its lander's (pr-run-tree.mjs).
   const there = label === LANDER || label === REBASE_LABEL && was?.rebase_run?.repo || label === FIX_LABEL && was?.fix_run?.repo;
-  const ours = (w) => (!there && was && inAnotherRepo(was, w) ? null : w);
+  const ours = (w) => (!there && was && inPRTree(was, w) ? null : w);
   const left = ownsBuild(agent) ? [ours(landed?.worktree), ours(before?.worktree), was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
   const kept = ours((takeUp ?? resumed)?.worktree) ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
@@ -1360,7 +1360,7 @@ export async function removeCardWorktrees(site, key, fileDir, item, { landed, ow
       if (existsSync(tree.path)) kept.push('its build was still running');
       continue;
     }
-    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, id: item.id }), landed });
+    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, dir: tree.path, id: item.id }), landed });
     if (why) kept.push(why);
   }
   return kept;

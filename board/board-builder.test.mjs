@@ -179,12 +179,12 @@ test('builder verified on a fix run remembers each check its calls found not cau
     return item().ci_excused;
   };
   assert.deepEqual(await fixRun('aaaaaaaaaa', ['format', 'unit (1/2)'], [['main fails it too', 'format'], ['Not caused by this change: unit (1/2), in words alone']]),
-    { head: 'aaaaaaaaaa', checks: ['format'] }, "only a check a call's --check names");
+    { aaaaaaaaaa: ['format'] }, "only a check a call's --check names");
   assert.equal(read(main).calls[0].text, 'Not caused by this change: format, main fails it too');
   assert.deepEqual(await fixRun('aaaaaaaaaa', ['unit (1/2)'], [['a flake', 'unit (1/2)']]),
-    { head: 'aaaaaaaaaa', checks: ['format', 'unit (1/2)'] }, 'another check on the same head joins them');
+    { aaaaaaaaaa: ['format', 'unit (1/2)'] }, 'another check on the same head joins them');
   assert.deepEqual(await fixRun('bbbbbbbbbb', ['lint', 'types'], [['main fails both too', 'lint', 'types']]),
-    { head: 'bbbbbbbbbb', checks: ['lint', 'types'] }, 'a new head starts over');
+    { aaaaaaaaaa: ['format', 'unit (1/2)'], bbbbbbbbbb: ['lint', 'types'] }, "another head has its own, and the first one's stay");
 });
 
 test('builder call --kind not-caused takes only failing checks of the fix run, and goes with --check', async () => {

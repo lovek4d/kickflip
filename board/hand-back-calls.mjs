@@ -105,7 +105,7 @@ export async function workToCheck(site, key) {
   const file = await builderFile(site, key);
   const tree = (await readRecord(file))?.worktree;
   if (!tree?.path) return null;
-  const at = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const at = builderRepo(site, { repo: tree.repo, dir: tree.path, id: parseKey(key).id });
   const on = startRef(at);
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return null;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);

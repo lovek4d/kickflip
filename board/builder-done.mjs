@@ -117,7 +117,7 @@ async function handOffPage(site, key, agent) {
   const record = await runs.readRecord(file);
   if (record.verified || record.label === LANDER || pushesToPR(record)) return null;
   const tree = await runs.recordedWorktree(site, key);
-  const files = pageFiles(tree.path, startRef(builderRepo(site, { repo: tree.repo, id: parseKey(key).id })));
+  const files = pageFiles(tree.path, startRef(builderRepo(site, { repo: tree.repo, dir: tree.path, id: parseKey(key).id })));
   if (!files.length) return null;
   // A finish from before the build changed the page no longer stands for it.
   await editJSON(file, (current) => { delete current.finished; });

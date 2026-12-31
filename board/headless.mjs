@@ -272,7 +272,7 @@ export async function launchRun(site, run, { lander = false, handoff, claim = un
   return launched;
 }
 
-// The ref a fix run on a PR in another repo works against, the branch that PR targets there, or undefined for any other run.
+// The ref a fix run in a worktree for its PR alone works against, the branch that PR targets, or undefined for any other run.
 const fixBase = ({ fixRun }) => (fixRun?.repo ? `origin/${fixRun.base}` : undefined);
 
 // What launching a run (launchRun's) takes, whether it starts or carries on: the card its words are built from, its

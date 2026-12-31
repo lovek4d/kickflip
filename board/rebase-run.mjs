@@ -1,6 +1,6 @@
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
-// A task's rebase run from its start to its push, in the task's own repo or in another its PR is in
-// ([Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)).
+// A task's rebase run from its start to its push, in the worktree for its conflicting PR
+// ([A run on any other PR of a task works in a worktree of its own](../docs/adr/2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md)).
 import { editItem } from './edit-item.mjs';
 import { appendStatus } from './cards.mjs';
 import { cardPRRef } from './card-pr.mjs';
@@ -12,16 +12,19 @@ import { prRunTree } from './pr-run-tree.mjs';
 // The server's rebase run on a card whose PR conflicts ({pr, conflict}, rebases-due.mjs rebasesDue): the card's
 // main builder record opens dispatched 'hub', labelled Rebase, in its worktree for the PR (pr-run-tree.mjs prRunTree),
 // with what GitHub's branch has since, and the card records rebase_run {pr, base, conflict, at, repo} until the run's push
-// (recordRebase), repo set for a PR in another repo. → {key, kind, model, worktree}, as startBuild's
-/** @param {string} site @param {string} key @param {{pr: number, conflict: string, base: string, repo?: string, branch: string}} due */
-export async function startRebase(site, key, { pr, conflict, base, repo, branch }) {
-  const where = await prRunTree(site, key, { repo, branch, base });
+// (recordRebase), repo set for a PR with a worktree for it alone, whose base is then the branch it targets.
+// → {key, kind, model, worktree}, as startBuild's
+/** @param {string} site @param {string} key @param {{pr: number, conflict: string, base: string, repo?: string, baseRefName?: string, branch: string}} due */
+export async function startRebase(site, key, { conflict, base: onto, ...due }) {
+  const { start, run } = await prRunTree(site, key, { ...due, baseRefName: due.baseRefName ?? onto });
+  const { pr, repo, branch } = due;
+  const base = run.base ?? onto;
   const lane = await editItem(site, key, (item) => {
-    item.rebase_run = { pr, base, conflict, at: new Date().toISOString(), ...(repo ? { repo } : {}) };
+    item.rebase_run = { pr, conflict, at: new Date().toISOString(), ...run, base };
     return item.lane;
   });
   try {
-    const started = await startBuilder(site, key, { kind: 'build', label: REBASE_LABEL, dispatch: 'hub', ...where });
+    const started = await startBuilder(site, key, { kind: 'build', label: REBASE_LABEL, dispatch: 'hub', ...start });
     await catchUp(started.worktree, branch);
     if (lane === 'progress') await appendStatus(site, key, 'rebase-requested', { pr: await cardPRRef(site, key, pr, repo), base });
     return { key, kind: started.kind, ...(started.model ? { model: started.model } : {}), worktree: started.worktree };

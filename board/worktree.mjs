@@ -254,26 +254,28 @@ export async function removeClosedWorktree(tree, { base, lands = { branch: base 
 // With no site, the running kickflip clone's main (offBoardRepo); a site the manifest doesn't list refuses. repo stands
 // in for the board's folder, and for either of those.
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
-// board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md), and with repo the clone of another repo
-// the card has a PR in, the answer is that PR's.
+// board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md), and with dir, the worktree in repo that is
+// asked about, one the card has for a PR alone (pr-run-tree.mjs), or repo the clone of another repo it has a PR in, the
+// answer is that PR's.
 // lands is where a land goes: the folder it fast-forwards and the branch checked out there, which its push sends to base.
 // A board with a base worktree (hub/base-worktree.mjs) lands there, its repo being the copy that worktree came from;
 // any other lands in repo, on base. lands.folder is the owner's folder that copy is, which a land then moves forward too.
 // → {repo, base, remote, lands: {dir, branch, folder?}}
-/** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] @returns {{repo: string, base: any, remote: boolean, lands: {dir: string, branch: string, folder?: string}}} */
-export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) {
+/** @param {any} site @param {{repo?: string, id?: string, dir?: string, manifest?: any}} [opts] @returns {{repo: string, base: any, remote: boolean, lands: {dir: string, branch: string, folder?: string}}} */
+export function builderRepo(site, { repo, id, dir, manifest = readManifest() } = {}) {
   const board = site ? boardAt(site, manifest) : null;
   if (!board) {
     const folder = repo ?? (site ? fail(`${site} is no board the manifest lists, so its builds have no repo`) : offBoardRepo());
     return { repo: folder, base: 'main', remote: false, lands: { dir: folder, branch: 'main' } };
   }
   const chosen = boardRepo(board.route, manifest);
-  const folder = repo ?? (chosen.copy || chosen.repo || fail(`/${board.route} has no folder recorded; run kickflip join in a clone of its repo`));
+  const home = chosen.copy || chosen.repo;
+  const folder = repo ?? (home || fail(`/${board.route} has no folder recorded; run kickflip join in a clone of its repo`));
   const { prs } = settingsOf(readJSON(path.join(board.dir, 'board.json'), {}), chosen);
   const remote = !chosen.local || prs;
   const item = id ? boardFiles(board.dir).flatMap(({ itemFile }) => itemFile.items).find((it) => it?.id === id) : null;
-  // A rebase or fix run's worktree in another repo (pr-run-tree.mjs), whose finish pushes to a PR there.
-  const other = item?.repo_worktrees?.findLast((t) => samePath(t.repo, folder));
+  // A rebase or fix run's worktree for a PR alone (pr-run-tree.mjs), whose finish pushes to that PR.
+  const other = item?.repo_worktrees?.findLast((t) => t.path === dir || (samePath(t.repo, folder) && !(home && samePath(folder, home))));
   if (other) return { repo: folder, base: other.base, remote: true, lands: { dir: folder, branch: other.base } };
   const base = (remote && item?.base) || chosen.branch || 'main';
   const inBase = chosen.copy && samePath(folder, chosen.copy) && base === (chosen.branch || 'main');

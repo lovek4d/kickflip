@@ -24,7 +24,7 @@ const HEAD = 'a'.repeat(40);
 const brief = (kind) => ({ kind, at: AT, brief: { text: `Do the ${kind}.`, at: AT } });
 const ran = { session: { id: 's0', pid: GONE, log: 'x.log', at: AT } };
 const building = { lane: 'progress', phase: 'building', lane_at: AT, go_ahead: { by: 'tap', at: AT } };
-const entry = { kind: 'claude', rank: 0, builds: true, key: KEY, pr: 5, branch: 'A1' };
+const entry = { kind: 'claude', rank: 0, builds: true, key: KEY, pr: 5, branch: 'main' };
 
 // Each kind of launch as the board finds it due: the task, its run's record over a build's, the data files, what else
 // sets it up (ask), a due entry GitHub's checks would give (due, once its file keeps none), the start that isn't a pass

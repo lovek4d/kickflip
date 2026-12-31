@@ -33,7 +33,7 @@ import { checkCallsVerified, handBackLateCalls, workToCheck } from './hand-back-
 import { recordedWorktree, landFailed, refuseNews, landingLine, testReport, isVerified, readRecord } from './runs.mjs';
 import { recordRebase } from './rebase-run.mjs';
 import { endFixRun } from './fix-run.mjs';
-import { leaveOtherRepo } from './pr-run-tree.mjs';
+import { leavePRTree } from './pr-run-tree.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
@@ -145,17 +145,17 @@ const under = (dir, on) => ({ head: git(dir, 'rev-parse', 'HEAD').out, testedOn:
 async function finishTree(site, key, { repo: given, dir } = {}) {
   const id = key.split('/')[1];
   const recorded = await recordedWorktree(site, key, { dir });
-  const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, id });
+  const { repo, base, remote, lands } = builderRepo(site, { repo: given ?? recorded?.repo, dir: recorded?.path, id });
   const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, lands: { ...lands, dir: path.resolve(lands.dir) } };
-  const reviewed = Boolean(remote && (!boardRepo(boardAt(site).route).github || await prRunIn(site, key) || (await readBoardSettings(site)).prs));
+  const reviewed = Boolean(remote && (!boardRepo(boardAt(site).route).github || (await prRun(site, key))?.repo || (await readBoardSettings(site)).prs));
   return { tree, base, remote, reviewed };
 }
 
-// The other repo card key's rebase or fix run works in (pr-run-tree.mjs), and its PR there: {repo, pr}, or null.
-async function prRunIn(site, key) {
+// Card key's rebase or fix run, null for none: {pr, repo}, repo set when it works in a worktree for its PR alone
+// (pr-run-tree.mjs).
+async function prRun(site, key) {
   const { rebase_run: rebase, fix_run: fix } = (await loadToChange(site, key)).item;
-  const run = rebase?.repo ? rebase : fix;
-  return run?.repo ? { repo: run.repo, pr: run.pr } : null;
+  return rebase ?? fix ?? null;
 }
 
 // Refuses what the finish of the card's build would refuse before it tests anything (land.mjs checkLandable, sendForReview),
@@ -166,7 +166,7 @@ export async function checkReady(site, key, { title, text }) {
   try {
     if (reviewed) {
       checkSendable(tree);
-      if (boardRepo(boardAt(site).route).github && !await prRunIn(site, key)) await prWords(site, key, { given: title, text: said(text), opens: !await cardPR(site, key) });
+      if (boardRepo(boardAt(site).route).github && !(await prRun(site, key))?.repo) await prWords(site, key, { given: title, text: said(text), opens: !await cardPR(site, key) });
     } else checkLandable({ ...tree, title });
   } catch (e) {
     if (!e.nothingToLand || !await isVerified(site, key)) throw e;
@@ -567,13 +567,14 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   const lost = await pushLost(site, key);
   await callsVerified();
   checkSendable({ path: dir, branch, base });
-  // A rebase or fix run in another repo pushes to its PR there, whose title and body stay.
-  const other = await prRunIn(site, key);
+  // A rebase or fix run pushes to its own PR, and one in a worktree for that PR alone leaves its title and body.
+  const run = await prRun(site, key);
+  const other = run?.repo ? run : null;
   const github = other?.repo ?? boardRepo(boardAt(site).route).github;
   // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: with none recorded, the PR GitHub has open from the
   // branch, whatever its base, is the card's: one opened against the board's branch and retargeted with gh pr edit
   // --base gets no second PR beside it.
-  const recorded = other?.pr ?? (github ? await cardPR(site, key) : null);
+  const recorded = run?.pr ?? (github ? await cardPR(site, key) : null);
   const found = github && !recorded ? openPROf(github, branch, dir) : null;
   const open = recorded ?? found;
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: a block holds
@@ -611,7 +612,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
     const ahead = (tip) => Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..${tip}`).out);
     await recordRebase(site, key, { from, to: git(dir, 'rev-parse', 'HEAD').out, replayed: ahead('HEAD') <= ahead(from) });
     await endFixRun(site, key);
-    if (other) await leaveOtherRepo(site, key);
+    if (other) await leavePRTree(site, key);
     const set = await setItem(site, key, { pr: other ? `${other.repo}#${open}` : open });
     await appendMessage(site, key, { text });
     if (other) return { said: `pushed ${branch} to PR ${other.repo}#${open}`, lines: set.lines };

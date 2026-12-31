@@ -93,7 +93,7 @@ const SAVES = {
   "a stall's end": { of: { stalled: { reason: 'Stuck' } }, save: () => clearStall(orch(), KEY), then: (it) => assert.equal(it.stalled, undefined) },
   'the checks a verified fix run excuses': {
     of: { fix_run: { fix: 'abc:main', failing: ['lint'] } }, given: () => write(record(), { started: TS, done: TS, calls: [{ at: TS, text: 'Not mine', checks: ['lint'] }] }),
-    save: () => verifyCalls(orch(), KEY, {}), then: (it) => assert.deepEqual(it.ci_excused, { head: 'abc', checks: ['lint'] }),
+    save: () => verifyCalls(orch(), KEY, {}), then: (it) => assert.deepEqual(it.ci_excused, { abc: ['lint'] }),
   },
   "a stopped build's Next": { of: { lane: 'progress' }, given: () => write(record(), { started: TS }), save: () => closeRecord(orch(), KEY, { agent: 'main', next: 'Pick it up' }), then: (it) => assert.equal(it.next, 'Pick it up') },
 };

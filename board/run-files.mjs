@@ -13,7 +13,7 @@ export const fileOf = (site, name) => path.join(site, 'data', name);
 export const TRACKED = 'headless-builders.json';
 export const LANDERS = 'landers.json';
 export const REBASES = 'rebases.json';
-// {<key>: fix}: the red head and failing checks each fix run was started for (domain.mjs fixOf).
+// {<key>: {<head>: fix}}: the failing checks the newest fix run on each red head was started for (ci-fix.mjs withFix).
 export const FIXES = 'fixes.json';
 const QUEUED = 'queued-planners.json';
 

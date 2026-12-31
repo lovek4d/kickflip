@@ -51,7 +51,7 @@ import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-lin
 import { liveAgents, reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { reviewed, mergeOwed, placeMergeWait, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
-import { fixesDue, fixesDraft, redOf } from './ci-fix.mjs';
+import { fixesDue, fixesDraft, redsOf } from './ci-fix.mjs';
 import { rebasesDue } from './rebases-due.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits, prStateWaits } from './pr-waits.mjs';
 import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './task-build.mjs';
@@ -316,7 +316,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
-  const red = redReady ? redOf(it, prs[least], repo) : null;
+  const { reds, red: redNext } = redsOf(it, prs, least, repo, skipDraft);
+  const red = redReady ? redNext : null;
   const reviewNext = merging ? mergingNext : pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
     : mergeReady && waitsOn === 'merge' ? OWNER_WORDS.merge
     : waitsOn === 'merge' && !approved ? OWNER_WORDS.ciWait : REVIEW_NEXT[waitsOn];
@@ -363,10 +364,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, readying: Boolean(it.readying), mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
-    // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
-    // Its other fields, and nextInfo when no fix run starts: ci-fix.mjs redOf.
+    // The red PRs waiting for a fix run, and nextInfo when none starts: ci-fix.mjs redsOf.
     nextInfo: Boolean(red?.info) && !(idle && ownerPending),
-    redCI: idle && red && !ownerPending ? red.ci : null,
+    redCI: lane === 'review' && !runs.length && !checkingAt && !merging && !ownerPending ? reds : [],
     rebaseFailed: rebaseCall?.text ?? null, rebaseFailedAt: rebaseCall?.at ?? null,
     commit: lane === 'done' && it.landed_sha ? { sha: it.landed_sha.slice(0, 7), url: repo ? `https://github.com/${repo}/commit/${it.landed_sha}` : null } : null,
     branch: it.branch || pr?.headRefName || pushed?.branch || null, pushed: lane === 'done' || stepWaits ? null : pushed,

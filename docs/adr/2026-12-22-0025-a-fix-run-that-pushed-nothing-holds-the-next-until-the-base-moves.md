@@ -1,5 +1,7 @@
 # A fix run that pushed nothing holds the next until the base moves
 
+Amended by [a run on any other PR of a task works in a worktree of its own](2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md): `ci_ran` is `{<head>: <base's tip>}`, so each PR of a task has its own hold.
+
 #1810. [Red CI on a card's PR launches its builder](2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md) keys each fix run on the PR's head and its failing checks. When the base branch breaks a PR's CI, a run finds nothing to fix and pushes nothing, and the next change in the failing set started another on the same code: one PR got runs for an hour. [A check excused on a head starts no fix run](2026-12-10-1037-a-check-excused-on-a-head-starts-no-fix-run.md) stops that only for the checks a verified call names.
 
 **The rule** (ci-fix.mjs `redOf`, `fixesDue`). A fix run's start stores `ci_ran {head, base}` on the card: the PR's head and the newest commit of its base branch. While the PR still has both, the run pushed nothing and its base hasn't moved, so no fix run starts, whichever checks fail. A commit or a rebase pushed to the branch changes the head, and a move of the base changes the base: either lifts the hold. A start that is refused stores nothing, since no run happened.

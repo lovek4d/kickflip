@@ -37,7 +37,7 @@ import { oneBlock } from './one-block-migration.mjs';
 import { storeReplyTimes } from './reply-times-migration.mjs';
 import { scriptsToRepo } from './scripts-to-repo.mjs';
 import { pauseStopped } from './stopped-planners-migration.mjs';
-import { storeNoTicket, storeRereviews, storeState } from './stored-state-migration.mjs';
+import { fixesByHead, storeNoTicket, storeRereviews, storeState } from './stored-state-migration.mjs';
 import { repoOf, startLimit } from './test-limits.mjs';
 import { visualRequests } from './visual-requests-migration.mjs';
 import { builderRepo, worktreesDir } from './worktree.mjs';
@@ -117,6 +117,7 @@ export const MIGRATIONS = [
   { id: 'one-block', scope: 'board', run: ({ site }) => oneBlock(site) },
   // After skill-to-reader, which stores the phase reading, and before reply-times.
   { id: 'agent-phases', scope: 'board', run: ({ site }) => dropAgentPhases(site) },
+  { id: 'fixes-by-head', scope: 'board', run: ({ site }) => fixesByHead(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];

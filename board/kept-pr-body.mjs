@@ -19,7 +19,7 @@ const fileOf = async (site, key, ext) => path.join(path.dirname(await builderFil
 async function branchMessages(site, key) {
   const tree = await recordedWorktree(site, key);
   if (!tree?.path) return [];
-  const { base, lands } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const { base, lands } = builderRepo(site, { repo: tree.repo, dir: tree.path, id: parseKey(key).id });
   const refs = [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`];
   const there = await Promise.all(refs.map((ref) => gitAsync(tree.path, 'rev-parse', '--verify', '--quiet', ref)));
   const { out } = await gitAsync(tree.path, 'log', '--format=%B%x00', 'HEAD', '--not', ...refs.filter((_, i) => there[i].ok));

@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { archiveFile, archiveWrite, cardName, ownerFile } from './cards.mjs';
+import { withFix } from './ci-fix.mjs';
 import { cardTitleFault, titleType } from './commit-message.mjs';
 import { RESOLVED_AS } from './domain.mjs';
 import { editJSON, itemSources, replace } from './files.mjs';
@@ -107,6 +108,29 @@ export async function storeNoTicket(site) {
     lines.push(...await edited(file, (itemFile) => counted(itemFile.items ?? [], markOnboarding), what));
   }
   lines.push(...await archiveWrite(site, () => edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => markOnboarding(c.item)), what)));
+  return lines;
+}
+
+// [A run on any other PR of a task works in a worktree of its own](../docs/adr/2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md)
+// What a task keeps of its fix runs, of its last one alone, goes by the PR head that one ran on: ci_ran {head, base} and
+// ci_excused {head, checks} on its item, and its fix, '<head>:<checks>', in data/fixes.json. → a line per file changed
+export async function fixesByHead(site) {
+  const what = 'each fix run by its head';
+  const byHead = (item, field, value) => {
+    const had = item[field];
+    if (!had || !(value in had)) return false;
+    item[field] = had.head && had[value] ? { [had.head]: had[value] } : {};
+    return true;
+  };
+  const move = (item) => [byHead(item, 'ci_ran', 'base'), byHead(item, 'ci_excused', 'checks')].some(Boolean);
+  const lines = [];
+  for (const { file } of await itemSources(site)) lines.push(...await edited(file, (itemFile) => counted(itemFile.items ?? [], move), what));
+  lines.push(...await archiveWrite(site, () => edited(archiveFile(site), (archive) => counted(archive.cards ?? [], (c) => move(c.item)), what)));
+  lines.push(...await edited(path.join(site, 'data', 'fixes.json'), (fixes) => counted(Object.entries(fixes), ([key, fix]) => {
+    if (typeof fix !== 'string') return false;
+    fixes[key] = withFix({}, fix);
+    return true;
+  }), what));
   return lines;
 }
 

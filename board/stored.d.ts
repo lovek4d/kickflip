@@ -338,16 +338,16 @@ export interface Item {
   pr_updates?: { repo: string; pr: number; from: string; base: string; onto: string; at: string }[];
   /** when its first PR went up for review, on a board with rules of its own (apply-change.mjs) */
   first_pr_at?: string;
-  /** repo is another repo than the board's, for a PR there */
+  /** repo is the PR's, for a run in a worktree for that PR alone (pr-run-tree.mjs), as fix_run's is */
   rebase_run?: { pr: number; base: string; conflict?: string; at: string; repo?: string };
-  /** the worktrees its rebase and fix runs had in other repos than the board's, base the branch each PR targets (pr-run-tree.mjs) */
+  /** the worktrees its rebase and fix runs had for a PR alone, base the branch each PR targets (pr-run-tree.mjs) */
   repo_worktrees?: { path: string; branch: string; repo: string; base: string }[];
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: string; failing: string[]; at: string; repo?: string; base?: string };
-  // The PR head and its base's tip the last fix run started on, base null before the hub read it (ci-fix.mjs redOf).
-  ci_ran?: { head: string | null; base: string | null };
-  // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).
-  ci_excused?: { head: string; checks: string[] };
+  // By each PR head a fix run started on, its base's tip then (ci-fix.mjs ranOn).
+  ci_ran?: Record<string, string>;
+  // By each PR head a verified fix run ran on, the checks it found not caused by the change (ci-fix.mjs excuseChecks).
+  ci_excused?: Record<string, string[]>;
   deps_ended?: unknown;
   no_reply?: Record<string, string>;
   branch?: string;

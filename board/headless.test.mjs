@@ -687,7 +687,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   for (const want of ['builder_start {"key":"t/F1","kind":"build","label":"Fix CI"}', 'PR #5 is open and failing the checks lint, unit']) assert.ok(runs[0].prompt.includes(want), `the fix brief has ${want}`);
   const record = read('agents/F1.json');
   assert.deepEqual([record.label, record.dispatched, record.done], ['Fix CI', 'hub', undefined]);
-  assert.deepEqual(read('fixes.json'), { 't/F1': `${'5'.repeat(40)}:lint,unit` });
+  assert.deepEqual(read('fixes.json'), { 't/F1': { ['5'.repeat(40)]: `${'5'.repeat(40)}:lint,unit` } });
   assert.deepEqual(read('items.json').items[0].fix_run.failing, ['lint', 'unit']);
   const thread = fs.readFileSync(threadFile(site, 't/F1'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.ok(thread.some((m) => m.line === 'fix-run-started'), 'its thread says the fix run started');
@@ -698,7 +698,7 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   assert.equal(runs.length, 1, 'each red head gets one run');
 
   // docs/adr/2026-12-22-0025-a-fix-run-that-pushed-nothing-holds-the-next-until-the-base-moves.md
-  assert.deepEqual(read('items.json').items[0].ci_ran, { head: '5'.repeat(40), base: 'base1' });
+  assert.deepEqual(read('items.json').items[0].ci_ran, { ['5'.repeat(40)]: 'base1' });
   process.kill(runs[0].pid, 'SIGKILL');
   fs.writeFileSync(path.join(data, 'agents', 'F1.json'), JSON.stringify({ ...read('agents/F1.json'), done: new Date().toISOString() }));
   write({ failing: ['unit', 'lint', 'e2e'] });
@@ -707,7 +707,32 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   write({ failing: ['unit', 'lint', 'e2e'], baseTip: 'base2' });
   await wrote(board);
   assert.equal(runs.length, 2, "the PR's base moved");
-  assert.deepEqual(read('items.json').items[0].ci_ran, { head: '5'.repeat(40), base: 'base2' });
+  assert.deepEqual(read('items.json').items[0].ci_ran, { ['5'.repeat(40)]: 'base2' });
+});
+
+// [A run on any other PR of a task works in a worktree of its own](../docs/adr/2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md)
+test("a task's second red PR gets its fix run once the first one's run pushed nothing, and the two never run at once", async (t) => {
+  const { site, data, built, view, writePRs, read } = builtBoard([{ id: 'F1', title: 'feat: two red', prs: [{ number: 5 }, { number: 6 }] }]);
+  const git = (...args) => execFileSync('git', ['-C', built, ...args], { encoding: 'utf8' }).trim();
+  git('push', '--quiet', 'origin', 'HEAD:refs/heads/F2');
+  const red = { ...RED, baseRefName: 'main', baseTip: 'base1' };
+  writePRs({ 5: view(5, red), 6: view(6, { ...red, failing: ['e2e'] }) });
+  const { runs, launch } = launcher(t);
+  const board = await startBoard(t, { site, launch });
+  await board.settled();
+  assert.deepEqual([runs.length, runs[0].cwd], [1, built], "the first one's");
+  await wrote(board);
+  assert.equal(runs.length, 1, 'the second waits while it runs');
+
+  process.kill(runs[0].pid, 'SIGKILL');
+  fs.writeFileSync(path.join(data, 'agents', 'F1.json'), JSON.stringify({ ...read('agents/F1.json'), done: new Date().toISOString() }));
+  await wrote(board);
+  assert.equal(runs.length, 2);
+  assert.notEqual(runs[1].cwd, built);
+  assert.equal(execFileSync('git', ['-C', runs[1].cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim(), 'F2');
+  assert.match(runs[1].prompt, /PR owner\/project#6 is open and failing the check e2e/);
+  const [item] = read('items.json').items;
+  assert.deepEqual([item.worktree.path, Object.keys(item.ci_ran)], [built, ['5'.repeat(40), '6'.repeat(40)]]);
 });
 
 // [A fix run works in the red PR's repo](../docs/adr/2026-12-30-2203-a-fix-run-works-in-the-red-prs-repo.md)

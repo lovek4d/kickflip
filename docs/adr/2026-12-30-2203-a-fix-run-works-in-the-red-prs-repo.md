@@ -1,6 +1,6 @@
 # A fix run works in the red PR's repo
 
-Status: accepted (lovek4d/kickflip#2209). Amends:
+Status: accepted (lovek4d/kickflip#2209). Amended by [a run on any other PR of a task works in a worktree of its own](2026-12-30-2352-a-run-on-any-other-pr-of-a-task-works-in-a-worktree-of-its-own.md): so does a second PR in the task's own repo, and a second red PR gets its run once none can work on the first. Amends:
 
 - [Red CI on a card's PR launches its builder](2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md): the run works in the repo of the PR that failed.
 - [Each pull request state that needs someone has code or a wait](2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md): a red draft in another repo gets the run too.
