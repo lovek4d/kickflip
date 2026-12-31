@@ -509,7 +509,7 @@ test('the server never relaunches a build the orchestrator stopped: it stays tra
   const launch = async () => assert.fail('a stopped build is not relaunched');
   const handBack = async () => assert.fail('a stop writes its own thread line');
   const tracked = { 'w/A': { model: 'opus', pid: 7, relaunched: false } };
-  const next = await reviveBuilders(tracked, new Set(['w/A']), { launch, handBack, alive: () => false, stopped: new Set(['w/A']) });
+  const next = await reviveBuilders(tracked, new Set(['w/A']), { launch, handBack, look: async () => ({ alive: false, limited: null }), stopped: new Set(['w/A']) });
   assert.deepEqual(next, { 'w/A': { ...tracked['w/A'], handedBack: true } });
 });
 

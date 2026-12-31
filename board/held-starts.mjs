@@ -5,8 +5,7 @@ import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
 import { actorNow } from './actor.mjs';
 import { BoardError } from './checks.mjs';
-import { runLimit } from '../shared/run-log.mjs';
-import { holdKindOf, pauseReasonFor } from '../shared/usage-gate.mjs';
+import { holdKindOf, limitStop, pauseReasonFor } from '../shared/usage-gate.mjs';
 
 const fileOf = (site) => path.join(site, 'data', 'held-starts.json');
 
@@ -25,6 +24,7 @@ export async function refuseHeld(site, gate, kind) {
 
 export const heldStarts = (site) => readJSON(fileOf(site), {});
 
-// Whether the lander or rebase run of entry (landers.json, rebases.json), whose process has gone, was stopped by the usage
-// limit or by a busy host's refusal since its launch (at): nothing failed, so it spends no relaunch.
-export const stoppedByHold = (held, key, entry) => Boolean(entry.limited || (entry.log && runLimit(entry.log)) || held[key] > entry.at);
+// Whether the lander or rebase run of entry (landers.json, rebases.json), whose process has gone, was stopped by a usage
+// limit Keep going leaves (shared/usage-gate.mjs limitStop) or by a busy host's refusal since its launch (at): nothing
+// failed, so it spends no relaunch.
+export const stoppedByHold = (held, key, entry) => Boolean(entry.limited || limitStop(entry.log) || held[key] > entry.at);

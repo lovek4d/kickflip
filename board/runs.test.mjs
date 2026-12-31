@@ -178,6 +178,23 @@ test("a build whose process is gone isn't due a launch while its card's land or 
   }
 });
 
+// [One rule says what happens to a run that died](../docs/adr/2026-12-31-1530-one-rule-says-what-happens-to-a-run-that-died.md)
+test("a build that died at the usage limit is due its relaunch while Keep going covers that limit, as the minute's pass launches it, and pauses without", async (t) => {
+  for (const going of [true, false]) {
+    const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+    const { launched, launch, gone } = launcher(t);
+    await runs.start(site, 't/B1', 'build', { launch });
+    const until = new Date(Date.now() + 3600_000).toISOString();
+    if (going) fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ keepGoing: { window: 'five_hour', until } }));
+    const { log } = readJSON(path.join(data, 'headless-builders.json'))['t/B1'];
+    fs.appendFileSync(log, JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: until } }) + '\n');
+    await gone(launched[0].pid);
+    assert.deepEqual(launchesDue(await built(site)(), await runs.launchState(site, { home })).map((d) => d.run), going ? ['relaunch'] : []);
+    await runs.revive(site, built(site), { launch });
+    assert.deepEqual([launched.length, readJSON(path.join(data, 'agents', 'B1.json')).pause?.until], going ? [2, undefined] : [1, until]);
+  }
+});
+
 // One Auto check: the launch passes over what is due.
 async function check(site, io) {
   const items = await built(site)();
@@ -484,6 +501,40 @@ test("a lander whose start a busy host refused spends no relaunch, whatever its 
   assert.deepEqual([launched.length, (await lander()).relaunched], [2, 0], 'relaunched with its one relaunch unspent');
   await gone(launched[1].pid);
   assert.equal((await lander()).limited, false, 'the refusal was of the run before');
+});
+
+// [One rule says what happens to a run that died](../docs/adr/2026-12-31-1530-one-rule-says-what-happens-to-a-run-that-died.md)
+test("a landing agent or rebase run that ends at the usage limit spends its one relaunch while Keep going covers that limit, and none without", async (t) => {
+  const TS = '2026-11-14T03:54:50.052Z';
+  const kinds = {
+    'landers.json': { item: { land: { state: 'verified', since: TS, refused: 'tests failed in a.test.mjs' } }, record: { done: TS, handed_back: TS, verified: { at: TS } }, entry: { verified: TS, session: true } },
+    'rebases.json': { item: { rebase_run: { pr: 5, base: 'main', conflict: 'a@main', at: TS } }, record: { label: 'Rebase' }, entry: { conflict: 'a@main' } },
+  };
+  for (const [name, { item, record, entry }] of Object.entries(kinds)) {
+    for (const going of [true, false]) {
+      const { site, data, repo } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress', ...item }]);
+      const { launched, launch, gone } = launcher(t);
+      const until = new Date(Date.now() + 3600_000).toISOString();
+      if (going) fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ keepGoing: { window: 'five_hour', until } }));
+      const atLimit = (log) => fs.appendFileSync(log, JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: until } }) + '\n');
+      const log = path.join(home, 'first.log');
+      atLimit(log);
+      fs.writeFileSync(path.join(data, 'agents', 'B1.json'), JSON.stringify({ label: 'Builder', started: '2026-11-13T20:00:00.000Z', kind: 'claude', model: 'opus', worktree: { path: repo, branch: 'main', repo }, ...record }));
+      fs.writeFileSync(path.join(data, name), JSON.stringify({ 't/B1': { ...entry, at: TS, pid: 2 ** 22 + 12345, log, relaunched: 0 } }));
+      const now = () => readJSON(path.join(data, name))['t/B1'];
+      const tick = async () => tickOver(site, await built(site)(), { launch });
+      const spent = [];
+      for (const times of [1, 2]) {
+        await tick();
+        spent.push([launched.length, now().relaunched]);
+        if (launched.length < times) break;
+        await gone(launched.at(-1).pid);
+        atLimit(now().log);
+      }
+      assert.deepEqual(spent, going ? [[1, 1], [1, 1]] : [[1, 0], [2, 0]], `${name}, Keep going ${going ? 'on' : 'off'}`);
+      assert.equal(lines(site, 't/B1').filter((m) => m.line === 'exited-twice').length, going ? 1 : 0, name);
+    }
+  }
 });
 
 test('restartLander drops the lander entry so the next tick launches it as a first, and refuses a card with no lander', async (t) => {
@@ -840,7 +891,7 @@ test('a build started while its last run still exits waits for its launch, and r
 
 test('a dead builder whose relaunch is refused its claim keeps its one relaunch', async () => {
   const tracked = { 'w/A': { kind: 'claude', model: 'opus', pid: 1, relaunched: false } };
-  const next = await runs.reviveBuilders(tracked, new Set(['w/A']), { launch: async () => null, handBack: async () => assert.fail('nothing is handed back'), alive: () => false });
+  const next = await runs.reviveBuilders(tracked, new Set(['w/A']), { launch: async () => null, handBack: async () => assert.fail('nothing is handed back'), look: async () => ({ alive: false, limited: null }) });
   assert.deepEqual(next, tracked);
 });
 

@@ -12,7 +12,7 @@ import { runningFinish } from './land-marker.mjs';
 import { fileOf, LANDERS, readLanders, REBASES, TRACKED } from './run-files.mjs';
 import { openRecords } from './start-turn.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { runLimit } from '../shared/run-log.mjs';
+import { limitStop } from '../shared/usage-gate.mjs';
 
 export const finishing = async (site, key) => runningFinish(await cardName(site, key));
 
@@ -59,14 +59,16 @@ export async function alive(site) {
 }
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
-// Each tracked headless build (headless-builders.json) with alive, whether it works, and limited, whether its gone run
-// ended on the usage limit (shared/run-log.mjs runLimit), as domain.mjs reviveStep reads them.
-export async function readTracked(site) {
-  return Object.fromEntries(await Promise.all(Object.entries(await readJSON(fileOf(site, TRACKED), {})).map(async ([key, entry]) => {
-    const alive = entry.pid !== null && await runWorks(site, key, pidAlive(entry.pid));
-    return [key, { ...entry, alive, limited: entry.pid !== null && !alive && Boolean(entry.log && runLimit(entry.log)) }];
-  })));
+// How key's tracked headless build (entry, headless-builders.json's) is now, as dead-run.mjs buildStep reads it: alive,
+// whether it works, and limited, the reset its gone run waits for, having ended on a usage limit Keep going leaves
+// (shared/usage-gate.mjs limitStop), or null.
+export async function trackedRun(site, key, entry) {
+  const alive = entry.pid !== null && await runWorks(site, key, pidAlive(entry.pid));
+  return { alive, limited: entry.pid !== null && !alive ? limitStop(entry.log) : null };
 }
+// Each tracked build's entry with trackedRun's, for the launches due.
+export const readTracked = async (site) => Object.fromEntries(await Promise.all(Object.entries(await readJSON(fileOf(site, TRACKED), {}))
+  .map(async ([key, entry]) => [key, { ...entry, ...await trackedRun(site, key, entry) }])));
 
 // The keys of the tracked runs whose card is finishing, whose resume waits for that (domain.mjs launchesDue).
 export async function finishingRuns(site) {

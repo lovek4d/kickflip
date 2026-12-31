@@ -3,13 +3,13 @@
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
 // The one next step of a card whose stored land waits, or whose build is being checked (land-state.mjs STEPS): land-pass.mjs launchLanders acts on it, and
 // the card and the orchestrator's waits line read what holds the land from it (shownLand), so no line promises a launch
-// the server won't make. land is the stored land, or none for a rebase run's step. verified is the
+// the server won't make. What its lander's end comes to is dead-run.mjs runStep's; the rest here is a land's own. land is the stored land. verified is the
 // verification the card waits to land, entry its data/landers.json entry {verified, pid, log, relaunched}
 // (relaunched counts the launches after the first for that verification), alive whether the entry's process lives,
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
 // session whether the launch is an agent's session, the only launch a hold keeps: a land's own process uses no model,
 // and its tests wait their own turn ([Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)),
-// and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what
+// and limited whether the usage limit or a busy host stopped the entry's run (held-starts.mjs), which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
 // {step: 'blocked', blocked: block-words.mjs blockSaid}, {step: 'asking'} (a question on it is open) or {step: 'running'} (a
 // land of it runs).
@@ -22,20 +22,21 @@
 // words the limit's, with its reset's day read from now.
 import { limitWords } from '../shared/gh.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
+import { runStep } from './dead-run.mjs';
 import { LAND_STATES, STEPS } from './land-state.mjs';
 import { VERIFYING, verifyStep } from './landing-line.mjs';
 
 export function landStep({ land = null, verified, entry, alive = false, held = null, session = false, limited = false, skip = null, now = Date.now() }) {
   const again = Boolean(entry) && entry.verified === verified;
-  const count = again ? entry.relaunched ?? 0 : 0;
-  if (again && alive) return { step: 'running', relaunched: count };
+  const relaunched = again ? entry.relaunched ?? 0 : 0;
+  const run = runStep({ kind: 'land', launched: again, alive, limited, relaunched, held: session ? held : null });
+  if (run.step === 'running') return run;
   // A block on the task ends a fault: the fix it waits on is the step.
-  if (skip?.step === 'blocked') return { ...skip, ...(land?.check ? { check: true } : {}), relaunched: count };
-  if (land?.state === 'failed' || (again && count > 0 && !limited)) return { step: 'fault', relaunched: count };
-  if (skip) return { ...skip, relaunched: count };
-  if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, words: limitWords(land.limited, undefined, new Date(now)), relaunched: count };
-  if (held && session) return { step: 'held', held, relaunched: count };
-  return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
+  if (skip?.step === 'blocked') return { ...skip, ...(land?.check ? { check: true } : {}), relaunched };
+  if (land?.state === 'failed' || run.step === 'fault') return { step: 'fault', relaunched };
+  if (skip) return { ...skip, relaunched };
+  if (Date.parse(land?.limited) > now) return { step: 'rate-limited', until: land.limited, words: limitWords(land.limited, undefined, new Date(now)), relaunched };
+  return run.step === 'launch' ? { ...run, fresh: again } : run;
 }
 
 // What keeps the land pass from a land that waits, by the land step that says so: its words on the card (card), those its

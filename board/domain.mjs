@@ -69,7 +69,7 @@ import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { besideRuns, buildStale, lastActivity, plannerStale, processGone, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
-import { reviveSets, reviveStep } from './revive-step.mjs';
+import { buildSets, buildStep } from './dead-run.mjs';
 import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
 import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
@@ -1147,7 +1147,7 @@ export { needsAnswer };
 // land or hand-back ends, so it isn't late meanwhile.
 // - helper: a requested helper (pullOf).
 // - unlaunched: a planner or helper, {name}, whose record is open and whose launch was never made (briefs-due.mjs).
-// - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
+// - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (buildStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
 // Each is {run, key, kind: claude | codex, rank, forced, builds: whether a busy host holds it, its agent writing code,
@@ -1157,7 +1157,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
   const first = firstIn(items);
   const marks = (key, i = byKey.get(key)) => ({ rank: i ? rankOf(i) : 0, forced: Boolean(i?.forcedAt) });
   const of = (run, list, more) => first(list).map((e) => ({ run, kind: 'claude', ...marks(e.key), builds: true, from: null, ...e, ...more(e) }));
-  const sets = reviveSets(items);
+  const sets = buildSets(items);
   const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind }));
   const reruns = items.filter((i) => i.kind === 'work' && !i.blocked && dueRerun(i));
@@ -1174,7 +1174,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed, finishing: finishing.includes(e.key) }))(dueRerun(byKey.get(e.key)).rerun)),
     ...of('helper', helpers, () => ({})),
     ...of('unlaunched', unlaunched(items), () => ({})),
-    ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
+    ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => buildStep(key, entry, sets).step === 'launch').map(([key]) => ({ key })),
       (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null, failed: tracked[e.key].failed })),
     ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
     ...queue.map((key) => ({ run: 'pull', key, kind: 'claude', ...marks(key), builds: true, from: byKey.get(key).readiedAt })),

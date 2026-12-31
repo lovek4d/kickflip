@@ -107,7 +107,7 @@ test('a resume marked on a task no launch pass takes it from is owed after 10 mi
   assert.deepEqual(woke, [['launch', REMIND]]);
 });
 
-// A tracked build whose process went, which the board relaunches once (reviveStep).
+// A tracked build whose process went, which the board relaunches once (dead-run.mjs buildStep).
 const tracked = (more = {}) => ({ launch: { tracked: { 'w/A1': { kind: 'claude', pid: 7, relaunched: false, alive: false, limited: false, ...more } } } });
 const gone = { ...tracked(), alive: { 'w/A1': false } };
 

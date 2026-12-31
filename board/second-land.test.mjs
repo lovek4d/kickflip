@@ -37,8 +37,7 @@ test("a tracked builder whose process is gone while its task's land runs is neit
   const next = await reviveBuilders(tracked, new Set(Object.keys(tracked)), {
     launch: async ({ key }) => { launched.push(key); return { pid: 900 }; },
     handBack: async (card) => { handed.push(card.key); },
-    alive: () => false,
-    landing: /** @type {any} */ (async (key) => key !== 'w/C'),
+    look: async (key) => ({ alive: key !== 'w/C', limited: null }),
   });
   assert.deepEqual([launched, handed], [['w/C'], []]);
   assert.deepEqual([next['w/A'], next['w/B']], [tracked['w/A'], tracked['w/B']]);

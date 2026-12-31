@@ -49,7 +49,7 @@ import { modelName } from './agent-names.mjs';
 import { launchedSession } from './card-agents.mjs';
 import { builderAsks } from './builder-asks.mjs';
 import { blockWordsOf, BUILD_REFUSED, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, launchesDue } from './domain.mjs';
-import { reviveSets, reviveStep } from './revive-step.mjs';
+import { buildSets, buildStep, runStep } from './dead-run.mjs';
 import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, FIX_LABEL, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
@@ -65,7 +65,6 @@ import { launchLanders } from './land-pass.mjs';
 import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves.mjs';
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
-import { landStep } from './land-step.mjs';
 import { boardWorktree, builderRepo } from './worktree.mjs';
 import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { endFixRun, startFix } from './fix-run.mjs';
@@ -73,14 +72,14 @@ import { inPRTree } from './pr-run-tree.mjs';
 import { newestWorktree } from './recorded-worktrees.mjs';
 import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
-import { buildLives, finishing, finishingRuns, openRuns, readTracked, runWorks } from './run-alive.mjs';
+import { buildLives, finishing, finishingRuns, openRuns, readTracked, runWorks, trackedRun } from './run-alive.mjs';
 export { alive } from './run-alive.mjs';
 export { openRuns };
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { checkNextDeps } from './blockers.mjs';
 import { firstIn } from './forced.mjs';
 import { gateOn } from './owner-marks.mjs';
-import { builderPick, gateFor, heldFor, launchHeldWords, limitStop, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, gateFor, heldFor, launchHeldWords, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
@@ -316,9 +315,8 @@ export async function closeGone(site, io) {
 // branch (rebase-run.mjs startRebase). A start or launch that fails leaves a thread line and keeps its conflict, so it isn't retried
 // until the PR's head or base moves; one refused its launch claim, or stopped by a failed read, stays due. A run takes no task slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
-// docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run gone with its record open, its card
-// not finishing, takes landStep's step for its conflict: relaunched once when no hold stands, then, exiting again, the
-// exited-twice line and handedBack, so its card reads stopped (alive). One the orchestrator stopped gets neither.
+// A run gone with its record open, its card not finishing, takes dead-run.mjs runStep's step: a fault is the
+// exited-twice line and handedBack, so its card reads stopped (alive). One the orchestrator stopped takes none.
 async function launchRebases(site, items, due, stopped, io, pass) {
   const sent = await readJSON(fileOf(site, REBASES), {});
   const held = await heldStarts(site);
@@ -332,8 +330,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     if (open?.label !== REBASE_LABEL || stoppedNow) continue;
     const save = (entry) => saveRun(site, REBASES, key, run, entry);
     const limited = stoppedByHold(held, key, run);
-    // landStep reads a run's conflict where it reads a lander's verification.
-    const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, session: true, held: launchHeldWords(gateFor(gate, items.find((i) => i.key === key).forcedAt), open.kind ?? 'claude', true) });
+    const step = runStep({ kind: 'rebase', limited, relaunched: run.relaunched, held: launchHeldWords(gateFor(gate, items.find((i) => i.key === key).forcedAt), open.kind ?? 'claude', true) });
     const inputs = { conflict: run.conflict, before: run };
     if (step.step === 'fault') {
       io.log({ call: 'rebase-run', key, result: 'handed back', reason: 'Its rebase run was relaunched and exited again with its record open.', inputs });
@@ -349,7 +346,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
         builds: true,
         entry: { call: 'rebase-run', reason: 'Its rebase run exited with its record open, the first time.', inputs },
         open: () => ({ key, kind: open.kind ?? 'claude', model: open.model }),
-        launch: (card) => landByBuilder(site, card, { fresh: step.fresh, launch: io.launch }),
+        launch: (card) => landByBuilder(site, card, { fresh: true, launch: io.launch }),
         up: relaunched,
         says: () => 'relaunched',
         failed: async (e) => {
@@ -499,7 +496,7 @@ export async function tick(site, built, io, due) {
   io = ioOf(io);
   const pass = { held: false, refused: false };
   // The cards whose run the orchestrator stopped, which nothing relaunches.
-  const { stopped } = reviveSets(built);
+  const { stopped } = buildSets(built);
   await closeStoppedLands(site, built, io);
   await launchLanders(site, built, stopped, io, pass);
   let paused = false;
@@ -536,44 +533,37 @@ export async function unstarted(site, key) {
 }
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md
-// tracked is {<key>: {kind, model, pid, log, relaunched}}, the headless builds launched or meant to launch (pid null:
-// held by the usage pause or not yet launched); open, the keys whose builder record is open. One whose record closed
-// drops. One with no pid yet launches; one whose process exited with its record open launches again once,
-// and the second time goes to handBack, once: it stays tracked, marked handedBack, so its card reads stopped (alive).
-// One whose card is finishing (landing(key)) is running. One a hold keeps (held(kind, key)) waits
-// (docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md). One the orchestrator stopped (stopped) is handed
-// back at once, no line, since the stop wrote one. One paused (paused) waits, since the board resumes it
-// (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). One whose process exited on
-// the usage limit (limitedUntil(entry), its reset, else null) doesn't spend its relaunch: atLimit(card, until) pauses it,
-// pid null. launch({key, kind, model}) → {pid, log}, or null when refused its claim, leaving the entry as it is.
-// first orders them (forced.mjs firstIn).
+// Carries out dead-run.mjs buildStep's step for each tracked build, {<key>: {kind, model, pid, log, relaunched}}, pid null
+// for one not yet launched, over the cards of open, stopped and paused (buildSets). look(key, entry) is run-alive.mjs
+// trackedRun's, and held(kind, key) whether a hold keeps its launch. A stopped build is marked handedBack with no line,
+// since the stop wrote one; a faulted one goes to handBack once and stays tracked so marked, and its card reads stopped
+// (alive). atLimit(card, until) pauses a limited one, its entry's pid null. launch({key, kind, model}) → {pid, log}, or
+// null when refused its claim, leaving the entry as it is. first orders them (forced.mjs firstIn).
 // A launch is slow, so each entry with an open record is read again as its turn comes: now(key, sets) → {entry, sets}, the
 // entry (none once it is dropped) and the open, stopped and paused sets as they then are. save(key, was, entry) keeps
 // each decision as it is made, null for a drop.
 // → the tracked map.
-export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, landing = async (_key) => null, held = (_kind, _key) => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, first = (list) => list,
+export async function reviveBuilders(tracked, open, { launch, handBack, look, held = (_kind, _key) => false, stopped = new Set(), paused = new Set(), atLimit = async () => {}, first = (list) => list,
   now = async (key, sets) => ({ entry: tracked[key], sets }), save = async (_key, _was, _entry) => {} }) {
-  // domain.mjs reviveStep decides each entry's step, as the launches due read it.
   const next = {};
   for (const { key } of first(Object.keys(tracked).map((key) => ({ key })))) {
     const read = { open, stopped, paused };
     const { entry, sets } = open.has(key) ? await now(key, read) : { entry: tracked[key], sets: read };
     if (!entry) continue;
     const decide = async (decided) => { next[key] = decided; await save(key, entry, decided); };
-    const alive = entry.pid !== null && (lives(entry.pid) || await landing(key));
-    const until = entry.pid !== null && !alive ? limitedUntil(entry) : null;
-    const step = reviveStep(key, { ...entry, alive, limited: Boolean(until) }, sets);
-    if (step === 'drop') { await save(key, entry, null); continue; }
-    if (step === 'stopped') { await decide({ ...entry, handedBack: true }); continue; }
-    if (step === 'keep') { next[key] = entry; continue; }
-    const card = { key, ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.model ? { model: entry.model } : {}) };
-    if (step === 'limited') { await atLimit(card, until, entry); await decide({ ...entry, pid: null }); continue; }
-    if (held(entry.kind ?? 'claude', key)) { next[key] = entry; continue; }
-    if (step === 'handBack') { await handBack(card, entry); await decide({ ...entry, handedBack: true }); continue; }
-    const { key: _, ...kept } = card;
-    const launched = await launch(card, entry);
-    if (launched) await decide({ ...kept, ...launched, relaunched: entry.pid !== null || Boolean(entry.relaunched) });
-    else next[key] = entry;
+    const run = await look(key, entry);
+    const { step, relaunched } = buildStep(key, { ...entry, ...run }, sets, held(entry.kind ?? 'claude', key));
+    const kept = { ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.model ? { model: entry.model } : {}) };
+    const card = { key, ...kept };
+    if (step === 'drop') await save(key, entry, null);
+    else if (step === 'stopped') await decide({ ...entry, handedBack: true });
+    else if (step === 'limited') { await atLimit(card, run.limited, entry); await decide({ ...entry, pid: null }); }
+    else if (step === 'fault') { await handBack(card, entry); await decide({ ...entry, handedBack: true }); }
+    else {
+      const launched = step === 'launch' && await launch(card, entry);
+      if (launched) await decide({ ...kept, ...launched, relaunched: Boolean(relaunched) });
+      else next[key] = entry;
+    }
   }
   return next;
 }
@@ -591,7 +581,7 @@ async function reviveHeadless(site, built, io) {
     const tracked = await read();
     if (!Object.keys(tracked).length) return;
     const items = await built();
-    const { open, stopped, paused } = reviveSets(items);
+    const { open, stopped, paused } = buildSets(items);
     const now = async (key, sets) => {
       const build = await buildNow(site, key);
       const only = (on) => new Set(on ? [key] : []);
@@ -636,8 +626,8 @@ async function reviveHeadless(site, built, io) {
       io.stale();
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
-    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), landing: (key) => finishing(site, key), held: (kind, key) => heldFor(gateFor(readUsageGate(), items.find((i) => i.key === key)?.forcedAt), kind, true), stopped, paused,
-      limitedUntil: (entry) => limitStop(entry.log), atLimit, first: firstIn(items) });
+    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), look: (key, entry) => trackedRun(site, key, entry), held: (kind, key) => heldFor(gateFor(readUsageGate(), items.find((i) => i.key === key)?.forcedAt), kind, true), stopped, paused,
+      atLimit, first: firstIn(items) });
   } finally {
     reviving.delete(site);
   }

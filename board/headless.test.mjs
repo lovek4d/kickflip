@@ -983,7 +983,7 @@ test('a headless builder whose process exited with its record open is relaunched
   const handed = [];
   const launch = async ({ key, model }) => { launched.push(key); return { pid: 900 + launched.length }; };
   const handBack = async (card) => { handed.push(card); };
-  const alive = (pid) => pid === 1;
+  const look = async (_key, { pid }) => ({ alive: pid === 1, limited: null });
   const open = new Set(['w/A', 'w/B', 'w/C', 'w/D']);
   const tracked = {
     'w/A': { model: 'opus', pid: 1, relaunched: false },
@@ -992,7 +992,7 @@ test('a headless builder whose process exited with its record open is relaunched
     'w/D': { model: 'opus', pid: null, relaunched: false },
     'w/E': { model: 'opus', pid: 4, relaunched: false },
   };
-  const next = await reviveBuilders(tracked, open, { launch, handBack, alive });
+  const next = await reviveBuilders(tracked, open, { launch, handBack, look });
   assert.deepEqual(launched, ['w/B', 'w/D']);
   assert.deepEqual(handed, [{ key: 'w/C', model: 'opus' }]);
   assert.deepEqual(next, {
@@ -1002,7 +1002,7 @@ test('a headless builder whose process exited with its record open is relaunched
     'w/D': { model: 'opus', pid: 902, relaunched: false },
   });
   // A handed-back build stays tracked, so its card reads stopped, and is handed back only once.
-  const again = await reviveBuilders({ 'w/C': next['w/C'] }, open, { launch, handBack, alive });
+  const again = await reviveBuilders({ 'w/C': next['w/C'] }, open, { launch, handBack, look });
   assert.deepEqual([again, handed.length, launched.length], [{ 'w/C': next['w/C'] }, 1, 2]);
 });
 
@@ -1015,7 +1015,7 @@ test("a tracked builder whose kind its usage holds waits, launched or not, while
     'w/B': { kind: 'codex', pid: 2, relaunched: false },
     'w/C': { kind: 'claude', model: 'opus', pid: null, relaunched: false },
   };
-  const next = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, held: (kind) => kind === 'codex' });
+  const next = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { launch, handBack: async () => assert.fail('nothing is handed back'), look: async () => ({ alive: false, limited: null }), held: (kind) => kind === 'codex' });
   assert.deepEqual(launched, ['w/C']);
   assert.deepEqual(next, { 'w/A': tracked['w/A'], 'w/B': tracked['w/B'], 'w/C': { kind: 'claude', model: 'opus', pid: 901, relaunched: false } });
 });
@@ -1025,7 +1025,7 @@ test('a hold keeps every tracked builder, and once it lifts they launch bumped f
   const launched = [];
   const launch = async ({ key }) => { launched.push(key); return { pid: 900 + launched.length }; };
   const tracked = Object.fromEntries(['w/A', 'w/B', 'w/C', 'w/D'].map((k) => [k, { kind: 'claude', model: 'opus', pid: null, relaunched: false }]));
-  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, first: firstIn([{ key: 'w/C', bumpedAt: 'x' }, { key: 'w/D', bumpedAt: 'x' }]) };
+  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), look: async () => ({ alive: false, limited: null }), first: firstIn([{ key: 'w/C', bumpedAt: 'x' }, { key: 'w/D', bumpedAt: 'x' }]) };
   assert.deepEqual(await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: () => true }), tracked);
   assert.deepEqual(launched, []);
   await reviveBuilders(tracked, new Set(Object.keys(tracked)), opts);
@@ -1044,8 +1044,8 @@ test('a builder that exited on the usage limit keeps its one relaunch: it pauses
     'w/B': { kind: 'claude', model: 'opus', pid: 2, relaunched: true, log: '/logs/B' },
     'w/C': { kind: 'claude', model: 'opus', pid: 3, relaunched: false, log: '/logs/C' },
   };
-  const limitedUntil = (entry) => (entry.log === '/logs/C' ? null : reset);
-  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), alive: () => false, limitedUntil, atLimit: async (card, at) => limits.push([card.key, at]) };
+  const look = async (_key, entry) => ({ alive: false, limited: entry.log === '/logs/C' ? null : reset });
+  const opts = { launch, handBack: async () => assert.fail('nothing is handed back'), look, atLimit: async (card, at) => limits.push([card.key, at]) };
   const held = await reviveBuilders(tracked, new Set(Object.keys(tracked)), { ...opts, held: () => true });
   assert.deepEqual(launched, []);
   assert.deepEqual(limits, [['w/A', reset], ['w/B', reset]]);

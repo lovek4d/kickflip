@@ -793,7 +793,7 @@ _Avoid_: builder, planning agent
 
 **Lander**:
 The run that lands a verified build. It is usually a plain process with no model, and an agent only when the land needs one, such as to fix a conflict.
-Rules: [only the board's land pass starts a land](docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md), [one land step decides a verified card's land](docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md), [a lander keeps its own record](docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md).
+Rules: [only the board's land pass starts a land](docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md), [one land step decides a verified card's land](docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md), [one rule says what happens to a run that died](docs/adr/2026-12-31-1530-one-rule-says-what-happens-to-a-run-that-died.md), [a lander keeps its own record](docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md).
 _Avoid_: merger, land agent
 
 **Land**:

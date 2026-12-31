@@ -8,6 +8,7 @@ import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { launchAgent } from './agents.mjs';
 import { hasBuilder } from './headless.mjs';
+import { trackedRun } from './run-alive.mjs';
 import { reviveBuilders } from './runs.mjs';
 
 // The fake builders name their session at once, so a launch scans their log for it without a pause.
@@ -26,7 +27,7 @@ test('a card whose open record has no process yet, or a process that may run, ha
 
 test('a tracked builder whose process runs is never relaunched, whatever ps says', async () => {
   const tracked = { 'w/A': { kind: 'claude', model: 'opus', pid: process.pid, relaunched: false } };
-  const next = await reviveBuilders(tracked, new Set(['w/A']), { launch: async () => assert.fail('no second builder'), handBack: async () => assert.fail('nothing is handed back') });
+  const next = await reviveBuilders(tracked, new Set(['w/A']), { launch: async () => assert.fail('no second builder'), handBack: async () => assert.fail('nothing is handed back'), look: (key, entry) => trackedRun(home, key, entry) });
   assert.deepEqual(next, tracked);
 });
 
