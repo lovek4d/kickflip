@@ -168,10 +168,11 @@ async function boardWork(entry) {
 // each, and for a site folder outside the hub's sites folder. The owner's
 // own folder (`local`, as a join makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
-// The hub stops a closed board's server on its next pass, so it may still be saving into the folder: whileStopped(route,
-// fn) runs fn, which removes the folder, once that server is gone (hub.mjs).
-/** @param {string} route @param {{whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
-export async function deleteClosedBoard(route, { whileStopped = async (_route, fn) => fn() } = {}) {
+// The hub stops a closed board's builds and server on its next pass, so either may still be running. Past the refusals,
+// stopTries(route) ends the builds, Main included, which write into the folder, a task's from its worktree; and
+// whileStopped(route, fn) runs fn, which removes the folder, once that server is gone (both hub.mjs).
+/** @param {string} route @param {{stopTries?: (route: string) => Promise<any>, whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
+export async function deleteClosedBoard(route, { stopTries = async (_route) => {}, whileStopped = async (_route, fn) => fn() } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
     const entry = routeRecord(readManifest().closed, route);
@@ -199,6 +200,7 @@ export async function deleteClosedBoard(route, { whileStopped = async (_route, f
     const run = async (cwd, ...args) => { const r = await gitAsync(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
     // Found before the folder it may be named by goes.
     const scripts = repoScriptsDir(entry.site);
+    await stopTries(route);
     // --force takes ignored files (node_modules and the like).
     for (const t of trees) {
       await run(t.repo, 'worktree', 'remove', '--force', t.path);

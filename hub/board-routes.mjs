@@ -10,7 +10,7 @@ const refused = (error) => [409, { error }];
 
 // closing: how many answers each closing route still owes, by route; reconciliation stops a site's server only once they
 // are flushed. busyRoutes: the routes a rename or an exit holds; renaming: those whose folders a rename moves. rename:
-// renameBoard's ways to stop and start the board. changed() redraws the sidebar.
+// renameBoard's ways to stop and start the board, whose ways to stop it a delete takes too. changed() redraws the sidebar.
 // → handle(req, res, url, sendJSON): answers one of the routes above and returns true, else false.
 export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessionCheck, rename, changed, log }) {
   // [A server that would wait on a command throws](../docs/adr/2026-12-26-1230-a-server-that-would-wait-on-a-command-throws.md)
@@ -60,7 +60,7 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessi
       return work;
     },
     '/_hub/reopen-board': (input, tap) => once(tap, () => reopenBoard(input.route)),
-    '/_hub/delete-board': (input, tap) => once(tap, () => deleteClosedBoard(input.route, { whileStopped: rename.whileStopped })),
+    '/_hub/delete-board': (input, tap) => once(tap, () => deleteClosedBoard(input.route, { stopTries: rename.stopTries, whileStopped: rename.whileStopped })),
     '/_hub/rename-board': (input, tap) => (busyRoutes.has(input.route) && !running.has(tap)
       ? refused('That board is already being renamed, or its orchestrator is exiting.')
       : once(tap, () => renamed(input))),

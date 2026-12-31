@@ -270,8 +270,11 @@ test('a delete removes the closed entry, the site folder, the builder worktrees 
   const clone = gitRepo(path.join(reposDir(), 'o', 'r'));
   const { dir, tree } = await closedWithWork(clone);
   assert.deepEqual(closedBoards().map((b) => [b.route, b.repo]), [['shop', clone]]);
-  const out = await deleteClosedBoard('shop');
+  const stopped = [];
+  // Builds run in the worktrees and write into the folder, so they end while both are there.
+  const out = await deleteClosedBoard('shop', { stopTries: async (route) => { stopped.push([route, exists(dir), exists(tree)]); } });
   assert.equal(out.route, 'shop');
+  assert.deepEqual(stopped, [['shop', true, true]]);
   assert.equal(readManifest().closed, undefined);
   assert.deepEqual([exists(dir), exists(tree), exists(clone)], [false, false, false]);
 });
@@ -386,7 +389,7 @@ test('a delete refuses, changing nothing, while a builder worktree holds uncommi
   const { dir, tree } = await closedWithWork(repo);
   fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved');
   const before = readManifest();
-  await assert.rejects(deleteClosedBoard('shop'), (e) => e.status === 409 && e.message.includes(tree) && /uncommitted/.test(e.message));
+  await assert.rejects(deleteClosedBoard('shop', { stopTries: () => assert.fail('a refused delete stopped a build') }), (e) => e.status === 409 && e.message.includes(tree) && /uncommitted/.test(e.message));
   assert.deepEqual(readManifest(), before);
   assert.deepEqual([exists(dir), exists(tree)], [true, true]);
   assert.ok(branches(repo).includes('me/shop/s1'));

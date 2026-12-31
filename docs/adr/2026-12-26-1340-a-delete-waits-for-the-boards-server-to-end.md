@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2137. Amends [A closed board can be deleted](2026-11-18-2300-a-closed-board-can-be-deleted.md) and [A server that would wait on a command throws](2026-12-26-1230-a-server-that-would-wait-on-a-command-throws.md).
 
+Amended by [a delete stops the board's builds before its folder goes](2026-12-30-2258-a-delete-stops-the-boards-builds-before-its-folder-goes.md): the builds end first too.
+
 A close takes the board out of the manifest, and the hub stops its server on its next check, up to 15 seconds later. A delete tapped before then removed the folder while that server was still saving into it. The delete was refused with "ENOTEMPTY: directory not empty", or it answered that the board was gone and the server made the folder again. It happens on macOS and Linux alike.
 
 ## Decision
