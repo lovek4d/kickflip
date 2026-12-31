@@ -56,7 +56,7 @@ test("a board that starts while a file can't be read comes up, and picks up no t
     const site = path.join(home, `site-${n++}`);
     const data = (...p) => path.join(site, 'data', ...p);
     write(path.join(site, 'board.json'), { title: 'T', items: 'data/items.json', slug: 't' });
-    write(data('items.json'), { items: [task('A1', { held: true, pick_up_at: '2026-11-15T08:00:00.000Z' })] });
+    write(data('items.json'), { items: [task('A1', { held: true, block_time:'2026-11-15T08:00:00.000Z' })] });
     write(data('owner.json'), { items: [] });
     write(data('agents', 'A1.json'), { kind: 'claude', started: '2026-11-15T07:00:00.000Z', done: '2026-11-15T07:30:00.000Z' });
     write(data('events.jsonl'), `${JSON.stringify({ id: 'e1', ts: '2026-11-15T07:00:00.000Z', kind: 'ask-withdrawn', data: { id: 'x' } })}\n`);

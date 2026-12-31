@@ -13,7 +13,7 @@ const archive = () => site('audit', 'data', 'done-archive.json');
 const held = () => ({
   phase: 'ready', ready_at: '2026-12-20T20:41:00.000Z', staged_at: '2026-12-20T20:00:00.000Z', todo_phase: 'ready',
   deps: ['T2', 'o/r#4'], deps_ended: { 'o/r#4': { at: '2026-12-20T21:00:00.000Z', how: 'done' } },
-  blocked_until: '2999-01-01T00:00:00.000Z', block_reason: 'waits for the release',
+  blocked_until: 'the release ships', blocked_until_at: '2026-12-20T20:41:00.000Z', block_time: '2999-01-01T00:00:00.000Z',
 });
 const HELD = Object.keys(held()).filter((f) => f !== 'phase');
 const kept = (item) => HELD.filter((f) => f in item);

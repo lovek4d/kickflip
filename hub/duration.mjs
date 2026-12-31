@@ -16,9 +16,14 @@ const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };
 export function durationEnd(now, choice) {
   const c = String(choice);
   if (c === FOREVER) return FOREVER;
-  const m = /^([1-9]\d{0,3})([mhdw])$/.exec(c);
-  const end = m ? new Date(now.getTime() + Number(m[1]) * UNIT_MS[m[2]]) : AT_RE.test(c) ? new Date(c) : null;
+  const end = elapsedEnd(now, c) ?? (AT_RE.test(c) ? new Date(c) : null);
   return inRange(now, end) ? end : null;
+}
+
+// When `<n>m`, `<n>h`, `<n>d` or `<n>w` after `now` is, or null for any other words.
+function elapsedEnd(now, words) {
+  const m = /^([1-9]\d{0,3})([mhdw])$/.exec(words);
+  return m && new Date(now.getTime() + Number(m[1]) * UNIT_MS[m[2]]);
 }
 
 // The ISO date and time a value is nothing but, as blocked-until takes one: spaces may stand for its T, and a date alone
@@ -26,6 +31,18 @@ export function durationEnd(now, choice) {
 export function timeNamed(value) {
   const at = DAY_RE.test(value) ? `${value}T09:00` : value.replace(/^(\d{4}-\d{2}-\d{2}) +/, '$1T');
   return AT_RE.test(at) ? at : null;
+}
+
+// The time a block's words name, `now` being when they were given: a length of time (elapsedEnd) or a date (timeNamed).
+// An Invalid Date for one that can't be, such as 25:00 or a day its month lacks, which Date would read as the next
+// month's; null for words that name none.
+export function timeAt(now, words) {
+  const elapsed = elapsedEnd(now, words);
+  if (elapsed) return elapsed;
+  const at = timeNamed(words);
+  if (!at) return null;
+  const [year, month, day] = at.slice(0, 10).split('-').map(Number);
+  return new Date(new Date(Date.UTC(year, month - 1, day)).getUTCDate() === day ? at : NaN);
 }
 
 export const inRange = (now, end) => Boolean(end) && end > now && end - now <= MAX_MS;

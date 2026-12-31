@@ -107,8 +107,8 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   assert.equal(await second.run(), 0);
   const resumed = { stdout: second.out() };
   for (const kind of ['github-change', 'check-github', 'card-unblocked']) assert.ok(resumed.stdout.includes(`"kind":"${kind}"`));
-  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-  assert.match(resumed.stdout, /"reason":"morning".*\nthe daily wake: run one GitHub tick: .*; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else$/m);
+  assert.match(resumed.stdout, /"reason":"morning".*\nthe daily wake: run one GitHub tick: /);
+  assert.doesNotMatch(resumed.stdout, /walk every lane/);
   assert.doesNotMatch(resumed.stdout, /item-message|usage paused/);
   assert.equal(JSON.parse(fs.readFileSync(cursor, 'utf8')).$usageHeld, undefined);
 });

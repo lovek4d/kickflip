@@ -58,3 +58,5 @@ task, shown always, as Blocked by is.
 Builds on [the owner links and unlinks a card's Related to by hand](2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md).
 
 Amended by [a block says what ends it](2026-12-24-1115-a-block-says-what-ends-it.md): the Block sheet's Forever words set the condition too, and a condition has an Unblock beside its chip's ×.
+
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): a condition put on records no event and wakes nobody then. The orchestrator is asked to check it 4 hours on, or once the tasks it waits on end.

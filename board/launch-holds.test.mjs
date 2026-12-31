@@ -114,7 +114,7 @@ const gone = { ...tracked(), alive: { 'w/A1': false } };
 test("a stopped build's waits are the board's while it is due to start again, and a failed start is said once", () => {
   const owed = (more) => owedOf(waitsAt(60, { main: started, ...more }));
   assert.deepEqual(owed(gone), { stale: false });
-  assert.deepEqual(owed({ ...gone, item: { unblocked_at: iso(50) } }), { unblocked: false });
+  assert.deepEqual(owed({ ...gone, item: { unblocked_at: iso(50) } }), { stale: false }, "a block's end adds no wait");
   // A blocker that closed without landing asks whether the task still applies, which no launch answers.
   assert.deepEqual(owed({ ...gone, item: { unblocked_at: iso(50), unblock_check: 'T-9' } }), { unblocked: true });
   // One relaunched already, or that the orchestrator stopped, has no launch to come.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULTS, NIGHT_HOURS, validate, settingsOf, nightAt, inNight, flushAt, wakesDue, localDay, notifications, clock, checkEvery, nextCheckAt, LOW_POINTS, SLACK_EVERY } from './schedule.mjs';
-import { durationEnd } from './duration.mjs';
+import { durationEnd, timeAt } from './duration.mjs';
 
 const t = (h, m = 0, day = 14, s = 0) => new Date(2026, 9, day, h, m, s);
 const ON = { on: true };
@@ -144,6 +144,15 @@ test('a duration ends in weeks or at a chosen time, and takes no words that name
   assert.deepEqual(durationEnd(t(12), '2026-10-15T09:30'), t(9, 30, 15));
   assert.equal(durationEnd(t(12), '2026-10-14T11:00'), null);
   assert.equal(durationEnd(t(12), '2026-10-15'), null);
+});
+
+test("a block's time is a length or a date, no time where it can't be, and null where the words name none", () => {
+  assert.deepEqual(timeAt(t(12), '3h'), t(15));
+  assert.deepEqual(timeAt(t(12), '2026-10-15 17:00'), t(17, 0, 15));
+  assert.deepEqual(timeAt(t(12), '2026-10-15'), t(9, 0, 15));
+  for (const never of ['2027-02-30', '2027-02-29T09:00', '2026-10-15T25:00', '2026-13-01']) assert.equal(String(timeAt(t(12), never)), 'Invalid Date', never);
+  assert.equal(String(timeAt(t(12), '2028-02-29T09:00')), String(new Date(2028, 1, 29, 9)));
+  for (const words of ['1/8 17:00', '2027-01-08 5pm', 'soon']) assert.equal(timeAt(t(12), words), null, words);
 });
 
 test('a day is exactly 24 hours across daylight saving changes', () => {

@@ -1,5 +1,7 @@
 # An unblock past Todo waits on the orchestrator
 
+Superseded in its wait by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): only a blocker closed without landing opens it. What follows any other end past Todo goes in the block's text, which the orchestrator is asked to check.
+
 Card #405. #385 (the 0.6.0 release) waited on #398 in its Next text alone. #398 landed with no calls to verify, so nothing reached the orchestrator and the owner had to ask. Owner's answers on the card (11/07): an unblock past Todo that nothing picks up wakes the orchestrator as a wait that re-wakes; an In Progress card stays there when blocked; `item set --next` catches a `#N` too; no prototype round. The audit of the current waits is #425, and the shared card pause for blocked, held and usage-limited cards (a running builder pausing at its next stopping point) is #432. This card does the no-builder case only.
 
 It supersedes "Wakes are untouched" in [a block past Todo bumps a build and holds a land](2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md) and amends [only typed thread messages wake the orchestrator](2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md): `card-unblocked` stays record-only, and the wake moves to a wait.

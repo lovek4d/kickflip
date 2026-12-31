@@ -17,3 +17,5 @@ This replaces the held words in [a card can be held](2026-10-29-1639-a-card-can-
 Amended by [a block holds every transition, and its end moves the card or opens a wait](2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md): past Todo the owner's block holds what any block holds (a build's start and restart, the PR, the land), and only a close clears it.
 
 Amended by [a block says what ends it](2026-12-24-1115-a-block-says-what-ends-it.md): the owner's block always has a time, Forever takes words and is the task's condition, and the CLI's `--blocked` goes.
+
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): its time is stored in `block_time`, as any block's is, and `held` says only that the owner set it.

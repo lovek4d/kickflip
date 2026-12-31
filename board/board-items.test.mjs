@@ -712,7 +712,7 @@ test('--blocked-until takes a time, read as local time without an offset and sto
   const local = `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}T09:00`;
   const nine = new Date(later.getFullYear(), later.getMonth(), later.getDate(), 9, 0).toISOString();
   assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', local, '--site', 'orch')).code, 0);
-  assert.deepEqual([item().blocked_until, item().held, item().pick_up_at], [nine, undefined, undefined]);
+  assert.deepEqual([item().block_time, item().held, item().blocked_until], [nine, undefined, undefined]);
   launched('orch', 'd/A1');
   const refused = await board('builder', 'start', 'd/A1', '--site', 'orch', '--kind', 'claude');
   assert.equal(refused.code, 1);
@@ -722,17 +722,17 @@ test('--blocked-until takes a time, read as local time without an offset and sto
     assert.equal(r.code, 1, bad);
     assert.match(r.err, /--blocked-until/);
   }
-  assert.equal(item().blocked_until, nine, 'a refused time leaves the block as it was');
+  assert.equal(item().block_time, nine, 'a refused time leaves the block as it was');
   assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', later.toISOString(), '--site', 'orch')).code, 0);
-  assert.equal(item().blocked_until, later.toISOString());
+  assert.equal(item().block_time, later.toISOString());
   assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', 'Wed 9am', '--site', 'orch')).code, 0);
   assert.equal(item().blocked_until, 'Wed 9am', 'words that are no ISO time are a condition');
   assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', '', '--site', 'orch')).code, 0);
-  assert.equal(item().blocked_until, undefined);
+  assert.deepEqual([item().blocked_until, item().block_time], [undefined, undefined]);
   const gone = await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch');
   assert.equal(gone.code, 2, gone.err);
   assert.equal((await board('item', 'add', 'd/A2', '--parent', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', local, '--site', 'orch')).code, 0);
-  assert.deepEqual([item('A2').blocked_until, item('A2').held], [nine, undefined]);
+  assert.deepEqual([item('A2').block_time, item('A2').held], [nine, undefined]);
 });
 
 test('--blocked-until takes a date and time with a space as with a T, and a date alone as that day at 09:00, printing when the block ends; a past one is refused and a date among other words stays words', async () => {
@@ -748,7 +748,7 @@ test('--blocked-until takes a date and time with a space as with a T, and a date
   const forms = /** @type {[string, Date][]} */ ([[`${day} 17:00`, clock(17, 0)], [`${day}  17:15`, clock(17, 15)], [day, clock(9, 0)], [` ${day} 17:30 `, clock(17, 30)], [`${day}T17:00`, clock(17, 0)]]);
   for (const [value, time] of forms) {
     const r = await set(value);
-    assert.deepEqual([r.code, item().blocked_until], [0, time.toISOString()], `${value}: ${r.err}`);
+    assert.deepEqual([r.code, item().block_time], [0, time.toISOString()], `${value}: ${r.err}`);
     assert.ok(r.out.startsWith(`A1: blocked until ${printed(time)}\n`), r.out);
   }
   for (const past of ['2020-01-01 09:00', '2020-01-01']) {
@@ -756,15 +756,15 @@ test('--blocked-until takes a date and time with a space as with a T, and a date
     assert.equal(r.code, 1, past);
     assert.match(r.err, /has passed/);
   }
-  assert.equal(item().blocked_until, clock(17, 0).toISOString(), 'a refused date leaves the block as it was');
+  assert.equal(item().block_time, clock(17, 0).toISOString(), 'a refused date leaves the block as it was');
   for (const words of [`the release after ${day} ships`, `${day} at 5pm`, `${day} 17:00, if CI is green`]) {
     const r = await set(words);
     assert.deepEqual([r.code, item().blocked_until], [0, words], words);
-    assert.ok(r.out.startsWith(`A1: blocked until ${words}\n`), r.out);
+    assert.ok(r.out.startsWith(`A1: blocked until ${words}, checked ${printed(new Date(item().block_time))}\n`), r.out);
   }
 
   const added = await board('item', 'add', 'd/A2', '--parent', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', day, '--site', 'orch');
-  assert.deepEqual([added.code, item('A2').blocked_until], [0, clock(9, 0).toISOString()], added.err);
+  assert.deepEqual([added.code, item('A2').block_time], [0, clock(9, 0).toISOString()], added.err);
   assert.ok(added.out.startsWith(`A2 added as d/A2, blocked until ${printed(clock(9, 0))}\n`), added.out);
 });
 
@@ -1051,7 +1051,7 @@ test('there is no wave command, no wave:<slug> dep or split target, and no wave,
 // owner's block holds what any block holds, so only a close clears it.
 test('a close clears the owner\'s block and pick-up time; a hand-back or a PR keeps it', async () => {
   const nine = new Date(Date.now() + 864e5).toISOString();
-  write(at('waves', 'd', 'wave.json'), { items: ['A1', 'A2', 'A3', 'A4', 'A5'].map((id) => ({ id, title: id, held: true, pick_up_at: nine })) });
+  write(at('waves', 'd', 'wave.json'), { items: ['A1', 'A2', 'A3', 'A4', 'A5'].map((id) => ({ id, title: id, held: true, block_time: nine })) });
   const items = () => read(at('waves', 'd', 'wave.json')).items;
   assert.equal((await closeTask('orch', 'd/A1', { text: 'Dropped.' })).code, 0);
   // A builder still open on the held card hands it back.
@@ -1060,7 +1060,7 @@ test('a close clears the owner\'s block and pick-up time; a hand-back or a PR ke
   assert.match((await board('builder', 'done', 'd/A2', '--summary', 'Built it.', '--site', 'orch')).out, /^handed back: Next/m);
   assert.equal((await board('item', 'set', 'd/A3', '--pr', '7', '--site', 'orch')).code, 0);
   assert.equal((await closeTask('orch', 'd/A4', { text: 'Done.' })).code, 0);
-  assert.deepEqual(items().map((it) => [it.held, it.pick_up_at]), [[undefined, undefined], [true, nine], [true, nine], [undefined, undefined], [true, nine]]);
+  assert.deepEqual(items().map((it) => [it.held, it.block_time]), [[undefined, undefined], [true, nine], [true, nine], [undefined, undefined], [true, nine]]);
 });
 
 test("a Next set while the card has an open question clears once its questions are all acted on, and any Next clears once a build starts", async () => {
@@ -1105,7 +1105,7 @@ test('item set --done is refused as an unknown flag, and closes nothing', async 
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('item set blocks a card until a condition with a reason, refuses its start while it holds, and clearing it threads and emits card-unblocked once', async () => {
+test('item set blocks a card until a condition, refuses its start while it holds, and clearing it threads and emits card-unblocked once', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [
     { id: 'A1', title: 'feat: one', lane: 'progress' },
     { id: 'A2', title: 'feat: two', phase: 'ready' },
@@ -1115,11 +1115,8 @@ test('item set blocks a card until a condition with a reason, refuses its start 
   const events = () => eventLog(site('orch')).filter((e) => e.kind === 'card-unblocked');
   const thread = (id) => (fs.existsSync(site('orch', 'data', 'threads', `d__${id}.jsonl`)) ? lines(site('orch', 'data', 'threads', `d__${id}.jsonl`)) : []).map((m) => m.text);
 
-  const lonely = await board('item', 'set', 'd/A2', '--site', 'orch', '--block-reason', 'why');
-  assert.equal(lonely.code, 1);
-  assert.match(lonely.err, /--block-reason goes with a block: --blocked-by or --blocked-until/);
-  assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', 'the CI run on main is green', '--block-reason', 'the suite is red on main')).code, 0);
-  assert.deepEqual([item('A2').blocked_until, item('A2').block_reason], ['the CI run on main is green', 'the suite is red on main']);
+  assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', 'the CI run on main is green')).code, 0);
+  assert.equal(item('A2').blocked_until, 'the CI run on main is green');
   launched('orch', 'd/A2');
   const start = await board('builder', 'start', 'd/A2', '--site', 'orch', '--kind', 'claude');
   assert.equal(start.code, 1);
@@ -1133,17 +1130,15 @@ test('item set blocks a card until a condition with a reason, refuses its start 
   const cleared = await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', '');
   assert.equal(cleared.code, 0);
   assert.match(cleared.out, /^unblocked: d\/A2$/m);
-  assert.deepEqual([item('A2').blocked_until, item('A2').block_reason], [undefined, undefined], 'the reason goes with the block');
+  assert.deepEqual([item('A2').blocked_until, item('A2').block_time], [undefined, undefined], 'its check goes with the block');
   assert.deepEqual(thread('A2'), ['Unblocked: the CI run on main is green']);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'd/A2' }]);
   assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', '')).code, 0);
   assert.equal(events().length, 1, 'clearing nothing emits nothing');
 
-  // A reason rides a dep block too, and goes when the deps are cleared.
-  assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-by', 'A3', '--block-reason', 'shares the send bar')).code, 0);
-  assert.deepEqual([item('A2').deps, item('A2').block_reason], [['A3'], 'shares the send bar']);
+  assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-by', 'A3')).code, 0);
+  assert.deepEqual(item('A2').deps, ['A3']);
   assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-by', '')).code, 0);
-  assert.equal(item('A2').block_reason, undefined);
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
   assert.equal(events().length, 2, 'clearing deps by hand ends the block too');
   assert.equal(thread('A2').at(-1), 'Unblocked: no task blocks it now');

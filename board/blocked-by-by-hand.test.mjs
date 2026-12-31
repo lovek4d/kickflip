@@ -12,7 +12,7 @@ import { timeWords } from './hub-lines.mjs';
 import { recordOwnerTap } from './cards.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { fillRefs } from '../shared/refs.mjs';
-import { EVENT_KINDS, recordOnly } from '../bin/event-lines.mjs';
+import { recordOnly } from '../bin/event-lines.mjs';
 
 const itemsFile = () => site('audit', 'data', 'items.json');
 const item = (id) => read(itemsFile()).items.find((it) => it.id === id);
@@ -28,7 +28,7 @@ const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t
 const DONE = { lane: 'done', closed_at: '2026-11-20T00:00:00.000Z', lane_at: '2026-11-20T00:00:00.000Z' };
 
 test("the owner's pick adds one blocker, keeping the rest; a ready task stays ready; a × takes one off, and the last one's going ends the block", async () => {
-  cards(['K1'], ['K2'], ['R1', { phase: 'ready', ready_at: '2026-12-01T00:00:00.000Z', deps: ['o/r#5'], deps_ended: { 'o/r#5': { at: 't', how: 'merged' } }, block_reason: 'waits on the API' }]);
+  cards(['K1'], ['K2'], ['R1', { phase: 'ready', ready_at: '2026-12-01T00:00:00.000Z', deps: ['o/r#5'], deps_ended: { 'o/r#5': { at: 't', how: 'merged' } } }]);
   assert.ok(await block('R1', { dep: 'audit/K1', on: true }, 's1'));
   assert.deepEqual(item('R1').deps, ['o/r#5', 'K1'], 'a card on its own file is stored by id, the ended PR kept');
   assert.deepEqual(item('R1').deps_ended, { 'o/r#5': { at: 't', how: 'merged' } });
@@ -39,10 +39,8 @@ test("the owner's pick adds one blocker, keeping the rest; a ready task stays re
   assert.ok(await block('R1', { dep: 'audit/K1', on: false }, 's3'));
   assert.deepEqual(item('R1').deps, ['o/r#5', 'K2']);
   assert.equal(thread('R1').some((m) => m.line === 'unblocked'), false, 'K2 still blocks it');
-  assert.equal(item('R1').block_reason, 'waits on the API');
   assert.ok(await block('R1', { dep: 'audit/K2', on: false }, 's4'));
   assert.deepEqual(item('R1').deps, ['o/r#5']);
-  assert.equal('block_reason' in item('R1'), true, 'a dep stays, so the reason does');
   assert.equal(await block('R1', { dep: 'audit/K2', on: false }), null, 'a blocker it lacks changes nothing');
   assert.deepEqual(thread('R1').filter((m) => m.line === 'unblocked').map((m) => m.text), ['Unblocked: no task blocks it now']);
   assert.ok(item('R1').unblocked_at);
@@ -51,7 +49,7 @@ test("the owner's pick adds one blocker, keeping the rest; a ready task stays re
     ['blocker-removed', 'Removed blocker', 'audit/K1', 's3'], ['blocker-removed', 'Removed blocker', 'audit/K2', 's4']]);
   assert.deepEqual(owners('K1'), [['unblocks', 'Unblocks', 'audit/R1', undefined], ['blocks-removed', 'No longer blocks', 'audit/R1', undefined]]);
   assert.ok(await block('R1', { dep: 'o/r#5', on: false }, 's5'));
-  assert.deepEqual(['deps' in item('R1'), 'deps_ended' in item('R1'), 'block_reason' in item('R1')], [false, false, false]);
+  assert.deepEqual(['deps' in item('R1'), 'deps_ended' in item('R1')], [false, false]);
   assert.deepEqual(owners('R1').at(-1), ['blocker-removed', 'Removed blocker o/r#5', undefined, 's5'], 'an outside blocker is named in the words');
 });
 
@@ -80,10 +78,10 @@ test("another board's task that already ended is recorded ended and blocks nothi
   assert.deepEqual(thread('C1').filter((m) => m.line === 'unblocked').map((m) => m.text), ['Unblocked: The API ships']);
   await assert.rejects(block('C1', { until: '   ', on: true }), /a condition names what must happen first/);
   const at9 = '2099-11-06T17:00:00.000Z';
-  cards(['C2', { blocked_until: at9 }], ['C3', { blocked_until: 'The API ships' }]);
+  cards(['C2', { block_time: at9 }], ['C3', { blocked_until: 'The API ships' }]);
   assert.ok(await block('C2', { until: timeWords(at9), on: false }), "a time is named by its chip's words");
   assert.ok(await block('C3', { until: '', on: false }), 'an Unblock names none and clears whichever stands');
-  assert.deepEqual(['C2', 'C3'].map((id) => 'blocked_until' in item(id)), [false, false]);
+  assert.deepEqual([item('C2').block_time, item('C3').blocked_until], [undefined, undefined]);
 });
 
 test('a task is never blocked by itself, nor by one that already waits on it, by the owner or the orchestrator; a Done task waits on nothing', async () => {
@@ -109,17 +107,16 @@ test('on a Done task an add or a remove only changes the record', async () => {
   assert.deepEqual(thread('D1').filter((m) => m.line || m.command === 'staged').map((m) => m.line || m.command), []);
 });
 
-test('a card-block tap is written to the item file; only a condition put on records an event, which wakes the orchestrator once to check it', () => {
+test('a card-block tap is written to the item file and records no event, a condition put on included, and one recorded before that wakes nobody', () => {
   const tapCard = { key: 'w/A1', ref: '#1', kind: 'work', lane: 'progress' };
   const plan = (body) => tapPlan(tapCard, 'card-block', { key: 'w/A1', ...body });
   assert.deepEqual(plan({ dep: 'w/T-9', on: true }), [{ do: 'record', nothing: '#1 is already blocked by T-9, so nothing changed.', stops: false }]);
   assert.deepEqual(plan({ dep: 'o/r#12', on: false }), [{ do: 'record', nothing: '#1 isn’t blocked by o/r#12, so nothing changed.', stops: false }]);
-  assert.deepEqual(plan({ until: 'The API ships', on: true }), [{ do: 'record', nothing: '#1 is already blocked until The API ships, so nothing changed.', stops: false }, { do: 'event' }]);
+  assert.deepEqual(plan({ until: 'The API ships', on: true }), [{ do: 'record', nothing: '#1 is already blocked until The API ships, so nothing changed.', stops: false }]);
   assert.deepEqual(plan({ until: '', on: false }), [{ do: 'record', nothing: '#1 has no condition to clear, so nothing changed.', stops: false }]);
   assert.equal(tapPlan({ ...tapCard, condition: 'The API ships' }, 'card-block', { key: 'w/A1', until: 'Apple approves', on: false })[0].nothing, '#1 is blocked until The API ships now, so nothing changed.');
   const e = { id: 'e1', ts: '2026-12-04T10:00:00Z', kind: 'card-block', data: { key: 'w/A1', until: 'The API ships', on: true } };
-  assert.equal(recordOnly(JSON.stringify(e)), false);
-  assert.equal(EVENT_KINDS['card-block'].line(e, '#1', {}), '#1: the owner added the condition "The API ships" to its Blocked by: check it now; if it already holds, clear it with item set w/A1 --blocked-until ""; if you can\'t tell how to check it, or only the owner can judge it, say so in its thread; after that, check it on your usual passes');
+  assert.equal(recordOnly(JSON.stringify(e)), true);
 });
 
 test("the page's check of a typed outside blocker answers its stored name and whether it already ended, or why it can't be one", async (t) => {

@@ -6,12 +6,13 @@ import { COMMANDS, refOf } from './domain.mjs';
 import { outside, parseDep } from './deps.mjs';
 import { depSaid } from './outside-deps.mjs';
 import { saying } from '../shared/refs.mjs';
-import { BoardError, fail, text } from './checks.mjs';
-import { timeNamed } from '../hub/duration.mjs';
+import { BoardError, fail } from './checks.mjs';
+import { dropBlock, endTime } from './blocks.mjs';
+import { timeWords } from './hub-lines.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { editItem } from './edit-item.mjs';
 import { builtCards } from './snapshot.mjs';
-import { appendCommand, appendStatus, blockEnded, cardName, depCards, depKey, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
+import { appendCommand, appendStatus, blockEnded, cardName, depCards, depKey, loadToChange, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
 
 // docs/adr/2026-12-18-1200-a-ready-task-stays-ready-until-it-is-pulled.md
 // → a "related ready: <key>" line for each open Todo task, ready or staged, that key relates to, blocks or was blocked
@@ -51,28 +52,31 @@ export function changeDeps(item, slug, was = [], { list, ended }) {
 // Takes item's ready and staged state and every blocker off it, for the caller to write. No blocker lines: a task
 // that is Done waits on nothing.
 export function clearReady(item) {
-  for (const field of ['todo_phase', 'ready_at', 'staged_at', 'block_reason']) delete item[field];
-  setBlockedUntil(item, null);
+  for (const field of ['todo_phase', 'ready_at', 'staged_at']) delete item[field];
+  dropBlock(item);
   setDeps(item, '', { list: [], ended: {} });
 }
-// docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: --blocked-until's condition, or the time
-// it names (timeNamed, local unless it has an offset) as UTC; a past one is refused, so a typo can't start a card at once.
-export function untilOf(value) {
-  const words = text(value, '--blocked-until');
-  const at = timeNamed(words);
-  if (!at) return words;
-  const ms = Date.parse(at);
-  if (Number.isNaN(ms)) fail(`--blocked-until ${words} is no time: pass an ISO time such as 2026-11-04T09:00, or a condition in words`);
-  if (ms <= Date.now()) fail(`--blocked-until ${words} has passed; pass a later time, or "" to unblock the task now`);
-  return new Date(ms).toISOString();
+
+// Card key's block time `until` came (board/server.mjs checkPickUps), whoever set it. With no words it is unblocked in
+// its item file; with words the task stays blocked, and the orchestrator is asked to check them (blocks.mjs checkWait).
+// announce first adds an unblocked card's thread line and, unless a blocker still holds it, ends its block (blockEnded,
+// with until); false when those were sent before a restart. → whether it has words to check
+export async function pickUp(site, key, until, { announce = true } = {}) {
+  const asks = Boolean((await loadToChange(site, key)).item.blocked_until);
+  if (announce && !asks) {
+    const { line } = await appendStatus(site, key, 'hold-ended', { at: timeWords(until) });
+    if (!(await shownCard(site, key)).blockedBy.length) await blockEnded(site, key, line.ts, { until });
+  }
+  await editItem(site, key, endTime);
+  return asks;
 }
 
-// Puts the condition or time until on item, with when it was set, or with null takes it off, for the caller to write. A
-// wait open before it was set was left on purpose (wait-owed.mjs blockKeeps).
-export function setBlockedUntil(item, until) {
-  if (until) Object.assign(item, { blocked_until: until, blocked_until_at: new Date().toISOString() });
-  else for (const field of ['blocked_until', 'blocked_until_at']) delete item[field];
-}
+// A blocker of card key closed without landing, named closedBy: with words to check on key, their check also asks if the
+// task still applies.
+export const askStillApplies = (site, key, closedBy) => editItem(site, key, (item) => {
+  if (!item.blocked_until) return false;
+  item.unblock_check = closedBy;
+});
 
 // The lines of a change setDeps made to card key: a Blocked by or Removed blocker line on key for each blocker, and, for
 // a card on a board, an Unblocks or No longer blocks line on it. by is the owner's tap ({who, sendId}), which signs
@@ -127,6 +131,8 @@ export async function rewireWaiters(site, gone, into) {
       const stored = to && (parseKey(to).file === s.slug ? parseKey(to).id : to);
       const change = await editItem(site, key, (item) => {
         const list = [...new Set((item.deps || []).flatMap((d) => (!outside(d) && depKey(s.slug, d) === gone ? (stored ? [stored] : []) : [d])))];
+        // Its words are checked from now where nothing else says when (blocks.mjs checkDueAt).
+        if (!list.length && item.blocked_until && !item.block_time) item.block_due_at = new Date().toISOString();
         return setDeps(item, s.slug, { list, ended: item.deps_ended || {} });
       });
       await announceBlockers(site, key, change, { except: [gone] });

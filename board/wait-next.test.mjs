@@ -53,8 +53,11 @@ test("the owner's word last on a card waits to be answered in the thread or acte
   assert.equal(next, "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it");
 });
 
-test('an unblock past Todo says a thread line ends its wait', () => {
-  assert.equal(wait('unblocked', { items: [card({ lane: 'review', unblocked_at: at(5) })] }), 'Its block ended: act on what it waited for, or set its Next; a thread line ends the wait');
+test("a blocker closed without landing says a thread line ends its wait, and a block's check says how to clear the text and how to look again", () => {
+  assert.equal(wait('unblocked', { items: [card({ lane: 'review', unblocked_at: at(5), unblock_check: '#9' })] }),
+    '#9 closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait');
+  assert.equal(wait('block-check', { items: [card({ blocked_until: 'the API ships', block_due_at: at(5) })] }),
+    'Check what it is blocked on: "the API ships". If that holds, item set w/A1 --blocked-until ""; if not yet, say when to look again with --look <3h, 2d or a time>, or what it waits for with --blocked-by; if only the owner can judge it, say so in its thread and set the next look');
 });
 
 test("a refused build's wait says to fix it and start it, or say why it waits", () => {

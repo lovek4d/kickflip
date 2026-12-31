@@ -1,5 +1,7 @@
 # Blocked-until takes a time and ends by itself
 
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): the time is stored in `block_time`, whoever set it, it can be a length such as `3h`, and a condition has a time of its own at which the orchestrator checks it.
+
 Issue #1358. Two flags blocked a task until something: `--blocked-until "<condition>"` stored words that nothing
 cleared but the orchestrator, and `--pick-up-at <time>` stored the owner's own block (`held` and `pick_up_at`,
 [the owner's hold is a block](2026-11-15-2230-the-owners-hold-is-a-block.md)), which ended by itself. A timed gate the

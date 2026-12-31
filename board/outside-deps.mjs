@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { askStillApplies } from './blockers.mjs';
 import { appendStatus, blockEnded, blockerList, cardName, parseKey, shownCard } from './cards.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { outside, outsideLink, parseDep } from './deps.mjs';
@@ -94,7 +95,7 @@ export async function endOutsideDep(site, key, name, how) {
     const card = await depSaid(dep);
     const { line } = await appendStatus(site, key, END_LINES[dep.kind][how], { card });
     await blockEnded(site, key, line.ts, { closedBy: how === 'closed' ? spoken(card) : null });
-  }
+  } else if (how === 'closed') await askStillApplies(site, key, spoken(await depSaid(parseDep(name, parseKey(key).file))));
   return true;
 }
 

@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1996, 2026-12-24.
 
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): the `block-check` wait ends once the block's text is cleared or waits for something else, and nobody else can have it. `unblocked` opens only for a blocker closed without landing.
+
 Supersedes the times in [nothing waiting on the orchestrator is missed](2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md), [an unread request re-wakes the orchestrator in 1 minute, and Stop names it](2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md) and [a message read and not answered reminds the orchestrator a minute after its turn ends](2026-12-24-0036-a-message-read-and-not-answered-reminds-a-minute-after-the-turn-ends.md), and the daily look, the command and the last-word log of [orchestrator waits keep a history, and waits history audits it](2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md). Amends [a step the board doesn't take in 15 minutes is the orchestrator's](2026-12-23-1900-a-step-the-board-doesnt-take-in-15-minutes-is-the-orchestrators.md), now 10.
 
 ## Context

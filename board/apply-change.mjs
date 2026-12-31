@@ -15,13 +15,14 @@ import { landAsWritten } from './land-state.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { readBoardRules } from './settings.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
-import { changeDeps, setBlockedUntil, untilOf } from './blockers.mjs';
+import { changeDeps } from './blockers.mjs';
+import { changeBlock, conditionWords, dropBlock, setHold, waitsOnDeps } from './blocks.mjs';
 import { causeOf, closedByOwner, storeClose } from './close-cause.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { changedFrom } from './undo-done.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
-import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice, setHold } from './cards.mjs';
+import { FROM_ASK_PHASE, NOT_STAGED, depCards, depKey, movedPhase, parseKey, placeIn, setBuildChoice } from './cards.mjs';
 
 const STAGED = ['staging', 'ready'];
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
@@ -36,13 +37,6 @@ function checkSizeAndNotes(key, item) {
   const starts = 'a builder starts from it, so pass';
   if (!item.size) fail(`${key} has no size; ${starts} --size small or large with --phase ready`);
   if (!item.plan) fail(`${key} has no notes file; a builder starts from it, so add its notes with ${NOTES_COMMAND(key)} before --phase ready`);
-}
-
-// A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, a close, --pr,
-// --pushed and --merge-ready drop their block and its pick-up time.
-function clearHold(item) {
-  delete item.held;
-  delete item.pick_up_at;
 }
 
 // Refuses a change whose task moved on since the command read it as read: a phase set, or a build's start, on a card
@@ -77,8 +71,8 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * @param {any} facts
  * @returns {Promise<any>} what the lines and moves after the save need
  */
-export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, splitParent, related, relating, unrelating, tickets, made, shared }) {
-  const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, blockReason, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
+export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, cards, splitParent, related, relating, unrelating, tickets, made, shared }) {
+  const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
   const { takesQuestions = false, endsStep = false } = done ? causeOf(close) : {};
   const { file } = parseKey(key);
   // The task as the owner's Done finds it, which taking that Done back restores (undo-done.mjs).
@@ -116,16 +110,10 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (risk !== undefined) item.risk = risk;
   const depsBefore = depCards(file, item.deps);
   const changed = blockers ? changeDeps(item, file, read.deps, blockers) : { added: [], removed: [] };
-  // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
-  // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
-  const lifted = blockedUntil === '' ? item.blocked_until : undefined;
-  if (blockedUntil === '') setBlockedUntil(item, null);
-  else if (blockedUntil !== undefined) setBlockedUntil(item, untilOf(blockedUntil));
-  if (blockReason) {
-    if (!item.deps?.length && !item.blocked_until) fail('--block-reason goes with a block: --blocked-by or --blocked-until');
-    item.block_reason = text(blockReason, '--block-reason');
-  }
-  if (blockReason === '' || (!item.deps?.length && !item.blocked_until)) delete item.block_reason;
+  if (hold !== undefined) setHold(item, hold);
+  // lifted: the words or time this call cleared, if any.
+  const lifted = blockedUntil === '' ? conditionWords(item) ?? undefined : undefined;
+  if (cards) changeBlock(item, { until: blockedUntil, look, waits: waitsOnDeps(item, (d) => depKey(file, d), cards), waited: shown.blockedBy.length > 0 });
   if (parent) item.parent = parent; else if (parent === null) delete item.parent;
   if (splitOfParent) {
     item.split = true;
@@ -135,19 +123,19 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   if (related) setRelated(item, related);
   if (relating) setRelated(item, [...new Set([...(item.related || []).map((r) => depKey(file, r)), ...relating])]);
   if (unrelating) setRelated(item, (item.related || []).filter((r) => !unrelating.includes(depKey(file, r))));
-  if (hold !== undefined) setHold(item, hold);
   if (start && item.held) {
-    fail(item.pick_up_at ? `${key} is blocked until ${item.pick_up_at}, when the board unblocks it; start it early only with item set ${key} --unblocked`
+    fail(item.block_time ? `${key} is blocked until ${item.block_time}, when the board unblocks it; start it early only with item set ${key} --unblocked`
       : `${key} is blocked by the owner; start it only once they unblock it, with item set ${key} --unblocked`);
   }
   const handover = pr !== undefined || pushed !== undefined || mergeReady !== undefined;
   // A closed card is never still blocked by the owner. Past Todo the owner's block holds what any block holds.
-  if (done) clearHold(item);
+  if (done) dropBlock(item);
   if (start) {
     const drawn = depCards(file, read.deps);
     const waitsOn = [...shown.blockedBy.map((d) => d.key), ...depCards(file, item.deps).filter((k) => !drawn.includes(k))];
     if (waitsOn.length) fail(`${key} is blocked by ${waitsOn.join(', ')}; start it once ${waitsOn.length === 1 ? 'that is' : 'those are'} done`);
-    if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
+    const until = item.blocked_until ?? item.block_time;
+    if (until) fail(`${key} is blocked until ${until}; start it once that holds and the block is cleared with --blocked-until ""`);
   }
   const undrawn = (start || phase === 'ready') && site ? await undrawnOn(site, key) : null;
   if (undrawn) fail(`${key} waits on a prototype the owner asked for on ${undrawn.id}${undrawn.note ? ` ("${clip(undrawn.note)}")` : ''}, which isn't drawn yet: write its brief with item brief ${key} --kind prototype, whose agent ends it with what it hands back, or end it yourself with question resolve; the owner's Start skips it`);

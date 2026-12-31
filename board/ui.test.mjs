@@ -2265,13 +2265,11 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.match(workLines(blocked), /<div class="line6 sub card-time"><a class="card-blocked" href="#selectedCard=site%2FS2">blocked by INT-2<\/a><\/div>/);
   assert.match(workLines({ ...blocked, blockedBy: [{ key: 'site/S1', ref: 'INT-1' }, { key: 'site/S2', ref: 'INT-2' }] }), />blocked by INT-1<\/a><span class="sep">, <\/span><a class="card-blocked" href="#selectedCard=site%2FS2">INT-2<\/a>/);
   assert.deepEqual(lines(workLines({ ...blocked, blockedBy: [] })), ['INT-3 Five']);
-  // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a condition and a reason read on the time line.
-  const until = { ...blocked, blockedBy: [], blockedUntil: 'the CI run on main is green', blockReason: 'the suite is red <now>' };
-  assert.deepEqual(lines(workLines(until)), ['INT-3 Five', 'blocked until the CI run on main is green, the suite is red <now>']);
-  assert.match(workLines(until), /<div class="line6 sub card-time"><span class="card-blocked">blocked until the CI run on main is green, the suite is red &lt;now&gt;<\/span><\/div>/);
-  assert.deepEqual(lines(workLines({ ...until, blockReason: null })), ['INT-3 Five', 'blocked until the CI run on main is green']);
-  assert.match(workLines({ ...blocked, blockReason: 'shares the send bar' }), />blocked by INT-2<\/a><span class="card-blocked">, shares the send bar<\/span><\/div>/);
-  assert.match(workLines({ ...until, blockedBy: blocked.blockedBy }), />blocked by INT-2<\/a><span class="card-blocked"> and until the CI run on main is green, the suite is red &lt;now&gt;<\/span><\/div>/);
+  // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a condition reads on the time line.
+  const until = { ...blocked, blockedBy: [], blockedUntil: 'the CI run on <main> is green' };
+  assert.deepEqual(lines(workLines(until)), ['INT-3 Five', 'blocked until the CI run on <main> is green']);
+  assert.match(workLines(until), /<div class="line6 sub card-time"><span class="card-blocked">blocked until the CI run on &lt;main&gt; is green<\/span><\/div>/);
+  assert.match(workLines({ ...until, blockedBy: blocked.blockedBy }), />blocked by INT-2<\/a><span class="card-blocked"> and until the CI run on &lt;main&gt; is green<\/span><\/div>/);
   // docs/adr/2026-11-05-0802-todo-has-no-queue.md: a bumped blocked card waits for the pull; blocked by the owner too, it reads both (below).
   assert.match(workLines({ ...blocked, bumpedAt: '2026-11-05T10:00:00.000Z' }), /<a class="card-blocked" href="#selectedCard=site%2FS2">blocked by INT-2<\/a>/);
   assert.deepEqual(lines(workLines({ ...blocked, blockedBy: [], next: 'Answer 1 question', questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
@@ -2312,9 +2310,9 @@ test('a work card reads its title, then its next step or builder, its chips, and
 
 test('a card blocked by many tasks names every one, and grows to fit its footer', () => {
   const blockedBy = Array.from({ length: 7 }, (_, i) => ({ key: `site/S${i + 10}`, ref: `INT-${i + 10}`, lane: 'todo' }));
-  const card = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], next: null, lane: 'todo', blockedBy, blockReason: 'ships after them' };
+  const card = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], next: null, lane: 'todo', blockedBy };
   const html = workLines(card);
-  assert.equal(lines(html).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14 , INT-15 , INT-16 , ships after them');
+  assert.equal(lines(html).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14 , INT-15 , INT-16');
   assert.doesNotMatch(html, /\+\d+ more/);
   // The footer is the card's own last row, and no rule on the card, its rows or its lane's list caps a height or clips.
   assert.match(html, /<div class="line6 sub card-time">[^]*INT-16[^]*<\/div>$/);

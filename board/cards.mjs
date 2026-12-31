@@ -41,7 +41,7 @@ import { answer, handOver, readMessages, readText } from './messages.mjs';
 import { textReadAt } from './message-state.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
 import { HUB, WAIT_OVER, AUDIT, TAKEN_BACK, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
-import { conditionStands } from './row-taps.mjs';
+import { changeBlock, conditionStands, conditionWords, setHold, waitsOnDeps } from './blocks.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
@@ -55,7 +55,8 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf } from './settings.mjs';
 import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
-import { setBlockedUntil, untilOf, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
+import { askStillApplies, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
+export { pickUp } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
@@ -655,18 +656,18 @@ export async function splitPlan(site, key, splitInto) {
 
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
 // The one step every way a block ends goes through, once nothing blocks the card: a blocker landing or closing, its
-// blocked-until cleared, its blockers edited, the owner's Unblock or a pick-up time `until` running out. ts is the line
+// words or time cleared, its blockers edited, the owner's Unblock or its time `until` running out. ts is the line
 // that says how it ended. It records unblocked_at, from which the waits the block held are owed
 // (docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md, domain.mjs orchestratorWaitsOf), and
 // raises card-unblocked {key, until?}. A ready card goes to the pull (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md),
-// a paused build resumes (domain.mjs pauseWork) and a verified build lands (landSkipOf); else the unblocked wait opens
-// past Todo, or in Todo on until (unblock_timed) on a card neither staged nor ready. closedBy, a blocker closed without
-// landing, is kept as unblock_check: that wait then asks if the task still applies, in any lane.
+// a paused build resumes (domain.mjs pauseWork) and a verified build lands (landSkipOf), and the end asks nobody anything
+// ([A block with text asks when it ends](../docs/adr/2026-12-30-1700-a-block-with-text-asks-when-it-ends.md)). But
+// closedBy, a blocker closed without landing, is kept as unblock_check: the unblocked wait asks if the task still applies.
+/** @param {string} site @param {string} key @param {string} ts @param {{ closedBy?: string | null, until?: string }} [how] */
 export async function blockEnded(site, key, ts, { closedBy = null, until } = {}) {
   await editItem(site, key, (item) => {
     item.unblocked_at = ts;
     if (closedBy) item.unblock_check = closedBy; else delete item.unblock_check;
-    if (until) item.unblock_timed = true; else delete item.unblock_timed;
   });
   await appendEvent({ dir: site }, 'card-unblocked', { key, ...(until ? { until } : {}) });
 }
@@ -704,7 +705,7 @@ const RISKS = ['low', 'medium', 'high'];
 // [Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md): the slow
 // work and the reads of other tasks come first, then one edit checks and makes the change (apply-change.mjs), then the
 // lines and moves it leaves.
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, close, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, text: said, refs = [], closing, who, command, sendId, ownerStep, check, triaged, release, landedTree, tapLine, by, noTicket }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, close, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, look, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, text: said, refs = [], closing, who, command, sendId, ownerStep, check, triaged, release, landedTree, tapLine, by, noTicket }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   let done = close !== undefined;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -724,7 +725,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = unblock ? null : undefined;
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, look, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --look, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
   if (pushed !== undefined) {
     if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
     try { validateBranch(pushed); } catch { fail('--pushed takes the name of the branch you pushed'); }
@@ -759,8 +760,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
   const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
 
-  const changes = { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, blockReason, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket };
-  const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
+  const changes = { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket };
+  const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, cards: blockers || blockedUntil !== undefined || look !== undefined ? await builtCards(site) : null, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);
   const { judged } = await applyChange(site, key, draft, changes, facts);
@@ -868,6 +869,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
       const { line } = await appendStatus(site, k, closedBy ? 'unblocked-closed' : 'unblocked-done', { card });
       await blockEnded(site, k, line.ts, { closedBy });
     }
+    if (closedBy) for (const k of shown.blocks.map((b) => b.key).filter((k) => !unblocked.includes(k))) await askStillApplies(site, k, closedBy);
     if (site) await endOnOtherBoards(site, key, !closedBy);
   }
   // The ticket's move goes last: its source can take minutes to answer, and every local step is written by then.
@@ -890,32 +892,6 @@ export function setBuildChoice(item, { size, model }) {
     if (value === '') delete item[field];
     else item[field] = choices.includes(value) ? value : fail(`--${field} takes ${choices.join(' or ')}, or "" to clear it`);
   }
-}
-
-// docs/adr/2026-10-29-1639-a-card-can-be-held-and-every-card-button-confirms.md, docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
-// docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md
-// The owner's block, stored as the item's held and pick_up_at: hold {until} blocks the card until then, and null
-// unblocks it, as --unblocked asks. until is null only on a block from before each had to say what ends it
-// ([a block says what ends it](../docs/adr/2026-12-24-1115-a-block-says-what-ends-it.md)).
-export function setHold(item, hold) {
-  if (hold) item.held = true; else delete item.held;
-  if (hold?.until) item.pick_up_at = hold.until; else delete item.pick_up_at;
-  item.held_at = new Date().toISOString();
-}
-// A card whose block until a time `until` has passed (board/server.mjs checkPickUps), the owner's or its timed
-// --blocked-until, unblocked in its item file. announce first adds a thread line and, unless another block still
-// holds it, ends the block (blockEnded, with until); false when those were sent before a restart.
-export async function pickUp(site, key, until, { announce = true } = {}) {
-  const timed = (await loadToChange(site, key)).item.blocked_until === until;
-  if (announce) {
-    const { line } = await appendStatus(site, key, 'hold-ended', { at: timeWords(until) });
-    const card = await shownCard(site, key);
-    if (!(timed ? card.ownerBlock : card.blockedUntil) && !card.blockedBy.length) await blockEnded(site, key, line.ts, { until });
-  }
-  await editItem(site, key, (item) => {
-    if (timed) setBlockedUntil(item, null); else setHold(item, null);
-    if (!item.deps?.length && !item.blocked_until) delete item.block_reason;
-  });
 }
 
 // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
@@ -1038,8 +1014,8 @@ async function blockItem(site, key, { dep, until, on, sendId }) {
   if (until !== undefined) {
     const words = String(until).trim();
     if (on && !words) fail('a condition names what must happen first');
-    if (conditionStands(item.blocked_until, words, on)) return null;
-    const tapLine = on ? said('blocked-until', { text: `${COMMANDS['blocked-until']} ${words}` }) : said('until-cleared', { text: `${COMMANDS['until-cleared']} ${item.blocked_until}` });
+    if (conditionStands(item, words, on)) return null;
+    const tapLine = on ? said('blocked-until', { text: `${COMMANDS['blocked-until']} ${words}` }) : said('until-cleared', { text: `${COMMANDS['until-cleared']} ${conditionWords(item)}` });
     return changeItem(site, key, { blockedUntil: on ? words : '', tapLine });
   }
   const word = String(dep ?? '').trim();
@@ -1538,7 +1514,7 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 // orchestrator's item add on a board, which must name where the task came from (task-origin.mjs) and link the tasks it
 // names. from, the task's source (createItem's Source), is on a board its --from-ask, --from-event, ticket or Parent,
 // unless source gives another. upstreamMerge is the tag a Merge upstream task merges, which alone is staged with no split.
-async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent, noTicket }, options) {
+async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, look, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, upstreamMerge, fromEvent, noTicket }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // The one staging an agent files (stagesSplits).
@@ -1556,8 +1532,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask);
-  const until = blockedUntil === undefined ? undefined : untilOf(blockedUntil);
-  const later = phase === undefined && Boolean(until || deps);
+  const later = phase === undefined && Boolean(blockedUntil || deps);
   if (ask) await refuseStarted(site, ask);
   if (ask && phase === undefined && !later) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
@@ -1592,7 +1567,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   setBuildChoice(item, { size, model });
   if (tags.length) item.tags = tags;
   if (deps !== undefined) setDeps(item, slug, await blockerList(site, slug, deps));
-  if (until !== undefined) item.blocked_until = until;
+  if (blockedUntil !== undefined || look !== undefined) changeBlock(item, { until: blockedUntil, look, waits: waitsOnDeps(item, (d) => depKey(slug, d), await builtCards(site)) });
   // before: each task listed gains the new one as a dep in the same write; checked before anything is written.
   const blocked = before === undefined ? [] : await depList(site, slug, before);
   if (later && ask) item.filed_held = true;

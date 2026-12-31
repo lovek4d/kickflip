@@ -15,13 +15,14 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { ticketBadge } from '../tickets/tickets.mjs';
 import { prLinks, reviewersOn, reviewTime } from './review.mjs';
-import { ROW_TAPS, conditionTap, conditionWords } from './row-taps.mjs';
+import { ROW_TAPS, conditionTap } from './row-taps.mjs';
+import { checkDueAt, checkWait, conditionWords } from './blocks.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { mainShown } from './main-build.mjs';
-import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf, timedUntil } from './hub-lines.mjs';
+import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf } from './hub-lines.mjs';
 import { providerOf } from '../shared/run-log.mjs';
 import { firstIn, forceLine, forceStands } from './forced.mjs';
 import { NOT_THE_OWNER, OUTSIDE, TRIAGING, askedBy, fromPerson, intakeFrom, outsideOf } from './ask-from.mjs';
@@ -38,7 +39,7 @@ import { visualWait } from './visual-requests.mjs';
 import { ANSWER, BRIEF_KINDS, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
-import { briefsDue, resumesDue, STAGED_PHASES, unlaunched } from './briefs-due.mjs';
+import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
@@ -56,7 +57,7 @@ import { buildFailedWait, buildKind, orchestratorWroteAt, taskBuild } from './ta
 import { checksOf } from './board-checks.mjs';
 import { ASK_WAITS, withHub } from './with-hub.mjs';
 import { needsAnswer } from './needs.mjs';
-import { askNext, callsStep, replyNext, UNBLOCKED_RESTART, UNOWNED_NEXT } from './builder-message-next.mjs';
+import { askNext, callsStep, replyNext, UNOWNED_NEXT } from './builder-message-next.mjs';
 import { placeInQueue, pullableCard, pullQueue, pullsOf } from './pull-queue.mjs';
 import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
@@ -282,13 +283,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     && (redReady || (Boolean(reopenAt) && (!builtSinceReopen || (prsOver && !runs.length))));
   if (idle) lane = 'review';
   const tapped = holdAsk && String(holdAsk.ts) > String(it.held_at || '');
-  // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: the owner's block, stored as the item's held and pick_up_at
+  // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: the owner's block, stored as the item's held and block_time
   // or the newer card-hold tap, {until}, until null for one with no time. Every open card reads it: In Progress it
   // pauses the build until the owner's Unblock, and In Review it holds the PR, the Merge and the land.
   const owned = lane !== 'done' && (tapped ? Boolean(holdAsk.data.hold) : Boolean(it.held));
   // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
-  const ownerBlock = owned ? { until: (tapped ? holdAsk.data.until : it.pick_up_at) || null } : null;
-  const until = timedUntil(it.blocked_until);
+  const ownerBlock = owned ? { until: (tapped ? holdAsk.data.until : it.block_time) || null } : null;
   // docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md: every open card bumps, and a bump lasts
   // until its unbump or the card's close, merged or Done; one made before the card last closed is over.
@@ -359,7 +359,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it.blocked_until), blockedUntilAt: until, blockedUntilSetAt: it.blocked_until_at, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it), blockedUntilAt: it.blocked_until || it.held ? null : it.block_time ?? null, blockText: it.blocked_until || null, blockTime: it.block_time ?? null, blockDueAt: it.block_due_at, blockedUntilSetAt: it.blocked_until_at, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, readying: Boolean(it.readying), mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -429,7 +429,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     // The runs beside the work gone quiet (silence.mjs quietBeside).
     quiet, checkingAt, next: it.next || null, ask: ask ? { at: ask.ts, id: ask.ask, text: ask.text } : null,
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
-    grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null, unblockTimed: it.unblock_timed,
+    grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null,
     // When the card's build last resumed from a pause (build-resume.mjs resumePaused's resumed line), for cardWait.
     resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
@@ -589,8 +589,7 @@ export function footerOf(it) {
     footer.push({ kind: 'owner-block', until: it.ownerBlock.until, then: it.lane === 'todo' ? 'It starts on its own then, once nothing else blocks it.' : 'Claude picks it up again then.' });
   }
   if (pause?.cause !== 'blocked') {
-    const until = it.blockedUntil ? `${it.blockedBy.length ? ' and until' : 'blocked until'} ${it.blockedUntil}` : '';
-    const tail = until + (it.blockReason && (it.blockedBy.length || until) ? `, ${it.blockReason}` : '');
+    const tail = it.blockedUntil ? `${it.blockedBy.length ? ' and until' : 'blocked until'} ${it.blockedUntil}` : '';
     if (it.blockedBy.length || tail) footer.push({ kind: 'blocked', lead: 'blocked by ', deps: it.blockedBy, tail });
   }
   if (!it.stalled && it.stale) footer.push({ kind: 'stale', words: 'stale' });
@@ -965,9 +964,8 @@ export function buildBoard(snapshot) {
       askedAt: open.map((q) => q.asked_at).filter(Boolean).sort(), fromAsks: open.length > 0 && open.every((q) => q.ask), words: reviewWords(open) };
   }
   // A card waits on each dep until it reaches Done, which a reopened dep still counts as, and a Done card waits on nothing (docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md).
-  // It also waits on its blocked-until condition until an agent clears it, and a block, by either, carries its reason
-  // (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md). blocked: either holds it, or the
-  // owner's block (ownerBlock; docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md).
+  // It also waits on its own block's words, until the orchestrator clears them, or its time (blocks.mjs). blocked: either
+  // holds it, or the owner's block (ownerBlock; docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md).
   const byKey = new Map(items.map((i) => [i.key, i]));
   for (const it of items) {
     const open = it.kind === 'work' && it.lane !== 'done';
@@ -985,11 +983,14 @@ export function buildBoard(snapshot) {
     // (docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md); blockedUntil: the one that blocks it.
     it.condition = it.kind === 'work' ? it.blockedUntil ?? null : null;
     it.blockedUntil = open ? it.blockedUntil ?? null : null;
-    it.blockReason = open ? it.blockReason ?? null : null;
     it.blocked = it.blockedBy.length > 0 || Boolean(it.blockedUntil) || Boolean(it.ownerBlock);
     // When its block last ended, for cardWait: unblocked_at, or its last blocker's close or recorded end, which the
     // board reads before the block-ended step (cards.mjs blockEnded) writes unblocked_at.
-    if (it.kind === 'work') it.waitFacts.blockEndedAt = [it.waitFacts.unblockedAt, ...deps.map((d) => d.closedAt), ...Object.values(it.depsEnded).map((e) => e.at)].filter(Boolean).map(String).sort().pop() || null;
+    if (it.kind === 'work') {
+      const ends = [...deps.map((d) => d.closedAt), ...Object.values(it.depsEnded).map((e) => e.at)];
+      it.waitFacts.blockEndedAt = [it.waitFacts.unblockedAt, ...ends].filter(Boolean).map(String).sort().pop() || null;
+      it.waitFacts.blockCheckAt = checkDueAt(it, [...ends, it.deps.length && it.blockedUntilSetAt]);
+    }
     // Stale is a fault: a blocked card's stopped or silent build waits on the block, not on anyone. No block holds a planner.
     if (it.blocked) it.stale &&= Boolean(it.waitFacts.quiet.length || it.builder?.planner);
     if (it.kind === 'work') {
@@ -1094,7 +1095,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.blockCheckAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1561,12 +1562,9 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the
-  // owner's line; only a condition put on records an event, which wakes the orchestrator once to check it.
+  // owner's line and no event.
   if (kind === 'card-block') {
-    if (body.until !== undefined) {
-      const record = { do: 'record', nothing: conditionTap(ref, body, card?.condition), stops: false };
-      return body.on ? [record, event] : [record];
-    }
+    if (body.until !== undefined) return [{ do: 'record', nothing: conditionTap(ref, body, card?.condition), stops: false }];
     const dep = String(body.dep || '').trim();
     const named = card?.blockers?.find((b) => b.key === dep)?.ref ?? (outside(dep) ? dep : keyRef(dep, cards));
     return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
@@ -1655,20 +1653,18 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
   const unasked = facts.unasked && inPhaseOf(facts.unasked.kind, it)
     && !it.agents.some((a) => inQueue(a, kindNow(facts.unasked.kind)) && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
-  // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the wait a
-  // block's end opens until the session writes on the card. A blocker closed without landing asks, in any lane, if the
-  // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, a
-  // pick-up time ran out on a card neither staged nor ready (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
   const idle = Boolean(it.builder?.stale && !it.builder.alive);
   // The owner stopped its build, theirs to restart.
   const halted = facts.ownerStop?.build;
   // Its unfinished land's wait, which says more than its stopped builder's.
   const landing = halted ? null : landWait(it, { idle: idle && !facts.ask, stall: STALL_NEXT });
-  const unblocked = !halted && facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
-    ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
-    : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !landing && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
+  // A blocker closed without landing asks, in any lane, if the task still applies, until the session writes on it. No other
+  // end of a block asks (docs/adr/2026-12-30-1700-a-block-with-text-asks-when-it-ends.md).
+  const unblocked = !halted && facts.unblockCheck && facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt)
+    && { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` };
   const waits = [
     ownerStopWait(facts.ownerStop, facts.wroteAt),
+    checkWait(it, facts),
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
     it.staging && { kind: 'staging', since: it.stagedAt, ...STAGING_STEP },
     // Open until a later try starts it (launch-holds.mjs buildStarts).
@@ -1700,9 +1696,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
     ...facts.quiet.map((run) => plannerStale(it.key, run)),
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
-      // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
       unblocked,
-      // A gone builder waiting on its own ask is the ask's wait, and one whose block ended the unblocked wait's. A block holds a build, not a planner.
+      // A gone builder waiting on its own ask is the ask's wait, and one whose blocker never landed the unblocked wait's. A block holds a build, not a planner.
       !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && staleOf(it),
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, ...callsStep(it.key, facts.next) }
         : !halted && !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),

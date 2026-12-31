@@ -116,12 +116,12 @@ export const EVENT_KINDS = {
   'issue-pulled': { wakes: true, opens: ['intake'], line: (e, c) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}): read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task` },
   'reask-request': { wakes: true, line: (e, c) => `question asked again on ${c}: ask it again with question add reask_of` },
 
-  // The owner's taps on a card, which the board server applies itself, but for a bump and a condition to check.
+  // The owner's taps on a card, which the board server applies itself, but for a bump.
   // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
   'card-bump': { wakes: true, line: (e, c) => `${c} bumped: handle its waits lines first; with none, leave it` },
-  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: only a condition put on records the event.
-  'card-block': { wakes: true, line: (e, c) => `${c}: the owner added the condition "${e.data?.until}" to its Blocked by: check it now; if it already holds, clear it with item set ${e.data?.key} --blocked-until ""; if you can't tell how to check it, or only the owner can judge it, say so in its thread; after that, check it on your usual passes` },
+  // Only a board's log from before 2026-12-30 has one: a block's own time asks for its check (board/blocks.mjs checkWait).
+  'card-block': { wakes: false },
   'card-unbump': { wakes: false },
   'card-hold': { wakes: false, line: (e, c) => `${c} ${e.data?.hold ? 'blocked' : 'unblocked'}` },
   'card-unblocked': { wakes: false, line: (e, c) => `${c} unblocked` },
@@ -174,8 +174,7 @@ export const EVENT_KINDS = {
   'overnight-triage': { wakes: true, opens: ['triage'], line: (e) => `Overnight triage ${e.data?.date} asks Claude to reply: ${[e.data?.cards?.length && `${e.data.cards.length} tasks wait on open questions`, e.data?.description && 'the board\'s description is due a check (board.mjs description)'].filter(Boolean).join('; ')}; run the triage on ${e.data?.task}, then board.mjs reply ${e.id}` },
   // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
   'suite-passed': { wakes: true, line: (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do. A task filed for it takes item add --from-event ${e.id}, and no --parent` },
-  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-  'check-github': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => (e.data?.reason === 'morning' ? `the daily wake: run ${githubTick(autoMerge)}; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else` : `GitHub check asked: run ${githubTick(autoMerge)}`) },
+  'check-github': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => `${e.data?.reason === 'morning' ? 'the daily wake' : 'GitHub check asked'}: run ${githubTick(autoMerge)}` },
   'github-change': { wakes: true, tick: true, line: (e, c, { autoMerge = false } = {}) => `${e.data?.prs?.length ?? 0} PRs changed on GitHub: run ${githubTick(autoMerge)}` },
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack-question
   // waits on the orchestrator until the command its line names runs.

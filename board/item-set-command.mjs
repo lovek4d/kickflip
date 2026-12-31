@@ -4,8 +4,7 @@ import { UsageError, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { LINE_WORDS } from './line-length.mjs';
-import { timeWords } from './hub-lines.mjs';
-import { timeNamed } from '../hub/duration.mjs';
+import { blockPrinted } from './blocks.mjs';
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so neither item
 // set nor item add takes one.
@@ -17,11 +16,12 @@ export function refuseNotesFile(f, instead) {
 export const NOTES_FILE_FLAGS = { 'notes-file': { kind: 'retired' }, plan: { kind: 'retired' } };
 
 const listed = (names) => names.split(',').map((name) => name.trim()).join(', ');
-// --blocked-until as a command prints it: a time worded as the board words it, so a wrong reading shows, else the words.
-export const untilSaid = (value) => {
-  const at = timeNamed(value.trim());
-  return `blocked until ${at ? timeWords(at) : value}`;
-};
+// The own block a call left on the task, as a command prints it: a time worded as the board words it, so a wrong reading
+// shows, and when its words are checked next. It names what blocked-until and look set, whose own said is null for that.
+export const blockLeft = async (site, key) => blockPrinted(await store.shownCard(site, key));
+export const LOOK = value('when to check the words of blocked-until: a length such as 3h, 2d or 1w, or a time', {
+  value: '<3h|2d|time>', said: () => null, more: "Without it, 4 hours on, or once the tasks it waits on are done. Alone, it sets the next look at the words a task has. It refuses anything it can't read as a time.",
+});
 const IDS = '<id>,<file>/<id>';
 
 /** @type {Record<string, import('./command-record.mjs').Field>} */
@@ -86,20 +86,17 @@ const FLAGS = {
   }),
   unblocked: on("take off the owner's own block, on their words", {
     said: () => 'unblocked',
-    more: "The board server records the owner's Block and Unblock taps itself: a timed Block is the owner's own block, and one with words is the task's blocked-until condition, which blocked-until clears.",
+    more: "The board server records the owner's Block and Unblock taps itself: a timed Block reads as the owner's, and one with words is the task's blocked-until, which blocked-until clears.",
   }),
   'blocked-by': value('replaces its Blocked by: "<id>,<file>/<id>", <route>:<file>/<id>, #<n> or owner/repo#<n>; "" clears it', {
     value: IDS, said: (f) => (f['blocked-by'] ? `blocked by ${f['blocked-by']}` : 'blocked by cleared'),
     more: "<route>:<file>/<id> is another board's task, which its close unblocks; #<n> a PR in the board's repo, which its merge or close unblocks, as owner/repo#<n>'s does.",
   }),
-  'blocked-until': value('block it until a condition an agent can check, or an ISO local time, when it ends by itself; "" clears it', {
-    value: '"<condition>"|<time>', said: (f) => (f['blocked-until'] ? untilSaid(f['blocked-until']) : 'blocked until cleared'),
-    more: "Every block says what ends it: this, or blocked-by. On a task In Progress it asks the running build to pause at its next stopping point; one In Review stays, unlanded. The orchestrator checks the condition on its passes over the tasks. A time is such as 2026-11-04T09:00 (a space serves as the T, and a date alone is 09:00; the host's local time without an offset; a past time is refused), stored as UTC and printed; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
+  'blocked-until': value('block it until a condition an agent can check, or a time, when it ends by itself; "" clears it', {
+    value: '"<condition>"|<time>', said: (f) => (f['blocked-until'] ? null : 'blocked until cleared'),
+    more: "Every block says what ends it: this, or blocked-by. On a task In Progress it asks the running build to pause at its next stopping point; one In Review stays, unlanded. With words, you are asked to check them once the tasks it waits on are done and its look comes; pass words only when something is to be checked, since a block without them just ends. A time is a length such as 3h or 2d, or such as 2026-11-04T09:00 (a space serves as the T, and a date alone is 09:00; the host's local time without an offset; a past or impossible time is refused), stored as UTC and printed; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
   }),
-  'block-reason': value('why it is blocked; "" clears it', {
-    value: '"<reason>"', said: (f) => (f['block-reason'] ? 'block reason set' : 'block reason cleared'),
-    more: 'By the tasks it waits on or its condition; it goes when the block does.',
-  }),
+  look: LOOK,
   parent: value('its Parent, <file>/<id>; "" clears it', { value: '<file>/<id>', said: (f) => (f.parent ? `parent ${f.parent}` : 'parent cleared'), more: 'Refuses itself or a task below it.' }),
   related: value('replaces its Related to, "<id>,<file>/<id>"; "" clears it', { value: IDS, said: (f) => (f.related ? `related to ${f.related.split(',').join(', ')}` : 'related cleared'), more: 'Both tasks show the link, and lose it.' }),
   relate: value('adds tasks to its Related to', { value: IDS, said: (f) => `related to ${f.relate.split(',').join(', ')} added`, more: 'It keeps the rest, and does not go with --related.' }),
@@ -153,7 +150,7 @@ export const ITEM_SET = {
   // The Quick pair also sorts a New card: item notes, then item set --phase ready --from-ask <id>.
   writes: (site, [key], f) => (f.phase === 'ready' && f['from-ask'] !== undefined ? [] : [key]),
   acts: onCard,
-  said: async (site, [key], f) => `${await card(site, key)}: ${itemChanges(f)}`,
+  said: async (site, [key], f) => `${await card(site, key)}: ${[f['blocked-until'] || f.look !== undefined ? await blockLeft(site, key) : '', itemChanges(f)].filter(Boolean).join(', ')}`,
   run: async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);
     await store.refuseUnborn(site, f.text);
@@ -169,7 +166,7 @@ export const ITEM_SET = {
       await store.cardTitleOf(site, key);
       if (Object.keys(f).every((flag) => ['let-go', ...CHIP_FLAGS].includes(flag))) return null;
     }
-    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
+    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], look: f.look, parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'], noTicket: noTicketOf(f) }, options);
   },
 };

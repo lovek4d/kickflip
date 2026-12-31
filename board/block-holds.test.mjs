@@ -10,7 +10,7 @@ import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, launchesDue, orchestratorWaits, pullOf } from './domain.mjs';
 import { builtBoard } from './snapshot.mjs';
 
-// ---- The waits: stale is a fault only, and a block's end opens the unblocked wait ----
+// ---- The waits: a block holds them, and its end opens none of its own but for a blocker closed without landing ----
 const now = Date.parse('2026-11-22T12:00:00Z');
 const stoppedRun = { A1: { main: { kind: 'claude', started: '2026-11-22T10:00:00Z', stopped: { run: 'build', at: '2026-11-22T11:00:00Z' } } } };
 const goneRun = { A1: { main: { kind: 'claude', started: '2026-11-22T10:00:00Z', session: { pid: 999999 } } } };
@@ -30,12 +30,10 @@ test('a stopped builder on a card blocked by an open task has no wait and never 
   assert.deepEqual(waitsOf(builtOf({ blocked_until: 'the API ships' })), []);
 });
 
-test("once the block ends, a stopped or gone builder's card has the unblocked wait to restart it, not a stale one", () => {
+test("once the block ends, a stopped or gone builder's card has the stale wait it held, and no wait of the end's own", () => {
   for (const [name, agents, alive] of /** @type {[string, object, object][]} */ ([['stopped', stoppedRun, {}], ['gone', goneRun, { 'w/A1': false }]])) {
     const built = builtOf({ deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z' }, { agents, blocker: 'done', alive });
-    const waits = orchestratorWaits(built).filter((w) => w.key === 'w/A1');
-    assert.deepEqual(waits.map((w) => w.kind), ['unblocked'], name);
-    assert.match(waits[0].next, /^Its block ended and its builder isn't running: restart the build with builder resume w\/A1 --text/);
+    assert.deepEqual(waitsOf(built), ['stale'], name);
   }
 });
 
@@ -72,8 +70,6 @@ test('a blocked ready card stays ready and the pull skips it; once its block end
   assert.deepEqual(pullable(builtOf(ready, { agents: {} })), ['w/A1'], 'the same card unblocked is pullable');
   const ended = builtOf({ ...ready, deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z' }, { agents: {}, blocker: 'done' });
   assert.deepEqual([pullable(ended), waitsOf(ended)], [['w/A1'], []]);
-  const timed = builtOf({ ...ready, unblocked_at: '2026-11-22T11:30:00Z', unblock_timed: true }, { agents: {} });
-  assert.deepEqual([pullable(timed), waitsOf(timed)], [['w/A1'], []], 'a pick-up time ending on it opens no wait either');
 });
 
 test('a grill brief on a blocked card launches its planner', () => {
@@ -182,13 +178,10 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
 
   const until = new Date(Date.now() - 1000).toISOString();
-  items({ lane: 'review', prs: [{ number: 7 }], held: true, pick_up_at: until });
+  items({ lane: 'review', prs: [{ number: 7 }], held: true, block_time: until });
   await store.pickUp(site('orch'), 'w/A1', until);
   const ended = threadOf().find((l) => l.line === 'hold-ended');
-  assert.deepEqual([itemOf().held, itemOf().unblocked_at, itemOf().unblock_timed], [undefined, ended.ts, true], 'a pick-up time\'s end is marked timed');
-  await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: true });
-  await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: false });
-  assert.equal(itemOf().unblock_timed, undefined, 'and an end another way clears the mark');
+  assert.deepEqual([itemOf().held, itemOf().block_time, itemOf().unblocked_at], [undefined, undefined, ended.ts]);
 
   // A card still blocked by a task stays blocked: nothing ends.
   items({ lane: 'review', prs: [{ number: 7 }], held: true, deps: ['B1'] });
@@ -196,26 +189,26 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
   assert.equal(itemOf().unblocked_at, undefined);
 });
 
-test('a timed --blocked-until reads as words, not the owner\'s block, and its end runs as a pick-up time\'s does', async (t) => {
+test('a timed --blocked-until reads as words, not the owner\'s block, and ends as the owner\'s time does', async (t) => {
   asHome(t);
   const until = '2026-11-22T17:00:00.000Z';
-  const card = a1Of(builtOf({ blocked_until: until }));
+  const card = a1Of(builtOf({ block_time: until }));
   assert.deepEqual([card.ownerBlock, card.blockedUntilAt, card.blocked], [null, until, true]);
   assert.equal(card.blockedUntil, new Date(until).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
   assert.equal(blockWordsOf(card), `until ${card.blockedUntil}`);
   assert.equal(a1Of(builtOf({ blocked_until: 'the API ships' })).blockedUntilAt, null, 'a condition has no time');
 
-  items({ lane: 'review', prs: [{ number: 7 }], blocked_until: until, block_reason: 'the window opens then' });
+  items({ lane: 'review', prs: [{ number: 7 }], block_time: until });
   write(site('orch', 'data', 'events.jsonl'), '');
   await store.pickUp(site('orch'), 'w/A1', until);
   const ended = threadOf().find((l) => l.line === 'hold-ended');
-  assert.deepEqual([itemOf().blocked_until, itemOf().block_reason, itemOf().unblocked_at, itemOf().unblock_timed], [undefined, undefined, ended.ts, true]);
+  assert.deepEqual([itemOf().block_time, itemOf().unblocked_at], [undefined, ended.ts]);
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1' && e.data.until === until));
 
-  // The owner's block still standing holds the card: the time's own block goes, the owner's stays.
-  items({ lane: 'review', prs: [{ number: 7 }], held: true, blocked_until: until });
+  // A task still blocking the card holds it: the time goes, and nothing ends.
+  items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'], block_time: until });
   await store.pickUp(site('orch'), 'w/A1', until);
-  assert.deepEqual([itemOf().blocked_until, itemOf().held, itemOf().unblocked_at], [undefined, true, undefined]);
+  assert.deepEqual([itemOf().block_time, itemOf().deps, itemOf().unblocked_at], [undefined, ['B1'], undefined]);
 });
 
 // [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)

@@ -1,5 +1,7 @@
 # A block holds only the launch
 
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): past Todo a block's end opens no `unblocked` wait, but for a blocker closed without landing.
+
 Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): a condition set while a wait was open takes that wait off the orchestrator's list until it ends.
 
 Card #1706 (T-1411), from the T-1138 audit of which card moves happen in one write. A block on a ready card sent it

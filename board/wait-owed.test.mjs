@@ -18,7 +18,7 @@ const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment', 'stopped'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
 const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix', 'pr-state'];
-const RESTARTED = ['unblocked', 'unowned', 'stale', 'calls', 'checking'];
+const RESTARTED = ['unowned', 'stale', 'calls', 'checking'];
 
 const facts = (more = {}) => ({ writes: [], unblockedAt: null, resumedAt: null, blockEndedAt: null, unblockCheck: null, ...more });
 const card = (more = {}) => ({ key: 'w/A1', agents: [], builder: null, blocked: false, blockedUntil: null, ...more });
@@ -31,8 +31,8 @@ test('a wait nothing else has is owed from its since', () => {
 });
 
 test("a pause of the task's build keeps each wait its work opens, owed from when the build resumed", () => {
-  const but = WORK.filter((kind) => kind !== 'resuming').sort();
-  for (const builder of [{ held: true }, { pause: { paused: true } }]) assert.deepEqual(kept(owedOn({ builder })), but, "all but its resume's own failure");
+  const but = WORK.filter((kind) => !['resuming', 'block-check'].includes(kind)).sort();
+  for (const builder of [{ held: true }, { pause: { paused: true } }]) assert.deepEqual(kept(owedOn({ builder })), but, "all but its resume's own failure and the check of the block that pauses it");
   const after = owedOn({ builder: { held: false } }, { resumedAt: iso(20) });
   for (const kind of WORK) assert.equal(after[kind], iso(20), kind);
   for (const kind of ANSWERS) assert.equal(after[kind], iso(0), `${kind} was owed all along`);
@@ -40,7 +40,6 @@ test("a pause of the task's build keeps each wait its work opens, owed from when
 
 test("a build the board is due to start again keeps the waits its start ends", () => {
   assert.deepEqual(kept(owedOn({}, {}, { startDue: true })), [...RESTARTED].sort());
-  assert.equal(cardWait(card(), facts({ unblockCheck: '#9' }), wait('unblocked'), { startDue: true }).owed, iso(0), 'a blocker closed without landing asks whatever the board starts');
 });
 
 test('a build sent back leaves its other waits the board\'s, and resuming speaks for it', () => {

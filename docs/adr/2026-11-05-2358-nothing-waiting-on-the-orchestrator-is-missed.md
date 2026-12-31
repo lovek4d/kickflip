@@ -2,6 +2,8 @@
 
 Superseded in its times by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): there is no hourly wake for a picked-up wait, and a condition set on purpose takes the open waits off the list.
 
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): a block has no reason beside its condition, and the board asks for each condition's check at a time of its own.
+
 #300. Three cards (#223, #263, #266) sat unverified for up to 6.5 hours: each wait's `orchestrator-waits {added}` event fired once, and the orchestrator read the watcher's output through a filter that dropped the `waits` lines, the only place the card showed after that. The fix moves out of skill language into the board server.
 
 The owner's answers (11/05–11/06): re-wake every 15 minutes until picked up (gh300-rebump A), and hourly while a picked-up wait stays open (gh300-picked A); wake only for a wait the board can't move itself (gh300-valid); a block widens to a card or a free-text condition an agent checks, with a reason, not a time ("that is held territory"), set and cleared through `item set` by the owner and the orchestrator; clearing it wakes the orchestrator once; it reads "blocked until <condition>, reason". The Sonnet triage agent and the orchestrator's model went to #317; what a block does past Todo went to #362.

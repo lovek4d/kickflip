@@ -224,7 +224,7 @@
 //                                What waits on the owner (domain.mjs ownerActions) pushes nothing: the page and the
 //                                app badge show it
 //                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
-//                                Within a minute of a block's time it unblocks the card (cards.mjs pickUp), once even across a restart.
+//                                Within a minute of a block's time its block ends or asks (blockers.mjs pickUp).
 //                                Each minute, unless work is paused, it fires the board's schedules that are due
 //                                (schedules.mjs fireSchedules).
 //                                The Auto jobs below run on every board change and once at start, and on the minute
@@ -1276,16 +1276,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     for (const line of lines) logCall({ call: 'schedule', result: line });
   });
 
-  // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
+  // docs/adr/2026-12-30-1700-a-block-with-text-asks-when-it-ends.md
   const checkPickUps = pass('Pick-up check', async () => {
     const at = now().getTime();
-    const due = (await wholeBoard()).items.flatMap((it) => (it.lane === 'done' ? [] : [it.ownerBlock?.until, it.blockedUntilAt])
-      .filter((until) => until && Date.parse(until) <= at).map((until) => ({ key: it.key, until })));
+    const due = (await wholeBoard()).items.map((it) => ({ key: it.key, until: it.lane === 'done' ? null : it.ownerBlock ? it.ownerBlock.until : it.blockTime }))
+      .filter(({ until }) => until && Date.parse(until) <= at);
     // The resumed item file stops a second pick-up; the event log covers a restart between the event and that write.
     const sent = due.length ? await readEvents(here) : [];
     for (const { key, until } of due) {
-      await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
-      if (await copy()) continue;
+      const asks = await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
+      if (asks || await copy()) continue;
       heldIf(await runs.resume(here, key, runIo));
       logCall({ call: 'pick-up', key, result: 'resumed', reason: 'Its block ended.', inputs: { until } });
     }

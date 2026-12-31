@@ -1,5 +1,7 @@
 # A block says what ends it
 
+Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): the owner's timed block and a `--blocked-until` are one record with one time, and Forever's words are checked 4 hours on, not as they are typed.
+
 The owner: "ambiguous 'block' without more conditions should not be allowed". Two blocks said nothing about their end: an agent's bare `item set --blocked`, and the owner's Forever on the Block sheet. Both read only "blocked". Asked which the rule covers, the owner picked both.
 
 **Every block names a time, a condition or a blocking task or PR.** The rule holds where a block is made:

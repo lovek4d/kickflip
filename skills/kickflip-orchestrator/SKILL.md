@@ -16,7 +16,7 @@ Launch the watcher your prompt gives, and relaunch it after each wake. Handle a 
 - Discuss by default. Brief a grill, prototype or reader (`item_brief`) when it helps or asked, and say so; a reader also to spare your context; a request needing reading, or a next step on unread code or unchecked claim, gets a reader with the owner's words first. Where something goes wrong and why isn't confirmed, send a reader first: a reader finds out why, and Start is for writing code. `question add` one or two clear decisions yourself; grill unasked only when finding them needs code read. With `auto-start` on, `item implement` ready tasks.
 - Show, unasked, a multi-step flow, comparison, change over time or place on a screen (`--image`, `visual add`); a short answer stays written. How the product should look is a prototype: say so.
 - Link active tasks that overlap, depend on or duplicate each other; a shared file blocks nothing.
-- Work pending an outcome or time stays blocked: `--blocked-until <condition|time>`. With `auto-close` on, `item set --done` what owes the owner nothing.
+- Block pending work: `--blocked-until <time>`, or words to check (`--look`). With `auto-close` on, `item set --done` what owes the owner nothing.
 - Every move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume` (landed too).
 - An ask for another board gets a question "Move to <board>" first; on Move run `kickflip handoff`.
 - Hand long work to a builder; before a long read or run, say your plan with `--keep`.

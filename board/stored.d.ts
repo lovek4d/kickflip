@@ -279,14 +279,17 @@ export interface Item {
   waits_on_owner?: { on: string; at: string };
   /** every stretch it waited on the owner, oldest first, kept for good */
   owner_waits?: OwnerWait[];
-  block_reason?: string;
+  /** its own block, one record whoever set it (blocks.mjs): the words to check before it ends, if any */
   blocked_until?: string;
-  /** when blocked_until was set: a wait open before then was left on purpose (wait-owed.mjs) */
+  /** when the block ends, or with words when they are checked: a UTC ISO time, the owner's Block's too */
+  block_time?: string;
+  /** when --blocked-until or the owner's words set it: a wait open before then was left on purpose (wait-owed.mjs) */
   blocked_until_at?: string;
+  /** when its time came with words still to check */
+  block_due_at?: string;
+  /** a blocker that closed without landing, by name, until the orchestrator has checked the task still applies */
   unblock_check?: string;
-  unblock_timed?: boolean;
   unblocked_at?: string;
-  pick_up_at?: string;
   /** the owner's bell: one push each time the task goes idle (bell-step.mjs bellStep) */
   bell?: boolean;
   /** when Force run was put on, an ISO time; absent while it is off (forced.mjs forceStands) */

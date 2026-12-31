@@ -95,11 +95,11 @@ test("an open old prototype question's no is not Start: the card returns to disc
 
 // docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md
 test('a Start on a held card stages it and keeps the block and its pick-up time, with no Unblocked line; Unblock still lifts it', async () => {
-  const w = world({ phase: 'discussing', held: true, pick_up_at: '2026-11-18T00:00:00.000Z' });
+  const w = world({ phase: 'discussing', held: true, block_time:'2026-11-18T00:00:00.000Z' });
   await stageImplement(w.site, 't/A1', { text: '' }, 'tap');
   assert.equal(w.read().phase, 'staging');
   assert.equal(w.read().held, true);
-  assert.equal(w.read().pick_up_at, '2026-11-18T00:00:00.000Z');
+  assert.equal(w.read().block_time, '2026-11-18T00:00:00.000Z');
   assert.doesNotMatch(JSON.stringify(w.thread()), /Unblocked/);
   await recordOwnerTap(w.site, 'card-hold', { key: 't/A1', hold: false });
   assert.equal(w.read().held, undefined);

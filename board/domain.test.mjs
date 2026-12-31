@@ -1182,7 +1182,7 @@ test("with auto-merge off an approved, green, clean PR waits on the owner's Merg
   assert.equal(card({ item: { held: true, prs: undefined } }).items[0].action, null);
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: In Review the
   // owner's block still reads, and holds the Merge.
-  const inReview = card({ item: { held: true, pick_up_at: '2026-11-05T17:00:00.000Z' } }).items[0];
+  const inReview = card({ item: { held: true, block_time: '2026-11-05T17:00:00.000Z' } }).items[0];
   assert.deepEqual([inReview.lane, inReview.ownerBlock, inReview.blocked, inReview.action?.kind === 'merge'], ['review', { until: '2026-11-05T17:00:00.000Z' }, true, false]);
   const doneHeld = card({ item: { held: true, lane: 'done', prs: undefined } }).items[0];
   assert.deepEqual([doneHeld.lane, doneHeld.ownerBlock], ['done', null]);
@@ -1594,7 +1594,7 @@ test("the owner's block reads blocked like a task's or a condition's: ownerBlock
   const blocked = card({ held: true });
   assert.deepEqual([blocked.blocked, blocked.ownerBlock, blocked.blockedBy, blocked.ready], [true, { until: null }, [], false]);
   assert.deepEqual(pullOf([blocked]).pullable, []);
-  const until = card({ held: true, pick_up_at: '2026-11-15T15:00:00.000Z' });
+  const until = card({ held: true, block_time: '2026-11-15T15:00:00.000Z' });
   assert.deepEqual([until.blocked, until.ownerBlock], [true, { until: '2026-11-15T15:00:00.000Z' }]);
   const both = card({ held: true, deps: ['A2'] }, [{ id: 'A2', title: 'feat: two' }]);
   assert.deepEqual([both.blocked, both.ownerBlock, both.blockedBy.map((d) => d.key)], [true, { until: null }, ['w/A2']]);
@@ -1616,10 +1616,10 @@ test('a card-hold applies at once unless held_at is newer, and only cards outsid
 
   const until = (key, ts, at) => ({ ...hold(key, ts, true), data: { key, hold: true, until: at } });
   const timed = [
-    { id: 'T1', title: 'Tapped', held: true, pick_up_at: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
-    { id: 'T2', title: 'Recorded', held: true, pick_up_at: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:20:00Z' },
-    { id: 'T3', title: 'Forever', held: true, pick_up_at: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
-    { id: 'T4', title: 'Resumed', held: true, pick_up_at: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
+    { id: 'T1', title: 'Tapped', held: true, block_time: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
+    { id: 'T2', title: 'Recorded', held: true, block_time: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:20:00Z' },
+    { id: 'T3', title: 'Forever', held: true, block_time: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
+    { id: 'T4', title: 'Resumed', held: true, block_time: '2026-11-05T17:00:00.000Z', held_at: '2026-10-23T11:00:00Z' },
   ];
   const taps = [until('w/T1', '2026-10-23T11:10:00Z', '2026-11-04T17:00:00.000Z'), until('w/T2', '2026-10-23T11:10:00Z', '2026-11-04T17:00:00.000Z'),
     hold('w/T3', '2026-10-23T11:10:00Z', true), hold('w/T4', '2026-10-23T11:10:00Z', false)];
@@ -2763,10 +2763,10 @@ test("a block holds a card's calls and checking waits as it holds staging, and a
   const handed = { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at, handed_back: at, calls: [{ at: '2026-11-04T09:30:00Z', text: 'x' }] } } };
   const verified = { A1: { main: { ...handed.A1.main, verified: { at: '2026-11-04T10:20:00Z' } } } };
   assert.deepEqual(waits({}, { agents: handed }), [['calls', at, null]]);
-  assert.deepEqual(waits({ blocked_until: 'the load eases', block_reason: 'host busy' }, { agents: handed }), [], 'a block holds the calls');
-  assert.deepEqual(waits({ blocked_until: 'the load eases', block_reason: 'host busy' }, { agents: verified }), [], 'and the check');
-  assert.deepEqual(waits({ unblocked_at: '2026-11-04T10:40:00Z' }, { agents: handed }), [['unblocked', '2026-11-04T10:40:00Z', null], ['calls', '2026-11-04T10:40:00Z', null]],
-    'the calls are owed from the block\'s end, beside the block\'s own wait');
+  assert.deepEqual(waits({ blocked_until: 'the load eases' }, { agents: handed }), [], 'a block holds the calls');
+  assert.deepEqual(waits({ blocked_until: 'the load eases' }, { agents: verified }), [], 'and the check');
+  assert.deepEqual(waits({ unblocked_at: '2026-11-04T10:40:00Z' }, { agents: handed }), [['calls', '2026-11-04T10:40:00Z', null]],
+    'the calls are owed from the block\'s end, which opens no wait of its own');
   // A grill asked at 09:00 and handed over at 09:30 picks up the grill, not the calls that opened at 10:00.
   const grill = { id: 'g1', ts: '2026-11-04T09:00:00Z', kind: 'grill-more', data: { key: 'w/A1' }, reply: null };
   assert.deepEqual(waits({}, { agents: handed, events: [grill], delivered: { events: { g1: '2026-11-04T09:30:00Z' } } }).find((w) => w[0] === 'calls'), ['calls', at, null]);
@@ -2903,17 +2903,10 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   assert.deepEqual(shape(refusal), [['w/A1', 'refused', at, null]]);
   assert.equal(refusal[0].next, "Couldn't start: no repo: fix what refused the build and start it, or say on the task why it waits");
 
-  // A card past Todo whose block ended waits until the session writes on it.
-  const unblocked = { lane: 'review', unblocked_at: at };
-  assert.deepEqual(shape(one(unblocked)), [['w/A1', 'unblocked', at, null]]);
-  assert.deepEqual(one({ ...unblocked, lane: 'todo' }), [], 'a Todo task is the pull\'s');
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md: a verified build whose block
   // ended is its land step's, so it waits on the lander, never on a second look from the session.
   const verifiedBack = { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at, handed_back: at, verified: { at } } } };
   assert.deepEqual(shape(one({ lane: 'progress', unblocked_at: later, land: { state: 'verified', since: at } }, { agents: verifiedBack })), [['w/A1', 'checking', later, null]], 'owed from the block\'s end');
-
-  assert.deepEqual(one({ ...unblocked, blocked_until: 'the API ships' }), [], 'blocked again');
-  assert.equal(one(unblocked, { threads: { 'w/A1': [{ ts: later, who: 'claude', text: 'On it.' }] } }).length, 0, 'the session wrote on it');
 
   // A started card with no live builder and nothing placing it waits from its last build's end.
   assert.deepEqual(shape(one({ lane: 'progress', lane_at: '2026-11-04T09:00:00Z' }, { agents: { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at } } } })),
@@ -3119,21 +3112,18 @@ test('a builder whose launch the board holds for a usage pause is no wait on the
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a card blocked until a condition, with a reason, is blocked as a dep blocks it: not ready and not pulled until the condition clears, but grilled', () => {
+test('a card blocked until a condition is blocked as a dep blocks it: not ready and not pulled until the condition clears, but grilled', () => {
   const built = (item) => buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [
     { id: 'A1', title: 'feat: one', phase: 'ready', ...item }, { id: 'A2', title: 'Two', lane: 'progress' }] } }] });
   const card = (b) => b.items.find((i) => i.key === 'w/A1');
-  const blocked = built({ blocked_until: 'the CI run on main is green', block_reason: 'the suite is red on main' });
-  assert.deepEqual([card(blocked).blockedUntil, card(blocked).blockReason, card(blocked).blocked, card(blocked).ready], ['the CI run on main is green', 'the suite is red on main', true, false]);
+  const blocked = built({ blocked_until: 'the CI run on main is green' });
+  assert.deepEqual([card(blocked).blockedUntil, card(blocked).blocked, card(blocked).ready], ['the CI run on main is green', true, false]);
   assert.deepEqual(pullOf(blocked.items).pullable, []);
   const free = built({});
-  assert.deepEqual([card(free).blockedUntil, card(free).blockReason, card(free).blocked, card(free).ready], [null, null, false, true]);
+  assert.deepEqual([card(free).blockedUntil, card(free).blocked, card(free).ready], [null, false, true]);
   assert.deepEqual(pullOf(free.items).pullable, ['w/A1']);
-  // A reason rides a dep block too, and a Done card is blocked by nothing.
-  const dep = built({ deps: ['A2'], block_reason: 'shares the send bar' });
-  assert.deepEqual([card(dep).blocked, card(dep).blockReason, card(dep).blockedBy.map((d) => d.ref)], [true, 'shares the send bar', ['A2']]);
-  const done = built({ lane: 'done', blocked_until: 'x', block_reason: 'y' });
-  assert.deepEqual([card(done).blockedUntil, card(done).blockReason, card(done).blocked], [null, null, false]);
+  const done = built({ lane: 'done', blocked_until: 'x' });
+  assert.deepEqual([card(done).blockedUntil, card(done).blocked], [null, false], 'a Done card is blocked by nothing');
 });
 
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
@@ -3490,14 +3480,14 @@ test("a hold's kind is the pause its words name first: the owner's, the agent's 
 // docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md
 test("a card's footer is one ordered list of words from the server: the owner's block, what else blocks it, stale, then a pause", () => {
   const deps = [{ key: 'w/B1', ref: '#61', lane: 'progress' }];
-  const card = { lane: 'todo', ownerBlock: { until: '2026-11-16T09:00:00.000Z' }, blockedBy: deps, blockedUntil: 'CI is green', blockReason: 'the suite is red', stale: true, phase: 'ready' };
+  const card = { lane: 'todo', ownerBlock: { until: '2026-11-16T09:00:00.000Z' }, blockedBy: deps, blockedUntil: 'CI is green', stale: true, phase: 'ready' };
   assert.deepEqual(footerOf(card), [
     { kind: 'owner-block', until: '2026-11-16T09:00:00.000Z', then: 'It starts on its own then, once nothing else blocks it.' },
-    { kind: 'blocked', lead: 'blocked by ', deps, tail: ' and until CI is green, the suite is red' },
+    { kind: 'blocked', lead: 'blocked by ', deps, tail: ' and until CI is green' },
     { kind: 'stale', words: 'stale' },
   ]);
-  assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [], blockedUntil: 'CI is green', blockReason: 'x' }).map((e) => [e.kind, e.tail]), [['blocked', 'blocked until CI is green, x']]);
-  assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [], blockReason: 'a reason alone says nothing' }), []);
+  assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [], blockedUntil: 'CI is green' }).map((e) => [e.kind, e.tail]), [['blocked', 'blocked until CI is green']]);
+  assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [] }), []);
   assert.equal(footerOf({ lane: 'progress', ownerBlock: { until: null }, blockedBy: [] })[0].then, 'Claude picks it up again then.');
   // A stalled card shows no stale word.
   assert.deepEqual(footerOf({ lane: 'review', blockedBy: [], stale: true, stalled: 'Crashed' }), []);
@@ -3517,10 +3507,10 @@ test("a pause stands in for the block that caused it in the footer, and only In 
 test("a built work card carries its footer, and its builder the words of its line: starting, stopped, or the progress", () => {
   const at = (m) => `2026-11-06T10:${String(m).padStart(2, '0')}:00.000Z`;
   const built = (more = {}) => buildBoard({ fromWaves: false, now: Date.parse(at(30)), events: [], ...more,
-    files: [{ slug: 'w', agents: runningBuilders('B1'), itemFile: { internal: true, items: [{ id: 'B1', title: 'One', lane: 'progress' }, { id: 'T1', title: 'Held', lane: 'todo', phase: 'ready', block_reason: 'x', blocked_until: 'CI is green' }] } }] }).items;
+    files: [{ slug: 'w', agents: runningBuilders('B1'), itemFile: { internal: true, items: [{ id: 'B1', title: 'One', lane: 'progress' }, { id: 'T1', title: 'Held', lane: 'todo', phase: 'ready', blocked_until: 'CI is green' }] } }] }).items;
   const [one, two] = ['B1', 'T1'].map((id) => built().find((i) => i.id === id));
   assert.equal(one.builder.words, 'starting');
-  assert.deepEqual(two.footer, [{ kind: 'blocked', lead: 'blocked by ', deps: [], tail: 'blocked until CI is green, x' }]);
+  assert.deepEqual(two.footer, [{ kind: 'blocked', lead: 'blocked by ', deps: [], tail: 'blocked until CI is green' }]);
   assert.equal(built({ alive: { 'w/B1': false } }).find((i) => i.id === 'B1').builder.words, 'stopped');
 });
 
@@ -3858,18 +3848,15 @@ test('every action kind has the button that resolves it, and no action has none'
   assert.equal(resolvedByOf(null), null);
 });
 
-// docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md
-test("a pick-up time ending on a Todo task opens the unblocked wait, until the session writes on the task, unless its staging wait brings it back", () => {
+// [A block with text asks when it ends, and one without just unblocks](../docs/adr/2026-12-30-1700-a-block-with-text-asks-when-it-ends.md)
+test("a block's end opens no wait of its own, whatever its lane, but for a blocker closed without landing, whose check a thread line ends", () => {
   const ended = '2026-11-04T10:40:00Z';
   const waits = (item, thread = []) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': thread }, working: {},
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', ...item }] } }] }))
-    .map(({ kind, since, next }) => [kind, since, next]);
-  const timed = { unblocked_at: ended, unblock_timed: true };
-  assert.deepEqual(waits(timed), [['unblocked', ended, 'Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait']]);
-  assert.deepEqual(waits({ ...timed, phase: 'grilling' }).map((w) => w[0]), ['unblocked'], 'in any phase before staging');
-  assert.deepEqual(waits({ ...timed, phase: 'staging', staged_at: '2026-11-04T09:00:00Z' }).map((w) => w[0]), ['staging'], 'a staged task\'s staging wait brings it back instead');
-  assert.deepEqual(waits({ ...timed, phase: 'ready', ready_at: '2026-11-04T09:00:00Z', size: 'small' }), [], 'a ready task goes to the pull');
-  assert.deepEqual(waits(timed, [{ ts: '2026-11-04T10:50:00Z', who: 'claude', kind: 'note', text: 'Picked up.' }]), [], 'the session\'s next line ends it');
-  assert.deepEqual(waits({ unblocked_at: ended }), [], 'a Todo task\'s block ended another way opens no wait');
-  assert.deepEqual(waits({ ...timed, lane: 'review' }).map((w) => w[2]), ['Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait'], 'past Todo it names the pick-up time too');
+    .map(({ kind, since }) => [kind, since]);
+  for (const lane of ['todo', 'review']) {
+    assert.deepEqual(waits({ lane, unblocked_at: ended }), [], lane);
+    assert.deepEqual(waits({ lane, unblocked_at: ended, unblock_check: '#9' }), [['unblocked', ended]], lane);
+    assert.deepEqual(waits({ lane, unblocked_at: ended, unblock_check: '#9' }, [{ ts: '2026-11-04T10:50:00Z', who: 'claude', kind: 'note', text: 'Still wanted.' }]), [], lane);
+  }
 });

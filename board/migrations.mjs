@@ -32,6 +32,7 @@ import { takesToOptions } from './prototype-options-migration.mjs';
 import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
+import { oneBlock } from './one-block-migration.mjs';
 import { storeReplyTimes } from './reply-times-migration.mjs';
 import { scriptsToRepo } from './scripts-to-repo.mjs';
 import { pauseStopped } from './stopped-planners-migration.mjs';
@@ -110,6 +111,8 @@ export const MIGRATIONS = [
   // After visual-requests, which takes the visual agents' queued briefs.
   { id: 'stopped-planners', scope: 'board', run: ({ site }) => pauseStopped(site) },
   { id: 'dated-blocks', scope: 'board', run: ({ site }) => timeBlocks(site) },
+  // After dated-blocks, which makes a stored date a time.
+  { id: 'one-block', scope: 'board', run: ({ site }) => oneBlock(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];

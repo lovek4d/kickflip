@@ -234,7 +234,7 @@ export async function start(site, key, kind, io) {
 }
 
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
-// An unblocked card (the owner's Unblock, or its pick-up time) gets back the build its block stopped, with no session: it
+// An unblocked card (the owner's Unblock, or its block's time) gets back the build its block stopped, with no session: it
 // starts afresh as the pull starts one. A card whose block stopped nothing is the pull's. A lander or rebase run is left
 // to tick, as is each planner, which resumes there (planner-resume.mjs). A start the board refuses is its thread line,
 // and a card left with nothing running is the orchestrator's wait (domain.mjs orchestratorWaitOf). → {held}
