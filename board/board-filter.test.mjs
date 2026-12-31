@@ -43,6 +43,19 @@ test('each box matches its cards, a card matching several or none: Ready only in
   assert.equal(of('blocked'), 'B');
 });
 
+// docs/adr/2026-12-30-2130-open-questions-on-a-task-being-built-or-reviewed-are-action-needed.md
+test('an open question or a pick is under Action needed In Progress and In Review, and always under Open questions', () => {
+  const matches = (id, it) => FILTER_BOXES.find((b) => b.id === id).matches(it);
+  const asked = { questions: { state: 'open', open: 1 } };
+  const cards = { 'a question': { ...asked, action: { kind: 'questions' } }, 'a pick': { action: { kind: 'pick' } }, 'open questions with no action': asked };
+  for (const [what, extra] of Object.entries(cards)) {
+    for (const lane of ['todo', 'progress', 'review', 'done']) {
+      const it = card('Q', { lane, ...extra });
+      assert.deepEqual([matches('action', it), matches('questions', it)], [['progress', 'review'].includes(lane), true], `${what} in ${lane}`);
+    }
+  }
+});
+
 // docs/adr/2026-12-25-1600-a-blocked-ready-task-is-in-both-ready-and-blocked.md
 test('a ready and blocked task shows under either box alone; a staged one never under Ready', () => {
   const both = card('B', { phase: 'ready', blocked: true });

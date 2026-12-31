@@ -295,11 +295,16 @@
     ready: () => ({}),
   };
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  // The fields a send changes of card it, with resolved where they leave it no longer reading Action needed, which the
+  // board's count still holds until it answers (ui-cards.js filterCounts).
+  const countOut = (it, fields) => {
+    const { needsAction } = globalThis.BoardUI;
+    return needsAction(it) && !needsAction({ ...it, ...fields }) ? { ...fields, resolved: true } : fields;
+  };
   // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
   // Card it as tap m of its state leaves it: the action the tap resolves, and its Next, go at once, a Done clearing any.
-  // An Action needed cleared is kept as resolved, which the board's count still holds (ui-cards.js filterCounts).
   function stateTap(it, m, act) {
-    const { BUTTON, PR_STATE, resolvedByOf, needsAction, stateOf } = globalThis.BoardUI;
+    const { BUTTON, PR_STATE, resolvedByOf, stateOf } = globalThis.BoardUI;
     const resolves = { build: BUTTON.implement, merge: BUTTON.merge, ready: BUTTON.github };
     const clears = act === 'finish' || (Boolean(it.action) && resolves[act] === resolvedByOf(it.action));
     // A Merge and a Ready pulse on the badges of the PRs they are for, everything else on the lane icon.
@@ -308,8 +313,7 @@
     // One retrying holds up those after it, so the mark stays its.
     const was = it.trying?.[at];
     const mark = was?.state === 'retrying' ? was : { ...stateOf(m), words: TAP_WORDS[act], ...(at === 'prs' ? { status: prs } : {}) };
-    return { ...(clears ? { action: null, next: null, ...(needsAction(it) ? { resolved: it.action } : {}) } : {}), ...TAPPED[act](it, m),
-      trying: { ...it.trying, [at]: mark } };
+    return { ...countOut(it, { ...(clears ? { action: null, next: null } : {}), ...TAPPED[act](it, m) }), trying: { ...it.trying, [at]: mark } };
   }
   // The taps that go on or off, by kind: what each leaves of card it, on the way it now goes, and its mark: under at, with
   // flips, what a tap on the mark does. One being taken back (back) goes the other way (flipOn).
@@ -454,7 +458,7 @@
       const open = owner.filter((q) => q.topic === `item:${it.key}` && q.state === 'open');
       if (!open.length || !open.every((q) => sent.has(q.id))) return it;
       const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
-      return { ...it, questions: { ...it.questions, open: 0, answered: it.questions.answered + it.questions.open }, action: asking ? null : it.action };
+      return { ...it, ...countOut(it, { questions: { ...it.questions, open: 0, answered: it.questions.answered + it.questions.open }, action: asking ? null : it.action }) };
     });
   };
 

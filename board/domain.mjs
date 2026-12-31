@@ -572,7 +572,7 @@ export function undrawnPrototype(questions, key) {
 // Todo (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md). One Claude still works on, or one
 // waiting on the reviewers, keeps its lane with its action. A card that waits on the owner's Done from its state goes to
 // In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md). A card whose only open
-// questions are its builder's deferred asks stays where it is, with Open questions and no Action needed
+// questions are its builder's deferred asks stays where it is
 // (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
 // A work card's footer words between its phase and its bars, in the order they draw: the owner's block, what else blocks it, a
 // stale build, and a paused build's words. The browser draws each entry by its
@@ -622,6 +622,7 @@ function placeOwnerWait(it, questionById, autoMerge) {
   const ownerOnly = it.lane === 'todo' || it.waitsOn === 'ready' || (it.lane === 'progress' && it.waitsOn === 'owner');
   // A stalled card stays in the lane it stalled in, and so does one with a script waiting on Run or a recommended reply.
   if (!it.action || !ownerOnly || it.stalled || it.action.kind === ACTION_KIND.script || it.action.kind === ACTION_KIND.respond) return;
+  // A lane, not Action needed.
   const lane = it.lane === 'todo' && (ASKING.has(it.action.kind) || it.action.kind === ACTION_KIND.implement || it.action.kind === ACTION_KIND.close) ? 'todo' : 'review';
   Object.assign(it, { lane, waitsOn: it.waitsOn === 'ready' ? 'ready' : 'owner', next: it.action.label });
 }
@@ -1196,13 +1197,12 @@ function needsOf(items, topics, questions) {
     const asking = it.questions && it.questions.state !== 'resolved' && it.questions.open > 0 ? { open: it.questions.open, url: `questions.html#${it.questions.first}` } : null;
     const ready = it.waitsOn === 'ready' ? it.pr.url : null;
     // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md: every card with an owner action gets a line.
-    // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md: its kind follows the card's action, as
-    // its footer does, so questions beside a blocking one read Action needed.
+    // Kind as its footer reads (needsAction). action is the owed one alone: needsSummary counts questions itself.
     const other = it.action && !ASKING.has(it.action.kind) && it.action.kind !== ACTION_KIND.ready ? { kind: it.action.kind, label: it.action.label, url: it.action.url } : null;
     if (!asking && !ready && !other) return null;
     const title = `${it.ref}: ${it.title}`;
     const text = [title, asking && it.questions.words, ready && 'Ready on GitHub', other?.label].filter(Boolean).join(' · ');
-    return { kind: other ? 'Action needed' : asking ? 'Question' : 'Tap Ready', title, text, url: `#selectedCard=${encodeURIComponent(it.key)}`, key: it.key, questions: asking, ready, action: other,
+    return { kind: other || (asking && needsAction(it)) ? 'Action needed' : asking ? 'Question' : 'Tap Ready', title, text, url: `#selectedCard=${encodeURIComponent(it.key)}`, key: it.key, questions: asking, ready, action: other,
       since: it.created || null, progress: it.lane === 'progress' };
   }).filter(Boolean);
   return [...fromItems, ...fromTopics.sort(oldestFirst)];
@@ -1597,6 +1597,7 @@ export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones included (refsIn).
   const refs = itemRefs(built.items, built.offBoard);
   const open = (topic, file = null) => built.owner.filter((q) => q.topic === topic && q.state === 'open').map(({ id, question }) => ({ id, question: refsIn(question, refs, file) }));
+  // Not needsAction: a question pushes once, as a question.
   const cards = built.items.filter((it) => it.action && !closedLane(it)).map((it) => {
     const questions = ASKING.has(it.action.kind) ? open(it.questions.topic, it.file) : [];
     return { tag: pushTag(it.key), kind: it.action.kind, title: `${it.ref}: ${it.action.label}`, body: questions[0]?.question || refsIn(it.title, refs, it.file),

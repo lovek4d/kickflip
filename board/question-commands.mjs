@@ -58,7 +58,7 @@ export const QUESTION_COMMANDS = {
       'round_of names the question on the same topic this is the next prototype round of; the question needs a prototype url and takes the next round number. It resolves nothing by itself: what an agent hands back ends the owner\'s request it was briefed for, and question resolve ends any other. reask_of names a resolved question on the same topic that the owner asked to ask again (reask-request): it resolves that one again, noting "Asked again as <new id>", printed as "resolved: <old id>".',
       'No question offers Start: an option with id implement, or labelled just "Start", is refused. Start is only the task\'s tap; end a round with thread <task> --implement.',
       'prototype_gate: true marks an older task\'s closing "Prototype round first?" question (options yes, no): once no question on the task is left open the task owes your prototype brief on yes, and your review of the answers on no. The answer stays on the task as its gates.prototype, so a regrill never asks it again.',
-      "ask names a builder ask the session deferred on the item (builder defer): the question puts it to the owner, and while a task's only open questions are such, it waits on them with no Action needed.",
+      "ask names a builder ask the session deferred on the item (builder defer): the question puts it to the owner, and while a task's only open questions are such, it stays in its lane, and reads Action needed only In Progress or In Review, as any open question does.",
     ].join(' '),
     flags: { file: path('the JSON file: one question or an array of them', { required: true, value: '<json>' }), ref: REF },
     acts: (site, _, f, { asked }) => itemTopics(asked),

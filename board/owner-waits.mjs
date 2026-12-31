@@ -1,7 +1,8 @@
 // [Each task keeps when it waited on the owner](../docs/adr/2026-12-20-2045-each-task-keeps-when-it-waited-on-the-owner.md)
 // The stretches a task's Action needed was up, kept for good as owner_waits on its item (stored.d.ts OwnerWait). The
 // board server steps them on each board change and each minute, so whatever ends an action, a tap, a message, a merge on
-// GitHub or a lane move, ends its wait. A question's own times are in owner.json, so its wait isn't kept twice.
+// GitHub or a lane move, ends its wait. The Action needed an open question raises (ui-enums.js needsAction) isn't kept
+// here: a question's own times are in owner.json, so its wait isn't kept twice.
 import { ACTION_KIND } from './domain.mjs';
 import { editJSON, itemSources, readKept } from './files.mjs';
 

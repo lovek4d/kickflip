@@ -188,6 +188,19 @@ test("with the orchestrator out of usage or down, the board's plain words go at 
   assert.deepEqual(lands(32, { item: LANDED, out: true }), [['A1 merged', 'Ship the bell']], 'and goes plain once it cannot');
 });
 
+test('a question pushes once, as the question, though its task reads Action needed from In Progress', () => {
+  const check = following();
+  check(1, { agents: grill(1) });
+  const asked = [question('q1', 2)];
+  assert.deepEqual(check(3, { asked, item: summed(3) }), [[ANSWER, 'Answer the questions. The plan is drafted.']]);
+  for (const lane of ['progress', 'review', 'todo']) {
+    assert.deepEqual(check(4, { asked, item: { lane, ...summed(3) } }), [], `no second push in ${lane}`);
+  }
+  const started = following();
+  started(1, { agents: grill(1) });
+  assert.deepEqual(started(3, { asked, item: { lane: 'progress' }, out: true }), [[ANSWER, 'Question q1?']]);
+});
+
 test('a task queued, blocked, building, paused or left to a teammate pushes nothing', () => {
   const build = (more = {}) => ({ main: { kind: 'claude', started: at(5), ...more } });
   const cases = {

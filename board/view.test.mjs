@@ -11349,7 +11349,7 @@ test("a blocked card's glance mark and Blocked by word are blue, and one that al
   const wide = boardOnDom({ board, threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
-  assert.deepEqual(g.building.map(([key, tone, , word]) => [key, tone, word]), [['w/P2', 'notice', 'Blocked by T1'], ['w/P1', 'info', 'Blocked by T1'], ['w/P5', 'info', 'Blocked by T1']], 'a question is no Action needed');
+  assert.deepEqual(g.building.map(([key, tone, , word]) => [key, tone, word]).sort(), [['w/P1', 'info', 'Blocked by T1'], ['w/P2', 'notice', 'Blocked by T1'], ['w/P5', 'notice', 'Blocked by T1']], 'a question on a task In Progress is Action needed');
   wide.view.unmount();
 });
 

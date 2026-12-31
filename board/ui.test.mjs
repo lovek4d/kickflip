@@ -737,19 +737,21 @@ test("a thread's visual line is a plain link to its card page, so the shell open
 });
 
 test('Action needed shows only while the card waits on the owner, as orange words that link to what they act on', () => {
-  assert.equal(ui.actionWords({ questions: { open: 2, first: 'q1' }, action: null }), '');
-  const pick = ui.actionWords({ action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick an option' } });
+  assert.equal(ui.actionWords({ lane: 'todo', questions: { open: 2, first: 'q1' }, action: null }), '');
+  const pick = ui.openWords({ lane: 'todo', action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick an option' } });
   assert.match(pick, /^<a class="card-action card-open-items" href="https:\/\/mac\.ts\.net\/r\/prototype-x\.html\?q=q1"[^>]*>1 open question<\/a>$/);
   assert.doesNotMatch(pick, /target=|chip/);
   assert.match(ui.actionWords({ action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Tap Ready on GitHub' } }), /href="https:\/\/github\.com\/o\/r\/pull\/7"[^>]*target="_blank"/);
 });
 
 test('a card waiting on your answers reads N open questions, and every other kind reads Action needed, its label saying which', () => {
-  const word = (kind, open = 3) => ui.actionWords({ questions: { open }, action: { kind, url: '#u', label: 'L' } }).replace(/<[^>]*>/g, '');
+  const card = (kind, open) => ({ lane: 'todo', questions: { open }, action: { kind, url: '#u', label: 'L' } });
+  const word = (kind, open = 3) => `${ui.openWords(card(kind, open))}${ui.actionWords(card(kind, open))}`.replace(/<[^>]*>/g, '');
   assert.equal(word('questions'), '3 open questions');
   assert.equal(word('questions', 1), '1 open question');
   assert.equal(word('pick'), '1 open question');
-  for (const kind of ['script', 'implement', 'close', 'merge', 'ready', 'steps', 'stalled']) assert.equal(word(kind), 'Action needed', kind);
+  // A kind that isn't a question has no open ones beside it here.
+  for (const kind of ['script', 'implement', 'close', 'merge', 'ready', 'steps', 'stalled']) assert.equal(word(kind, 0), 'Action needed', kind);
   assert.match(ui.actionWords({ action: { kind: 'merge', url: '#u', label: 'L' } }), /aria-label="Action needed: L"/);
 });
 

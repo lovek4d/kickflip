@@ -7,13 +7,27 @@ import { actionNeeded, needsAnswer } from './needs.mjs';
 
 const task = (lane, kind, more = {}) => ({ lane, action: kind ? { kind } : null, ...more });
 
-test('Action needed counts each open task waiting on an act of the owner, a draft waiting on Ready among them, and never a question or a pick', () => {
+test('Action needed counts each open task waiting on an act of the owner, a draft waiting on Ready among them, and a question or a pick only In Progress or In Review', () => {
+  const asked = { questions: { state: 'open', open: 2 } };
   for (const kind of Object.values(ACTION_KIND)) {
     const asks = [ACTION_KIND.questions, ACTION_KIND.pick].includes(kind);
-    assert.equal(actionNeeded([task('review', kind)]), asks ? 0 : 1, kind);
+    for (const lane of ['todo', 'progress', 'review', 'done']) {
+      const counts = lane === 'done' ? 0 : asks && lane === 'todo' ? 0 : 1;
+      assert.equal(actionNeeded([task(lane, kind, asks ? asked : {})]), counts, `${kind} in ${lane}`);
+    }
   }
-  const script = task('todo', ACTION_KIND.script, { questions: { state: 'open', open: 3 } });
-  assert.equal(actionNeeded([script]), 1, 'a task with open questions beside its action counts once');
+  for (const lane of ['todo', 'progress', 'review']) {
+    const merge = task(lane, ACTION_KIND.merge, asked);
+    assert.equal(actionNeeded([merge]), 1, `a task with open questions beside its action counts once in ${lane}`);
+  }
+});
+
+test('a task counts when its build starts and stops counting back in Todo, and one with open questions but no action counts where they block it', () => {
+  // A builder's deferred asks give the task no action (domain.mjs placeOwnerWait), only its open questions.
+  const deferred = (lane, open = 1) => task(lane, null, { questions: { state: open ? 'open' : 'answered', open } });
+  assert.deepEqual(['todo', 'progress', 'review', 'todo', 'done'].map((lane) => actionNeeded([deferred(lane)])), [0, 1, 1, 0, 0]);
+  assert.equal(actionNeeded([deferred('progress', 0)]), 0, 'answered questions wait on Claude');
+  assert.equal(actionNeeded([task('progress', null, { questions: { state: 'resolved', open: 0 } })]), 0);
 });
 
 test('Action needed leaves out a Done task and one still in the New strip', () => {

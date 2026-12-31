@@ -1,6 +1,6 @@
 # Questions alone read open items, not Action needed
 
-Superseded in part by [the Open Items button is orange while anything is open](2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md): the button's orange follows the open count, not the task's action.
+Superseded in part by [the Open Items button is orange while anything is open](2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md): the button's orange follows the open count, not the task's action. Superseded in part by [Open questions on a task being built or reviewed are Action needed](2026-12-30-2130-open-questions-on-a-task-being-built-or-reviewed-are-action-needed.md): questions alone are Action needed on a task In Progress or In Review.
 
 [The footer reads Action needed, and Next names what's yours](2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md) made the row under a task's time read Action needed for everything of the owner's, open questions included. The owner, on #1434: "No action needed when there are only questions. Just open items. Action needed reserved for workflow blocking single branch decisions to be made by the user like implement or done or script etc."
 

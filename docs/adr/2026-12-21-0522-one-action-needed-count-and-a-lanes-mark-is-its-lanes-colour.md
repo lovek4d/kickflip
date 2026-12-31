@@ -1,6 +1,6 @@
 # One Action needed count, and a lane's mark is its lane's colour
 
-Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): the count holds no pending prompts, since there are none.
+Superseded in part by [a board session refuses instead of prompting](2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md): the count holds no pending prompts, since there are none. Superseded in part by [Open questions on a task being built or reviewed are Action needed](2026-12-30-2130-open-questions-on-a-task-being-built-or-reviewed-are-action-needed.md): the count holds a task In Progress or In Review with an open question or a pick.
 
 The sidebar said "N need you", "doing" and "review" where the lanes say Action needed, In Progress and In Review, and
 its "need you" counted open questions while the pane's Action needed left them out, so the two read different numbers

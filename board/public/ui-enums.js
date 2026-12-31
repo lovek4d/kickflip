@@ -5,11 +5,18 @@
 (function () {
   const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage' });
   const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond' });
-  // The actions that are questions on the task, answered while it is being defined. A card's needsAction is any other
-  // owner action: what the board filter's Action needed box matches and the board's Action needed count counts
-  // (board/needs.mjs actionNeeded).
+  // The actions that are questions on the task.
   const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
-  const needsAction = (it) => Boolean(it.action) && !ASKING.has(it.action.kind);
+  // A card's open questions, a pick among them. A builder's deferred asks give a card no action, only its questions.
+  const hasOpenQuestions = (it) => ASKING.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
+  // The lanes of a task being built or waiting on a review, where its open questions block the work. In Todo it is
+  // still being defined, and Done is closed.
+  const BLOCKED_BY_QUESTIONS = new Set(['progress', 'review']);
+  // Whether card it reads Action needed: any owner action but its questions, in every lane, and open questions In
+  // Progress or In Review. What the board filter's Action needed box matches and the board's count counts
+  // (board/needs.mjs actionNeeded)
+  // ([Open questions on a task being built or reviewed are Action needed](../../docs/adr/2026-12-30-2130-open-questions-on-a-task-being-built-or-reviewed-are-action-needed.md)).
+  const needsAction = (it) => (Boolean(it.action) && !ASKING.has(it.action.kind)) || (BLOCKED_BY_QUESTIONS.has(it.lane) && hasOpenQuestions(it));
   // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
   // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), or a recommended
   // reply's Open message in the open card's links (app-cards.js). The Questions button is blue instead.
@@ -109,5 +116,5 @@
   };
   const stopAsk = (what, name) => STOP_ASKS[what](name);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, builderTalkWords, isSent, stopAsk });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, builderTalkWords, isSent, stopAsk });
 })();

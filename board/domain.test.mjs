@@ -291,7 +291,7 @@ function board({ agents = {}, pr = greenDraft, owner = {}, events = [], prSlack 
   });
 }
 
-test("a builder's ask and the orchestrator's answer leave the card quiet, and the question it defers waits on the owner with no Action needed", () => {
+test("a builder's ask and the orchestrator's answer leave the card quiet, and the question it defers waits on the owner with no action of its own", () => {
   const msg = { id: 'e9', ts: '2026-10-23T10:01:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'How is it going?' } };
   const threads = { 'w/A1': [
     { ts: '2026-10-23T10:02:00Z', who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', text: 'Stay orange?' },
@@ -306,7 +306,7 @@ test("a builder's ask and the orchestrator's answer leave the card quiet, and th
   // A deferred answer keeps saying so, for the page to word it.
   assert.equal(threadOf('w/A1', { lines: [{ ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'builder-answer', ask: 'ask1', deferred: true, text: 'Yours' }] })[0].deferred, true);
 
-  // At review: the deferred question waits on the owner from In Progress, with Open questions and no Action needed.
+  // At review: the deferred question waits on the owner from In Progress, with Open questions and no action of its own.
   const owner = { items: [{ id: 'q-ask', topic: 'item:w/A1', ask: 'ask2', question: 'Fold Done?', asked_at: '2026-10-23T11:00:00Z' }] };
   const handedBack = { A1: { main: { kind: 'claude', started: '2026-10-23T10:00:00Z', done: '2026-10-23T10:30:00Z', handed_back: '2026-10-23T10:30:00Z' } } };
   const asked = board({ pr: null, item: { prs: undefined, lane: 'progress' }, agents: handedBack, owner }).items.find((i) => i.key === 'w/A1');
@@ -780,7 +780,7 @@ test('needs lists each Needs you line: open topics apart from items, then items 
   const answered = [{ id: 'e1', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'q3', choice: 'A' }, reply: null }];
   const lines = (b) => b.needs.map(({ kind, text, url }) => ({ kind, text, url }));
   assert.deepEqual(lines(board({ owner, events: answered })), [
-    { kind: 'Question', text: 'A1: One · Review question · Ready on GitHub', url: '#selectedCard=w%2FA1' },
+    { kind: 'Action needed', text: 'A1: One · Review question · Ready on GitHub', url: '#selectedCard=w%2FA1' },
     { kind: 'Question', text: 'Site · Review question', url: 'questions.html#q1' },
   ]);
   assert.equal(board({ owner, events: answered }).needsSummary, '2 questions · 1 draft waiting on Ready');

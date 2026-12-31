@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, withdrawButton, BUTTON, ACTION_KIND, ASKING, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, withdrawButton, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges,
@@ -21,10 +21,9 @@
   const cardMatches = (it, words, links = {}) => !words.length || matchesWords(words, [searchText(it.title, links), it.ref, it.id, it.ticket?.id]);
   // The board filter's boxes, in the Filters row's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
-  // The pane's chips use the same list and names. A card may match several boxes or none: Action needed, an owner action
-  // other than its questions; Open questions; Ready, a Todo card by its phase, blocked or not; Blocked. A blocked ready
-  // card is in both and counts in both. tone colours its chip.
-  const hasOpenQuestions = (it) => ASKING.has(it.action?.kind) || (it.questions?.state !== 'resolved' && it.questions?.open > 0);
+  // The pane's chips use the same list and names. A card may match several boxes or none: Action needed (ui-enums.js
+  // needsAction); Open questions; Ready, a Todo card by its phase, blocked or not; Blocked. A blocked ready card is in
+  // both and counts in both. tone colours its chip.
   const FILTER_BOXES = Object.freeze([
     { id: 'action', name: 'Action needed', tone: 'notice', matches: needsAction },
     { id: 'questions', name: 'Open questions', tone: 'info', matches: hasOpenQuestions },
@@ -75,27 +74,28 @@
   const taskChip = (it) => badge('quiet', esc(it.ref), { title: `${it.ref} · a task, no ticket` });
   const openQuestionsWords = (n) => `${n} open question${n === 1 ? '' : 's'}`;
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
-  // The card's action as the time line's link to what the owner acts on, which the Next line names: blue "N open questions"
-  // for questions or a pick, which counts as one, else orange Action needed, a tap that blocks the workflow
-  // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
-  // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md,
+  // A link on the time line to what the owner acts on, which the Next line names.
+  const owedLink = (word, url, label, cls = '', attrs = '') => `<a class="card-action${cls}" href="${esc(url)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}"${attrs}>${word}</a>`;
+  // The card's question as its url and label: its action's where that is one of its questions, else its first open one.
+  const questionOf = (it, links) => (ASKING.has(it.action?.kind)
+    ? { url: it.action.url, label: refWords(it.action.label, links) }
+    : { url: `questions.html#${it.questions.first}`, label: it.questions.words });
+  // The blue "N open questions" for a card's questions or pick, which counts as one: where they are its action, and beside
+  // an Action needed (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md,
   // docs/adr/2026-12-25-0820-a-tasks-questions-are-called-open-questions.md).
-  function actionWords(it, links = {}) {
-    if (!it.action) return '';
-    const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
-    const open = !needsAction(it);
-    const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
-    const word = open ? openQuestionsWords(count) : 'Action needed';
-    const label = refWords(it.action.label, links);
-    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}"${external}>${word}</a>`;
+  function openWords(it, links = {}) {
+    const asks = ASKING.has(it.action?.kind);
+    if (!asks && !(needsAction(it) && hasOpenQuestions(it))) return '';
+    const { url, label } = questionOf(it, links);
+    return owedLink(openQuestionsWords(it.action?.kind === ACTION_KIND.pick ? 1 : it.questions?.open), url, label, ' card-open-items');
   }
-  // The card's open questions beside an owed action: the blue count links to the first question, which the owed
-  // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
-  function besideOpenWords(it) {
-    if (!needsAction(it) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
-    const word = openQuestionsWords(it.questions.open);
-    const label = it.questions.words;
-    return `<a class="card-action card-open-items" href="${esc(`questions.html#${it.questions.first}`)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}">${word}</a>`;
+  // The orange Action needed, linking the card's action, or its questions where they are all it needs
+  // (ui-enums.js needsAction).
+  function actionWords(it, links = {}) {
+    if (!needsAction(it)) return '';
+    const { url, label } = !it.action || ASKING.has(it.action.kind) ? questionOf(it, links) : { url: it.action.url, label: refWords(it.action.label, links) };
+    const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action?.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
+    return owedLink('Action needed', url, label, '', external);
   }
   // The server's blocked entry (domain.mjs footerOf): every dep linking to its card after the lead ("blocked by #53,
   // #54"), then its tail's words (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
@@ -273,10 +273,9 @@
     const iso = it.laneSince;
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it, links), ...(it.footer || []).map((e) => footerWord(e, links)), bars].filter(Boolean);
     const news = newWords(unread, 'message');
-    // An owed action's Action needed drops to a line of its own under open questions or new messages, else leads the row.
-    const asks = ASKING.has(it.action?.kind);
-    const open = asks ? actionWords(it, links) : besideOpenWords(it);
-    const owed = it.action && !asks ? actionWords(it, links) : '';
+    // Action needed drops to a line of its own under open questions or new messages, else leads the row.
+    const open = openWords(it, links);
+    const owed = actionWords(it, links);
     const below = (open || news) && owed;
     const alert = [open || (!below && owed), news && `<span class="card-unread">${news}</span>`, it.outgoing && !(said && SAID.includes(it.outgoing.state)) && globalThis.BoardUI.outgoingWord(it.outgoing), it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
     return [footer.length && `<div class="line6 sub card-time">${footer.join(SEP)}</div>`,
@@ -471,5 +470,5 @@
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && status.endsWith(orchestrator))}`;
   }
 
-  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, commitChip, ticketChip, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
+  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, commitChip, ticketChip, openWords, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
 })();
