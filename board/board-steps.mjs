@@ -50,7 +50,7 @@ function launchWaits(waits, cards, due, gate) {
   const out = [];
   for (const d of [...due, ...untaken]) {
     const card = cards.get(d.key);
-    if (!Object.hasOwn(LAUNCHES, d.run) || !card || said.has(d.key) || card.lane === 'done' || card.stalled) continue;
+    if (!Object.hasOwn(LAUNCHES, d.run) || !card || said.has(d.key) || card.lane === 'done' || card.stalled || d.finishing) continue;
     if ((!d.untaken && heldFor(gateFor(gate, card.forcedAt), d.kind, d.builds)) || (d.run === 'rebase' && card.builder?.stopped)) continue;
     said.add(d.key);
     const what = LAUNCHES[d.run];

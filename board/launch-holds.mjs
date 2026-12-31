@@ -13,7 +13,7 @@ export function busyHolds(items, { hostHold, due }) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   for (const d of due) {
     const it = byKey.get(d.key);
-    if (it.busyHold || d.forced || !d.builds || !hostHold.kinds.includes(d.kind)) continue;
+    if (it.busyHold || d.forced || d.finishing || !d.builds || !hostHold.kinds.includes(d.kind)) continue;
     if (it.builder?.loggedOut || it.builder?.failed || it.landLine?.tone === 'danger') continue;
     it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, d.from].filter(Boolean).sort().at(-1) };
   }

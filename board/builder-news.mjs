@@ -8,9 +8,9 @@ import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
 import { shownCard } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { launchLives, pidAlive } from './headless.mjs';
 import { canGoOn } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
+import { liveRun } from './run-alive.mjs';
 import { dropNews, markTold, tell, unreadNews } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
 
@@ -90,12 +90,6 @@ export async function newsBuild(site, key) {
   const build = running(lander) && !running(main) ? lander : main;
   return canGoOn(build.record, openLand(item), item.lane) ? build : null;
 }
-
-// [A live run never carries a rerun mark](../docs/adr/2026-12-22-0320-a-live-run-never-carries-a-rerun-mark.md)
-// Whether the card's agent's open record has a run that will read its news: a launch of it is under way, its process
-// lives, or it has none the board knows of (a session's own build).
-export const liveRun = (site, key, agent, record) => !record.done
-  && (!Number.isInteger(record.session?.pid) || pidAlive(record.session.pid) || launchLives(site, key, agent));
 
 // The pointer an open record's hook finds its waiting news by.
 export async function pointNews(site, key, record) {

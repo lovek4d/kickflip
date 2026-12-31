@@ -70,6 +70,7 @@ import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
+import { reviveSets, reviveStep } from './revive-step.mjs';
 import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
 import { boardHold } from './board-hold.mjs';
 import { leftIdleAt, wroteLast } from './left-idle.mjs';
@@ -1129,26 +1130,6 @@ const oldestFirst = (a, b) => (a.since && b.since ? a.since.localeCompare(b.sinc
 
 export { needsAnswer };
 
-// What the board server does with a tracked headless build (runs.mjs headless-builders.json's entry, with alive whether
-// its process lives and limited whether its run ended on the usage limit) on card key, with sets reviveSets's:
-// drop (its record closed), stopped (the orchestrator stopped it: handed back), keep (paused or blocked, running, or
-// handed back already), limited (paused until the limit resets), handBack (gone again after its relaunch) or launch (never launched, or
-// gone the first time). A hold keeps a handBack or launch as it is (runs.mjs reviveBuilders).
-export function reviveStep(key, entry, { open, stopped, paused }) {
-  if (!open.has(key)) return 'drop';
-  if (stopped.has(key)) return 'stopped';
-  if (paused.has(key) || (entry.pid !== null && entry.alive) || entry.handedBack) return 'keep';
-  if (entry.pid !== null && entry.limited) return 'limited';
-  return entry.pid !== null && entry.relaunched ? 'handBack' : 'launch';
-}
-// For built items, the cards reviveStep reads: open, with a build record open; stopped, whose run the orchestrator
-// stopped (builderOf); paused, whose build is paused or which a block holds, which its block's end relaunches.
-export const reviveSets = (items) => ({
-  open: new Set(items.filter((c) => c.lane !== 'done' && c.builder && !c.builder.planner).map((c) => c.key)),
-  stopped: new Set(items.filter((c) => c.builder?.stopped).map((c) => c.key)),
-  paused: new Set(items.filter((c) => c.builder?.pause?.paused || c.blocked).map((c) => c.key)),
-});
-
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
 // revive, and the pull) and the cards' hold line reads (busyHolds), each run's in firstIn's order, the pulls in pullOf's:
@@ -1161,6 +1142,8 @@ export const reviveSets = (items) => ({
 // - resume: a paused build nothing pauses any more (pauseWork, under cap and pausing {<kind>: whether a pause holds
 //   running builds of it}, a forced card's pausingForced).
 // - rerun: a handed-back build marked to rerun (dueRerun).
+// A resume or rerun of a card in finishing (run-alive.mjs finishingRuns) reads finishing: the board starts it once the
+// land or hand-back ends, so it isn't late meanwhile.
 // - helper: a requested helper (pullOf).
 // - unlaunched: a planner or helper, {name}, whose record is open and whose launch was never made (briefs-due.mjs).
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
@@ -1168,7 +1151,7 @@ export const reviveSets = (items) => ({
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
 // Each is {run, key, kind: claude | codex, rank, forced, builds: whether a busy host holds it, its agent writing code,
 // from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
-export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, now = Date.now() } = {}) {
+export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, finishing = [], now = Date.now() } = {}) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const first = firstIn(items);
   const marks = (key, i = byKey.get(key)) => ({ rank: i ? rankOf(i) : 0, forced: Boolean(i?.forcedAt) });
@@ -1185,9 +1168,9 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('fix', fixesDue(items, fixes), () => ({})),
     ...pauseWork(items, { now, cap, usageHeld: (kind, forced) => Boolean((forced ? pausingForced : pausing)[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
-      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', ...marks(key), builds: true, from: run.pause.paused, failed: run.pause.failed };
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', ...marks(key), builds: true, from: run.pause.paused, failed: run.pause.failed, finishing: finishing.includes(key) };
     }),
-    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed }))(dueRerun(byKey.get(e.key)).rerun)),
+    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => (({ at, failed }) => ({ from: at, failed, finishing: finishing.includes(e.key) }))(dueRerun(byKey.get(e.key)).rerun)),
     ...of('helper', helpers, () => ({})),
     ...of('unlaunched', unlaunched(items), () => ({})),
     ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),

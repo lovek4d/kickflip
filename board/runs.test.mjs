@@ -10,6 +10,9 @@ import { readLanders } from './run-files.mjs';
 import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
 import { passNews } from './builder-news.mjs';
+import { markPaused, requestPause } from './build-resume.mjs';
+import { boardSteps } from './board-steps.mjs';
+import { usageGate } from '../shared/usage-gate.mjs';
 import { asActor,ORCHESTRATOR } from './actor.mjs';
 import { launchRun } from './headless.mjs';
 import { stopAgent } from './stop.mjs';
@@ -160,6 +163,135 @@ test("a build whose process is gone reads working while its card's land or hand-
       assert.equal(await stale(), false, what);
     });
     assert.equal(await stale(), true, `${what}: gone with nothing running`);
+  }
+});
+
+test("a build whose process is gone isn't due a launch while its card's land or hand-back runs, and is once that ends", async (t) => {
+  for (const [what, running] of FINISHES) {
+    const { site } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+    const { launched, launch, gone } = launcher(t);
+    await runs.start(site, 't/B1', 'build', { launch });
+    await gone(launched[0].pid);
+    const due = async () => launchesDue(await built(site)(), await runs.launchState(site, { home })).map((d) => d.run);
+    await running(await cardName(site, 't/B1'), async () => assert.deepEqual(await due(), [], what));
+    assert.deepEqual(await due(), ['relaunch'], `${what}: gone with nothing running`);
+  }
+});
+
+// One Auto check: the launch passes over what is due.
+async function check(site, io) {
+  const items = await built(site)();
+  return runs.tick(site, items, io, launchesDue(items, await runs.launchState(site, { home })));
+}
+
+// [One rule says whether a run works](../docs/adr/2026-12-31-1148-one-rule-says-whether-a-run-works.md)
+// A build's land, and a rebase or CI fix run's `builder done`, outlive the session that started them: a resume then
+// would put a second session in the worktree they work in.
+test("a build paused while its land or hand-back runs resumes once that ends, not before, and the board's lateness wakes nobody meanwhile", async (t) => {
+  for (const [what, running] of FINISHES) {
+    const { site } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+    const { launched, launch, gone } = launcher(t);
+    const io = { launch };
+    await runs.start(site, 't/B1', 'build', io);
+    const launchWaits = async () => {
+      const items = await built(site)();
+      return boardSteps([], items, launchesDue(items, await runs.launchState(site, { home })), usageGate({})).map((w) => w.next);
+    };
+    await running(await cardName(site, 't/B1'), async () => {
+      await requestPause(site, 't/B1', { cause: 'usage', words: 'usage limit' });
+      await markPaused(site, 't/B1');
+      assert.deepEqual(await launchWaits(), [], `${what}: its session still up`);
+      await gone(launched[0].pid);
+      await check(site, io);
+      await check(site, io);
+      assert.equal(launched.length, 1, `${what}: nothing starts beside it`);
+      assert.deepEqual(await launchWaits(), [], what);
+    });
+    await check(site, io);
+    assert.equal(launched.length, 2, `${what}: resumed once it ends`);
+    assert.match(launched[1].prompt, /pause/, what);
+  }
+});
+
+test("an open build marked to rerun while its hand-back runs resumes once that ends, the next minute looking again", async (t) => {
+  const { site } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+  const { launched, launch, gone } = launcher(t);
+  const io = { launch };
+  await runs.start(site, 't/B1', 'build', io);
+  await gone(launched[0].pid);
+  await asActor(ORCHESTRATOR, () => builderResume(site, 't/B1', 'Rename it'));
+  await handingBack(await cardName(site, 't/B1'), async () => {
+    assert.equal((await check(site, io)).refused, true);
+    assert.equal(launched.length, 1);
+  });
+  await check(site, io);
+  assert.equal(launched.length, 2);
+});
+
+test("a lander whose session is gone isn't handed back while its card's land runs", async (t) => {
+  const b = landedOn({ state: 'landing', run: { pid: process.pid } });
+  const lander = path.join(b.data, 'agents', 'R1@lander.json');
+  const session = { id: 'sess-l', pid: 2 ** 22 + 12345, log: 'l.log', at: '2026-12-20T09:31:00.000Z' };
+  fs.writeFileSync(lander, JSON.stringify({ label: 'Lander', kind: 'claude', model: 'opus', started: '2026-12-20T09:30:00.000Z', session }));
+  fs.writeFileSync(path.join(b.data, 'landers.json'), JSON.stringify({ 't/R1': { verified: '2026-12-20T09:30:00.000Z', at: session.at, pid: session.pid, log: '', relaunched: 0, session: true } }));
+  const io = { launch: () => assert.fail('no agent launches'), startLand: () => assert.fail('no land starts') };
+  const tick = async () => runs.tick(b.site, await built(b.site)(), io, []);
+  const handedBack = () => Boolean(readJSON(lander).done);
+  await landingAlone(await cardName(b.site, 't/R1'), async () => {
+    await tick();
+    assert.equal(handedBack(), false);
+  });
+});
+
+test("a session starts no builder over a board's build whose hand-back runs, its process gone", async (t) => {
+  const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+  const { launched, launch, gone } = launcher(t);
+  await runs.start(site, 't/B1', 'build', { launch });
+  // Checked in: the record its agent has taken up names no dispatch, and reads started since its session was recorded.
+  const file = path.join(data, 'agents', 'B1.json');
+  const { dispatched: _, ...taken } = readJSON(file);
+  fs.writeFileSync(file, JSON.stringify({ ...taken, started: new Date(Date.parse(taken.session.at) + 1000).toISOString() }));
+  await gone(launched[0].pid);
+  await handingBack(await cardName(site, 't/B1'), async () => {
+    await assert.rejects(runs.startBuilder(site, 't/B1', { kind: 'build', dispatch: 'session' }), /start no second builder/);
+    assert.equal(await runs.unstarted(site, 't/B1'), false, 'and no pull starts it');
+  });
+  assert.equal(await runs.unstarted(site, 't/B1'), true);
+});
+
+// [One rule says whether a run works](../docs/adr/2026-12-31-1148-one-rule-says-whether-a-run-works.md)
+// A rebase or CI fix run's `builder done` outlives its session, which a resume would take the worktree from.
+test("builder resume on a build whose process is gone while its hand-back runs keeps the words, starting no second session, and gives them to a builder once it ends", async (t) => {
+  // How the hand-back leaves the task: refused, the record open; or done, the record closed and its pull request open.
+  const ends = {
+    refused: () => {},
+    pushed: (data) => {
+      const [file, items] = [path.join(data, 'agents', 'B1.json'), path.join(data, 'items.json')];
+      fs.writeFileSync(file, JSON.stringify({ ...readJSON(file), done: new Date().toISOString() }));
+      fs.writeFileSync(items, JSON.stringify({ items: readJSON(items).items.map((i) => ({ ...i, lane: 'review', prs: [{ number: 7 }] })) }));
+    },
+  };
+  for (const [how, end] of Object.entries(ends)) {
+    const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
+    const { launched, launch, gone } = launcher(t);
+    const io = { launch };
+    await runs.start(site, 't/B1', 'build', io);
+    const card = await cardName(site, 't/B1');
+    const record = () => readJSON(path.join(data, 'agents', 'B1.json'));
+    await handingBack(card, async () => {
+      assert.deepEqual(await asActor(ORCHESTRATOR, () => builderResume(site, 't/B1', 'Rename it')), { running: true }, `${how}: a live session reads them as news`);
+      await gone(launched[0].pid);
+      assert.deepEqual(await asActor(ORCHESTRATOR, () => builderResume(site, 't/B1', 'And blue')), { running: false, waits: 'run' }, how);
+      await check(site, io);
+      await check(site, io);
+      assert.deepEqual([launched.length, record().rerun], [1, undefined], `${how}: nothing starts beside the hand-back`);
+      end(data);
+    });
+    await check(site, io);
+    await check(site, io);
+    assert.equal(launched.length, 2, `${how}: one builder, once it ends`);
+    assert.match(launched[1].prompt, /And blue/, how);
+    assert.equal(readJSON(path.join(data, 'items.json')).items[0].resume_waits, undefined, how);
   }
 });
 

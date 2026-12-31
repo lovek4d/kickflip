@@ -3,7 +3,7 @@
 import { ownerMessages } from './owner-words.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { itemSources, readKept } from './files.mjs';
-import { liveRun } from './builder-news.mjs';
+import { finishing, liveRun } from './run-alive.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builds, buildsCard } from './agent-kinds.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
@@ -47,7 +47,7 @@ export async function builderResume(site, key, said, { quote, summary } = {}, ct
 // left it:
 // - a running build gets them as news, with a thread line saying so;
 // - one landing keeps them on the card until the land ends, and so does one whose last run still goes while a new build
-//   would take its place;
+//   would take its place, or whose builder done still tests after its session ended;
 // - one In Progress that isn't running, or In Review or Done with its work not landed, goes on in its own session and
 //   worktree (goOn);
 // - any other In Review or Done task gets a new build (rework.mjs restartBuild).
@@ -82,6 +82,9 @@ async function sendBack(site, key, said, { ctx, io }) {
   if (building && liveRun(site, key, building.agent, building.record)) return taken(resumeOrTell(site, key, building, words));
   // The land's marker outlasts its last write to the card, while it closes and cleans up.
   if (runningLand(name) || (item.lane !== 'done' && (await settledLand(site, key))?.state === 'landing')) return wait('land');
+  // [One rule says whether a run works](../docs/adr/2026-12-31-1148-one-rule-says-whether-a-run-works.md): with no land
+  // to wait on, what finishes here is a hand-back, which works in the build's worktree though its session may be gone.
+  if (await finishing(site, key) && !liveRun(site, key, 'main', await readRecord(await builderFile(site, key)))) return wait('run');
   const card = await shownCard(site, key);
   // A block holds the resume of a build that isn't running; its end opens the unblocked wait that asks for it.
   const blocked = blockWordsOf(card);

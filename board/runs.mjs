@@ -10,7 +10,7 @@
 // - stop(site, key, flags): the close of an agent's own record (the SubagentStop hook, a closed board). The
 //   orchestrator's stop of a run is stop.mjs stopAgent.
 // - finish(site, key, flags): builder done's close of a helper, planner or builder record that hands back no card.
-// - alive(site): the snapshot's {<key>: true | false | 'held'} of each run's process.
+// - alive(site) (run-alive.mjs): the snapshot's {<key>: true | false | 'held'} of each run's process.
 // - launchState(site, {home, hold, grace}): the run-state files' part of the launches due (domain.mjs launchesDue), as
 //   the launch passes and the snapshot both read it.
 // - tick(site, built, io, due): the board's launch passes over due, the launches due, as one call on each Auto check.
@@ -42,13 +42,14 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, namesIn, readJSON } from './files.mjs';
-import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, readLanders, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
+import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
 import { modelName } from './agent-names.mjs';
 import { launchedSession } from './card-agents.mjs';
 import { builderAsks } from './builder-asks.mjs';
-import { blockWordsOf, BUILD_REFUSED, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, launchesDue, reviveSets, reviveStep } from './domain.mjs';
+import { blockWordsOf, BUILD_REFUSED, LANDER, LANES, MOVE, owesNext, PAUSE_CLEARS, launchesDue } from './domain.mjs';
+import { reviveSets, reviveStep } from './revive-step.mjs';
 import { beside, BRIEF_KINDS, builds, buildsCard, byLatestRun, HELPER, LANDER_AGENT, ownsBuild, plans, FIX_LABEL, REBASE_LABEL } from './agent-kinds.mjs';
 import { closeGonePlanners, plannerPause, stopPlanner } from './planner-runs.mjs';
 import { resumePlanner } from './planner-resume.mjs';
@@ -70,9 +71,11 @@ import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { endFixRun, startFix } from './fix-run.mjs';
 import { inPRTree } from './pr-run-tree.mjs';
 import { newestWorktree } from './recorded-worktrees.mjs';
-import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, openRecords, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
+import { abandonLaunch, inStartTurn, leaveReady, markStopped, NO_LAUNCH, refuseClosedLaunch, refuseStopped, sayRefusal, unlessEnded } from './start-turn.mjs';
 import { keepPastRun } from './past-run.mjs';
-import { runningFinish } from './land-marker.mjs';
+import { buildLives, finishing, finishingRuns, openRuns, readTracked, runWorks } from './run-alive.mjs';
+export { alive } from './run-alive.mjs';
+export { openRuns };
 import { closeStoppedLands } from './stopped-lands.mjs';
 import { checkNextDeps } from './blockers.mjs';
 import { firstIn } from './forced.mjs';
@@ -83,7 +86,6 @@ import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
 import { heldStarts, refuseHeld, stoppedByHold } from './held-starts.mjs';
-import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -117,39 +119,8 @@ export async function heldNow(site, pass, { key, kind, builds, run, skill, force
   return true;
 }
 
-const finishing = async (site, key) => runningFinish(await cardName(site, key));
-
 // ---- The run-state files ----
 
-// docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md
-// {<key>: whether its headless run works}: a card's tracked builder, else its lander (domain.mjs builderOf): its
-// process lives, or it is finishing. A gone one reads false once handedBack (revive), else untracked until the
-// next minute's pass relaunches it. One a hold keeps (pid null, not failed) reads 'held' until revive launches it.
-// Rebase runs (data/rebases.json) read the same way.
-export async function alive(site) {
-  const map = Object.create(null);
-  const headless = await readJSON(fileOf(site, TRACKED), {});
-  const landers = await readLanders(site);
-  const rebases = await readJSON(fileOf(site, REBASES), {});
-  for (const [key, entry] of [...Object.entries(landers), ...Object.entries(rebases), ...Object.entries(headless)]) {
-    if (entry?.pid === null && !entry.failed && routeRecord(headless, key) === entry) map[key] = 'held';
-    if (!Number.isInteger(entry?.pid)) continue;
-    if (pidAlive(entry.pid) || await finishing(site, key)) map[key] = true;
-    else if (entry.handedBack) map[key] = false;
-    else delete map[key];
-  }
-  return map;
-}
-
-// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
-// Each tracked headless build (headless-builders.json) with alive, whether its process lives, and limited, whether its
-// gone run ended on the usage limit (shared/run-log.mjs runLimit), as domain.mjs reviveStep reads them.
-async function readTracked(site) {
-  return Object.fromEntries(Object.entries(await readJSON(fileOf(site, TRACKED), {})).map(([key, entry]) => {
-    const alive = entry.pid !== null && pidAlive(entry.pid);
-    return [key, { ...entry, alive, limited: entry.pid !== null && !alive && Boolean(entry.log && runLimit(entry.log)) }];
-  }));
-}
 // What the launches due on the board at site read beside its built items (domain.mjs launchesDue): the queued
 // planners, the conflict and red head each rebase and fix run was started for, the cards' bases, the tracked builds, the
 // time before which a card stuck In Progress is restarted (grace ago), the board's cap and which kinds a pause holds, a forced card's too, all under HOME
@@ -163,6 +134,7 @@ export async function launchState(site, { home = os.homedir(), hold = [], grace 
     fixes: await readJSON(fileOf(site, FIXES), {}),
     baseOf: (key) => builderRepo(site, { id: key.split('/')[1] }).base,
     tracked: await readTracked(site),
+    finishing: await finishingRuns(site),
     stuckBefore: new Date(now - grace).toISOString(),
     hold,
     cap: boardCap({ home, site, gate }),
@@ -472,14 +444,11 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
   }, io, pass);
 }
 
-// Whether an open build of the card's has a process that may still run.
-const buildLives = async (site, key) => hasBuilder((await openRuns(site, key)).filter((r) => r.pid && builds(r)));
-
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // A paused build nothing pauses any more resumes, its pause taken off (resumePaused), when the board launched it
 // (resumeFor). A session's own builder is the orchestrator's to resume: its pause comes off and builder-resume wakes it.
 async function resumeBuild(site, key, io, pass) {
-  // A builder whose hard stop got no answer from ps may still run: the pause stays until its process is gone.
+  // The pause stays while its run works: its card finishing, or a hard stop ps gave no answer about.
   if (await buildLives(site, key)) return;
   const open = await openBuild(site, key);
   const pause = open?.record.pause;
@@ -508,7 +477,9 @@ async function resumeBuild(site, key, io, pass) {
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
   // A resume the last server launched and never marked up runs: its next command takes the mark off (takeNews).
-  if (!build?.record.rerun || await buildLives(site, key)) return;
+  if (!build?.record.rerun) return;
+  // A finish that ends changes no file of the board's, so the minute check looks again.
+  if (await buildLives(site, key)) { pass.refused = true; return; }
   const { record } = build;
   if (await endEarlierRun(site, key, build, io)) { pass.refused = true; return; }
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, await unreadNews(site, record)) } };
@@ -561,7 +532,7 @@ export async function tick(site, built, io, due) {
 // Whether a pull may start the card: no open record of its work that may run, and no tracked builder that lives.
 export async function unstarted(site, key) {
   const tracked = (await readJSON(fileOf(site, TRACKED), {}))[key];
-  return !await hasBuilder((await openRuns(site, key)).filter((r) => !beside(r))) && !(tracked?.pid && pidAlive(tracked.pid));
+  return !await runWorks(site, key, await hasBuilder((await openRuns(site, key)).filter((r) => !beside(r))) || (tracked?.pid && pidAlive(tracked.pid)));
 }
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md
@@ -809,7 +780,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   // A board start takes a build another wrote while it waited.
   if (build && dispatch === 'hub' && before && !before.done && before.started !== seen) return{ file, kind: before.kind, model: before.model ?? null, reason: null, worktree: before.worktree?.path ?? null, lines: [] };
   const boardBuild = build && ownsBuild(agent) && site && !dir;
-  if (boardBuild && dispatch !== 'hub' && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
+  if (boardBuild && dispatch !== 'hub' && before?.session?.pid && !before.done && !before.dispatched && !launchedSession(before) && await runWorks(site, key, pidAlive(before.session.pid))) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // ownRecord marks a grill, prototype or reader beside the card's work (startBeside), whose own start keeps the mark.
   // An agent beside the work, or a helper, runs beside any other, the pull's record included.
   const besideWork = ownRecord || Boolean(before?.beside);
@@ -1027,12 +998,6 @@ export async function recordSession(site, key, id, pid, agent = 'main', log = nu
   }));
 }
 
-// docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
-// The card's open builder records, each as {kind, beside?, pid, at}: the process the board launched (null for an agent a
-// session started) and when its session was recorded.
-export async function openRuns(site, key) {
-  return (await openRecords(site, key)).map((r) => ({ kind: r.kind ?? null, ...(r.beside ? { beside: true } : {}), pid: r.session?.pid ?? null, at: r.session?.at ?? null }));
-}
 // The stop of the land a held card's Merge tap started: merge_ready.stopped, read until the next tap, by whom when the owner.
 /** @param {string} site @param {string} key @param {string} [by] */
 export async function stopHeldMerge(site, key, by) {

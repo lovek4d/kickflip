@@ -16,6 +16,7 @@ import { landTo } from './land-moves.mjs';
 import { landStep } from './land-step.mjs';
 import { landable } from './landable.mjs';
 import { startLander } from './lander.mjs';
+import { runWorks } from './run-alive.mjs';
 import { buildNow, fileOf, LANDERS, readLanders, saveRun, trackLaunch } from './run-files.mjs';
 import { ENDED_FIRST } from './launch-attempt.mjs';
 import { resumeWaiting } from './resume.mjs';
@@ -64,7 +65,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
   const gone = Object.entries(sent).filter(([key, entry]) => entry.pid && !entry.alive && !stopped.has(key) && status[key] !== 'checking').map(([key]) => key);
   for (const key of gone.filter((k) => status[k] === 'landing')) {
     // The entry's pid is the launched process; a lander resumed beside it (its own session) may still be landing.
-    if ((await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid))) continue;
+    if (await runWorks(site, key, (await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid)))) continue;
     if ((await buildNow(site, key)).stopped) continue;
     await relaunchLander(site, key);
     io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: storedOf(sent[key]) });

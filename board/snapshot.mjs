@@ -16,7 +16,7 @@ import { buildBoard, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { landable } from './landable.mjs';
-import { runningFinish } from './land-marker.mjs';
+import { finishing } from './run-alive.mjs';
 import { withEarlierRuns } from './resumable-runs.mjs';
 import { queuedPlanners, readLanders } from './run-files.mjs';
 import { alive as runAlive, launchState } from './runs.mjs';
@@ -25,7 +25,7 @@ import { cardsInLine } from './turn-line.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 import { BoardError } from './checks.mjs';
 import { readReplyTimes, replyImages, replyTime } from './reply-files.mjs';
-import { archivedRefs, cardName, readArchive, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
+import { archivedRefs, readArchive, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
 import { readActedOn, readDelivered } from './marks.mjs';
 import { readMessages } from './messages.mjs';
 import { readTopic } from './topic.mjs';
@@ -304,7 +304,7 @@ async function itemSnapshot(site, { cfg, github, local, remote, branch }, files)
 // → {<key>: true}
 export async function keptInLine(site, alive) {
   const inLine = await cardsInLine(site);
-  for (const key of Object.keys(alive)) if (alive[key] === true && await runningFinish(await cardName(site, key))) inLine[key] = true;
+  for (const key of Object.keys(alive)) if (alive[key] === true && await finishing(site, key)) inLine[key] = true;
   return inLine;
 }
 
