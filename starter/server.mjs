@@ -15,6 +15,7 @@
 //   GET  /_claude/health
 // Every non-GET/HEAD request passes ./cross-site.mjs before routing (403 plain text).
 // POST /_claude/events requires application/json; CLI callers may omit Origin and Sec-Fetch-Site.
+// A body past readBody's limit answers 413 {error}, which ClaudeSite.send throws as .reason.
 // Claude replies to event <id> by writing data/replies/<id>.html (an HTML
 // fragment) or data/replies/<id>.json. A reply is appended: each later one is its own
 // file, <id>~2.html, <id>~3.json, …, and an event's reply is the newest, with replies
@@ -42,11 +43,19 @@ const types = {
 
 const json = (res, code, body) => { res.writeHead(code, { 'content-type': types['.json'], 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 
+// Past limit characters it keeps none of the body and reads the rest before it throws a 413: leaving the loop early
+// destroys the request, so its sender can see a dropped connection in place of the refusal.
 async function readBody(req, limit = 64 * 1024) {
   if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
   req.setEncoding('utf8');
   let body = '';
-  for await (const chunk of req) { body += chunk; if (body.length > limit) throw Object.assign(new Error('too large'), { status: 413 }); }
+  let over = false;
+  for await (const chunk of req) {
+    if (over) continue;
+    body += chunk;
+    if (body.length > limit) { over = true; body = ''; }
+  }
+  if (over) throw Object.assign(new Error('This is too long to send. Make it shorter and send it again.'), { status: 413 });
   return body ? JSON.parse(body) : {};
 }
 
@@ -115,6 +124,7 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     if (!res.headersSent) {
       if (err.status === 403) res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end(err.message);
+      else if (err.status === 413) json(res, 413, { error: err.message });
       else res.writeHead(err.status || (err.code === 'ENOENT' ? 404 : 400)).end();
     }
   }

@@ -16,6 +16,7 @@ import { at, lines, site, write } from '../board/board-fixture.mjs';
 import { probeSkills } from '../board/skills.mjs';
 import { runRepo } from '../hub/repos.mjs';
 import { runClaude } from '../hub/sessions.mjs';
+import { TOO_LONG } from './request-body.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LONG = `a${'😀'.repeat(100_000)}`;
@@ -81,13 +82,19 @@ test("a builder's denial and its git guard's refusal keep the call's words", asy
   assert.ok(reason.includes(`/outside/${LONG}.`), 'the folder is named whole');
 });
 
-test("the starter's site server keeps an event's text as it was sent", async (t) => {
+// A copy of the starter, as a new site gets it, with its server running. → {dir, port}
+async function starterSite(t) {
   const dir = tempDir('split-starter-');
   fs.cpSync(path.join(ROOT, 'starter'), dir, { recursive: true });
   const [port] = await freePorts();
   const server = spawn(process.execPath, [path.join(dir, 'server.mjs')], { env: { ...process.env, PORT: String(port) } });
   t.after(() => server.kill());
   await boardListening(server);
+  return { dir, port };
+}
+
+test("the starter's site server keeps an event's text as it was sent", async (t) => {
+  const { dir, port } = await starterSite(t);
   // The cut is made by hand: the first write ends inside the emoji.
   const bytes = Buffer.from(JSON.stringify({ kind: 'message', text: 'é 😀 é' }));
   const cut = bytes.indexOf(Buffer.from('😀')) + 2;
@@ -101,6 +108,24 @@ test("the starter's site server keeps an event's text as it was sent", async (t)
   assert.equal(res.statusCode, 200);
   const [event] = lines(path.join(dir, 'data', 'events.jsonl'));
   assert.equal(event.data.text, 'é 😀 é');
+});
+
+test("the starter's site server tells the sender a message is too long", async (t) => {
+  const { dir, port } = await starterSite(t);
+  const bytes = Buffer.from(JSON.stringify({ kind: 'message', text: 'x'.repeat(4 * 1024 * 1024) }));
+  const cut = 128 * 1024; // past the limit, with most of the message still to send
+  const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/_claude/events', headers: { 'content-type': 'application/json' } });
+  let answered = false;
+  const response = once(req, 'response');
+  req.once('response', () => { answered = true; });
+  await new Promise((resolve) => req.write(bytes.subarray(0, cut), resolve));
+  await (await fetch(`http://127.0.0.1:${port}/_claude/health`)).text();
+  assert.ok(!answered, 'refused with the rest unread, which cuts the connection');
+  req.end(bytes.subarray(cut));
+  const [res] = await response;
+  assert.equal(res.statusCode, 413);
+  assert.deepEqual(JSON.parse(Buffer.concat(await res.toArray()).toString()), { error: TOO_LONG });
+  assert.ok(!fs.existsSync(path.join(dir, 'data', 'events.jsonl')), 'nothing was recorded');
 });
 
 // A script that prints a long text on stdout, and on stderr too.
