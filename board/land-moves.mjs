@@ -8,7 +8,7 @@ import { readItem } from './done-archive.mjs';
 import { editJSON, itemSources, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { runningLand } from './land-marker.mjs';
-import { isBuild, waitsToLand } from './land-records.mjs';
+import { isBuild, onlyChecked, waitsToLand } from './land-records.mjs';
 import { dropLand, endTimes, endTry, endWait, moveLand, readLand, startTry, startWait, WAITING } from './land-state.mjs';
 import { resumeOf } from './resumed-rows.mjs';
 import { builderFiles, landingLine, readRecord } from './runs.mjs';
@@ -135,7 +135,11 @@ export function buildCheck(site, key, { at }) {
   };
 }
 
-// The card's land once no land of it runs, as its run records leave it: a build whose run was stopped failed, one that
+// A builder is up on the card again: a land that had failed is over.
+export const endFailedLand = (site, key) => changeLand(site, key, (item) => { if (readLand(item)?.state === 'failed') dropLand(item); });
+
+// The card's land once no land of it runs, as its run records leave it: a build whose run was stopped failed, or has none
+// when it was only being checked (onlyChecked), one that
 // runs or waits on the board to resume it is fixing what the land hit (reason), one that closed with its land's commit
 // on the base branch but not on origin is unpushed, a verified one that closed is verified, to land again, one whose
 // check hasn't passed is checked again, and any other has no land. A build still at work with no land has none yet. A land another process runs, a landed one and a card in
@@ -155,7 +159,8 @@ export async function settleLand(site, key, reason = 'its merge stopped before i
   await changeLand(site, key, (item) => {
     const land = readLand(item);
     if (item.lane === 'done' || land?.state === 'landed') return;
-    const to = build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : land?.check ? 'checking' : null;
+    const checkStopped = Boolean(build?.stopped) && onlyChecked(land, records);
+    const to = checkStopped ? null : build ? land && (build.stopped ? 'failed' : 'fixing') : unpushed ? 'unpushed' : waitsToLand(item, records) ? 'verified' : land?.check ? 'checking' : null;
     const check = land?.check && { check: land.check };
     if (to === land?.state && !refused) return;
     if (to === 'verified' && refused) moveLand(item, to, { refused });
@@ -164,7 +169,7 @@ export async function settleLand(site, key, reason = 'its merge stopped before i
     else if (to === 'checking') moveLand(item, to, check);
     else if (to === 'unpushed') moveLand(item, to, { base: unpushed.base, error: unpushed.error ?? 'its merge stopped before the push' });
     else if (to) moveLand(item, to);
-    else if (!build) dropLand(item);
+    else if (!build || checkStopped) dropLand(item);
   });
 }
 

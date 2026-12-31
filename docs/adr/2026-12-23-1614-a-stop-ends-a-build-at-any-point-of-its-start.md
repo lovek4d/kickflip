@@ -40,3 +40,5 @@ reopened task's restart moved it to In Progress after its start, so a stop betwe
 - Opening the builder record before the worktree, so a stop finds it. A server that dies in between leaves a record that reads as a build still to come, and a stop would still need the check at the launch.
 - Having the stop wait for the launch to settle, then stopping its process. A rebase run holds its claim while its worktree is made, so the stop could wait minutes. It waits only for a lander, whose claim is held for moments before the spawn.
 - Marking the start's own lock stopped. A second start waiting its turn would then begin after the stop.
+
+Amended by [a builder that comes up ends a failed land](2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md): a stop on a build that is only being checked fails no land.

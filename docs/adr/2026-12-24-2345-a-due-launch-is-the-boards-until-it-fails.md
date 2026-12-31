@@ -39,3 +39,5 @@ The same day the same reminder was right. A finished builder's process stayed up
 - A stuck task's restart that is refused has no request to keep the failure on, so it is said after 10 minutes, by the `unowned` or `launch` wait. One that fails to launch goes back to Todo with its reason at once.
 - A Codex run's log has no result event, so one that stays up is reported, not ended.
 - A paused build whose process stays up after it stopped is reported after 10 minutes, not ended.
+
+Amended by [a builder that comes up ends a failed land](2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md): a run that handed back is ended at once, a Codex one too, whether it still writes or not.

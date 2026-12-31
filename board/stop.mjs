@@ -18,15 +18,15 @@ import { builderFile, builderFiles, closeRecord, isLanding, launchedBuilds, mark
 import { bumpCard, forceItem, moveToRank } from './owner-marks.mjs';
 import { ownerMessage } from './owner-words.mjs';
 import { RANK } from './page-enums.mjs';
-import { endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
+import { endStart, markStopped, openRecords, startingRecord, stopCheck } from './start-turn.mjs';
 import { boardLaunched } from './card-agents.mjs';
 import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
 import { dropAsked, giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
-import { landUnderWay, newestBuild } from './land-records.mjs';
-import { readLand } from './land-state.mjs';
+import { landUnderWay, newestBuild, onlyChecked } from './land-records.mjs';
+import { openLand, readLand } from './land-state.mjs';
 import { BY_OWNER, landStopped, orchestratorDid, stoppedWords } from './stop-words.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
@@ -60,13 +60,34 @@ async function handBackPids(ref, runner) {
   return marks.filter((m) => started.get(m.pid) <= m.at + 2000).map((m) => m.pid);
 }
 
-// Stops the run still going that the card's waiting resume waits on (earlier-run.mjs). It goes before the resume's mark
-// does, so a stop that fails here leaves the mark and can be run again. → the processes it stopped, or null when none ran
+// Stops the run still going that the card's waiting resume waits on, or whose build is being checked (earlier-run.mjs):
+// a stop of the check leaves its record open, which a process still up would read as running. It goes before the
+// resume's mark does, so a stop that fails here leaves the mark and can be run again. → the processes it stopped, or
+// null when none ran
 async function stopEarlierRun(site, key, runner) {
   const record = await readRecord(await builderFile(site, key));
-  const earlier = record?.rerun || (await loadToChange(site, key)).item.resume_waits ? await earlierRun(record, runner) : null;
+  const { item } = await loadToChange(site, key);
+  const earlier = record?.rerun || item.resume_waits || openLand(item)?.state === 'checking' ? await earlierRun(record, runner) : null;
   if (earlier === undefined) fail(NO_PS);
   return earlier ? stopAll([earlier], runner) : null;
+}
+
+// The check of the card's build, while the build is only being checked (onlyChecked): {state, its land's, checking until
+// a resume takes it over; pid of the check's process, the land pass's, which holds the card's lander claim, null while
+// none runs}. Read before a stop releases that claim. → or null when the build isn't
+async function runningCheck(site, key) {
+  const { source, item } = await readItem(site, key);
+  const records = (await Promise.all((await builderFiles(source.dir, item.id)).map(readRecord))).filter(Boolean);
+  const land = openLand(item);
+  return onlyChecked(land, records) ? { state: land.state, pid: await landerSession(site, key) } : null;
+}
+
+// [A builder that comes up ends a failed land](../docs/adr/2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md)
+// Ends check (runningCheck), which fails no land: the card's build reads stopped, unless the stop of a waiting resume has
+// already ended it so, and the check's process stops. → the processes it stopped
+async function endCheck(site, key, check, runner, by) {
+  if (openLand((await readItem(site, key)).item)?.state === 'checking') await stopCheck(site, key, by);
+  return check.pid ? stopAll([check.pid], runner) : [];
 }
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
@@ -179,13 +200,18 @@ export async function stopBuild(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const handing = await handBackPids(ref, runner);
   const found = await launchedBuilds(site, key, runner) ?? fail(NO_PS);
+  const check = await runningCheck(site, key);
   const earlier = await stopEarlierRun(site, key, runner);
   const ended = handing.length ? null : await endStart(site, key, by);
   if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build', by)} before its builder ran`, []) };
-  if (ended === 'resume') {
-    const words = `${stoppedWords('build', by)}: its waiting resume${earlier ? ' and its last run, still going' : ''}`;
+  if (ended === 'resume' || (check?.state === 'checking' && !found.length && !handing.length)) {
+    const { unread, runner: sure } = unrefused(runner);
+    const processes = [...(earlier ?? []), ...(check ? await endCheck(site, key, check, sure, by) : [])];
+    clearStoppedLand(ref, processes.map((p) => p.pid));
+    const resume = ended === 'resume' ? `: its waiting resume${earlier ? ' and its last run, still going' : ''}` : '';
+    const words = `${stoppedWords('build', by)}${resume}`;
     await appendStatus(site, key, 'run-stopped', { words });
-    return { lines: stoppedLines(ref, words, earlier ?? []) };
+    return { lines: [...stoppedLines(ref, words, processes), ...unread] };
   }
   const [agent] = lookAgain(await launchedBuilds(site, key, runner), found);
   const { unread, runner: sure } = unrefused(runner);
@@ -218,6 +244,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const found = await agentsNow() ?? fail(NO_PS);
   const land = found.length || handing.length ? null : runningLand(ref);
   const ownLand = land && !land.merge && await startedAs(land, runner) && await pgidOf(land.pid, runner) === land.pid;
+  const check = await runningCheck(site, key);
   const earlier = await stopEarlierRun(site, key, runner);
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
@@ -227,6 +254,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const leaders = [...agents.map((a) => a.pid), ...handing];
   const { unread, runner: sure } = unrefused(runner);
   const processes = leaders.length ? await stopAll(leaders, sure)
+    : check ? await endCheck(site, key, check, sure)
     : lander ? await stopLandProcess(site, key, { pid: lander }, sure)
     : ownLand ? await stopLandProcess(site, key, land, sure) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
@@ -255,16 +283,20 @@ async function failLand(site, key, by) {
   await landTo(site, key, 'failed', { ...landStopped(by), ...(check && { check }) });
 }
 // The owner's stop of a land under way that no marked land runs: its check, whose process the land pass started, or its
-// wait for its turn. → {lines}
+// wait for its turn. A check stopped is no failed land (endCheck), and its build reads stopped. → {lines}
 async function stopLandUnderWay(site, key, ref, runner, by) {
   const pid = launchedPid(site, key, LANDER_AGENT);
   if (pid && !await startsBy(runner)([pid])) fail(NO_PS);
+  const checking = openLand((await readItem(site, key)).item)?.state === 'checking';
+  const earlier = checking ? await stopEarlierRun(site, key, runner) : null;
   const { unread, runner: sure } = unrefused(runner);
-  await failLand(site, key, by);
-  const processes = pid ? await stopAll([pid], sure) : [];
+  if (!checking) await failLand(site, key, by);
+  const stopped = checking ? await endCheck(site, key, { pid }, sure, by) : pid ? await stopAll([pid], sure) : [];
+  const processes = [...(earlier ?? []), ...stopped];
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
-  return { lines: [...stoppedLines(ref, stoppedWords('land', by), processes), ...unread] };
+  const words = stoppedWords(checking ? 'build' : 'land', by);
+  await appendStatus(site, key, 'run-stopped', { words });
+  return { lines: [...stoppedLines(ref, words, processes), ...unread] };
 }
 
 // The land pass's land process stops, its land failed until the orchestrator restarts it; a land run by the card's

@@ -15,6 +15,12 @@ export const CALL =Object.freeze({ question: 'question', notCaused: 'not-caused'
 // refuses while any record on the card has a call after its stamp. → those calls, or all with no stamp.
 export const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || String(c.at) > String(record.verified.at));
 
+// [A builder that comes up ends a failed land](../docs/adr/2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md)
+// Whether the card's unfinished land is of a build that is only being checked: under its check, fixing what that found,
+// or taken from it by a resume, never made ready to land. A stop of it fails no land.
+export const onlyChecked = (land, records) => land?.state === 'checking' || (land?.state === 'fixing'
+  && (land.from === 'check' || (land.from === 'orchestrator' && !(newestReady(records) && !records.some((r) => unverifiedCalls(r).length)))));
+
 // A helper's record never stands for the card's build, however late it ran
 // ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)), nor does an install's.
 export const isBuild = (record) => builds(record) && record.kind !== 'install' && record.kind !== HELPER;

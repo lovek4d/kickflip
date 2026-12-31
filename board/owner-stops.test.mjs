@@ -379,19 +379,23 @@ test("a stopped build stays the owner's to restart whatever runs beside it since
   assert.equal(stopOf({ ...stopped, stopped: { run: 'build', at: ago(8) } }), null, "the orchestrator's own stop is none");
 });
 
-for (const [what, land] of /** @type {[string, any][]} */ ([
-  ['being checked', { state: 'checking', since: ago(2), check: { at: ago(4) } }],
-  ['waiting its turn to land', { state: 'verified', since: ago(2) }],
-])) {
-  test(`a tap on a build ${what} with no process ends its land, so the board starts none`, async (t) => {
-    const started = ago(9);
-    boardOf(t, { land }, { main: handed(started) });
-    await tap(started);
-    const now = itemOf('A1').land;
-    assert.deepEqual([now.state, now.stopped_by, now.check, says()], ['failed', BY_OWNER, land.check, 'You stopped the merge']);
-    await staysStopped('land');
-  });
-}
+test('a tap on a build waiting its turn to land with no process ends its land, so the board starts none', async (t) => {
+  const started = ago(9);
+  boardOf(t, { land: { state: 'verified', since: ago(2) } }, { main: handed(started) });
+  await tap(started);
+  const now = itemOf('A1').land;
+  assert.deepEqual([now.state, now.stopped_by, says()], ['failed', BY_OWNER, 'You stopped the merge']);
+  await staysStopped('land');
+});
+
+test('a tap on a build being checked with no process fails no land: it reads stopped, and the board starts none', async (t) => {
+  const started = ago(9);
+  const { finished: _, ...unready } = handed(started);
+  boardOf(t, { land: { state: 'checking', since: ago(2), check: { at: ago(4) } } }, { main: unready });
+  await tap(started);
+  assert.deepEqual([itemOf('A1').land, record().done, record().stopped.by, says()], [undefined, undefined, BY_OWNER, 'You stopped the build']);
+  await staysStopped('build');
+});
 
 test("a tap on a run the board didn't launch, or on one that ended, stops nothing and says why", async (t) => {
   const started = ago(5);

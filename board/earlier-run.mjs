@@ -34,9 +34,10 @@ function finishedAt({ done, session }) {
 }
 
 // Before the build marked rerun at file resumes, or a new one takes the closed one's place (resume.mjs): its earlier
-// run, if its process lives, is stopped with everything it started once it has been finished for EXITS_WITHIN. One still
-// writing, or one that a land or hand-back of the card's runs under, is left, and the mark names it (waits_on), which
-// the wait on a resume that lasts says (board-steps.mjs).
+// run, if its process lives, is stopped with everything it started, at once when it handed back, which finishes it, else
+// once it has been finished for EXITS_WITHIN. One still writing without a hand-back, or one that a land or hand-back of
+// the card's runs under, is left, and the mark names it (waits_on), which the wait on a resume that lasts says
+// (board-steps.mjs).
 // → whether it may still run, so nothing starts in its place
 /** @param {string} site @param {string} key @param {{file: string, record: import('./stored.d.ts').RunRecord}} build @param {any} io */
 export async function endEarlierRun(site, key, { file, record }, io) {
@@ -45,13 +46,13 @@ export async function endEarlierRun(site, key, { file, record }, io) {
   if (pid === undefined) return true;
   const log = (result, reason, more = {}) => io.log({ call: 'end-run', key, result, reason, inputs: { pid, ...more } });
   const finished = finishedAt(record);
-  if (finished !== null && Date.now() - finished >= EXITS_WITHIN) {
+  if (record.handed_back || (finished !== null && Date.now() - finished >= EXITS_WITHIN)) {
     const card = await cardName(site, key);
     const finishes = new Set([runningLand(card)?.pid, ...handBacks(card).map((h) => h.pid)]);
     try {
       if (!(await startedBy([pid])).some((p) => finishes.has(p.pid))) {
         const stopped = await stopAll([pid]);
-        log('ended', 'Its last run had handed back and written its result, and something it left running kept it from exiting, so its resume waited on it.', { stopped });
+        log('ended', 'Its last run had finished, and something it left running kept it from exiting, so its resume would have waited on it.', { stopped });
         return false;
       }
     } catch (e) {

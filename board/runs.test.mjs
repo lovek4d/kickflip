@@ -490,8 +490,13 @@ function heldClaim(data, key) {
   };
 }
 
-test('a builder resume whose last run still lives keeps its mark, news and hand-back and writes no line, and resumes with its text once that run is gone', async (t) => {
+test('a builder resume whose hand-back still runs under its last run keeps its mark, news and hand-back and writes no line, and resumes with its text once that run is gone', async (t) => {
   const b = await handedBackBuild(t);
+  // Any other handed-back run is ended at once (earlier-run.mjs): the mark of a hand-back (land-marker.mjs handingBack)
+  // on the run's own process leaves it.
+  const handing = path.join(home, '.claude', 'kickflip', 'handing', encodeURIComponent(await cardName(b.site, 't/R1')), String(b.pid));
+  fs.mkdirSync(path.dirname(handing), { recursive: true });
+  fs.writeFileSync(handing, '');
   const before = b.record();
   assert.deepEqual(await b.tick(), { held: false, refused: true });
   assert.equal(b.launched.length, 1, 'nothing starts beside it');

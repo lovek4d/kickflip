@@ -5,7 +5,7 @@ import { editRecord } from './edit-item.mjs';
 import { editJSON, remove } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
-import { settleLand } from './land-moves.mjs';
+import { endFailedLand, settleLand } from './land-moves.mjs';
 import { launchFailure } from './launch-holds.mjs';
 import { liveRun, newsBuild, newsLines, newsPointer, openBuild, pointNews } from './builder-news.mjs';
 import { appendStatus, readThreadLog, shownCard, threadFile } from './cards.mjs';
@@ -13,6 +13,14 @@ import { clearNext } from './questions.mjs';
 import { readRecord } from './runs.mjs';
 import { dropNews, logLines, markTold, tell, toldOf, unreadNews } from './run-notes.mjs';
 import { resumes } from '../shared/run-log.mjs';
+
+// [A builder that comes up ends a failed land](../docs/adr/2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md)
+// A resumed builder is up: a land that failed before it is over, as a new build's is (runs.mjs startBuilder), and the
+// thread says why it resumed, its line, data and, when its own session carried on, its run.
+async function builderUp(site, key, line, data, run) {
+  await endFailedLand(site, key);
+  await appendStatus(site, key, line, data, run);
+}
 
 // Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
 export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
@@ -153,7 +161,7 @@ export async function takeRerun(site, key) {
       });
       await markTold(site, record, news.map((e) => e.id));
       await clearNext(site, key);
-      await appendStatus(site, key, 'builder-rerun', { from: rerun.from, hit: rerun.hit, text: rerun.text }, resumedRun(session, resume));
+      await builderUp(site, key, 'builder-rerun', { from: rerun.from, hit: rerun.hit, text: rerun.text }, resumedRun(session, resume));
     },
   };
 }
@@ -219,7 +227,7 @@ export async function resumePaused(site, key) {
     }),
     resumed: async (session) => {
       await editRecord(file, (record) => { if (record.pause?.taken) delete record.pause; });
-      await appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume));
+      await builderUp(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume));
     },
   };
 }

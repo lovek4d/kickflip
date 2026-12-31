@@ -28,8 +28,9 @@ const RESULT = { type: 'result', subtype: 'success', result: 'Handed back.' };
 
 // The run: a process of its own group that left a sleep in the background, its log ending on last, written quiet ms ago.
 // → {pid, sleep: the sleep's pid, pass(): one launch pass, launched, logged}
-/** @param {any} t @param {{last?: any, quiet?: number, kind?: string}} [run] */
-async function board(t, { last = RESULT, quiet = 2 * MINUTE, kind = 'claude' } = {}) {
+// handed false is a record closed with no hand-back, as a stop leaves it.
+/** @param {any} t @param {{last?: any, quiet?: number, kind?: string, handed?: boolean}} [run] */
+async function board(t, { last = RESULT, quiet = 2 * MINUTE, kind = 'claude', handed = true } = {}) {
   onHome(t);
   const repo = scratchRepo();
   const manifest = read(at('kickflip', 'manifest.json'));
@@ -44,7 +45,7 @@ async function board(t, { last = RESULT, quiet = 2 * MINUTE, kind = 'claude' } =
   const now = Date.now();
   const ago = (ms) => new Date(now - ms).toISOString();
   fs.utimesSync(logFile(), new Date(now - quiet), new Date(now - quiet));
-  write(recordFile(), { label: 'Builder', kind, model: 'opus', started: ago(60 * MINUTE), done: ago(quiet), handed_back: ago(quiet),
+  write(recordFile(), { label: 'Builder', kind, model: 'opus', started: ago(60 * MINUTE), done: ago(quiet), ...(handed ? { handed_back: ago(quiet) } : { stopped: { run: 'build', at: ago(quiet) } }),
     worktree: { path: repo, branch: 'main', repo }, session: { id: 's0', pid: child.pid, log: 'run.log', at: new Date(now + 1000).toISOString() } });
   // The claim its launch settled, which its process holds.
   write(path.join(orch(), 'data', 'launches', encodeURIComponent(`${KEY}~main`)), { owner: child.pid, pid: child.pid, agent: true });
@@ -64,9 +65,20 @@ test('a handed-back run a background sleep keeps alive is ended with it, and the
   assert.deepEqual((await items()).find((i) => i.key === KEY).waits.filter((w) => w.kind === 'resuming'), []);
 });
 
-for (const [what, run] of Object.entries({ 'is still writing': { last: { type: 'assistant', message: { content: [] } } }, 'wrote its result seconds ago': { quiet: 5000 } })) {
-  test(`a handed-back run that ${what} is left, and its mark names it`, async (t) => {
+const WRITING = { type: 'assistant', message: { content: [] } };
+for (const [what, run] of Object.entries({ 'is still writing': { last: WRITING }, 'wrote its result seconds ago': { quiet: 5000 }, 'is a Codex one': { kind: 'codex', last: { type: 'turn.completed' } } })) {
+  test(`a handed-back run that ${what} is finished, so its resume ends it and waits on nothing`, async (t) => {
     const b = await board(t, run);
+    await b.pass();
+    assert.deepEqual([alive(b.pid), alive(b.sleep)], [false, false]);
+    assert.deepEqual(b.logged.map((e) => [e.call, e.result])[0], ['end-run', 'ended']);
+    assert.equal(record().rerun?.waits_on, undefined);
+  });
+}
+
+for (const [what, run] of Object.entries({ 'is still writing': { last: WRITING }, 'wrote its result seconds ago': { quiet: 5000 } })) {
+  test(`a run with no hand-back that ${what} is left, and its mark names it`, async (t) => {
+    const b = await board(t, { ...run, handed: false });
     assert.equal((await b.pass()).refused, true, 'the next minute tries again');
     assert.deepEqual([alive(b.pid), alive(b.sleep), b.launched], [true, true, []]);
     assert.equal(record().rerun.waits_on, b.pid);
@@ -91,7 +103,7 @@ for (const [what, mark] of Object.entries({ land: (card, pid) => write(at('kickf
 }
 
 test('a Codex run still up keeps its record and its name on the mark, no new build opens over it, and a stop ends it', async (t) => {
-  const b = await board(t, { kind: 'codex', last: { type: 'turn.completed' } });
+  const b = await board(t, { kind: 'codex', last: { type: 'turn.completed' }, handed: false });
   const { started } = record();
   for (const _ of ['a pass', 'the next']) assert.equal((await b.pass()).refused, true);
   assert.deepEqual([record().started, record().session.pid, record().rerun.waits_on, b.launched], [started, b.pid, b.pid, []]);

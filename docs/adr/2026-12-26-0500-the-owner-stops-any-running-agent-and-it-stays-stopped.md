@@ -28,3 +28,5 @@ The owner asked: "Stop should be on all agents not just reader, and should be lo
 - `land stop` and `item stall` stay the orchestrator's alone.
 
 This amends [every agent is a row in one table, and one command stops any of them](2026-12-25-0045-every-agent-is-a-row-in-one-table-and-one-command-stops-any-of-them.md) and [the orchestrator stops the board's own runs](2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md), which had no Stop for the owner.
+
+Amended by [a builder that comes up ends a failed land](2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md): a stop during a build's check fails no land, and reads "You stopped the build".
