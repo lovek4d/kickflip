@@ -98,6 +98,7 @@ import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswe
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks, withFix } from './ci-fix.mjs';
 import { unreadNews } from './run-notes.mjs';
+import { endRuns } from './card-trees.mjs';
 import { settleRuns, trackRun } from './run-figures.mjs';
 import { readUsage } from './orchestrator-usage.mjs';
 
@@ -323,7 +324,7 @@ export async function restartLander(site, key) {
 export async function closeGone(site, io) {
   io = ioOf(io);
   const logs = logsDir(io.home);
-  await settleRuns(site, io);
+  await endRuns(site, io);
   const gone = await closeGonePlanners(site, {
     alive: (record) => agentMayRun({ pid: record.session.pid, at: record.session.at }),
     failure: (record) => runFailure(path.join(logs, record.session.log ?? '')),
@@ -704,12 +705,12 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
 
 // The minute's relaunches: a dead or held headless builder (reviveHeadless), then a card with nothing building it
 // (restartStuckBuilds). At boot, a build cut off before its launch instead of the first, and no grace. read() → the
-// board's items, read once, only if needed. It keeps ended runs' figures and the orchestrator's usage. Each step's failure is logged and leaves the next to run.
+// board's items, read only if needed. It ends gone runs and keeps the orchestrator's usage. Each step's failure is logged.
 export async function revive(site, read, io, { boot = false } = {}) {
   io = ioOf(io);
   if (io.stopping?.()) return;
   const step = (name, done) => done.catch((e) => console.error(`${name} failed:`, e.message));
-  await step('Run figures', settleRuns(site, io));
+  await step('Ended runs', endRuns(site, io));
   let items = null;
   const built = async () => (items ??= await read());
   if (boot) await step('Cut-off launch check', launchCutOffBuilds(site, io));

@@ -53,6 +53,20 @@ test('a run keeps its figures once its process is gone, its cost the sum of what
   assert.deepEqual(openRuns(), {});
 });
 
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+test("a gone run's temp folder goes as it is settled, and one still going, or whose pid another process has, keeps its own", async () => {
+  const gone = 2 ** 22 + 1;
+  const dirOf = (pid) => at('kickflip', 'tmp', `run-${pid}-abcdef`);
+  const track = (pid, log) => trackRun(audit(), recordOf(), record({ session: { id: 's', pid, log, at: LAUNCHED } }));
+  for (const pid of [gone, gone + 1, process.pid]) write(path.join(dirOf(pid), 'scratch.txt'), 'x');
+  await track(gone, LOG1);
+  await track(gone + 1, LOG2);
+  await track(process.pid, 'builder-A1-2026-12-18T14-00-00-000Z.log');
+  const settledRuns = await settleRuns(audit(), { starts: running(gone + 1), home });
+  assert.deepEqual(settledRuns.map((run) => [run.pid, run.file]), [[gone, recordOf()], [process.pid, recordOf()]]);
+  assert.deepEqual([gone, gone + 1, process.pid].map((pid) => fs.existsSync(dirOf(pid))), [false, true, true]);
+});
+
 // [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
 test('a run keeps the thinking level it ran at beside its model', async () => {
   writeLog(LOG1, init(), result(1));

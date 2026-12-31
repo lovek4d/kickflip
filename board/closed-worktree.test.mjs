@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { removeCardWorktrees } from './card-trees.mjs';
+import { endRuns, removeCardWorktrees } from './card-trees.mjs';
+import { dropCard } from './drop-card.mjs';
+import { trackRun } from './run-figures.mjs';
 import { holdingTurn, lineCleared } from './turn-line.mjs';
 import { removeClosedWorktree } from './worktree.mjs';
-import { at, git, commit, itemOf, onHome, read, scratchRepo, site, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
+import { ago, at, git, commit, itemOf, onHome, read, scratchRepo, site, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
 
 const BRANCH = 'me/orch/a1';
 const close = () => closeTask('orch', 'w/A1', { text: 'Closed without landing.' });
@@ -41,6 +43,81 @@ test("a closing task's worktree stays while its launched build still runs, with 
   assert.equal((await close()).code, 0);
   assert.ok(fs.existsSync(worktree()));
   assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: its build was still running, on branch me/orch/a1']);
+});
+
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+const NO_PID = 2 ** 22 + 1;
+// Tracks a run of agent on A1 whose process is gone, its launch claim with it.
+async function runOver(agent = 'main') {
+  const file = at('waves', 'w', 'agents', agent === 'main' ? 'A1.json' : `A1@${agent}.json`);
+  const started = ago(60_000);
+  if (!fs.existsSync(file)) write(file, { label: 'Reader', kind: 'reader', started });
+  await trackRun(site('orch'), file, { ...read(file), session: { pid: NO_PID, log: `${agent}-A1-2026-12-18T10-00-00-000Z.log`, at: started } });
+  fs.rmSync(site('orch', 'data', 'launches', encodeURIComponent(`w/A1~${agent}`)), { force: true });
+}
+
+test("a closed task's worktree goes as its last run ends, and an open task's stays", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  launched('orch', 'w/A1');
+  launched('orch', 'w/A1', 'reader-1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  await runOver('reader-1');
+  await endRuns(site('orch'));
+  assert.ok(fs.existsSync(worktree()), 'the task is open');
+
+  launched('orch', 'w/A1', 'reader-1');
+  assert.equal((await close()).code, 0);
+  await runOver('reader-1');
+  await endRuns(site('orch'));
+  assert.ok(fs.existsSync(worktree()), 'its build still runs');
+  await runOver();
+  await endRuns(site('orch'));
+  assert.equal(fs.existsSync(worktree()), false);
+  assert.equal(branches(repo).includes(BRANCH), false);
+  assert.equal(kept().length, 1, 'the close alone wrote a line');
+});
+
+test("a closed task's worktree with work that never landed stays as its last run ends", async (t) => {
+  onHome(t);
+  launched('orch', 'w/A1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', scratchRepo())).code, 0);
+  commit(worktree(), 'work.txt', 'built\n');
+  assert.equal((await close()).code, 0);
+  await runOver();
+  await endRuns(site('orch'));
+  assert.ok(fs.existsSync(path.join(worktree(), 'work.txt')));
+});
+
+const drop = () => dropCard(site('orch'), { source: { file: at('waves', 'w', 'wave.json'), dir: at('waves', 'w') }, item: itemOf(), key: 'w/A1' });
+
+test("a dropped task's clean worktree goes with it, and one with work stays", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  const before = read(at('waves', 'w', 'wave.json'));
+  await drop();
+  assert.equal(itemOf(), undefined);
+  assert.equal(fs.existsSync(worktree()), false);
+  assert.equal(branches(repo).includes(BRANCH), false);
+
+  write(at('waves', 'w', 'wave.json'), before);
+  git(repo, 'worktree', 'add', '--quiet', '-b', BRANCH, worktree(), 'main');
+  write(path.join(worktree(), 'loose.txt'), 'not committed\n');
+  await drop();
+  assert.equal(itemOf(), undefined);
+  assert.ok(fs.existsSync(path.join(worktree(), 'loose.txt')));
+});
+
+test("a dropped task's worktree a run still works in goes as that run ends", async (t) => {
+  onHome(t);
+  launched('orch', 'w/A1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', scratchRepo())).code, 0);
+  await drop();
+  assert.ok(fs.existsSync(worktree()));
+  await runOver();
+  await endRuns(site('orch'));
+  assert.equal(fs.existsSync(worktree()), false);
 });
 
 // A1's worktree with one commit on it, → {repo, tree, head: that commit}

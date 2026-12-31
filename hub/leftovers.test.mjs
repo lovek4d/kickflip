@@ -60,6 +60,29 @@ test("the sweep keeps the commits a closed task's branch has past its merged PR,
   assert.ok(fs.existsSync(path.join(tree('A1'), 'more.txt')));
 });
 
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+test("the sweep removes the clean worktree of a task gone from the board, and one with work 14 days after its run ended, its branch staying", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  for (const id of ['A1', 'ENG-1']) assert.equal((await onOrch('builder', 'start', `w/${id}`, '--worktree', '--repo', repo)).code, 0);
+  commit(tree('A1'), 'work.txt', 'built\n');
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  const record = at('waves', 'w', 'agents', 'A1.json');
+  const endedAgo = (days) => write(record, { ...read(record), started: new Date(NOW - 20 * DAY).toISOString(), runs: [{ log: 'a.log', ended: new Date(NOW - days * DAY).toISOString() }] });
+  endedAgo(15);
+  write(file, 'not an item file');
+  assert.deepEqual((await sweepLeftovers()).worktrees, [], "a file that doesn't parse says nothing of which tasks are gone");
+
+  write(file, { ...wave, items: wave.items.filter((it) => !['A1', 'ENG-1'].includes(it.id)) });
+  endedAgo(13);
+  assert.deepEqual((await sweepLeftovers()).worktrees, [tree('ENG-1')]);
+  assert.ok(fs.existsSync(path.join(tree('A1'), 'work.txt')));
+  endedAgo(15);
+  assert.deepEqual((await sweepLeftovers()).worktrees, [tree('A1')]);
+  assert.deepEqual(branches(repo).filter((b) => b.startsWith('me/')), ['me/orch/a1']);
+});
+
 // [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)
 test("the sweep removes the worktree a closed task had in another repo, and leaves an open task's", async (t) => {
   onHome(t);

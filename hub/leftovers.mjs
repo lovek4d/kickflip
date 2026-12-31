@@ -14,7 +14,7 @@ import { buildLogFile } from '../board/build-script.mjs';
 import { timesFileOf } from '../board/build-output.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { readArchive } from '../board/cards.mjs';
+import { allTasks } from '../board/done-archive.mjs';
 import { launchLives } from '../board/headless.mjs';
 import { hasGit } from '../board/leftover-folder.mjs';
 import { expireLogs } from '../board/log-expiry.mjs';
@@ -33,34 +33,42 @@ const KEEP_DAYS = 14;
 const KEEP = KEEP_DAYS * DAY;
 const list = (dir) => fs.readdir(dir).catch(() => []);
 
-// Each worktree path a board's builder records name → the records naming it, [{key, item, tree, base, started, live}]:
-// item the card as its item file or Done archive holds it, else null; base the branch its build came from, the card's
-// own PR base else the board's branch else main, and lands the board's base worktree's record (base-worktree.mjs), if
-// any, as board/worktree.mjs builderRepo reads them; live while a run the board
-// launched for that record's agent lives. A file that can't be read stops the sweep: a tree a record in it names would
-// read as nobody's.
+// When the run a record is of ended, in ms: its close or its last ended run (board/run-figures.mjs), else its start.
+const endOf = (record) => Math.max(...[record.done, ...(record.runs ?? []).map((run) => run.ended)].map((at) => Date.parse(at) || 0)) || Date.parse(record.started) || 0;
+
+// Each worktree path a board's builder records name → the records naming it, [{item, tree, base, started, live, closed}]:
+// item the card as its item file or Done archive holds it, none for one gone from the board; base the branch its build
+// came from, the card's own PR base else the board's branch else main, and lands the board's base worktree's record
+// (base-worktree.mjs), if any, as board/worktree.mjs builderRepo reads them; live while a run the board launched for that
+// record's agent lives; closed when the card closed, or for one gone from the board when the record's run ended, in ms, and
+// null for an open card or one whose item file says nothing. A file that can't be read stops the sweep: a tree a record in
+// it names would read as nobody's.
 const recordedTrees = (manifest) => sureRead('the sweep waits for its next run', async () => {
   const found = new Map();
+  const add = (tree, use) => { const at = path.resolve(tree.path); found.set(at, [...(found.get(at) ?? []), { tree, ...use }]); };
+  const closedAt = (item) => (item.lane === 'done' ? Date.parse(item.closed_at) || 0 : null);
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
-    const archived = new Map((await readArchive(site.dir)).map((c) => [c.key, c.item]));
-    for (const source of await itemSources(site.dir)) {
-      const items = (await readJSON(source.file, null))?.items ?? [];
-      const agents = path.join(source.dir, 'agents');
+    // The records are read before the tasks, so none is of a task made since and read as gone.
+    const records = new Map();
+    for (const { slug, dir } of await itemSources(site.dir)) {
+      const agents = path.join(dir, 'agents');
+      const kept = [];
       for (const name of (await namesIn(agents)).filter((n) => n.endsWith('.json'))) {
         const record = await readJSON(path.join(agents, name), null);
-        if (!record?.worktree?.path) continue;
+        if (record?.worktree?.path) kept.push([name, record]);
+      }
+      records.set(slug, kept);
+    }
+    for (const { source: { slug }, items } of await allTasks(site.dir)) {
+      for (const [name, record] of records.get(slug) ?? []) {
         const [id, agent = 'main'] = name.slice(0, -'.json'.length).split('@');
-        const key = `${source.slug}/${id}`;
-        const item = items.find((it) => it?.id === id) ?? archived.get(key) ?? null;
-        const at = path.resolve(record.worktree.path);
-        const use = { key, item, tree: record.worktree, base: item?.base || site.branch || 'main', lands: site.base, started: record.started ?? '', live: launchLives(site.dir, key, agent) };
-        found.set(at, [...(found.get(at) ?? []), use]);
+        const item = items?.get(id);
+        add(record.worktree, { item, base: item?.base || site.branch || 'main', lands: site.base, started: record.started ?? '',
+          live: launchLives(site.dir, `${slug}/${id}`, agent), closed: item ? closedAt(item) : items ? endOf(record) : null });
       }
       // The worktrees a card had for one PR alone (board/pr-run-tree.mjs), which its records let go of.
-      const cards = [...items.map((item) => [`${source.slug}/${item.id}`, item]), ...[...archived].filter(([key]) => key.startsWith(`${source.slug}/`))];
-      for (const [key, item] of cards) for (const tree of item.repo_worktrees ?? []) {
-        const at = path.resolve(tree.path);
-        found.set(at, [...(found.get(at) ?? []), { key, item, tree, base: tree.base, started: '', live: launchLives(site.dir, key, 'main') }]);
+      for (const [id, item] of items ?? []) for (const tree of item.repo_worktrees ?? []) {
+        add(tree, { item, base: tree.base, started: '', live: launchLives(site.dir, `${slug}/${id}`, 'main'), closed: closedAt(item) });
       }
     }
   }
@@ -132,9 +140,10 @@ async function worktreeFolders(root, manifest) {
   return found;
 }
 
-// One sweep. Each folder under the worktrees folder goes, its branch with it, when every record naming it is a closed
-// card's with no launched run alive: at once when it holds no work that never landed (what a PR merged at landed),
-// else KEEP_DAYS after the newest card's close, its branch then staying with the commits that never landed. A folder git
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+// One sweep. Each folder under the worktrees folder goes, its branch with it, when every record naming it is of a card
+// closed or gone from the board, with no launched run alive: at once when it holds no work that never landed (what a PR
+// merged at landed), else KEEP_DAYS after the newest card's close, or the end of its run for one gone, its branch then staying with the commits that never landed. A folder git
 // no longer lists goes once a day old, as a younger one may be a worktree being added, but only with no .git: one with a
 // .git may be a worktree whose repo moved, with work in it, so it stays and the line names it. One no record names, or an
 // open card's, stays. git worktree prune then runs in each repo a worktree was removed from. The temp folders go last
@@ -157,10 +166,10 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
         continue;
       }
       const uses = trees.get(dir) ?? [];
-      if (!uses.length || uses.some((u) => u.live || u.item?.lane !== 'done')) continue;
+      if (!uses.length || uses.some((u) => u.live || u.closed === null)) continue;
       const { tree, base, lands, item } = uses.reduce((a, b) => (b.started > a.started ? b : a));
-      const closedAt = Math.max(...uses.map((u) => Date.parse(u.item.closed_at) || 0));
-      const why = await removeClosedWorktree(tree, { base, lands, landed: mergedHeads(item), force: now - closedAt >= KEEP ? 'folder' : undefined });
+      const closed = Math.max(...uses.map((u) => u.closed));
+      const why = await removeClosedWorktree(tree, { base, lands, landed: mergedHeads(item), force: now - closed >= KEEP ? 'folder' : undefined });
       repos.add(tree.repo);
       if (!why) worktrees.push(dir);
     } catch (e) { failed.push(`${dir}: ${e.message}`); }

@@ -21,7 +21,7 @@ import { appendHoldEnd, appendStatus, loadToChange } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { editRecord } from './edit-item.mjs';
 import { editJSON, readJSON } from './files.mjs';
-import { markTold, tell } from './run-notes.mjs';
+import { markTold, runNotesDir, tell } from './run-notes.mjs';
 import { expireLogs } from './log-expiry.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
@@ -377,10 +377,16 @@ export function carryOn(session, { land = false, model, why } = {}) {
   return choice.resume ? choice : { ...choice, handoff: { why, last: state.last, cap } };
 }
 
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+// What a resumed session is told of its own files, which went with its last process, notes the log the board keeps of it.
+const newFolder = (notes) => `Your $TMPDIR is a new folder: what your last one held is gone.${notes ? ` Copy your notes log back from ${notes} before you add to it.` : ''}`;
+
 // Puts session back to work on brief, as the card's agent called label; args are launchClaimed's but for the words.
 // → launchClaimed's, with resumed: true
 async function resumeSession(site, { key, agent, label, session, tells, brief, args, claim, launch }) {
-  const launched = await launchClaimed(site, key, agent, label, launch, { tells, ...args, prompt: brief, resume: session.id }, claim);
+  const notes = (await readRecord(await builderFile(site, key, undefined, agent)))?.notes;
+  const prompt = `${brief}\n${newFolder(notes && path.join(runNotesDir(site), notes))}`;
+  const launched = await launchClaimed(site, key, agent, label, launch, { tells, ...args, prompt, resume: session.id }, claim);
   if (!launched || launched.runEnded) return launched;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, agent, path.basename(launched.log), launched.ran);
   return { ...launched, resumed: true };

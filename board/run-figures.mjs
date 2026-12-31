@@ -14,6 +14,7 @@ import { ownLog } from './run-read.mjs';
 import { worktreePath } from './worktree.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { firstLine } from '../shared/failure.mjs';
+import { removeRunDirs } from '../shared/run-dir.mjs';
 import { AGENT_LOG, adapterOf, providerOf, launchedAt, logsDir, runFigures } from '../shared/run-log.mjs';
 
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
@@ -88,19 +89,25 @@ export async function runsOf(file) {
   return runs ? { runs } : {};
 }
 
-// Keeps the figures of each open run whose process is gone, or of those of the record at file alone. With no answer from
-// ps it keeps none, and the next minute asks again.
+// Keeps the figures of each open run whose process is gone, or of those of the record at file alone, and removes its temp
+// folder (shared/run-dir.mjs). With no answer from ps it keeps none, and the next minute asks again.
+// → the runs this call settled, each with file, its record's path
 /** @param {string} site @param {{file?: string, starts?: import('../hub/live.mjs').Starts, home?: string}} [options] */
 export async function settleRuns(site, { file, starts = processStarts, home } = {}) {
   const open = Object.entries(/** @type {Record<string, OpenRun>} */ (await readJSON(openFile(site), {})))
     .map(([log, run]) => ({ ...run, log, file: path.resolve(site, run.file) })).filter((run) => !file || run.file === file);
-  if (!open.length) return;
+  if (!open.length) return [];
   const live = await launchedAgents(open, { starts });
-  if (live === null) return;
+  if (live === null) return [];
   const gone = open.filter((run) => !live.includes(run));
-  if (!gone.length) return;
+  if (!gone.length) return [];
   for (const run of gone) await keepRun(run.file, run, await runFigures(path.join(logsDir(home), run.log)));
-  await editJSON(openFile(site), (runs) => { for (const { log } of gone) delete runs[log]; }, { told: false });
+  await removeRunDirs(gone.map((run) => run.pid), home);
+  return editJSON(openFile(site), (runs) => {
+    const ours = gone.filter(({ log }) => runs[log]);
+    for (const { log } of ours) delete runs[log];
+    return ours;
+  }, { told: false });
 }
 
 // The migration that keeps the figures of every run whose log is still there (migrations.mjs run-figures). A log belongs

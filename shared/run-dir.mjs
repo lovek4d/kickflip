@@ -1,7 +1,7 @@
 // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md
 // Every temp folder kickflip makes is under ~/.claude/kickflip/tmp, in a run folder named by the process it belongs to:
-// run-<pid>-<six characters>. The process removes it as it ends, and the hub's sweep (hub/temp-sweep.mjs) removes one
-// whose process is gone, however it ended. Names are short, as a unix socket path in a run folder (Chrome's, a test's)
+// run-<pid>-<six characters>. The process removes it as it ends, or the board an agent's (removeRunDirs), and the hub's
+// sweep (hub/temp-sweep.mjs) removes one whose process is gone, however it ended. Names are short, as a unix socket path in a run folder (Chrome's, a test's)
 // has room for about 100 characters.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +20,15 @@ export function deadRunDirs(home = os.homedir()) {
   let names = [];
   try { names = fs.readdirSync(tmpHome(home)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   return names.map((name) => path.join(tmpHome(home), name)).filter(isDeadRunDir);
+}
+
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+// Removes the run folders of pids, but for a process that lives. One that can't be removed is left to the hub's sweep.
+/** @param {number[]} pids @param {string} [home] */
+export async function removeRunDirs(pids, home) {
+  const theirs = deadRunDirs(home).filter((dir) => pids.includes(Number(NAME.exec(path.basename(dir))[1])));
+  await Promise.all(theirs.map((dir) => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 3 })
+    .catch((e) => console.error(`${dir} is left to the hub's sweep: ${e.message}`))));
 }
 
 // → a new run folder of this process's, which the caller removes

@@ -1,5 +1,7 @@
 # A closed task's worktree goes, and the hub sweeps what is left
 
+Amended by [A run's temp folder and a task's worktree go where they end](2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md): a worktree a run kept goes as that run ends, and a deleted, folded or moved task's goes as a closed one's does.
+
 Until now a card's worktree went only after a local land (worktree.mjs landPrepared). A task closed any other way (won't do, split, a closed ask, a PR merged on GitHub) left its worktree and branch for good, agent and failed-land logs were never deleted, and a test file killed outright left its temp dirs in the system temp folder.
 
 ## Decision

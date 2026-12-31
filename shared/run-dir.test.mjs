@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { deadRunDirs, hostTmpEnv, inRunDir, isRunDir, makeRunDir, runDir, tmpHome } from './run-dir.mjs';
+import { deadRunDirs, hostTmpEnv, inRunDir, isRunDir, makeRunDir, removeRunDirs, runDir, tmpHome } from './run-dir.mjs';
 import { home } from './scratch-home.mjs';
 
 const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
@@ -41,6 +41,18 @@ test('the dead run folders are those whose process is gone', () => {
   assert.deepEqual(deadRunDirs(), [dead]);
   assert.ok(fs.existsSync(live));
   assert.deepEqual(deadRunDirs(path.join(home, 'none')), []);
+});
+
+// [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+test('removeRunDirs removes the folders of the processes it names, but for one still alive', async () => {
+  const [ended, other] = [deadPid(), deadPid()].map((pid) => {
+    const dir = path.join(tmpHome(), `run-${pid}-abcdef`);
+    fs.mkdirSync(path.join(dir, 'scratch'), { recursive: true });
+    return { pid, dir };
+  });
+  const live = makeRunDir();
+  await removeRunDirs([ended.pid, process.pid], home);
+  assert.deepEqual([ended.dir, other.dir, live].map((dir) => fs.existsSync(dir)), [false, true, true]);
 });
 
 test("a command started through inRunDir keeps its pid and has a run folder of that pid as its TMPDIR, and hostTmpEnv gives back the starter's", () => {

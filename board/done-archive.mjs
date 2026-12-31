@@ -7,7 +7,7 @@ import { causeNow } from './cause.mjs';
 import { fail } from './checks.mjs';
 import { DONE_KEPT, itemRefs, refsIn } from './domain.mjs';
 import { editOwner } from './edit-item.mjs';
-import { editJSON, itemSources } from './files.mjs';
+import { editJSON, itemSources, readJSON } from './files.mjs';
 
 // [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
 // The card at key as cards.mjs loadToChange gives it, from its item file or else the archive, for what only reads it: it
@@ -19,6 +19,21 @@ export async function readItem(site, key) {
   const item = loaded.itemFile.items.find((it) => it.id === id)
     ?? (site ? (await readArchive(site)).find((a) => a.key === key)?.item : undefined) ?? fail(`item file "${slug}" has no item "${id}"`);
   return { ...loaded, item };
+}
+
+// Each item file of the board with every task of it, archived ones too, by id: a task in neither place is gone from the
+// board. The archive is read on both sides of the item files, so a task moving between them is never read as gone. items
+// is null for a file that holds no item list, where nothing says which tasks are gone.
+/** @param {any} site @returns {Promise<{source: {slug: string, dir: string, file: string}, items: Map<string, any> | null}[]>} */
+export async function allTasks(site) {
+  const before = await readArchive(site);
+  const files = [];
+  for (const source of await itemSources(site)) files.push({ source, items: (await readJSON(source.file, null))?.items });
+  const archived = [...before, ...await readArchive(site)];
+  return files.map(({ source, items }) => ({
+    source,
+    items: Array.isArray(items) ? new Map([...archived.filter((a) => a.file === source.slug).map((a) => a.item), ...items].map((it) => [it.id, it])) : null,
+  }));
 }
 
 // Puts archived card key back in its item file, with its questions, for what changes it, and records on its thread what

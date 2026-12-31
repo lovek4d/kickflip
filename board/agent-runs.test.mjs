@@ -428,4 +428,9 @@ test('every agent brief but the lander and the rebase run keeps a notes log with
   };
   for (const [kind, brief] of Object.entries(briefs)) assert.match(brief, /builder notes r\/T-1 (--agent a1 )?--file <notes\.md>/, kind);
   assert.match(briefs.reader,/builder notes r\/T-1 --agent a1 --file/);
+  // [A run's temp folder and a task's worktree go where they end](../docs/adr/2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md)
+  for (const [kind, brief] of Object.entries(briefs)) {
+    assert.match(brief, /under \$TMPDIR, this run's temp folder, which the board removes as the run ends: every file you make outside the repo goes there\./, kind);
+    assert.doesNotMatch(brief, /\/tmp\b/, kind);
+  }
 });
