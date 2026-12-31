@@ -1,5 +1,7 @@
 # Every hub log keeps its days from one retention table
 
+Amended by [a run's log is named by logName](2026-12-30-1652-a-runs-log-is-named-by-logname.md): a Merge tap's log keeps 7 days with the agent and land logs.
+
 Amended by [the owner's acts remind in a minute, the rest in ten](2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md): limbo-waits is gone, with its row.
 
 Amended by [every setting change is an audit line, kept for good](2026-12-24-0951-every-setting-change-is-an-audit-line-kept-for-good.md): the sweep keeps an old audit day's setting lines.

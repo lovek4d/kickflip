@@ -410,7 +410,7 @@ import { readOutput } from './build-output.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { scriptSha, startScriptRunner } from './scripts.mjs';
-import { logsDir, readTail } from '../shared/run-log.mjs';
+import { logName, logsDir, MERGE_WORD, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
@@ -1392,7 +1392,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   function runHeldMerge(key) {
     const logs = logsDir(home);
     mkdirSync(logs, { recursive: true });
-    const out = openSync(path.join(logs, `merge-${key.split('/')[1]}-${now().toISOString().replace(/[:.]/g, '-')}.log`), 'a');
+    const out = openSync(path.join(logs, logName(MERGE_WORD, key.split('/')[1], now())), 'a');
     const cmd = process.env.KICKFLIP_MERGE_CMD ? JSON.parse(process.env.KICKFLIP_MERGE_CMD) : [nodeBin(), BOARD_CLI];
     const child = spawn(cmd[0], [...cmd.slice(1), '--site', route, 'merge', key], { detached: true, stdio: ['ignore', out, out] });
     closeSync(out);

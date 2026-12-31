@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLeftovers } from './leftovers.mjs';
+import { logName, MERGE_WORD } from '../shared/run-log.mjs';
 import { unreadable } from '../shared/test-helpers.mjs';
 import { at, boardsManifest, git, commit, scratchRepo, branches, onOrch, onHome, read, site, write } from '../board/board-fixture.mjs';
 
@@ -92,14 +93,14 @@ test("the sweep removes an archived task's worktree, a folder git no longer list
   assert.ok(fs.existsSync(tree('orch-prototypes')));
 });
 
-test("the sweep deletes agent logs and land logs and taps and each update's log untouched for 7 days, script logs and pids for 30, and leaves newer ones, a live run's and every other log", async (t) => {
+test("the sweep deletes agent logs, Merge taps' logs, land logs and taps and each update's log untouched for 7 days,script logs and pids for 30, and leaves newer ones, a live run's and every other log", async (t) => {
   onHome(t);
   const logs = at('kickflip', 'logs');
   boardsManifest();
   const names = {
-    old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log', 'kickflip-update.log', 'kickflip-update-2026-11-01T10-00-00-000Z.log', 'reader-A1-x.log', 'reader-A7-gone.log', 'skill-A1-x.log', 'intake-E1-x.log'],
+    old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log', 'kickflip-update.log', 'kickflip-update-2026-11-01T10-00-00-000Z.log', 'reader-A1-x.log', 'reader-A7-gone.log', 'skill-A1-x.log', 'intake-E1-x.log', logName(MERGE_WORD, 'A1', new Date('2026-11-01T10:00:00Z'))],
     month: ['script-a1.log', 'script-a1.pid'],
-    kept: ['kickflip-update-2026-12-01T10-00-00-000Z.log', 'kickflip-update-edge.log', 'builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'reader-A8-live.log', 'script-x.log', 'script-x.pid', 'orch.log', 'host-load-2026-11-01.jsonl'],
+    kept: ['kickflip-update-2026-12-01T10-00-00-000Z.log', 'kickflip-update-edge.log', 'builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'reader-A8-live.log', 'script-x.log', 'script-x.pid', 'orch.log', 'host-load-2026-11-01.jsonl', 'merge-A1-new.log'],
   };
   for (const name of [...names.old, ...names.month, ...names.kept]) write(path.join(logs, name), 'x');
   for (const name of names.old) age(path.join(logs, name), 7.01);

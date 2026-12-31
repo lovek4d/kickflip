@@ -17,7 +17,7 @@ import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/fi
 import { sureRead } from '../shared/sure-read.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { launchLives } from '../board/headless.mjs';
-import { AGENT_LOG, logsDir } from '../shared/run-log.mjs';
+import { AGENT_LOG, MERGE_LOG, logsDir } from '../shared/run-log.mjs';
 import { removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
 import { gitAsync } from '../board/git.mjs';
 import { LAND_LOG } from '../board/test-runs.mjs';
@@ -75,14 +75,14 @@ async function listed(dir) {
   } catch (e) { return e.code === 'EISDIR'; }
 }
 
-// The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
-// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for one a board's live run
-// writes (board/run-figures.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
-// each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log all updates shared before).
-// → their names
+// The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs and
+// Merge taps' logs (shared/run-log.mjs AGENT_LOG, MERGE_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for
+// one a board's live run writes (board/run-figures.mjs liveLogs), a script run's log and pid (board/scripts.mjs
+// scriptLogName, scriptPidName), and each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log
+// all updates shared before). → their names
 const SCRIPT_LOG = /^script-.+\.(?:log|pid)$/;
 const UPDATE_LOG = /^kickflip-update(?:-.+)?\.log$/;
-const runLogDays = (name) => (AGENT_LOG.test(name) || LAND_LOG.test(name) ? RETENTION['run-logs']
+const runLogDays = (name) => ([AGENT_LOG, MERGE_LOG, LAND_LOG].some((log) => log.test(name)) ? RETENTION['run-logs']
   : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : UPDATE_LOG.test(name) ? RETENTION['kickflip-update'] : null);
 async function expireLogs(logs, now, manifest) {
   const live = new Set();

@@ -10,9 +10,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { logsDir } from '../shared/run-log.mjs';
+import { logName, logsDir } from '../shared/run-log.mjs';
 import { hostTmpEnv } from '../shared/run-dir.mjs';
 import { BOARD, asActor } from './actor.mjs';
+import { AGENT_KINDS } from './agent-kinds.mjs';
 
 export const LANDS = new Set(['builder done', 'land', 'merge']);
 // The environment entry a lander runs with: the CLI in it runs its land inline (bin/board.mjs cli), and drops the entry
@@ -28,9 +29,8 @@ const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'boar
 export function startLander(key, argv, { cmd = [process.execPath, CLI], env = process.env, apart = false } = {}) {
   const logs = logsDir();
   fs.mkdirSync(logs, { recursive: true });
-  const name = path.join(logs, `lander-${key.replace('/', '__')}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
-  const log = `${name}.log`;
-  const errors = apart ? `${name}.err.log` : log;
+  const log = path.join(logs, logName(AGENT_KINDS.lander.log, key.replace('/', '__')));
+  const errors = apart ? log.replace(/\.log$/, '.err.log') : log;
   const out = fs.openSync(log, 'a');
   const err = apart ? fs.openSync(errors, 'a') : out;
   // hostTmpEnv: a land outlives the agent that started it, whose temp folder goes with it.
