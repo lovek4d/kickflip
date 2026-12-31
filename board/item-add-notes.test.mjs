@@ -53,7 +53,7 @@ test('item add --from-event files a task the board reported with no parent, its 
 });
 
 test('item add --from-event refuses an unknown id, an event of another kind, and a --parent or --from-ask beside it', async () => {
-  passed('s2'); passed('g1', 'github-change'); auditAsk('a0', 'Ship');
+  passed('s2'); passed('g1', 'overnight-triage'); auditAsk('a0', 'Ship');
   const before = items().length;
   /** @type {[string[], RegExp][]} */
   const refused = [

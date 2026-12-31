@@ -1,23 +1,26 @@
 // A card's PRs, each in its own repo (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A wave entry stores
-// prs: [{repo?: "owner/name", number, merged_at?, ready_at?}] in the order they were added, an entry without repo being
+// prs: [{repo?: "owner/name", number, merged_at?, ready_at?, gh_since?}] in the order they were added, an entry without repo being
 // in the board's repo, merged_at the PR's merge mark once the board saw it merge
-// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), and ready_at when the owner's Ready tap
-// took it out of draft (board/ready-tap.mjs). Every reader goes through cardPRs, and item set --pr writes the list.
+// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), ready_at when the owner's Ready tap
+// took it out of draft (board/ready-tap.mjs), and gh_since the time of the newest of its comments the hub wrote on the
+// card (hub/github.mjs recordOnCard). Every reader goes through cardPRs, and item set --pr writes the list.
 
 const REF = /^(?:([\w.-]+\/[\w.-]+)#)?([1-9]\d*)$/;
 
 // The stored list.
 export const storedPRs = (item) => item?.prs || [];
 
-// A wave entry → [{repo, number, merged_at?, ready_at?, kept?}], kept being an archived PR's last badges (board/cards.mjs
+// A wave entry → [{repo, number, merged_at?, ready_at?, gh_since?, kept?}], kept being an archived PR's last badges (board/cards.mjs
 // keptPRs). boardRepo is the board's GitHub repo or its wave's repo, which a PR stored without one is in; with no board
 // repo that PR has no repo to read, so it is left out.
-export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.ready_at ? { ready_at: p.ready_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
+export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.ready_at ? { ready_at: p.ready_at } : {}), ...(p.gh_since ? { gh_since: p.gh_since } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
 
 // Whether a and b are one PR; repo is the board's, which a PR without one is in.
 const samePR = (a, b, repo) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
 // The stored list with each of ready [{repo?, number}] that the card holds marked ready at at, its ready_at.
 export const markedReady = (item, ready, repo, at) => storedPRs(item).map((p) => (ready.some((q) => samePR(p, q, repo)) ? { ...p, ready_at: at } : p));
+// The stored list with pr {repo, number} marked read to at, its gh_since.
+export const markedRead = (item, pr, repo, at) => storedPRs(item).map((p) => (samePR(p, pr, repo) ? { ...p, gh_since: at } : p));
 // The stored list with each of merged [{repo?, number, at?}] that the card holds marked with its merge time, merged_at.
 export function markedMerged(item, merged, repo) {
   const now = new Date().toISOString();

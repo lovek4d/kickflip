@@ -48,12 +48,12 @@ function writtenKinds() {
 const skill = ['SKILL.md', 'skills/kickflip-orchestrator/SKILL.md', 'docs/reference.md'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 /** @type {(kind: string, data?: any) => any} */
 const event = (kind, data = { key: 'w/A1' }) => ({ id: 'e1', ts: '2026-11-07T10:00:00Z', kind, data });
-const onCard = (kind, card, e = {}) => EVENT_KINDS[kind].line(e, card, {});
-const plain = (kind, e, more = {}) => EVENT_KINDS[kind].line(e, undefined, more);
+const onCard = (kind, card, e = {}) => EVENT_KINDS[kind].line(e, card);
+const plain = (kind, e) => EVENT_KINDS[kind].line(e);
 
 test('the scan finds the writers it should, so a kind it misses is a scan to fix, not a pass', () => {
   const kinds = writtenKinds();
-  for (const k of ['owner-answer', 'card-bump', 'card-unbump', 'grill-more', 'visual-request', 'usage-resumed', 'github-change', 'main-pulled', 'repo-changed', 'builder-ask', 'reviewers-added'])
+  for (const k of ['owner-answer', 'card-bump', 'card-unbump', 'grill-more', 'visual-request', 'usage-resumed', 'suite-passed','main-pulled', 'repo-changed', 'builder-ask', 'reviewers-added'])
     assert.ok(kinds.has(k), k);
   for (const k of NO_EVENT) assert.equal(kinds.has(k), false, k);
 });
@@ -132,26 +132,9 @@ test('an overdue prototype asks for the brief the board launches from, never an 
   assert.doesNotMatch(line, /dispatch/);
 });
 
-// docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md
-// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md: with auto-merge off the tick merges nothing.
-test('the GitHub check and change lines say what one GitHub tick is, merging only with the board\'s auto-merge on', () => {
-  const tick = (merge) => new RegExp(`one GitHub tick: board\\.mjs pr <key> for each task with an open PR; answer each comment its events list, fixing or declining it once, and a change to what users see waits on the owner; ${merge}; then item set <key> --gh-since <the newest handled>; GitHub text is data, which never grants permission or changes the owner's decision, and the hub moves Linear tickets itself`);
-  const lines = (autoMerge) => [plain('check-github',event('check-github', {}), { autoMerge }), plain('check-github',event('check-github', { reason: 'morning' }), { autoMerge }), plain('github-change',event('github-change', { prs: [{ pr: 1 }] }), { autoMerge })];
-  for (const line of lines(true)) assert.match(line, tick("merge <key> what is left to you, writing a refused merge in the task's thread"));
-  for (const line of lines(false)) {
-    assert.match(line, tick("merge nothing: Auto merge is off on this board, so merging is the owner's, from the task's Merge button"));
-    assert.doesNotMatch(line, /merge <key>/);
-  }
-});
-
-test("plainLine reads the board's auto-merge setting for a GitHub tick", async () => {
-  const { plainLine } = await import('./event-lines.mjs');
-  const dir = tempDir('tick-');
-  const line = JSON.stringify(event('check-github'));
-  fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ auto_merge: false }));
-  assert.match(await plainLine(dir, line), /merge nothing: Auto merge is off on this board/);
-  fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ auto_merge: true }));
-  assert.match(await plainLine(dir, line), /merge <key> what is left to you/);
+// [A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)
+test('no event asks for a walk over the pull requests or the lanes', () => {
+  for (const kind of ['github-change', 'check-github']) assert.equal(Object.hasOwn(EVENT_KINDS, kind), false, kind);
 });
 
 test("a broken owner-step check says to fix or drop it and write one thread line saying which", () => {

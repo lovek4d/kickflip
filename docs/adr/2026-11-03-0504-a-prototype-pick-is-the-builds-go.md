@@ -1,5 +1,7 @@
 # A prototype pick is the build's go, and more of the skill moves into code
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): Auto merge turning on asks for no GitHub check.
+
 This supersedes in part [a prototype answer with a note gets a confirm round](2026-11-01-1514-a-prototype-answer-with-a-note-gets-a-confirm-round.md), [a prototype round ends with a one-take confirm](2026-11-02-1332-a-prototype-round-ends-with-a-one-take-confirm.md), [a pick with no note settles a prototype round](2026-11-02-1607-a-pick-with-no-note-settles-a-prototype-round.md) and [a confirm waits for Claude's update](2026-11-02-1700-a-confirm-waits-for-claudes-update.md), on a pick with a note waiting on a confirm round, and the third skill-into-code audit (#36) settles the rest below.
 
 **A pick is the go.** A pick of a prototype take settles its round whether or not it has a note; the note is guidance for the build, and the owner's Build, or the card starting once nothing stops it, is the go (`board/domain.mjs` `roundSettledBy`). `builder start --kind build`, `item set --status building` and the Build tap no longer refuse a noted pick, and `--confirmed` on them, `question confirm` and `question resolve --no-change` are gone. Confirms already on a board still render, and an answer to one still settles its round.

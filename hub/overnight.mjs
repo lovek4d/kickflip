@@ -1,12 +1,12 @@
 // Overnight work (docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md,
 // [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)):
 // the jobs the hub runs at night, each a row in the Overnight work modal with its time, its last run and a toggle.
-// Every job is on unless settings.json's `overnight` stores {<id>: false}. Overnight work and the daily wake start
-// together at the nightly time (schedule.mjs nightAt, wakesDue). A job's code reads overnightOn before it runs; a board
+// Every job is on unless settings.json's `overnight` stores {<id>: false}. They start
+// together at the nightly time (schedule.mjs nightAt). A job's code reads overnightOn before it runs; a board
 // server's overnight triage reads the `triage` job.
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import path from 'node:path';
-import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mjs';
+import { listBoards, readJSON, suiteStateFile } from './boards.mjs';
 import { logParts } from '../shared/retention.mjs';
 import { localDay, nightAt, settingsOf } from './schedule.mjs';
 
@@ -19,14 +19,6 @@ const JOBS = [
     last: (boards) => {
       const at = boards.map(lastTriage).filter(Boolean).sort().at(-1);
       return at ? { at, failed: '' } : null;
-    },
-  },
-  {
-    id: 'wake', title: 'Daily wake', icon: 'calendar',
-    does: (w) => `Wakes every board once at ${w.at}.`,
-    last() {
-      const last = readJSON(wakeStateFile(), {}).last;
-      return last ? { at: last.at, failed: last.failed?.length ? `failed on ${last.failed.join(', ')}` : '' } : null;
     },
   },
   {

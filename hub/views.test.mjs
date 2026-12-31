@@ -124,7 +124,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   let checked = null;
   let pausedUntil = null;
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
-  const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
+  const overnight = [{ id: 'suite', title: 'Nightly full suite', icon: 'tests', does: (w) => `Runs every board's tests at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
   // [A hub restart takes up the night's suite where it was](../docs/adr/2026-12-24-1150-a-hub-restart-takes-up-the-nights-suite-where-it-was.md)
   const unfinished = settingsView({ now, st: status(now, DEFAULTS), overnight: [{ ...overnight[0], last: null, note: "tonight's is still waiting or running" }] });
   assert.equal(unfinished.nightly.jobs[0].last.text, "Never run · tonight's is still waiting or running");
@@ -270,13 +270,13 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.match(root.querySelector('form[action="/_hub/settings/digest"]').textContent, /Review digest time.*Reviewers' weekday digest DMs go out from here\./);
   assert.equal(root.querySelector('.quiet-hint').textContent, "checks every minute while you're here, every 5 when away");
   assert.deepEqual(root.querySelectorAll('.setting-content .label').map((h) => h.textContent), ['Jobs']);
-  assert.match(root.querySelector('.setting-content').textContent, /Nightly time.*Overnight work and the daily wake start here\./);
-  const wakeForm = root.querySelector('input[name="job"][value="wake"]').closest('form');
-  assert.equal(wakeForm.getAttribute('action'), '/_hub/settings/overnight');
-  assert.match(wakeForm.textContent, /Daily wake.*Wakes every board once at 2:00am\..*Last run 8:00am · failed on alpha/);
-  assert.equal(wakeForm.querySelector('.run.failed a').getAttribute('href'), '/alpha/');
-  assert.equal(wakeForm.querySelector('input.toggle').hasAttribute('checked'), true);
-  assert.equal(wakeForm.querySelector('input.toggle').hasAttribute('data-submit'), true);
+  assert.match(root.querySelector('.setting-content').textContent, /Nightly time.*Overnight work starts here\./);
+  const suiteForm = root.querySelector('input[name="job"][value="suite"]').closest('form');
+  assert.equal(suiteForm.getAttribute('action'), '/_hub/settings/overnight');
+  assert.match(suiteForm.textContent, /Nightly full suite.*Runs every board's tests at 2:00am\..*Last run 8:00am · failed on alpha/);
+  assert.equal(suiteForm.querySelector('.run.failed a').getAttribute('href'), '/alpha/');
+  assert.equal(suiteForm.querySelector('input.toggle').hasAttribute('checked'), true);
+  assert.equal(suiteForm.querySelector('input.toggle').hasAttribute('data-submit'), true);
   // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
   assert.equal(root.querySelector('[data-summary="pause"]').textContent, 'Off');
   await B.openSettings({ hash: '#pause' });

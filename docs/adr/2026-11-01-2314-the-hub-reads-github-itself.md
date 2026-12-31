@@ -4,6 +4,8 @@ status: superseded in part by 2026-11-01-2347-kickflip-owns-the-reviewer-record,
 
 # The hub reads GitHub itself
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): `github-change` is gone, and no session walks the pull requests.
+
 Superseded in part by [kickflip owns the reviewer record](2026-11-01-2347-kickflip-owns-the-reviewer-record.md): kickflip also owns Slack reviewer steps; the optional monitor skill is not needed for reviewer links or digests.
 
 Superseded in part by [the hub's poll moves the owner's Linear tickets](2026-11-02-0023-the-hubs-poll-moves-the-owners-linear-tickets.md): the hub's poll moves the owner's Linear tickets; monitor's tick no longer needs to.

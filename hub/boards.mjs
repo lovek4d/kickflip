@@ -1,9 +1,9 @@
 // The one registry of board sites (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). Only this module reads a
 // board's board.json and the item files its items come from. Every hub feature that serves boards asks listBoards: the
-// GitHub check and its github-change routing (github.mjs), the daily wakes, the rules fan-out, the handshake and the
+// GitHub check (github.mjs), the rules fan-out, the handshake and the
 // not-listening push. So a board over the waves and a board over its own file get every link the same way, and a
 // new feature can't forget one kind. linksOf says whether each link reaches a board, for its Hub links sheet.
-// A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since}],
+// A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since, mark?}] (prsOf),
 // depPRs: the PRs its open cards are blocked by (depPRsOf),
 // picked: its picked reviewers (shared/reviewer-list.mjs pickedReviewers),
 // githubLogin: board.json github_login or null, reviewers: [name] of its picked reviewers with a Slack member,
@@ -18,8 +18,6 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { routeRecord } from './routes.mjs';
 import { validBuildTarget } from '../board/build-script.mjs';
-import { readSettings } from './push.mjs';
-import { overnightOn } from './overnight.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { SLACK_OFF, slackOn } from './slack.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
@@ -48,7 +46,6 @@ export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
 const manifestFile = () => path.join(webDir(), 'manifest.json');
 export const githubStateFile = () => path.join(webDir(), 'github-state.json');
 export const reviewRequestsFile = () => path.join(webDir(), 'review-requests.json');
-export const wakeStateFile = () => path.join(webDir(), 'wake-state.json');
 export const suiteStateFile = () => path.join(webDir(), 'suite-state.json');
 export const deafStateFile = () => path.join(webDir(), 'deaf-state.json');
 export const resumeStateFile = () => path.join(webDir(), 'resume-state.json');
@@ -149,7 +146,7 @@ export const buildsLocally = (s) => s.local === true || !(s.github || s.remote);
 const kindOf = (cfg) => (typeof cfg.items === 'string' && cfg.items !== 'waves' ? 'file' : 'waves');
 
 // The item files a board shows, keyed as board/files.mjs itemSources keys them: a file board's slug is board.json `slug`,
-// else the file's basename, so a github-change names the same <file>/<id> the board's cards use.
+// else the file's basename, so the hub names a card by the same <file>/<id> the board does.
 function filesOf(dir, cfg, kind) {
   if (kind === 'file') {
     const itemFile = readJSON(path.resolve(dir, cfg.items), null);
@@ -167,12 +164,13 @@ export function boardFiles(dir) {
 }
 
 // [{slug, itemFile}] → every PR on each unfinished card that the card has not recorded merged, in the card's order:
-// [{file, id, pr, repo, since}], since being the item's gh_since. A merged PR leaves the poll for good, so a message that
+// [{file, id, pr, repo, since, mark?}], since being the item's own gh_since, which tasks from before a PR had one still
+// hold, and mark the PR's gh_since (github.mjs recordOnCard). A merged PR leaves the poll for good, so a message that
 // reopens a merged card (#142) brings back no replayed approvals or merge. A PR in another repo is polled like one in the board's; one stored without a repo, on a board with
 // no github and an item file with no repo, has none to poll (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 export function prsOf(files, github) {
   return files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done')
-    .flatMap((it) => cardPRs(it, github || itemFile.repo).filter((p) => !p.merged_at).map((p) => ({ file: slug, id: it.id, pr: p.number, repo: p.repo, since: it.gh_since || NO_SINCE }))));
+    .flatMap((it) => cardPRs(it, github || itemFile.repo).filter((p) => !p.merged_at).map((p) => ({ file: slug, id: it.id, pr: p.number, repo: p.repo, since: it.gh_since || NO_SINCE, ...(p.gh_since ? { mark: p.gh_since } : {}) }))));
 }
 
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
@@ -559,12 +557,6 @@ const EVENTS = {
 };
 const eventsLink = (listen) => ({ link: 'events', listen, ...EVENTS[listen] });
 
-function wakesLink(board, settings, wakeState, wakeOn) {
-  if (!wakeOn) return { link: 'wakes', ok: true, detail: 'Off: Daily wake is off in Overnight work.' };
-  if ((wakeState?.last?.failed || []).includes(board.route)) return { link: 'wakes', ok: false, detail: `The last wake (${wakeState.last.due.join(', ')}) couldn't reach this board.` };
-  return { link: 'wakes', ok: true, detail: `Daily at ${settings.nightly}, the nightly time.` };
-}
-
 function slackLink(board, state) {
   if (!slackOn()) return { link: 'slack', ok: true, detail: `${SLACK_OFF}, so reviewers get no links.` };
   const record = readJSON(path.join(board.dir, 'data', 'pr-slack.json'), {});
@@ -614,7 +606,6 @@ const GRACE = {
   github: (every) => (every + 10) * MIN,
   'repo-fetch': (every) => (every + 10) * MIN,
   events: () => 2 * MIN,
-  wakes: (every) => (every + 10) * MIN,
   slack: (every) => (every + 10) * MIN,
 };
 
@@ -648,21 +639,17 @@ function settle(route, links, { now, faults }) {
 //               another git remote has none
 //   repo-fetch  the hub's last git fetch of the board's repo worked; only a board the hub fetches has it
 //   events      the board is listening, starting or asleep (listenState, as the link's listen), so its events reach the session
-//   wakes       the last daily wake, at the nightly time, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's reviewers with a Slack member
-// ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (push.mjs readSettings, for the nightly time),
-// wakes (wake-state.json), wakeOn (Daily wake in Overnight work),
+// ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json),
 // faults (as settle takes them; given, nothing is written) and now (ms).
 // ctx.listen is the board's listenState, which the caller read.
 /** @param {any} board @param {any} ctx */
 export function linksOf(board, ctx) {
   const state = ctx.github ?? readJSON(githubStateFile(), {});
-  const settings = ctx.settings ?? readSettings();
   const links = [
     githubLink(board, state),
     repoFetchLink(routeRecord(ctx.fetches ?? readJSON(repoFetchFile(), {}), board.route)),
     eventsLink(ctx.listen),
-    wakesLink(board, settings, ctx.wakes ?? readJSON(wakeStateFile(), {}), ctx.wakeOn ?? overnightOn('wake')),
     slackLink(board, state),
   ].filter(Boolean);
   return settle(board.route, links, { now: ctx.now ?? Date.now(), faults: ctx.faults });

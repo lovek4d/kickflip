@@ -3,8 +3,7 @@
 // [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
 // The check's cadence is fixed in code and follows the owner's presence (presence.mjs): checkEvery and nextCheckAt.
 // `nightly` in settings.json is the hub's time for its own work: the night runs from it for NIGHT_HOURS, overnight
-// work (a board's overnight triage, the nightly suite) starts in it, and the daily wake, when the hub wakes each
-// board's session once whether GitHub changed or not, goes at it. `digest` beside it is when reviewers' weekday
+// work (a board's overnight triage, the nightly suite) starts in it. `digest` beside it is when reviewers' weekday
 // digest DMs go out. `notifications`, beside it in settings.json, turns every push on or off, and no time holds one.
 
 /** @type {Readonly<{nightly: string, digest: string, notifications: Readonly<{on: boolean}>}>} */
@@ -82,14 +81,6 @@ export const flushAt = (t) => new Date(t.getTime() + CHECK_MINUTES.away * 60_000
 // The host's calendar day of `d`, "2026-10-23".
 export function localDay(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// The daily wake, at the nightly time, when it is at or before `now` today and its last send, sent[hhmm] as a localDay,
-// isn't today. A wake missed on an earlier day is never due again.
-// poll: morning-wake
-export function wakesDue(now, s, sent = {}) {
-  const w = s.nightly;
-  return atOn(now, w) <= now && sent?.[w] !== localDay(now) ? [w] : [];
 }
 
 // The notifications a queue of {id, title, body, url, tag, kind}, oldest first, goes out as: each push as itself,

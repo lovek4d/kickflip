@@ -1,5 +1,7 @@
 # Quiet hours list the overnight work, each job on by default
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): there is no Daily wake job.
+
 #736 (hub/T-268), the first slice of the owner's audit of the nightly work: "one time in the middle of quiet hours where we do a bunch of overnight work and do it in an organized way that is visible. Maybe just a reference section in the hub settings somewhere of what happens, possibly with toggles." The grill settled that the work starts together at the middle of quiet hours with no new time setting, and lives in an "Overnight work" group in the Quiet hours modal. The prototype's take A, a plain list in the modal's row grammar, won, with the owner's note: "All of them should be toggleable, even morning wake. Just default to on". T-377 (one hub Triage overnight switch) and T-378 (the nightly full suite) add their rows; the npm update is regular polling, not overnight work, and gets its own section (T-376).
 
 - **The registry.** `hub/overnight.mjs` `JOBS` lists each job: id, title, tile icon, `does({middle, end})`, its line given the window's start and end as words, and `last()`, its last run `{at, failed, href?}` or null. A job's code reads `overnightOn(id)` before it runs. Adding a job is one entry there and that check.

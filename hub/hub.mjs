@@ -172,8 +172,7 @@
 // checkListening, listenState), then sends the queued pushes;
 // one poll never overlaps another, and coming back from away runs one at once
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). At the nightly
-// time it wakes each board (github.mjs sendWakes) and runs its tests on main (nightly-suite.mjs), each job unless off
-// in Overnight work (overnight.mjs). Boards come from boards.mjs listBoards alone
+// time it runs each board's tests on main (nightly-suite.mjs), unless that is off in Overnight work (overnight.mjs). Boards come from boards.mjs listBoards alone
 // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). The host's service manager keeps the
 // hub running (../shared/service.mjs).
 // After each poll it records when each board's hub links first failed (boards.mjs recordLinkFaults). As it starts it
@@ -196,7 +195,7 @@
 // record each fetch in repo-fetch.json for the board's repo-fetch link. A poll that records a card merged fetches that
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
-// State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json, wake-state.json,
+// State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json,
 // deaf-state.json, link-faults.json, main-ci.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
@@ -227,7 +226,7 @@ import { hubView, nextStamp, settingsView } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
-import { checkGitHub, sendWakes } from './github.mjs';
+import { checkGitHub } from './github.mjs';
 import { pollLinearComments } from '../tickets/linear-comments.mjs';
 import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
@@ -741,14 +740,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       let result;
       // checked.json's minutes are the away cadence's, the longest the next check can take, so a quiet page never reads late.
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
-      catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], changes: [], events: [], checked: [], merged: [], tickets: { moved: [], failed: [] }, rate: null }; }
+      catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], checked: [], merged: [], tickets: { moved: [], failed: [] }, rate: null }; }
       polls.remaining = result.rate?.remaining ?? null;
       await pollRepos({ merged: result.merged, manifest: loadManifest, tryManifest, log });
       if (result.failed.length && clock() - polls.errorLoggedAt > ERROR_LOG_MS) {
         polls.errorLoggedAt = clock();
         log(`github check: ${result.failed.length} step${result.failed.length === 1 ? '' : 's'} failed, first: ${result.failed[0]} (logged at most hourly)`);
       }
-      if (result.changes.length) log(`github check: ${result.changes.map((c) => `#${c.pr} ${c.changes.join(',')}`).join('; ')} → ${result.events.map((e) => e.route).join(', ') || 'no board'}`);
       for (const { id, state } of result.tickets.moved) log(`ticket: ${id} → ${state}`);
       if (result.tickets.failed.length && clock() - polls.ticketErrorLoggedAt > ERROR_LOG_MS) {
         polls.ticketErrorLoggedAt = clock();
@@ -773,14 +771,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   const slackPoller = slackPoll({ boards: () => listBoards(loadManifest()), log, clock, listening: (board) => isListening(board, { ps }) });
-
-  let waking = null;
-  function runWakes() {
-    waking ||= sendWakes({ settings: readSettings(), manifest: loadManifest() }).then((r) => {
-      if (r.due.length) log(`wake ${r.due.join(', ')}: check-github → ${r.events.map((e) => e.route).join(', ') || 'no board'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
-    }).catch((e) => log('wake failed:', e.message)).finally(() => { waking = null; });
-    return track(waking);
-  }
 
   // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
   // the Linear comment poll (tickets/linear-comments.mjs), each 15 s tick while the owner is present and every other one while
@@ -903,7 +893,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (ticks && !polls.running && clock() >= nextPollAt().getTime()) runPoll().catch((e) => log('poll failed:', e.message));
       }),
       settle(),
-      runWakes(),
       keepAwake(),
       upgrade.tick(),
       runSessionCheck(),

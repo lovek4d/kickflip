@@ -5,6 +5,8 @@ Status: accepted (lovek4d/kickflip#2160). Supersedes in part:
 - [The board shows GitHub checks and Claude's activity, with one refresh](2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md): what the GitHub line's ↻ does, and how long it spins.
 - [The header's waking and a GitHub check request come from the server](2026-11-15-1930-the-header-waking-and-a-github-check-request-come-from-the-server.md): the GitHub check request.
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): nothing writes `check-github`, neither Auto merge turning on nor a daily wake, which is gone.
+
 The ↻ on In Review's GitHub line wrote a `check-github` event, which woke the orchestrator to walk every open PR. It was made before the hub read GitHub itself. The tap started no check, so "Checking…" waited for the next scheduled one, and a tap the board didn't take read "Could not ask Claude to check GitHub", with no reason.
 
 ## Decision

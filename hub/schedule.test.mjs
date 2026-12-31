@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, NIGHT_HOURS, validate, settingsOf, nightAt, inNight, flushAt, wakesDue, localDay, notifications, clock, checkEvery, nextCheckAt, LOW_POINTS, SLACK_EVERY } from './schedule.mjs';
+import { DEFAULTS, NIGHT_HOURS, validate, settingsOf, nightAt, inNight, flushAt, localDay, notifications, clock, checkEvery, nextCheckAt, LOW_POINTS, SLACK_EVERY } from './schedule.mjs';
 import { durationEnd, timeAt } from './duration.mjs';
 
 const t = (h, m = 0, day = 14, s = 0) => new Date(2026, 9, day, h, m, s);
@@ -73,14 +73,8 @@ test('the next check follows the last one by the cadence now, and coming back ch
   assert.deepEqual(nextCheckAt({ last, present: true, backAt: t(11, 59) }), t(12, 1));
 });
 
-test('wakesDue names the one daily wake at the nightly time', () => {
+test("localDay is the host's calendar day", () => {
   assert.equal(localDay(t(23, 59)), '2026-10-14');
-  assert.deepEqual(wakesDue(t(1, 59, 14, 59), DEFAULTS, {}), []);
-  assert.deepEqual(wakesDue(t(2), DEFAULTS, {}), ['02:00']);
-  assert.deepEqual(wakesDue(t(8, 40), DEFAULTS, { '02:00': '2026-10-13' }), ['02:00']);
-  assert.deepEqual(wakesDue(t(9), DEFAULTS, { '02:00': '2026-10-14' }), []);
-  assert.deepEqual(wakesDue(t(1, 0, 16), DEFAULTS, { '02:00': '2026-10-14' }), []);
-  assert.deepEqual(wakesDue(t(12), nightly('06:30'), undefined), ['06:30']);
 });
 
 test('notifications sends a board\'s one push as it is, keeping the newest of a tag', () => {

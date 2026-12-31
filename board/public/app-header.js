@@ -77,7 +77,7 @@ BoardView.part((B) => {
   // A try as long as the longest the hub's check takes (bin/kickflip-commands.mjs poll-now waits longer still).
   const GIVE_UP_MS = 5 * 60_000;
   // One try of the ask: the hub runs its GitHub check now, or joins the one running (POST /_hub/poll), which adds no
-  // event, so the orchestrator hears only of what changed, as from any check. A hub out of reach is asked again on the
+  // event: a change wakes the orchestrator only through a wait of its own, as from any check. A hub out of reach is asked again on the
   // retry clock; a refusal ends it with its reason.
   async function tryCheck() {
     const mine = ask;

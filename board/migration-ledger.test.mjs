@@ -378,6 +378,22 @@ test('the drop-limbo-waits board migration removes the last-word log, each day o
   assert.deepEqual(await m.run({ site }), []);
 });
 
+// [A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)
+test('the drop-daily-wake hub migration drops the Daily wake choice and the record of its sends, and leaves the other jobs', async () => {
+  const web = path.join(home, '.claude', 'kickflip');
+  const settings = path.join(web, 'settings.json');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-daily-wake');
+  assert.equal(m.scope, 'hub');
+  write(settings, { pauseAt: 70, overnight: { wake: false, suite: false } });
+  write(path.join(web, 'wake-state.json'), { sent: { '02:00': '2026-12-30' } });
+  assert.deepEqual(await m.run({ site: null }), ['settings.json: dropped the Daily wake choice', 'wake-state.json: removed']);
+  assert.deepEqual([read(settings), fs.existsSync(path.join(web, 'wake-state.json'))], [{ pauseAt: 70, overnight: { suite: false } }, false]);
+  assert.deepEqual(await m.run({ site: null }), []);
+  write(settings, { pauseAt: 70, overnight: { wake: false } });
+  await m.run({ site: null });
+  assert.deepEqual(read(settings), { pauseAt: 70 }, 'a job is on by default, so nothing is stored');
+});
+
 // [Codex is Off or On](../docs/adr/2026-12-25-2200-codex-is-off-or-on.md)
 test('the Codex migration stores On for a stored auto or always, and leaves Off, On and no choice as they are', async () => {
   const settings = path.join(home, '.claude', 'kickflip', 'settings.json');

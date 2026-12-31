@@ -6,7 +6,7 @@ import { sortedPhase } from './ask-from.mjs';
 import { builds } from './agent-kinds.mjs';
 import { ticketTarget, ticketIn } from '../tickets/tickets.mjs';
 import { isRef } from '../shared/refs.mjs';
-import { hasPR, markedMerged, parsePRRef, prComments, prRefOf } from '../shared/card-prs.mjs';
+import { hasPR, markedMerged, parsePRRef, prRefOf } from '../shared/card-prs.mjs';
 import { readJSON } from './files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
@@ -72,7 +72,7 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
  * @returns {Promise<any>} what the lines and moves after the save need
  */
 export async function applyChange(site, key, item, changes, { read, shown, dir, repo, parent, blockers, cards, splitParent, related, relating, unrelating, tickets, made, shared }) {
-  const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
+  const { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady,ask, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket } = changes;
   const { takesQuestions = false, endsStep = false } = done ? causeOf(close) : {};
   const { file } = parseKey(key);
   // The task as the owner's Done finds it, which taking that Done back restores (undo-done.mjs).
@@ -185,12 +185,6 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   else if (done) delete item.release;
   // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: the commit a land fast-forwarded the base to.
   if (typeof landed === 'string') item.landed_sha = landed;
-  if (ghSince !== undefined) {
-    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the cursor never passes a waiting comment.
-    const passed = prComments(item).find((c) => Date.parse(c.at) <= Date.parse(ghSince));
-    if (passed) fail(`--gh-since ${ghSince} passes ${passed.who}'s PR comment ${passed.id}, still waiting: answer it (pr reply or pr comment --answers) or pr skip ${key} ${passed.id} --why "<reason>" first`);
-    item.gh_since = ghSince;
-  }
   if (ask) item.from_ask = ask;
   // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: ready leaves the owner nothing to decide.
   if (phase === 'ready' && site) {

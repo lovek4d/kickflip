@@ -1,5 +1,7 @@
 # A block with text asks when it ends, and one without just unblocks
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): the daily wake is gone, its GitHub tick included.
+
 lovek4d/kickflip#2162.
 
 A block in words had no clock of its own. The orchestrator checked it on the daily wake's walk over every lane, so a condition that held at noon could wait until the next morning, and that walk read every task on every board each day to find the few that had one. A block by a time ended by itself, but on a Todo task it then asked the orchestrator what to do, with nothing written down to act on. The owner's timed Block, the orchestrator's `--blocked-until` and `--block-reason` were each stored and ended in their own way.

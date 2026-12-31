@@ -1,5 +1,7 @@
 # The hub checks every minute while you're here, every 5 when away
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): a PR change wakes no session of itself.
+
 The polling windows were there to save Claude usage: each GitHub check could wake sessions, so the hub checked every 15 to 60 minutes by the time of day. A check that finds no change wakes nobody, and it costs no Claude usage. What it did cost was GitHub's budget. Each PR took one GraphQL `gh pr view` and three REST lists, so a 1-minute cadence with 30 PRs would go over GitHub's 5,000-an-hour REST limit. This replaces [the hub polls GitHub and sends pushes on one interval](2026-10-29-1639-the-hub-polls-github-and-sends-pushes-on-one-interval.md).
 
 - **One check.** Each check fetches and pulls every board's repo, checks incoming PRs, and reads every card PR in one aliased GraphQL query, with no REST call per PR (`hub/pr-report.mjs` `fetchPRs`). The query also returns the viewer's login and the rate limit. GraphQL has no `since`, so each PR brings its last 50 comments, 50 reviews, 50 review threads of 20 comments each, and 50 check contexts, and `reportOf` filters them by time as before. A PR GitHub can't resolve leaves only its own boards unreached. A failed query reaches no board. The REST `fetchPR` stays for `board.mjs pr`. The query costs about half a point a PR, so about 50 open PRs at one check a minute stay well inside the 5,000-point hour.

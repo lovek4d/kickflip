@@ -125,7 +125,7 @@ test('what needs Slack says it is off and where to turn it on: a reviewer search
   assert.equal(digest({ on: false }), `Reviewers' weekday digest DMs go out from here. ${OFF}, so none go.`);
   assert.equal(digest({ on: true }), "Reviewers' weekday digest DMs go out from here.");
   const board = { route: 'shop', dir: path.join(home, 'shop'), reviewers: ['Ann'], files: [{ slug: 'w', itemFile: { items: [{ id: 'A1' }] } }], prs: [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r' }] };
-  const link = () => linksOf(board, { github: { prs: { 'o/r#7': { state: 'OPEN', isDraft: false } } }, listen: 'listening', settings: { nightly: '02:00' }, wakes: {}, faults: {} }).find((l) => l.link === 'slack');
+  const link = () => linksOf(board, { github: { prs: { 'o/r#7': { state: 'OPEN', isDraft: false } } }, listen: 'listening', faults: {} }).find((l) => l.link === 'slack');
   assert.deepEqual([link().ok, link().detail], [true, `${OFF}, so reviewers get no links.`]);
   await setSlackOn(true);
   assert.deepEqual([link().ok, link().detail], [false, '#7 has no link for Ann.']);

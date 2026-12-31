@@ -1,5 +1,7 @@
 # With auto-merge off, the orchestrator never merges a PR
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): there is no tick's line. The refusal in `merge` stands.
+
 [Auto-merge is a board setting, off by default, and the owner merges from the card](2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md) gives the owner the Merge on a board with auto-merge off. The GitHub tick's line still told the orchestrator to `merge <key>` whatever was left, and `board.mjs merge` took any PR GitHub would merge, so on such a board the orchestrator merged PRs the owner meant to merge themselves (lovek4d/kickflip#1467).
 
 - **The tick's line.** `bin/event-lines.mjs` reads the board's `auto_merge` (settings in effect, its override or the Board default) for each `check-github` and `github-change` line. On, the tick merges what is left, as before. Off, the line says to merge nothing: merging is the owner's, from the task's Merge button.

@@ -607,14 +607,7 @@ test('github-login settings lines and API validation support set and clear', asy
   assert.ok(!('github_login' in read(site('orch', 'board.json'))));
 });
 
-test('item set records a UTC gh-since and pr prints the board report through gh', async () => {
-  const since = '2026-10-23T11:00:00Z';
-  assert.equal((await board('item', 'set', 'w/A1', '--gh-since', since)).code, 0);
-  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].gh_since, since);
-  for (const invalid of ['tomorrow', '2026-10-23', '2026-10-23T11:00:00+00:00', '2026-99-23T11:00:00Z']) {
-    assert.match((await board('item', 'set', 'w/A1', '--gh-since', invalid)).err, /ISO-8601 UTC/);
-  }
-  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].gh_since, since);
+test('pr prints the board report through gh, with every comment on the PR, those the hub has marked written included', async () => {
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writePR(dir, 7, prView());
@@ -623,7 +616,7 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
   const pr = () => boardWith(['--site', 'orch', 'pr', 'w/A1'], env);
   assert.match((await pr()).err, /has no PR/);
   const w = read(at('waves', 'w', 'wave.json'));
-  w.items[0].prs = [{ number: 7 }];
+  Object.assign(w.items[0], { gh_since: '2026-10-23T13:00:00Z', prs: [{ number: 7, gh_since: '2026-10-23T13:00:00Z' }] });
   write(at('waves', 'w', 'wave.json'), w);
   assert.match((await pr()).err, /has no repo/);
   w.repo = 'wave/repo';
@@ -636,7 +629,6 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
   assert.equal(JSON.parse(result.out).events[0].who, 'user');
   assert.equal(JSON.parse(result.out).pr, 7);
   assert.ok(calls(dir).some((a) => a[0] === 'pr' && a[4] === 'board/repo'));
-  assert.ok(calls(dir).some((a) => a[3]?.endsWith(`comments?since=${encodeURIComponent(since)}`)));
   assert.ok(!calls(dir).some((a) => a[1] === 'user'));
   assert.equal((await board('--site', 'orch', 'settings', 'set', 'github-login', '')).code, 0);
   assert.equal((await pr()).code, 0);
@@ -913,7 +905,7 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   assert.equal(readBoardDefaults(home).auto_merge, true);
   assert.equal((await settings()).auto_merge, true);
   assert.equal((await settings('audit')).auto_merge, false, 'an Off override holds');
-  assert.deepEqual(eventLog(site('orch')).map((e) => [e.kind, e.data]), [['settings', { auto_merge: true }], ['check-github', { reason: 'auto-merge' }]]);
+  assert.deepEqual(eventLog(site('orch')).map((e) => [e.kind, e.data]), [['settings', { auto_merge: true }]]);
   assert.equal(eventLogText(site('audit')), '');
   assert.deepEqual(listBoards().map((b) => [b.route, b.autoMerge]), [['orch', true], ['audit', false]]);
   assert.deepEqual(overridesOf(cfg()), {});

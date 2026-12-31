@@ -205,7 +205,7 @@ function nightlyView(s, now, jobs, slack) {
     return { tone: 'failed', text: `${at} · ${job.last.failed}`, ...(job.last.href ? { href: job.last.href } : {}) };
   };
   return {
-    at: s.nightly, summary: at, title: 'Nightly time', sub: 'Overnight work and the daily wake start here.', hint: CHECK_HINT,
+    at: s.nightly, summary: at, title: 'Nightly time', sub: 'Overnight work starts here.', hint: CHECK_HINT,
     digest: { at: s.digest, title: 'Review digest time', sub: `Reviewers' weekday digest DMs go out from here.${slack.on ? '' : ` ${SLACK_OFF}, so none go.`}` },
     jobs: jobs.map((job) => ({ id: job.id, title: job.title, icon: job.icon, sub: job.does({ at }), on: job.on, last: lastRun(job) })),
   };

@@ -348,7 +348,7 @@ export async function setBoardSetting(site, name, value) {
   return { file, lines: [`${name} ${value === 'default' ? `default (${word})` : word}`] };
 }
 // Hub settings' Board defaults row for key: saves the hub's value, then tells each board that takes it, with no override,
-// as Board Settings' toggle would (server.mjs POST /api/settings): a settings event, but none for SILENT_DEFAULTS, and check-github when auto_merge turned on. A board whose value didn't move hears
+// as Board Settings' toggle would (server.mjs POST /api/settings): a settings event, but none for SILENT_DEFAULTS. A board whose value didn't move hears
 // nothing. from, for pull_issues turned on from off, is the owner's answer to the backlog ask: now marks each board that
 // takes it to pull only issues opened from now (board.json pull_issues_since), all drops the mark. The change is one line
 // in the hub's audit, which names the boards that take it and from, so the marks get none of their own.
@@ -372,7 +372,6 @@ export async function saveBoardDefault(key, value, { from, now = new Date() } = 
     try {
       if (turnedOn) await writeBoardJSON(board.dir, () => ({ set: { pull_issues_since: from === 'now' ? now.toISOString() : undefined } }), { audited: false });
       if (before[key] !== saved && !SILENT_DEFAULTS.includes(key)) await appendEvent(board, 'settings', { [key]: saved });
-      if (before[key] !== saved && key === 'auto_merge' && saved) await appendEvent(board, 'check-github', { reason: 'auto-merge' });
       lines.push(line);
     } catch (e) { lines.push(`${line}, but its session wasn't told (${e.message})`); }
   }

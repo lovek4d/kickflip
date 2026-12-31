@@ -1,5 +1,7 @@
 # Each PR comment waits until answered or skipped
 
+Superseded in part by [a change on a pull request wakes the orchestrator only through its own wait](2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md): the hub moves the mark, one per PR, and `--gh-since` is gone with its guard. The queue stands.
+
 `pr <task>` lists every comment, inline comment and review since the task's one `gh_since`, and the session moved that
 cursor by hand. Moving it past the newest comment after answering only some dropped the rest silently. The owner
 (#1254, after #1224's keyword rule): every PR comment that needs a reply is queued on its task until it is answered.

@@ -802,7 +802,7 @@ export const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 //   topic: topic.mjs readTopic's answer,
 //   checked: data/checked.json, listen, watcher: data/watcher.json, askLinks: {<ask event id>: <file>/<id>},
 //   owner: owner.json,
-//   autoMerge: board.json's auto_merge (true leaves merging to the GitHub tick, so no card gets the owner's Merge),
+//   autoMerge: board.json's auto_merge (true leaves merging to the hub's GitHub check, hub/auto-merge.mjs),
 //   skipDraft: board.json's skip_draft (true leaves a draft to the hub's poll, which marks it ready once CI passes, so
 //   no draft gets the owner's review),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link

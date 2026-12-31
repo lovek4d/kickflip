@@ -2,18 +2,20 @@
 // docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md).
 // Its PRs are every open PR on any board's card, from the board registry, boards.mjs listBoards
 // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). GraphQL queries of PR_BATCH read every PR,
-// and one more the account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each summary is compared with the last one accepted, kept by repo#pr in
-// ~/.claude/kickflip/github-state.json. Each board's `github-change` event lists its eligible changed cards,
-// waking its owning session to run its GitHub tick (its event line says what one is). Before that, each card gets its PR's new owner and
-// reviewer comments and reviews as thread lines, each one needing a reply queued on the card until answered or skipped
+// and one more the account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each one's summary is kept by
+// repo#pr in ~/.claude/kickflip/github-state.json, which the boards draw their badges from. A change wakes no session by
+// itself: what needs the orchestrator opens a wait of its own
+// ([A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)).
+// Each card gets its PR's new owner and reviewer comments and reviews as thread lines, each one needing a reply queued
+// on the card until answered or skipped
 // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md), and a card closes as merged once every PR on it has merged or closed,
 // at least one merged (docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md,
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A landed card waiting on an owner step runs the
 // step's code check, closing when it passes (owner-checks.mjs), and a landed release card's tag run and npm are read
 // until it publishes (release-watch.mjs), and each board repo's main has its push runs read, a failed one a fault on its
 // boards (main-ci.mjs). Each board gets data/checked.json after a
-// check that reached GitHub for every PR it shows, in the idle form when it shows none. sendWakes sends the daily wake,
-// at the nightly time, to every board, changed or not. The same query lists each board repo's open PRs, and one
+// check that reached GitHub for every PR it shows, in the idle form when it shows none, and is told to redraw either way.
+// The same query lists each board repo's open PRs, and one
 // opened by hand on a card's branch is linked to the card (linkHandPRs,
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md). A board that pulls in issues also lists its
 // repo's open issues there, and each that no task names is filed on it (tickets/issue-pull.mjs,
@@ -25,21 +27,19 @@
 // (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md). A PR out of draft has
 // its reviewers' reviews requested on GitHub (review-requests.mjs), and a board with Auto merge on has its finished ones
 // merged (auto-merge.mjs).
-import fs from 'node:fs';
 import path from 'node:path';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { saidIn } from './review-words.mjs';
-import { wakesDue, localDay } from './schedule.mjs';
-import { overnightOn } from './overnight.mjs';
-import { githubStateFile, wakeStateFile, wavesDir, listBoards, eachBoard, appendEvent, prKey, readState, saveJSON } from './boards.mjs';
+import { githubStateFile, wavesDir, listBoards, eachBoard, prKey, readState, saveJSON } from './boards.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { limitedUntil } from '../shared/gh.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, shownCard, prsInputs } from '../board/cards.mjs';
 import { closeCard, waitForDone } from '../board/close.mjs';
 import { mergedBefore } from '../board/close-cause.mjs';
 import { endOutsideDep } from '../board/outside-deps.mjs';
-import { queuePRComment } from '../board/pr-comments.mjs';
+import { markPRRead, queuePRComment } from '../board/pr-comments.mjs';
+import { replaceJSON, tellBoard } from '../board/files.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { boardBranch } from '../board/worktree.mjs';
@@ -57,20 +57,14 @@ import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
 
-const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
-
 const known = (v) => (v && v !== 'UNKNOWN' ? v : null);
 
-// The PR report → the fields a change is read from. The newest event is the newest comment or review
-// after the item's gh_since, so it clears once the session handles it.
+// The PR report → what github-state.json keeps of the PR.
 export function summarize(out) {
-  const events = Array.isArray(out.events) ? out.events : [];
-  const newest = events.at(-1);
   return {
     state: out.state || null, isDraft: Boolean(out.isDraft), reviewDecision: out.reviewDecision || null,
     mergeable: out.mergeable || null, mergeStateStatus: out.mergeStateStatus || null, head: out.head || null,
     failing: [...new Set(out.failing || [])].sort(), pending: Number(out.pending) || 0,
-    eventId: newest ? String(newest.id) : null, eventAt: newest?.at || null,
     // For the PR's Slack link and its reactions (board/slack-store.mjs reviewDue)
     title: out.title ?? null, additions: out.additions ?? null, deletions: out.deletions ?? null, files: out.files ?? null,
     approved: Boolean(out.approved),
@@ -83,44 +77,18 @@ export function summarize(out) {
   };
 }
 
-// The CHANGE_KINDS between two summaries, in that order. A PR seen for the first time reports only what the
-// session hasn't handled: a merge, or comments after its gh_since. GitHub computes mergeability lazily, so
-// UNKNOWN never counts as a change.
-export function changesBetween(prev, next) {
-  const out = new Set();
-  if (!prev) {
-    if (next.state === 'MERGED') out.add('merged');
-    if (next.eventId) out.add('comments');
-    return CHANGE_KINDS.filter((k) => out.has(k));
-  }
-  const settled = next.pending === 0 && (prev.pending > 0 || prev.head !== next.head);
-  if (settled || prev.failing.join('\n') !== next.failing.join('\n')) out.add('ci');
-  if (prev.reviewDecision !== next.reviewDecision) out.add('review');
-  if (next.eventId && next.eventId !== prev.eventId) out.add('comments');
-  if (next.state === 'MERGED' && prev.state !== 'MERGED') out.add('merged');
-  for (const k of ['mergeable', 'mergeStateStatus']) if (known(prev[k]) && known(next[k]) && prev[k] !== next[k]) out.add('mergeable');
-  if (prev.isDraft !== next.isDraft) out.add('draft');
-  return CHANGE_KINDS.filter((k) => out.has(k));
-}
-
-// What to remember for next time: next, keeping the last known mergeability over an UNKNOWN.
+// What to keep of a PR: next, with the last known mergeability over an UNKNOWN, which GitHub answers while it computes it.
 export function carry(prev, next) {
   const kept = { ...next };
   for (const k of ['mergeable', 'mergeStateStatus']) if (!known(next[k]) && known(prev?.[k])) kept[k] = prev[k];
   return kept;
 }
 
-// The shape of data/checked.json; board/domain.mjs checksOf reads it. every null is the idle form.
-function writeChecked(dir, every) {
-  const file = path.join(dir, 'data', 'checked.json');
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(tmp, JSON.stringify(every ? { at: new Date().toISOString(), every } : { at: new Date().toISOString(), every: null, idle: true }, null, 2) + '\n');
-  fs.renameSync(tmp, file);
-}
+// The shape of data/checked.json; board/board-checks.mjs checksOf reads it. every null is the idle form.
+const writeChecked = (dir, every) => replaceJSON(path.join(dir, 'data', 'checked.json'), { at: new Date().toISOString(), every, ...(every ? {} : { idle: true }) });
 
 // One check. every: the most minutes until the next check, for checked.json. manifest: the hub's manifest.
-// → {at, watched, failed: [message], changes: [{repo, pr, changes}], events: [{route, id}], checked: [route], unread (below), merged: [route],
+// → {at, watched, failed: [message], checked: [route], unread (below), merged: [route],
 // tickets: {moved, failed} of the ticket layer's PR poll (tickets/tickets.mjs followPRs), rate: GitHub's {remaining, resetAt} after the query, null when no PR made one}. merged names each board where this check recorded a card merged, for the hub to refresh its Main
 // (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // watched counts distinct PRs; github-state.json's lastCheck also names the boards the check reached, and each PR
@@ -129,8 +97,9 @@ export async function checkGitHub({ every, manifest }) {
   const at = new Date().toISOString();
   const state = readState(githubStateFile(), { prs: {} });
   state.prs ||= {};
-  state.acknowledged ||= {};
   state.threaded ||= {};
+  // A key nothing reads, which the file of an older hub still holds.
+  delete state.acknowledged;
   // A board read without its tasks has no PRs, and the check forgets what it wrote on the tasks of a PR no board has.
   const boards = sureRead('the GitHub check waits for its next try', () => listBoards(manifest));
   const failed = [];
@@ -147,8 +116,7 @@ export async function checkGitHub({ every, manifest }) {
   }
   if (query) await hearIssueFeeds(hearings, query, failed);
   await eachBoard(boards, failed, (board) => sendIssueReplies(board));
-  const linked = new Map(boards.map((board) => [board.route, []]));
-  if (query) for (const board of boards) linked.set(board.route, await linkHandPRs(board, query.open, failed));
+  if (query) for (const board of boards) await linkHandPRs(board, query.open, failed);
   for (const board of boards) {
     await pullIssues(board, query?.issues ?? {}, query?.login ?? null, failed);
     if (query) await closeGone(board, query.issues, failed);
@@ -156,17 +124,12 @@ export async function checkGitHub({ every, manifest }) {
   const raw = new Map(distinct.map((p, i) => [prKey(p), query ? query.results[i] : null]));
   const fallback = query?.login ?? null;
   const fetchKey = (p, me) => JSON.stringify([prKey(p), me]);
-  const prs = new Map();
+  const prs = new Set();
   const requests = new Map();
-  const variants = new Map();
   for (const board of boards) {
     board.me = board.githubLogin || fallback;
     for (const p of board.prs) {
-      const key = prKey(p);
-      prs.set(key, p);
-      const labels = variants.get(key) || new Set();
-      labels.add(board.me);
-      variants.set(key, labels);
+      prs.add(prKey(p));
       if (!board.me) continue;
       const request = fetchKey(p, board.me);
       const seen = requests.get(request);
@@ -176,7 +139,6 @@ export async function checkGitHub({ every, manifest }) {
   const fetched = {};
   const reports = {};
   const summaries = new Map();
-  const found = Object.fromEntries([...prs.keys()].map((key) => [key, []]));
   const reported = new Set();
   for (const [request, p] of requests) {
     const got = raw.get(prKey(p));
@@ -193,24 +155,11 @@ export async function checkGitHub({ every, manifest }) {
   if (query) await endDepPRs(boards, raw, failed);
   // Ahead of auto-merge below, so no request goes to a PR this check merged. A check with no PR to read still runs it.
   if (query || !distinct.length) await requestReviews(boards, raw, state.prs, failed);
-  const events = [];
-  const checked = [];
-  // By route, why this check couldn't read a board: {at, limited: GitHub's reset} while its limit holds, else {at, reason}.
-  const unread = {};
-  const undelivered = new Set();
   const merged = new Map();
   const mergedRoutes = new Set();
   const readied = new Set();
   for (const board of boards) {
-    const cards = board.prs.map((p) => {
-      const key = prKey(p);
-      const recipient = JSON.stringify([board.route, p.file, p.id]);
-      const previous = state.acknowledged[key]?.[recipient] || state.prs[key];
-      const next = fetched[fetchKey(p, board.me)];
-      const changes = next ? changesBetween(previous, next) : [];
-      if (changes.length) found[key] = CHANGE_KINDS.filter((k) => found[key].includes(k) || changes.includes(k));
-      return { p, key, recipient, previous, next, changes };
-    });
+    const cards = board.prs.map((p) => ({ p, key: prKey(p), next: fetched[fetchKey(p, board.me)] }));
     for (const card of cards) {
       const report = reports[fetchKey(card.p, board.me)];
       const siblings = cards.filter((c) => c.p.file === card.p.file && c.p.id === card.p.id);
@@ -221,51 +170,8 @@ export async function checkGitHub({ every, manifest }) {
     if (board.autoMerge) for (const [key, prs] of Map.groupBy(cards, ({ p }) => `${p.file}/${p.id}`)) {
       await autoMerge(board, key, prs.map(({ p, key: pr }) => ({ repo: p.repo, pr: p.pr, view: raw.get(pr)?.view ?? null, seen: state.prs[pr]?.seen })), failed);
     }
-    const changed = cards.filter((c) => c.changes.length);
-    let reached = cards.every((c) => c.next);
-    let accepted = true;
-    // The hub's own step that failed for this board.
-    let missed = null;
-    const miss = (why) => { missed = why; failed.push(`${board.route}: ${why}`); };
-    if (changed.length || linked.get(board.route).length) {
-      try {
-        const prs = [...changed.map(({ p, changes }) => ({ file: p.file, id: p.id, pr: p.pr, repo: p.repo, changes })), ...linked.get(board.route)];
-        events.push({ route: board.route, id: await appendEvent(board, 'github-change', { prs }) });
-      } catch (e) {
-        miss(`could not add the github-change event (${e.message})`);
-        for (const { key } of changed) undelivered.add(key);
-        reached = accepted = false;
-      }
-    }
-    // Retain each recipient's accepted summary while another delivery is outstanding, so retries don't repeat
-    // accepted changes while another board's delivery is retried, or when logins label the same PR differently.
-    for (const { key, recipient, previous, next, changes } of cards) {
-      if (next && (accepted || !changes.length)) {
-        state.acknowledged[key] ||= {};
-        state.acknowledged[key][recipient] = carry(previous, next);
-      }
-    }
-    if (reached) {
-      try { writeChecked(board.dir, board.prs.length ? every : null); checked.push(board.route); } catch (e) { miss(`could not write checked.json (${e.message})`); }
-    }
-    // A board with nothing to ask GitHub missed none of its answer.
-    const refused = board.prs.map((p) => raw.get(prKey(p))?.error).find(Boolean) ?? (board.prs.length || repoList(board).length ? unanswered : null);
-    if (refused || missed) {
-      const limited = refused && limitedUntil({ budget: 'graphql' });
-      unread[board.route] = { at: new Date().toISOString(), ...(limited ? { limited } : { reason: refused ?? missed }) };
-    }
   }
-  const changes = [];
-  for (const [key, p] of prs) {
-    const next = summaries.get(key);
-    if (!next || undelivered.has(key)) continue;
-    if (found[key].length) {
-      changes.push({ repo: p.repo, pr: p.pr, changes: found[key] });
-    }
-    state.prs[key] = { ...carry(state.prs[key], next), seen: seenAs(state.prs[key]?.seen, next, at), at };
-    if (variants.get(key).size === 1) delete state.acknowledged[key];
-  }
-  for (const key of Object.keys(state.acknowledged)) if (!prs.has(key)) delete state.acknowledged[key];
+  for (const [key, next] of summaries) state.prs[key] = { ...carry(state.prs[key], next), seen: seenAs(state.prs[key]?.seen, next, at), at };
   for (const key of Object.keys(state.threaded)) if (!prs.has(key)) delete state.threaded[key];
   await runOwnerChecks(boards, state, failed);
   await runReleaseWatch(boards, failed);
@@ -276,10 +182,34 @@ export async function checkGitHub({ every, manifest }) {
     const reason = query ? raw.get(prKey(p))?.reason : unanswered;
     return reason ? [[prKey(p), reason]] : [];
   }));
-  state.lastCheck = { at, watched: prs.size, failed: failed.length, changed: changes.length, boards: checked, unanswered: reasons };
-  saveJSON(githubStateFile(), state);
+  const reached = boards.filter((board) => board.prs.every((p) => fetched[fetchKey(p, board.me)]));
+  const save = (routes) => {
+    state.lastCheck = { at, watched: prs.size, failed: failed.length, boards: routes, unanswered: reasons };
+    saveJSON(githubStateFile(), state);
+  };
+  // Saved before any board is told, since a board told of the check redraws its badges from it.
+  save(reached.map((board) => board.route));
+  const checked = [];
+  // By route, why this check couldn't read a board: {at, limited: GitHub's reset} while its limit holds, else {at, reason}.
+  const unread = {};
+  for (const board of boards) {
+    let missed = null;
+    // One with a PR GitHub didn't answer for keeps its last checked.json, and still draws what the check read of the rest.
+    if (!reached.includes(board)) tellBoard(board.dir);
+    else {
+      try { await writeChecked(board.dir, board.prs.length ? every : null); checked.push(board.route); }
+      catch (e) { missed = `could not write checked.json (${e.message})`; failed.push(`${board.route}: ${missed}`); }
+    }
+    // A board with nothing to ask GitHub missed none of its answer.
+    const refused = board.prs.map((p) => raw.get(prKey(p))?.error).find(Boolean) ?? (board.prs.length || repoList(board).length ? unanswered : null);
+    if (refused || missed) {
+      const limited = refused && limitedUntil({ budget: 'graphql' });
+      unread[board.route] = { at: new Date().toISOString(), ...(limited ? { limited } : { reason: refused ?? missed }) };
+    }
+  }
+  if (checked.length < reached.length) save(checked);
   const tickets = await followPRs(ticketCards(boards, fetched, fetchKey));
-  return { at, watched: prs.size, failed, changes, events, checked, unread, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };
+  return { at, watched: prs.size, failed, checked, unread, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };
 }
 
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR a card is blocked by (boards.mjs
@@ -300,9 +230,8 @@ const repoList = (board) => (board.github ? [board.github] : [...new Set(board.f
 
 // A hand-opened PR comes from the card's own branch, the board-named one a build pushes (board/worktree.mjs boardBranch), so an open PR in the card's repo whose head is that
 // branch in the same repo, and which the card doesn't hold yet, was opened by hand: a bare card id names no board, so another board's same-numbered card never matches. It is recorded as `item set --pr` does,
-// with no --clear-status. → [{file, id, pr, changes: ['linked']}] for the github-change event.
+// with no --clear-status.
 async function linkHandPRs(board, open, failed) {
-  const out = [];
   for (const { slug, itemFile } of board.files) {
     const repo = board.github || itemFile.repo;
     const heads = new Map((open[repo] || []).filter((p) => !p.isCrossRepository).map((p) => [p.headRefName, p.number]));
@@ -316,11 +245,9 @@ async function linkHandPRs(board, open, failed) {
       try {
         await setItem(board.dir, card, { pr });
         await appendStatus(board.dir, card, 'pr-found', { pr: prRefOf({ number: pr }, repo), branch });
-        out.push({ file: slug, id: item.id, pr, repo, changes: ['linked'] });
       } catch (err) { failed.push(`${board.route}: could not link PR #${pr} to ${card} (${err.message})`); }
     }
   }
-  return out;
 }
 
 // An inline finding's title: its first line with words once badges, tags and emphasis are gone, or ''.
@@ -364,19 +291,25 @@ function queued(e, findings, { who, link, p }) {
 // Done, once (board/close.mjs waitForDone). → true when this check recorded the card merged (shared/card-prs.mjs
 // allLanded), on any board showing it. The owner's own comment clears each recommended reply it answers: one in an
 // inline thread that thread's, one on the PR's conversation every one on that PR ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
-async function recordOnCard(board, { p, key, recipient }, report, siblings, { state, merged, failed }) {
+//
+// state.threaded names each event written on the card, by PR and by board and card. The PR's own gh_since on the card
+// (p.mark) is the time of the newest one written with none before it unwritten; it stands in only where state holds no
+// such list, as once github-state.json is lost, so a comment GitHub shows late is still written.
+async function recordOnCard(board, { p, key }, report, siblings, { state, merged, failed }) {
   const card = `${p.file}/${p.id}`;
-  const written = new Set(state.threaded[key]?.[recipient] || []);
+  const recipient = JSON.stringify([board.route, p.file, p.id]);
   const itemFile = board.files.find((w) => w.slug === p.file)?.itemFile;
   const names = board.reviewerLogins;
+  const idOf = (e) => `${e.kind}:${e.id}`;
   const eligible = report.events.filter((e) => ['user', 'reviewer', 'codex'].includes(e.who));
+  const written = new Set(state.threaded[key]?.[recipient] || eligible.filter((e) => p.mark && e.at <= p.mark).map(idOf));
+  let unwrittenAt = null;
   // Each review's inline comments, which queue in its wait rather than their own.
   const reviews = new Set(eligible.filter((e) => e.kind === 'review').map((e) => e.id));
   const findingsOf = (e) => (e.kind === 'review' ? eligible.filter((c) => c.kind === 'review_comment' && c.review_id === e.id) : []);
   const folded = (e) => e.kind === 'review_comment' && reviews.has(e.review_id);
-  for (const e of report.events) {
-    const id = `${e.kind}:${e.id}`;
-    if (!['user', 'reviewer', 'codex'].includes(e.who) || e.at <= p.since || written.has(id)) continue;
+  for (const e of eligible) {
+    if (e.at <= p.since || written.has(idOf(e))) continue;
     const said = lineText(e);
     const who = e.who === 'user' ? 'love' : names[String(e.login).toLowerCase()] || e.login;
     const link = e.url || `https://github.com/${p.repo}/pull/${p.pr}`;
@@ -386,10 +319,18 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
       if (!folded(e) && waitsOnUs(e, findings)) await queuePRComment(board.dir, card, queued(e, findings, { who, link, p }));
       if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
       if (e.who === 'user') await clearRecommends(board.dir, card, { source: 'github', at: e.at, repo: p.repo, pr: p.pr, thread: e.kind === 'review_comment' ? e.in_reply_to ?? e.id : null });
-      written.add(id);
-    } catch (err) { failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`); }
+      written.add(idOf(e));
+    } catch (err) {
+      unwrittenAt ??= e.at;
+      failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`);
+    }
   }
   if (written.size) (state.threaded[key] ||= {})[recipient] = [...written];
+  const mark = eligible.filter((e) => !unwrittenAt || e.at < unwrittenAt).at(-1)?.at;
+  if (mark && mark > (p.mark ?? p.since)) {
+    try { await markPRRead(board.dir, card, { repo: p.repo, number: p.pr }, board.github || itemFile.repo, mark); }
+    catch (err) { failed.push(`${board.route}: could not mark ${card}'s PR read (${err.message})`); }
+  }
   // A card the owner reopened goes back to Done on their Done alone, whatever its PRs read.
   const item = itemFile?.items.find((i) => i.id === p.id);
   if (item?.reopened_at) return false;
@@ -415,8 +356,7 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
 }
 
 // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md: on a board that skips the draft, a card's draft PR is marked
-// ready for review once its CI passes, once a check however many cards show it, with a line on the card. The next
-// check reads it out of draft, which wakes the session with a draft change. A blocked card's draft stays a draft until
+// ready for review once its CI passes, once a check however many cards show it, with a line on the card. A blocked card's draft stays a draft until
 // nothing blocks it (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
 async function readyGreenDraft(board, { p, key }, view, readied, failed) {
   if (readied.has(key) || view?.state !== 'OPEN' || !view.isDraft || !checksPassed(view.statusCheckRollup)) return;
@@ -458,28 +398,4 @@ function ticketCards(boards, fetched, fetchKey) {
     }
   }
   return cards;
-}
-
-// The wake due at `now` (schedule.mjs wakesDue): every board gets one `check-github {reason: "morning"}`
-// event, so its owning session runs a GitHub tick. Each wake's last send
-// day is kept in ~/.claude/kickflip/wake-state.json, so a restart never sends one twice in a day, with `last` {at, due,
-// routes, failed} for boards.mjs linksOf and the Daily wake row (overnight.mjs), a run no board took included; that wake
-// stays due. With Daily wake off in Overnight work, none is due. settings: push.mjs readSettings.
-// → {due: [hhmm], events: [{route, id}], failed: [message]}
-export async function sendWakes({ now = new Date(), settings, manifest }) {
-  const state = readState(wakeStateFile(), {});
-  state.sent ||= {};
-  const due = overnightOn('wake') ? wakesDue(now, settings, state.sent) : [];
-  const events = [];
-  const failed = [];
-  const missed = [];
-  if (!due.length) return { due, events, failed };
-  const boards = listBoards(manifest);
-  for (const board of boards) {
-    try { events.push({ route: board.route, id: await appendEvent(board, 'check-github', { reason: 'morning' }) }); } catch (e) { failed.push(`${board.route}: could not add the morning check-github event (${e.message})`); missed.push(board.route); }
-  }
-  if (events.length || !boards.length) for (const w of due) state.sent[w] = localDay(now);
-  state.last = { at: now.toISOString(), due, routes: events.map((e) => e.route), failed: missed };
-  saveJSON(wakeStateFile(), state);
-  return { due, events, failed };
 }

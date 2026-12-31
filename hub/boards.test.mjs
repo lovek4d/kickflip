@@ -203,29 +203,24 @@ test("an event for a board whose port another board's server holds lands in its 
 test('linksOf names each hub link that reaches a board and each that does not', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
   const github = { lastCheck: { at: 'T', boards: ['orch'] }, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: false } } };
-  const ok = { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', faults: {} };
+  const ok = { github, listen: 'listening', faults: {} };
   const posted = (links) => write(path.join(orch.dir, 'data', 'pr-slack.json'), { 'o/r#11': { links } });
   posted({ Ann: { ts: '1.1', channel: 'D1' }, Bea: { ts: '1.2', channel: 'D2' } });
   const state = (ctx) => Object.fromEntries(linksOf(orch, ctx).map((l) => [l.link, l.ok]));
-  assert.deepEqual(linksOf(orch, ok).map((l) => l.link), ['github', 'events', 'wakes', 'slack']);
-  assert.deepEqual(state(ok), { github: true, events: true, wakes: true, slack: true });
+  assert.deepEqual(linksOf(orch, ok).map((l) => l.link), ['github', 'events', 'slack']);
+  assert.deepEqual(state(ok), { github: true, events: true, slack: true });
   const broken = (ctx) => Object.entries(state({ ...ok, ...ctx })).filter(([, v]) => !v).map(([k]) => k);
   assert.deepEqual(broken({ github: {} }), ['github']);
   assert.deepEqual(broken({ github: { ...github, prs: { 'o/r#11': { ...github.prs['o/r#11'], at: 'older' } } } }), ['github']);
   assert.deepEqual(broken({ github: { ...github, lastCheck: { at: 'T', boards: [] } } }), ['github']);
   assert.deepEqual(broken({ listen: 'deaf' }), ['events']);
   assert.deepEqual(broken({ listen: 'asleep' }), []);
-  assert.deepEqual(broken({ wakes: { last: { due: ['08:00'], failed: ['orch'] } } }), ['wakes']);
-  const wakesDetail = (ctx) => linksOf(orch, { ...ok, ...ctx }).find((l) => l.link === 'wakes').detail;
-  assert.equal(wakesDetail({}), 'Daily at 02:00, the nightly time.');
-  assert.equal(wakesDetail({ wakeOn: false }), 'Off: Daily wake is off in Overnight work.');
-  assert.deepEqual(broken({ wakeOn: false, wakes: { last: { due: ['08:00'], failed: ['orch'] } } }), []);
-  assert.deepEqual(linksOf(orch, { ...ok, fetches: { orch: { at: 'T', ok: true } } }).map((l) => l.link), ['github', 'repo-fetch', 'events', 'wakes', 'slack']);
+  assert.deepEqual(linksOf(orch, { ...ok, fetches: { orch: { at: 'T', ok: true } } }).map((l) => l.link), ['github', 'repo-fetch', 'events', 'slack']);
   assert.deepEqual(broken({ fetches: { orch: { at: 'T', ok: false, error: 'fatal: unable to access origin', hint: 'run git fetch' } } }), ['repo-fetch']);
   posted({ Ann: { ts: '1.1', channel: 'D1' } });
-  const slack = linksOf(orch, ok)[3];
+  const slack = linksOf(orch, ok)[2];
   assert.deepEqual([slack.ok, slack.detail], [false, '#11 has no link for Bea.']);
-  assert.equal(linksOf(orch, { ...ok, github: { ...github, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: true } } } })[3].ok, true);
+  assert.equal(linksOf(orch, { ...ok, github: { ...github, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: true } } } })[2].ok, true);
   fs.rmSync(path.join(orch.dir, 'data', 'pr-slack.json'));
 });
 
@@ -238,17 +233,16 @@ test("an unfinished card's extra reviewers join its board's login map, and its P
   assert.deepEqual([extra.reviewers, extra.reviewerLogins], [[], { ann: 'Ann', cy: 'Cy' }]);
   const open = { at: 'T', state: 'OPEN', isDraft: false };
   const github = { prs: { 'o/r#722': open, 'o/r#11': open }, lastCheck: { at: 'T', boards: ['extra'] } };
-  const slack = linksOf(extra, { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', faults: {} }).find((l) => l.link === 'slack');
+  const slack = linksOf(extra, { github, listen: 'listening', faults: {} }).find((l) => l.link === 'slack');
   assert.deepEqual([slack.ok, slack.detail], [false, '#722 has no link for Ann.']);
 });
 
 test('a broken link reads settling until it has stayed broken past its grace period, then broken', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
-  const settings = { nightly: '02:00' };
   const now = new Date(2026, 9, 29, 12, 0).getTime();
   const ago = (min) => new Date(now - min * 60_000).toISOString();
   const fetches = { orch: { at: ago(1), ok: false, error: 'remote: Repository not found.', hint: 'run gh auth setup-git' } };
-  const faulty = { github: {}, fetches, settings, wakes: {}, listen: 'deaf', topics: {}, now };
+  const faulty = { github: {}, fetches, listen: 'deaf', topics: {}, now };
   const states = (faults, at = now) => Object.fromEntries(linksOf(orch, { ...faulty, faults, now: at }).filter((l) => !l.ok).map((l) => [l.link, l.state]));
   assert.deepEqual(states({}), { github: 'settling', 'repo-fetch': 'settling', events: 'settling' });
   assert.deepEqual(states({ github: ago(24), 'repo-fetch': ago(24), events: ago(1.9) }), { github: 'settling', 'repo-fetch': 'settling', events: 'settling' });
@@ -504,7 +498,7 @@ test('the proxy preserves browser origin, fetch metadata and the external host f
 
 test('one check polls each open PR on either board once, writes both checked.json, and records the board not listening without a push', async () => {
   const r = await poll();
-  assert.deepEqual([r.watched, r.failed, r.changes], [2, [], []]);
+  assert.deepEqual([r.watched, r.failed], [2, []]);
   assert.deepEqual([...r.checked].sort(), ['orch', 'shop']);
   assert.deepEqual(queried(home).map((prs) => prs.sort()), [[], ['o/r#11', 'o/r#722']]);
   const state = read(claude('kickflip', 'github-state.json'));
@@ -516,49 +510,26 @@ test('one check polls each open PR on either board once, writes both checked.jso
   assert.deepEqual(device.received, []);
 });
 
-test("a GitHub change goes to every board showing that PR, and pushes alone never wake sessions to build", async () => {
+test("a change on GitHub is kept for every board showing that PR, and tells no session of itself", async () => {
   writePR(home, 11, prView({ reviewDecision: 'APPROVED' }));
-  writePR(home, 722, prView({ failing: ['build'] }));
+  writePR(home, 722, prView({ failing: ['build'], head: 'fed' }));
   const r = await poll();
-  assert.deepEqual(r.changes.map((c) => [c.pr, c.changes]).sort(), [[11, ['review']], [722, ['ci']]]);
-  assert.deepEqual(events('orch', 'github-change').map((e) => e.data.prs), [[{ file: 'w1', id: 'A1', pr: 11, repo: 'o/r', changes: ['review'] }]]);
-  assert.deepEqual(events('shop', 'github-change').map((e) => e.data.prs), [[
-    { file: 'shop', id: 'S1', pr: 722, repo: 'o/r', changes: ['ci'] }, { file: 'shop', id: 'S2', pr: 11, repo: 'o/r', changes: ['review'] },
-  ]]);
+  const { prs } = read(claude('kickflip', 'github-state.json'));
+  assert.deepEqual([prs['o/r#11'].reviewDecision, prs['o/r#722'].failing, prs['o/r#722'].head], ['APPROVED', ['build'], 'fed']);
+  for (const route of ['orch', 'shop']) assert.deepEqual(events(route, 'github-change'), []);
   assert.deepEqual(r.deaf, [], 'recorded once per outage');
   assert.deepEqual(device.received, []);
-
-  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] }, { id: 'S2', prs: [{ number: 11 }], install: { url: 'itms-services://x', sha: 'ABC' } }] });
-  writePR(home, 11, prView({ reviewDecision: 'APPROVED', head: 'def', pending: 2 }));
-  writePR(home, 722, prView({ failing: ['build'], head: 'fed', pending: 2 }));
-  const pushed = await poll();
-  assert.deepEqual(pushed.changes, []);
-  assert.equal(events('orch', 'github-change').length, 1);
-  assert.equal(events('shop', 'github-change').length, 1);
-  assert.equal(read(claude('kickflip', 'github-state.json')).prs['o/r#722'].head, 'fed');
-  assert.deepEqual((await poll()).changes, [], 'a quiet poll does not repeat the head event');
-
-  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] },
-    { id: 'S2', prs: [{ number: 11 }], install: { url: 'itms-services://x', sha: 'new' } }, { id: 'S3', prs: [{ number: 11 }] },
-    { id: 'S4', prs: [{ number: 11 }], install: { url: 'https://m/app.apk' } },
-  ] });
-  writePR(home, 11, prView({ reviewDecision: 'APPROVED', head: 'new', pending: 2 }));
-  await poll();
-  assert.equal(events('shop', 'github-change').length, 1);
 });
 
 // [The ↻ runs the hub's GitHub check and wakes no one](../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
-test("two boards' ↻ tapped at once share one GitHub check, which tells a changed PR's board once", async () => {
+test("two boards' ↻ tapped at once share one GitHub check, and wake no one", async () => {
   writePR(home, 722, prView({ failing: ['lint'], head: 'two' }));
-  const asked = queried(home).length, told = events('shop', 'github-change').length;
+  const asked = queried(home).length;
   const tap = async () => (await fetch(`${base}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flush: false }) })).json();
   const [one, two] = await Promise.all([tap(), tap()]);
   assert.deepEqual([one.at, one.unread], [two.at, {}]);
   assert.equal(queried(home).length, asked + 2, "one check's two queries, the repos' and the PRs'");
-  assert.equal(events('shop', 'github-change').length, told + 1);
-  assert.deepEqual(events('shop', 'check-github'), []);
-  assert.deepEqual((await tap()).changes, [], 'a tap that finds nothing changed tells no one');
-  assert.equal(events('shop', 'github-change').length, told + 1);
+  assert.equal(read(claude('kickflip', 'github-state.json')).prs['o/r#722'].head, 'two');
 });
 
 test('a GitHub check that throws still answers a tap with why', async () => {
@@ -599,12 +570,12 @@ test('a hub rules save reaches both boards', async () => {
 
 test("each board serves its hub links, and the slack link passes once every reviewer has the PR's link", async () => {
   const orch = await api('orch');
-  assert.deepEqual(linkState(orch.links), { github: true, events: true, wakes: true, slack: false });
-  assert.equal(orch.links[3].state, 'settling');
-  assert.match(orch.links[3].detail, /#11 has no link for Ann, Bea/);
+  assert.deepEqual(linkState(orch.links), { github: true, events: true, slack: false });
+  assert.equal(orch.links[2].state, 'settling');
+  assert.match(orch.links[2].detail, /#11 has no link for Ann, Bea/);
   assert.equal(orch.setup, null);
   const shop = await api('shop');
-  assert.deepEqual(linkState(shop.links), { github: true, events: false, wakes: true, slack: true });
+  assert.deepEqual(linkState(shop.links), { github: true, events: false, slack: true });
   const row = Object.fromEntries((await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.map((x) => [x.route, x]));
   assert.deepEqual([row.shop.listen, row.shop.sub.status.word], ['deaf', 'not listening']);
   assert.equal(row.orch.listen, 'listening');
@@ -719,14 +690,6 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     await writeManifestFile(manifest);
     for (const [f, text] of kept) { if (text === null) fs.rmSync(f, { force: true }); else write(f, text); }
   }
-});
-
-test("the daily wake reaches both boards", async () => {
-  // The hub's tick sends the wake as this does.
-  const { sendWakes } = await import('./github.mjs');
-  await sendWakes({ settings: read(claude('kickflip', 'settings.json')), manifest: read(claude('kickflip', 'manifest.json')) });
-  for (const route of ['orch', 'shop']) assert.deepEqual(events(route, 'check-github').map((e) => e.data), [{ reason: 'morning' }]);
-  assert.deepEqual([...read(claude('kickflip', 'wake-state.json')).last.routes].sort(), ['orch', 'shop']);
 });
 
 test('listening again ends the outage, a watcher whose session is not running does not, and the next one is recorded again', async () => {

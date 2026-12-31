@@ -87,7 +87,7 @@ test("the owner's skill-run records its event and owes the run; a Done task refu
   assert.equal(ownerKind('skill-run', body), true, 'no process without the sign-in posts one');
   const line = JSON.stringify({ id: 'e1', ts: at(1), kind: 'skill-run', data: body });
   assert.equal(recordOnly(line), true, 'it wakes no session');
-  assert.match(EVENT_KINDS['skill-run'].line(JSON.parse(line), 'T-1', {}), /\/grill-me/);
+  assert.match(EVENT_KINDS['skill-run'].line(JSON.parse(line), 'T-1'), /\/grill-me/);
 });
 
 test('a board server takes a skill from the signed-in owner alone, and only one it lists', async (t) => {

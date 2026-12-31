@@ -552,8 +552,8 @@ test('a New board on another git host reserves remote and no github, refuses Git
   assert.deepEqual(boardRepo('firmware'), { github: '', remote: link, branch: 'main', repo: own.path, copy: clone, on: own.branch });
   const firm = listBoards().find((b) => b.route === 'firmware');
   assert.equal(firm.remote, link);
-  const links = linksOf(firm, { github: {}, fetches: {}, settings: { nightly: '02:00' }, wakes: {}, devices: 0, listen: 'deaf', topics: {}, faults: {}, now: Date.now() });
-  assert.deepEqual(links.map((l) => l.link), ['events', 'wakes', 'slack']);
+  const links = linksOf(firm, { github: {}, fetches: {}, devices: 0, listen: 'deaf', topics: {}, faults: {}, now: Date.now() });
+  assert.deepEqual(links.map((l) => l.link), ['events', 'slack']);
 });
 
 test('a failed branch fetch keeps the prior manifest entry and emits no event', async () => {

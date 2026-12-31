@@ -118,11 +118,13 @@ test('a configured board login labels posts, and the check never asks gh api use
   writeIssueComments(dir, 7, [comment(1, 'owner', '2026-10-23T11:00:00Z', '<!-- claude-bridge -->')]);
   const poll = await checkGitHub({ every: 15, manifest });
   assert.deepEqual(poll.failed, []);
-  assert.deepEqual(poll.changes, []);
   assert.deepEqual(poll.checked, ['configured']);
   assert.ok(!calls(dir).some((a) => a[1] === 'user'));
+  const waiting = () => listBoards(manifest)[0].files[0].itemFile.items[0].pr_comments?.map((c) => c.id);
+  assert.equal(waiting(), undefined);
   writeIssueComments(dir, 7, [comment(2, 'owner', '2026-10-23T11:01:00Z', 'claude, look')]);
-  assert.deepEqual((await checkGitHub({ every: 15, manifest })).changes[0].changes, ['comments']);
+  await checkGitHub({ every: 15, manifest });
+  assert.deepEqual(waiting(), [2]);
 });
 
 test('unconfigured boards take the login from the repos\' query, and an empty manifest runs no gh', async () => {
@@ -166,7 +168,7 @@ test('a failed query is reported once and reaches no board; a PR GitHub can\'t r
   assert.equal(await githubLogin(), 'owner');
 });
 
-test('cards on several boards share one read of their PR while different logins label independently without repeat wakes', async () => {
+test('cards on several boards share one read of their PR while different logins label its comments independently', async () => {
   const manifest = manifestOf([
     { route: 'owner', login: 'owner', prs: [{ pr: 7, gh_since: '2026-10-23T10:30:00Z' }] },
     { route: 'shared', login: 'owner', prs: [{ pr: 7, gh_since: since }] },
@@ -174,10 +176,12 @@ test('cards on several boards share one read of their PR while different logins 
   ]);
   writeIssueComments(dir, 7, [comment(1, 'owner', '2026-10-23T11:00:00Z', '<!-- claude-bridge -->')]);
   const poll = await checkGitHub({ every: 5, manifest });
-  assert.deepEqual(poll.events.map((e) => e.route), ['other']);
+  const waiting = () => listBoards(manifest).map((b) => [b.route, b.files[0].itemFile.items[0].pr_comments?.length ?? 0]);
+  assert.deepEqual(waiting(), [['owner', 0], ['shared', 0], ['other', 1]]);
   assert.equal(poll.watched, 1);
   assert.deepEqual(queried(dir), [[], ['o/r#7']]);
-  assert.deepEqual((await checkGitHub({ every: 5, manifest })).events, []);
+  await checkGitHub({ every: 5, manifest });
+  assert.deepEqual(waiting(), [['owner', 0], ['shared', 0], ['other', 1]]);
 });
 
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
@@ -346,7 +350,7 @@ test("a board's GitHub link names the PRs a timed-out batch left unanswered and 
   const state = JSON.parse(fs.readFileSync(path.join(home, '.claude/kickflip/github-state.json'), 'utf8'));
   assert.deepEqual(state.lastCheck.unanswered, { 'o/r#8': reason });
   assert.equal(state.prs['o/r#7'].at, state.lastCheck.at);
-  const link = (github) => linksOf(listBoards(manifest)[0], { github, settings: {}, wakes: {}, listen: 'listening', faults: {} }).find((l) => l.link === 'github');
+  const link = (github) => linksOf(listBoards(manifest)[0], { github, listen: 'listening', faults: {} }).find((l) => l.link === 'github');
   assert.equal(link(state).detail, `GitHub didn't answer the last check for #8: ${reason}.`);
   // A PR the check reached no answer for without a reason still missed it.
   assert.equal(link({ ...state, lastCheck: { ...state.lastCheck, unanswered: {} } }).detail, '#8 missed the last check.');

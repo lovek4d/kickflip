@@ -220,7 +220,7 @@ test('the hub reads red only while a site is down, amber degraded while a board 
   assert.deepEqual(hubHealth(sites, new Map([['a', [{ link: 'events', state: 'settling' }]]])), { tone: 'ok', word: 'healthy', detail: '' });
   const failing = new Map([['b', [{ link: 'github', state: 'ok' }, { link: 'events', state: 'broken' }]]]);
   assert.deepEqual(hubHealth(sites, failing), { tone: 'wait', word: 'degraded', detail: '2 of 3 sites up · 1 link failing' });
-  failing.set('a', [{ link: 'wakes', state: 'broken' }]);
+  failing.set('a', [{ link: 'github', state: 'broken' }]);
   assert.equal(hubHealth(sites, failing).detail, '2 of 3 sites up · 2 links failing');
   assert.deepEqual(hubHealth([...sites, { route: 'd', state: 'down' }], failing), { tone: 'down', word: '1 site down', detail: '2 of 4 sites up · 2 links failing' });
   assert.equal(hubHealth([...sites, { route: 'd', state: 'down' }, { route: 'e', state: 'down' }]).word, '2 sites down');

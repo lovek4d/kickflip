@@ -161,7 +161,7 @@ export async function setKeepGoing(value, { home = os.homedir(), now = Date.now(
 }
 
 export const heldUsageEvent = (line) => {
-  try { return ['github-change', 'check-github', 'card-unblocked', 'overnight-triage', 'owner-check-broken', 'release-failed', 'suite-passed'].includes(JSON.parse(line).kind); } catch { return false; }
+  try { return ['card-unblocked', 'overnight-triage', 'owner-check-broken', 'release-failed', 'suite-passed'].includes(JSON.parse(line).kind); } catch { return false; }
 };
 
 // Who builds a card, codex or claude: Codex while it is usable, the Codex share in effect is on, and Codex is

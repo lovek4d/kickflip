@@ -266,7 +266,7 @@ function limitCheck(manifest, runs = []) {
 test('a pause under the limit starts and restarts an orchestrator as no pause does, whatever waits', async () => {
   const manifest = setup(['shop', 'deaf']);
   const { starts, check } = limitCheck(manifest, ['deaf']);
-  fs.appendFileSync(path.join(manifest.sites.shop.dir, 'data', 'events.jsonl'), JSON.stringify({ kind: 'github-change', ts: NOW.toISOString() }) + '\n');
+  fs.appendFileSync(path.join(manifest.sites.shop.dir, 'data', 'events.jsonl'), JSON.stringify({ kind: 'suite-passed', ts: NOW.toISOString() }) + '\n');
   await check(0, BUFFER);
   await check(RESTART_AFTER, BUFFER);
   assert.deepEqual(starts, [['shop', false], ['deaf', true]]);

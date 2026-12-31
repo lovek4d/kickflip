@@ -705,7 +705,7 @@ const RISKS = ['low', 'medium', 'high'];
 // [Adding and updating a task saves once](../docs/adr/2026-12-22-1440-adding-and-updating-a-task-saves-once.md): the slow
 // work and the reads of other tasks come first, then one edit checks and makes the change (apply-change.mjs), then the
 // lines and moves it leaves.
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, close, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, look, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, text: said, refs = [], closing, who, command, sendId, ownerStep, check, triaged, release, landedTree, tapLine, by, noTicket }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, close, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady,fromAsk, phase, state, unblock, deps, gainDeps, loseDeps, blockedUntil, look, parent, split: splitOfParent,related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, text: said, refs = [], closing, who, command, sendId, ownerStep, check, triaged, release, landedTree, tapLine, by, noTicket }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   let done = close !== undefined;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -725,14 +725,13 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = unblock ? null : undefined;
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, look, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --look, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady,fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, look, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --look, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
   if (pushed !== undefined) {
     if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
     try { validateBranch(pushed); } catch { fail('--pushed takes the name of the branch you pushed'); }
   }
   if (base) try { validateBranch(base); } catch { fail('--base takes the name of the branch its PR targets'); }
   if (base !== undefined && !builderRepo(needSite(site)).remote) fail(`--base is for a board whose finish pushes its task's branch (a PR or a remote); this board lands in its own folder`);
-  if (ghSince !== undefined && (typeof ghSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(ghSince) || Number.isNaN(Date.parse(ghSince)))) fail('--gh-since takes an ISO-8601 UTC time such as 2026-10-23T11:00:00Z');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
@@ -760,7 +759,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const relating = relate === undefined ? null : await relatedKeys(site, key, relate, '--relate');
   const unrelating = unrelate === undefined ? null : await relatedKeys(site, key, unrelate, '--unrelate');
 
-  const changes = { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, ask, phase, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket };
+  const changes = { risk, newTicket, done, close, split, merged, landed, start, pulled, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady,ask, phase, blockedUntil, look, splitOfParent, built, title, size, model, said, fromAsk, ownerStep, spec, triaged, release, hold, noTicket };
   const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, cards: blockers || blockedUntil !== undefined || look !== undefined ? await builtCards(site) : null, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);

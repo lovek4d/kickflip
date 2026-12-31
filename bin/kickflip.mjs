@@ -231,8 +231,8 @@
 //               ledgers that don't list it yet, "the hub" for the manifest or each board's data/migrated.json by route, or
 //               "every ledger lists it" once its entry and code can go; nothing while the list is empty
 //   kickflip poll-now [--keep-queue]
-//               asks the hub for one poll now (GitHub check, github-change events,
-//               checked.json, then the queue unless --keep-queue) and prints its result
+//               asks the hub for one poll now (GitHub check, checked.json,
+//               then the queue unless --keep-queue) and prints its result
 //   kickflip feedback [--type bug|idea|question] [--title <title>] [--print]
 //               opens GitHub's new-issue form for kickflip (macOS `open`; elsewhere, or with --print, prints the URL) with the type,
 //               title and the kickflip, node and OS versions filled in. You write the details in the browser, under your own GitHub

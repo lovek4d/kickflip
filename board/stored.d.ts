@@ -317,6 +317,7 @@ export interface Item {
   // When a PR or a pushed branch was last handed over (cards.mjs changeItem): a build verified before it went to review.
   handed_over_at?: string;
   pr_comments?: unknown;
+  /** no comment on its PRs from this time or before is written on it: on tasks from before each PR kept its own (shared/card-prs.mjs) */
   gh_since?: string;
   /** its PRs are being merged by process pid since at; no pid once that ended at at with its outcome unknown, failed why, or none when gh got no answer from GitHub (merge-card.mjs) */
   merging?: { at: string; pid?: number; failed?: string };

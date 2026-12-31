@@ -68,8 +68,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   write(path.join(dir, 'data', '.waits-shown-s1.json'), {});
   write(events, '');
   const add = (kind, data) => fs.appendFileSync(events, JSON.stringify({ id: kind, kind, ts: new Date().toISOString(), data }) + '\n');
-  for (const kind of ['github-change', 'check-github', 'card-unblocked']) add(kind);
-  add('check-github', { reason: 'morning' });
+  for (const kind of ['suite-passed', 'overnight-triage', 'card-unblocked', 'release-failed']) add(kind);
   const first = inProcess(t, home, { pid: 900001 });
   await first.pass();
   assert.equal(first.finished(), false);
@@ -91,7 +90,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   // The record of the waits prints as its plain line alone, a new task's ask left to its waits line.
   assert.doesNotMatch(out.stdout, /"kind":"orchestrator-waits"/);
   assert.match(out.stdout, /^waiting on you now: A3, A3 "Three" · still waiting on you: A1 calls for 2h \u00b7 a wait that is wrong \(owed by a done task, already answered, impossible to clear\) is a board bug: file a fix task naming it, never skip it$/m);
-  assert.doesNotMatch(out.stdout, /"kind":"github-change"|"kind":"check-github"|"kind":"card-unblocked"/);
+  assert.doesNotMatch(out.stdout, /"kind":"(suite-passed|overnight-triage|card-unblocked|release-failed)"/);
   // Every wake walks the cards idle on the orchestrator, lanes top-down, after the events and before the rules.
   assert.match(out.stdout, /Stay orange\? \(builder answer it, or builder defer it\)\nwaits calls A1 w\/A1 since 2026-11-04T10:00:00.000Z: Verify the builder's judgment calls\nwaits answer A2 w\/A2 bumped since 2026-11-04T10:05:00.000Z, picked up 2026-11-04T10:06:00.000Z: Act on the owner's answer\nrule hub /);
   assert.match(out.stdout, new RegExp(`rule hub Hub rule[^]*rule board Board rule[^]*setting auto-merge off[^]*\\nquiet [^\\n]*AskUserQuestion[^]*usage paused ${reset} five_hour 91%`));
@@ -106,9 +105,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   write(path.join(state, 'usage.json'), usage(new Date(Date.now() - 1000).toISOString()));
   assert.equal(await second.run(), 0);
   const resumed = { stdout: second.out() };
-  for (const kind of ['github-change', 'check-github', 'card-unblocked']) assert.ok(resumed.stdout.includes(`"kind":"${kind}"`));
-  assert.match(resumed.stdout, /"reason":"morning".*\nthe daily wake: run one GitHub tick: /);
-  assert.doesNotMatch(resumed.stdout, /walk every lane/);
+  for (const kind of ['suite-passed', 'overnight-triage', 'card-unblocked', 'release-failed']) assert.ok(resumed.stdout.includes(`"kind":"${kind}"`));
   assert.doesNotMatch(resumed.stdout, /item-message|usage paused/);
   assert.equal(JSON.parse(fs.readFileSync(cursor, 'utf8')).$usageHeld, undefined);
 });
@@ -124,15 +121,15 @@ test("Pause hub holds a board's hub work as a usage pause does and names itself,
   write(path.join(dir, 'board.json'), { title: 'Shop' });
   write(path.join(state, 'settings.json'), { paused_until: until });
   write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0 });
-  write(events, JSON.stringify({ id: 'g', kind: 'github-change', ts: new Date().toISOString() }) + '\n');
+  write(events, JSON.stringify({ id: 'g', kind: 'suite-passed', ts: new Date().toISOString() }) + '\n');
   const first = inProcess(t, home, { pid: 900001 });
   await first.pass(2);
-  assert.equal(first.finished(), false, 'the held github-change wakes nothing');
+  assert.equal(first.finished(), false, 'the held suite-passed wakes nothing');
   fs.appendFileSync(events, JSON.stringify({ id: 'm', kind: 'item-message', ts: new Date().toISOString(), data: { key: 'w/A1' } }) + '\n');
   assert.equal(await first.run(), 0);
   const out = first.out();
   assert.match(out, /^new reply on A1: inbox read w\/A1$/m);
-  assert.doesNotMatch(out, /"kind":"github-change"/);
+  assert.doesNotMatch(out, /"kind":"suite-passed"/);
   assert.match(out, new RegExp(`\\nusage paused ${until} manual hub\\npaused: the board starts the work a pause or a busy host stopped once it lifts, so start no build, lander or helper by hand\\n`));
   const second = inProcess(t, home, { pid: 900002 });
   await second.pass(2);
@@ -140,7 +137,7 @@ test("Pause hub holds a board's hub work as a usage pause does and names itself,
   write(path.join(state, 'settings.json'), {});
   assert.equal(await second.run(), 0);
   const resumed = second.out();
-  assert.match(resumed, /"kind":"github-change"/);
+  assert.match(resumed, /"kind":"suite-passed"/);
   assert.doesNotMatch(resumed, /usage paused|held: /);
 });
 
@@ -277,7 +274,7 @@ test('an idle watcher reads its logs again only when one moves, and still sees a
     return name;
   };
   fs.rmSync(path.join(dir, 'data', 'events.jsonl'));
-  dayLog(new Date(Date.now() - 86400_000), 'github-change');
+  dayLog(new Date(Date.now() - 86400_000), 'suite-passed');
   let closed = false;
   const w = inProcess(t, home, { pid: 900001, gone: () => closed });
   await w.pass(2);
@@ -306,7 +303,7 @@ test('an idle watcher reads its logs again only when one moves, and still sees a
   assert.equal(next.finished(), false);
   write(settings, {});
   assert.equal(await next.run(), 0);
-  assert.match(next.out(), /"kind":"github-change"/, 'a lifted pause wakes it with no log moved');
+  assert.match(next.out(), /"kind":"suite-passed"/, 'a lifted pause wakes it with no log moved');
   assert.match(next.out(), /"kind":"card-unblocked"/);
 });
 
@@ -605,14 +602,14 @@ test("a board's watcher reads a day's file to its end, then the next day's, and 
   const cursor = path.join(dir, 'data', '.watch-cursor-s1.json');
   // History in the waits records before this watcher's cursor named them never wakes it.
   add(day('waits-history', 6), { id: 'w0', kind: 'orchestrator-waits', data: { opened: [{ key: 'w/A0' }] } });
-  add(day('events', 6), { id: 'e0', kind: 'check-github' });
+  add(day('events', 6), { id: 'e0', kind: 'suite-passed' });
   write(cursor, { 'data/events.jsonl': { day: '2026-12-06', line: 1 } });
   const w = inProcess(t, home, { pid: 900001 });
   await w.pass();
   assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-06', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-06', line: 1 } });
   // A line written to the old day's file across midnight is read before the new day's.
-  add(day('events', 7), { id: 'e2', kind: 'github-change', data: { prs: [] } });
-  add(day('events', 6), { id: 'e1', kind: 'check-github' });
+  add(day('events', 7), { id: 'e2', kind: 'suite-passed', data: { prs: [] } });
+  add(day('events', 6), { id: 'e1', kind: 'suite-passed' });
   add(day('waits-history', 7), { id: 'w1', kind: 'orchestrator-waits', data: { opened: [{ key: 'w/A1' }] } });
   assert.equal(await w.run(), 0);
   const events = w.out().split('\n').filter((l) => l.startsWith('event ')).map((l) => [l.split(' ')[1], JSON.parse(l.slice(l.indexOf('{'))).id]);
@@ -624,7 +621,7 @@ test("a board's watcher reads a day's file to its end, then the next day's, and 
 
 // docs/adr/2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md
 test('a line written wakes the watcher at once, whoever wrote it, with no sleep ending', async (t) => {
-  for (const kind of ['item-message', 'owner-answer', 'github-change']) {
+  for (const kind of ['item-message', 'owner-answer', 'suite-passed']) {
     const { home, add } = shop(t);
     let fire;
     let closed = false;
@@ -652,7 +649,7 @@ test('a line written during a look starts another look, so none is missed', asyn
 
 test('half a line written wakes nobody and moves no cursor, and the rest of it wakes the watcher once with the whole line', async (t) => {
   for (const [log, e, said] of /** @type {[string, any, (line: string) => string][]} */ ([
-    ['events.jsonl', { id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:00.000Z', data: { prs: [] } }, (line) => `event data/events.jsonl ${line}`],
+    ['events.jsonl', { id: 'g1', kind: 'suite-passed', ts: '2026-12-22T10:00:00.000Z', data: { prs: [] } }, (line) => `event data/events.jsonl ${line}`],
     ['waits-history.jsonl', { id: 'w1', kind: 'orchestrator-waits', ts: '2026-12-22T10:00:00.000Z', data: { opened: [{ key: 'w/A1', kind: 'calls', since: '2026-12-22T10:00:00.000Z' }], again: [] } }, () => 'waiting on you now: w/A1'],
   ])) {
     const { home, dir } = shop(t);
@@ -746,9 +743,9 @@ test('a waits-history record prints nothing at the next wake', async (t) => {
   const quiet = inProcess(t, home, { pid: 900001 });
   await quiet.pass(2);
   assert.equal(quiet.finished(), false);
-  fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'g1', kind: 'github-change', ts: '2026-12-22T10:00:01.000Z', data: { prs: [] } }) + '\n');
+  fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'g1', kind: 'suite-passed', ts: '2026-12-22T10:00:01.000Z', data: { prs: [] } }) + '\n');
   assert.equal(await quiet.run(), 0);
-  assert.match(quiet.out(), /"kind":"github-change"/);
+  assert.match(quiet.out(), /"kind":"suite-passed"/);
   assert.doesNotMatch(quiet.out(), /waits-history (received|on)|"kind":"waits-history"/);
 });
 

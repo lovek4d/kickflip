@@ -14,7 +14,7 @@ const COMMENT = { ...value("the comment's id"), name: 'comment', label: 'comment
 /** @type {Record<string, import('./command-record.mjs').Command>} */
 export const PR_COMMANDS = {
   pr: {
-    says: "Prints one JSON line per PR on the task, in its order: the PR's repo, state, checks and new events since the task's gh_since.",
+    says: "Prints one JSON line per PR on the task, in its order: the PR's repo, state, checks and every comment and review on it (events), Claude's own left out.",
     more: "Reads as the board's github-login.",
     args: [KEY],
     read: true,

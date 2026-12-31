@@ -33,7 +33,6 @@ export const POLLS = Object.freeze([
   // Sessions
   { id: 'reconcile', ...on('quarter', 1), where: 'hub/hub.mjs' },
   { id: 'hung-check', ...on('quarter', 1), where: 'hub/hub.mjs' },
-  { id: 'morning-wake', where: 'hub/schedule.mjs' },
   { id: 'watcher-pass', where: 'bin/wait-events.mjs' },
 
   // Board upkeep

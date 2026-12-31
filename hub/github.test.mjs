@@ -5,8 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeOpen, writeRate, writeLimit, calls, queried } from '../shared/fake-gh.mjs';
-import { fakeLinear, linearWorld, eventLog, eventLogText } from '../shared/test-helpers.mjs';
-import { dayFile } from '../shared/retention.mjs';
+import { fakeLinear, linearWorld, eventLog } from '../shared/test-helpers.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -16,21 +15,23 @@ process.env.HOME = home;
 const priorPath = process.env.PATH;
 process.env.PATH = `${fakeGh(home)}:${priorPath}`;
 writeUser(home, { login: 'owner' });
-const { summarize, changesBetween, carry, checkGitHub } = await import('./github.mjs');
+const { summarize, carry, checkGitHub } = await import('./github.mjs');
+const { builtBoard } = await import('../board/snapshot.mjs');
+const { orchestratorWaits } = await import('../board/domain.mjs');
 after(() => { process.env.PATH = priorPath; });
 
 const gh = (over = {}) => ({
   pr: 7, state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED',
-  head: 'abc1234567', failing: [], pending: 0, events: [], ...over,
+  head: 'abc1234567', failing: [], pending: 0, ...over,
 });
 const sum = (over) => summarize(gh(over));
 
-test('summarize keeps the state fields, sorted failing names and the newest event', () => {
-  const s = sum({ failing: ['lint', 'build', 'lint'], pending: 2, reviewDecision: '', events: [{ id: 11, at: '2026-10-23T10:00:00Z' }, { id: 12, at: '2026-10-23T11:00:00Z' }],
+test('summarize keeps the state fields and sorted failing names', () => {
+  const s = sum({ failing: ['lint', 'build', 'lint'], pending: 2, reviewDecision: '',
     title: 'Fix', additions: 3, deletions: 1, files: 2, approved: true });
   assert.deepEqual(s, {
     state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: 'abc1234567',
-    failing: ['build', 'lint'], pending: 2, eventId: '12', eventAt: '2026-10-23T11:00:00Z',
+    failing: ['build', 'lint'], pending: 2,
     title: 'Fix', additions: 3, deletions: 1, files: 2, approved: true,
     url: null, mergedAt: null, headRefName: null, headRefOid: null, baseRefName: null, baseTip: null, updatedAt: null, checks: null, reviews: {},
   });
@@ -43,53 +44,16 @@ test("summarize keeps what a board's badges draw, so boards read it from github-
   assert.deepEqual(Object.fromEntries(Object.keys(board).map((k) => [k, sum(board)[k]])), board);
 });
 
-test('a PR seen for the first time reports only a merge or unhandled comments', () => {
-  assert.deepEqual(changesBetween(undefined, sum()), []);
-  assert.deepEqual(changesBetween(undefined, sum({ failing: ['x'], isDraft: true })), []);
-  assert.deepEqual(changesBetween(undefined, sum({ state: 'MERGED', events: [{ id: 1, at: 't' }] })), ['comments', 'merged']);
-});
-
-test('changesBetween names each kind of change once, in order', () => {
-  const prev = sum();
-  assert.deepEqual(changesBetween(prev, sum()), []);
-  assert.deepEqual(changesBetween(prev, sum({ failing: ['build'] })), ['ci']);
-  assert.deepEqual(changesBetween(sum({ pending: 3 }), sum({ pending: 1 })), []);
-  assert.deepEqual(changesBetween(sum({ pending: 3 }), sum({ pending: 0 })), ['ci']);
-  assert.deepEqual(changesBetween(prev, sum({ head: 'def', pending: 4 })), []);
-  assert.deepEqual(changesBetween(prev, sum({ head: 'def', pending: 0 })), ['ci']);
-  assert.deepEqual(changesBetween(prev, sum({ head: 'def', state: 'MERGED' })), ['ci', 'merged']);
-  assert.deepEqual(changesBetween(prev, sum({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' })), ['review', 'mergeable']);
-  assert.deepEqual(changesBetween(prev, sum({ events: [{ id: 5, at: 't' }] })), ['comments']);
-  assert.deepEqual(changesBetween(sum({ events: [{ id: 5, at: 't' }] }), sum({ events: [{ id: 5, at: 't' }] })), []);
-  assert.deepEqual(changesBetween(sum({ events: [{ id: 5, at: 't' }] }), sum()), []);
-  assert.deepEqual(changesBetween(prev, sum({ state: 'MERGED' })), ['merged']);
-  assert.deepEqual(changesBetween(sum({ state: 'MERGED' }), sum({ state: 'MERGED' })), []);
-  assert.deepEqual(changesBetween(prev, sum({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' })), ['mergeable']);
-  assert.deepEqual(changesBetween(prev, sum({ isDraft: true })), ['draft']);
-});
-
-test("a head move never asks a session to rebuild an install", () => {
-  const moved = changesBetween(sum(), sum({ head: 'def4567890' }));
-  assert.deepEqual(moved, ['ci']);
-  assert.deepEqual(changesBetween(undefined, sum({ head: 'def' })), []);
-  assert.deepEqual(changesBetween(sum({ head: null }), sum({ head: 'def' })), ['ci']);
-  assert.ok(!changesBetween(sum(), sum({ head: 'def', state: 'CLOSED' })).includes('head'));
-  assert.ok(!changesBetween(sum(), sum({ head: null })).includes('head'));
-});
-
-test('an UNKNOWN mergeability is no change, and the last known one carries over it', () => {
-  const prev = sum();
+test('the last known mergeability carries over an UNKNOWN', () => {
   const unknown = sum({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
-  assert.deepEqual(changesBetween(prev, unknown), []);
-  const kept = carry(prev, unknown);
+  const kept = carry(sum(), unknown);
   assert.equal(kept.mergeable, 'MERGEABLE');
   assert.equal(kept.mergeStateStatus, 'BLOCKED');
-  assert.deepEqual(changesBetween(kept, sum()), []);
-  assert.deepEqual(changesBetween(kept, sum({ mergeable: 'CONFLICTING' })), ['mergeable']);
+  assert.equal(carry(kept, sum({ mergeable: 'CONFLICTING' })).mergeable, 'CONFLICTING');
   assert.equal(carry(undefined, unknown).mergeable, 'UNKNOWN');
 });
 
-test('the poll remembers head changes without waking either kind of board until CI settles', async () => {
+test("the poll keeps what changed on a PR for both kinds of board, and adds an event to neither", async () => {
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
   const claude = (...parts) => path.join(home, '.claude', ...parts);
   const waveDir = path.join(home, 'waves-board');
@@ -109,58 +73,112 @@ test('the poll remembers head changes without waking either kind of board until 
   const poll = () => checkGitHub({ every: 15, manifest });
   result(7, 'old');
   result(8, 'old');
-  assert.deepEqual((await poll()).changes, []);
+  await poll();
+  const state = () => JSON.parse(fs.readFileSync(claude('kickflip', 'github-state.json'), 'utf8'));
+  // What a hub from before kept to send its events by.
+  write(claude('kickflip', 'github-state.json'), { ...state(), acknowledged: { 'o/r#7': {} } });
   result(7, 'new');
   result(8, 'new');
-  const moved = await poll();
-  assert.deepEqual(moved.changes, []);
-  assert.deepEqual(events(waveDir), []);
-  assert.deepEqual(events(fileDir), []);
+  assert.deepEqual((await poll()).failed, []);
   assert.deepEqual(queried(home), [[], ['o/r#7', 'o/r#8'], [], ['o/r#7', 'o/r#8']]);
-  const state = JSON.parse(fs.readFileSync(claude('kickflip', 'github-state.json'), 'utf8'));
-  assert.equal(state.prs['o/r#8'].head, 'new');
-  assert.deepEqual((await poll()).events, []);
-  result(7, 'newer', { pending: 0 });
+  assert.deepEqual([state().prs['o/r#8'].head, 'acknowledged' in state()], ['new', false]);
+  result(7, 'newer', { pending: 0, failing: ['build'] });
   await poll();
-  assert.deepEqual(events(waveDir).at(-1).data.prs, [
-    { file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }, { file: 'w', id: 'A2', pr: 7, repo: 'o/r', changes: ['ci'] },
-  ]);
-  assert.deepEqual(events(fileDir).at(-1).data.prs, [
-    { file: 'own', id: 'S1', pr: 7, repo: 'o/r', changes: ['ci'] }, { file: 'own', id: 'S2', pr: 7, repo: 'o/r', changes: ['ci'] },
-  ]);
+  assert.deepEqual([state().prs['o/r#7'].head, state().prs['o/r#7'].failing], ['newer', ['build']]);
+  assert.deepEqual([events(waveDir), events(fileDir)], [[], []]);
 });
 
-test('the poll retries a failed CI delivery without repeating it on another board', async () => {
-  const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
-  const claude = (...parts) => path.join(home, '.claude', ...parts);
-  const installDir = path.join(home, 'retry-install');
-  const otherDir = path.join(home, 'retry-other');
-  const cmd = [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname];
-  const manifest = { sites: { install: { dir: installDir, port: 1, cmd }, other: { dir: otherDir, port: 1, cmd } } };
-  for (const [dir, install] of [[installDir, { url: 'https://m/app.apk' }], [otherDir, undefined]]) {
-    write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'w' });
-    write(path.join(dir, 'data/items.json'), { repo: 'o/r', items: [{ id: 'A1', prs: [{ number: 7 }], install }] });
+// [A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)
+test('a change of each kind on a PR adds no event, and only a comment opens a wait on the orchestrator', async (t) => {
+  const board = fileBoard('kinds', { slug: 'k', prs: true }, [{ id: 'K1', title: 'One', lane: 'review', phase: 'ready', created: '2026-10-23T09:00:00Z', prs: [{ number: 95 }] }]);
+  const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
+  fs.writeFileSync(manifest, JSON.stringify({ sites: { kinds: { dir: path.join(home, 'kinds'), port: 1, branch: 'main', owner: { repo: path.join(home, 'clone') }, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } }));
+  t.after(() => fs.rmSync(manifest));
+  const waits = async () => orchestratorWaits(await builtBoard(path.join(home, 'kinds'))).map((w) => w.kind);
+  writeIssueComments(home, 95, []);
+  writePR(home, 95, prView());
+  await board.poll();
+  const before = await waits();
+  for (const [kind, view] of Object.entries({
+    ci: { failing: ['build'] }, 'ci passing again': {}, review: { reviewDecision: 'APPROVED' }, mergeable: { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' }, draft: { isDraft: true }, pushed: { head: 'fedcba9876' },
+  })) {
+    writePR(home, 95, prView(view));
+    assert.deepEqual((await board.poll()).failed, [], kind);
+    assert.deepEqual(await waits(), before, kind);
   }
-  const stateFile = claude('kickflip', 'github-state.json');
-  write(stateFile, { prs: { 'o/r#7': sum() } });
-  writePR(home, 7, prView({ head: 'new' }));
-  const blocked = dayFile(path.join(installDir, 'data/events.jsonl'));
-  fs.mkdirSync(blocked);
-  const poll = () => checkGitHub({ every: 15, manifest });
-  const first = await poll();
-  assert.equal(first.failed.length, 1);
-  assert.deepEqual(first.events.map((e) => e.route), ['other']);
-  const delivered = eventLogText(otherDir);
-  assert.deepEqual(JSON.parse(delivered).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'abc1234567');
+  writeIssueComments(home, 95, [{ id: 1, user: { login: 'bea' }, created_at: '2026-10-23T11:00:00Z', body: 'Rename it?', html_url: 'https://github.com/o/r/pull/95#issuecomment-1' }]);
+  await board.poll();
+  assert.deepEqual((await waits()).filter((k) => !before.includes(k)), ['pr-comment']);
+  assert.deepEqual(board.events(), []);
+});
+
+test('each check tells every board to redraw once its read of GitHub is saved, a board with a PR GitHub left out included', async () => {
+  const board = fileBoard('told', { slug: 't' }, [{ id: 'T1', prs: [{ number: 96 }] }, { id: 'T2', prs: [{ number: 97 }] }]);
+  const kickflip = (name) => path.join(home, '.claude', 'kickflip', name);
+  const told = [];
+  let heard;
+  // Stands in for the board's server: each file it is told of, with PR 96's head as a redraw would read it then.
+  const stand = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    told.push([path.basename(JSON.parse(body).file), JSON.parse(fs.readFileSync(kickflip('github-state.json'), 'utf8')).prs['o/r#96']?.head]);
+    res.writeHead(204).end();
+    heard();
+  });
+  await new Promise((resolve) => { stand.listen(0, '127.0.0.1', () => resolve(undefined)); });
+  const { port } = /** @type {import('node:net').AddressInfo} */ (stand.address());
+  fs.writeFileSync(kickflip('manifest.json'), JSON.stringify({ sites: { told: { dir: path.join(home, 'told'), port, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } }));
+  const check = async () => {
+    const hears = new Promise((resolve) => { heard = resolve; });
+    const result = await board.poll();
+    await hears;
+    return result;
+  };
+  try {
+    writePR(home, 96, prView({ head: 'one' }));
+    writePR(home, 97, prView());
+    assert.deepEqual((await check()).checked, ['told']);
+    const at = fs.readFileSync(path.join(home, 'told', 'data', 'checked.json'), 'utf8');
+    writePR(home, 96, prView({ head: 'two' }));
+    writePR(home, 97, { fail: true });
+    assert.deepEqual((await check()).checked, []);
+    assert.deepEqual(told, [['checked.json', 'one'], ['data', 'two']]);
+    assert.equal(fs.readFileSync(path.join(home, 'told', 'data', 'checked.json'), 'utf8'), at, 'a check that missed a PR is not the last one that worked');
+  } finally {
+    fs.rmSync(kickflip('manifest.json'));
+    stand.close();
+  }
+});
+
+test('the hub marks how far it wrote a PR\'s comments, so a lost github-state.json writes none twice, and a comment shown late is still written', async () => {
+  const board = fileBoard('marks', { slug: 'k' }, [{ id: 'M1', prs: [{ number: 98 }, { number: 99 }] }]);
+  const comment = (id, minute) => ({ id, user: { login: 'bea' }, created_at: `2026-10-23T11:${minute}:00Z`, body: `Comment ${id}.`, html_url: `https://github.com/o/r/pull/98#issuecomment-${id}` });
+  const mark = () => board.wave().items[0].prs.map((p) => p.gh_since);
+  const thread = () => board.thread('k/M1').map((l) => l.text);
+  const queue = () => (board.wave().items[0].pr_comments || []).map((c) => c.id);
+  writePR(home, 98, prView());
+  writePR(home, 99, prView());
+  writeIssueComments(home, 98, [comment(1, '10'), comment(2, '20')]);
+  writeIssueComments(home, 99, []);
+  // A thread that takes no line: the comment isn't written, so nothing marks it so.
+  const blocked = path.join(home, 'marks', 'data', 'threads', 'k__M1.jsonl');
+  fs.mkdirSync(blocked, { recursive: true });
+  assert.ok((await board.poll()).failed.length > 0);
+  assert.deepEqual(mark(), [undefined, undefined]);
   fs.rmdirSync(blocked);
-  const retried = await poll();
-  assert.deepEqual(retried.failed, []);
-  assert.deepEqual(retried.events.map((e) => e.route), ['install']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(blocked, 'utf8')).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
-  assert.equal(eventLogText(otherDir), delivered);
-  assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'new');
-  assert.deepEqual((await poll()).events, []);
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual([thread(), queue(), mark()], [['Comment 1.', 'Comment 2.'], [1, 2], ['2026-10-23T11:20:00Z', undefined]]);
+
+  // One from before the mark, which GitHub shows only now, and the other PR's, which its own mark alone would pass over.
+  writeIssueComments(home, 98, [comment(1, '10'), comment(3, '15'), comment(2, '20')]);
+  writeIssueComments(home, 99, [comment(4, '05')]);
+  await board.poll();
+  assert.deepEqual([thread().slice(2), mark()], [['Comment 3.', 'Comment 4.'], ['2026-10-23T11:20:00Z', '2026-10-23T11:05:00Z']]);
+
+  fs.rmSync(path.join(home, '.claude', 'kickflip', 'github-state.json'));
+  writeIssueComments(home, 98, [comment(1, '10'), comment(3, '15'), comment(2, '20'), comment(5, '30')]);
+  for (let check = 0; check < 2; check += 1) await board.poll();
+  assert.deepEqual([thread().slice(4), queue(), mark()], [['Comment 5.'], [1, 2, 3, 4, 5], ['2026-10-23T11:30:00Z', '2026-10-23T11:05:00Z']]);
 });
 
 function fileBoard(route, cfg, items) {
@@ -218,7 +236,6 @@ test("the poll writes each new owner and reviewer comment or review into its car
     { who: 'bea', text: 'Changes requested. Split the file.', link: 'https://github.com/o/r/pull/50', via: 'github' },
   ];
   assert.deepEqual(shown(), first);
-  assert.deepEqual(board.events().map((e) => e.data.prs), [[{ file: 'w', id: 'A1', pr: 50, repo: 'o/r', changes: ['comments'] }]]);
   await board.poll();
   assert.deepEqual(shown(), first);
   writeIssueComments(home, 50, [comment(2, 'owner', '2026-10-23T11:00:00Z', 'Please rename it.'), comment(11, 'owner', '2026-10-23T12:00:00Z', 'Thanks.')]);
@@ -340,7 +357,7 @@ test("the owner's own PR comment clears the recommended replies it answers: an i
   assert.equal(board.thread('q/A1').filter((l) => l.command === 'recommend-cleared').length, 3);
 });
 
-test('a merged PR closes its card as merged, frees the card waiting on it and still wakes the session', async () => {
+test('a merged PR closes its card as merged and frees the card waiting on it, the one event it adds', async () => {
   const board = fileBoard('merges', { slug: 'm' }, [{ id: 'A1', prs: [{ number: 51 }] }, { id: 'A2', deps: ['A1'] }]);
   writePR(home, 51, prView({ state: 'MERGED' }));
   const first = await board.poll();
@@ -350,9 +367,7 @@ test('a merged PR closes its card as merged, frees the card waiting on it and st
   assert.deepEqual(board.wave().items[0].prs.map((p) => [p.number, typeof p.merged_at]), [[51, 'string']]);
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR o/r#51']);
   assert.deepEqual(board.thread('m/A2').map((l) => l.text), ['Unblocked: A1 is done']);
-  assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [
-    ['card-unblocked', { key: 'm/A2' }], ['github-change', { prs: [{ file: 'm', id: 'A1', pr: 51, repo: 'o/r', changes: ['merged'] }] }],
-  ]);
+  assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [['card-unblocked', { key: 'm/A2' }]]);
   const fetches = queried(home).length;
   const second = await board.poll();
   assert.equal(second.watched, 0);
@@ -480,7 +495,7 @@ test("the poll reads every PR on a card in its own repo, and closes the card onl
   assert.deepEqual(first.merged, []);
   assert.deepEqual(queried(home).at(-1), ['o/r#61', 'o/site#61', 'o/api#62']);
   assert.notEqual(board.wave().items[0].lane, 'done');
-  assert.deepEqual(board.events().map((e) => e.data), [{ prs: [{ file: 's', id: 'A1', pr: 61, repo: 'o/r', changes: ['merged'] }] }]);
+  assert.deepEqual(board.events(), []);
   writePR(home, 'o/site#61', prView({ state: 'MERGED' }));
   writePR(home, 'o/api#62', prView({ state: 'CLOSED' }));
   const second = await board.poll();
@@ -710,7 +725,7 @@ test('Linear failures stay separate from GitHub and retry on an unchanged PR', a
   assert.deepEqual((await poll()).tickets, { moved: [{ id: 'ENG-13', state: 'In Review' }], failed: [] });
 });
 
-test('without a saved key the poll makes no Linear request and keeps GitHub changes and checked boards', async (t) => {
+test('without a saved key the poll makes no Linear request and still checks its boards', async (t) => {
   const { board, poll, linear } = await linearPoll(t, { key: false });
   board('no-key', [{ id: 'A1', prs: [{ number: 42 }], ticket: 'ENG-14' }]);
   writePR(home, 42, prView());
@@ -720,8 +735,6 @@ test('without a saved key the poll makes no Linear request and keeps GitHub chan
   assert.deepEqual(result.tickets, { moved: [], failed: [] });
   assert.deepEqual(result.failed, []);
   assert.equal(result.watched, 1);
-  assert.deepEqual(result.changes, [{ repo: 'o/r', pr: 42, changes: ['draft'] }]);
-  assert.deepEqual(result.events.map((e) => e.route), ['no-key']);
   assert.deepEqual(result.checked, ['no-key']);
   assert.equal(linear.calls.length, 0);
 });
@@ -773,7 +786,7 @@ test("an owner-step check that can't run three times in a row is marked broken, 
 });
 
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md
-test("the poll links an open same-repo PR whose head is a card's branch, once, and wakes the session with linked", async () => {
+test("the poll links an open same-repo PR whose head is a card's branch, once, with a line and no event", async () => {
   const board = fileBoard('hand', { slug: 'h', github_login: 'me' }, [
     { id: 'H1', lane: 'progress' }, { id: 'H2', held: true }, { id: 'H3', prs: [{ number: 70 }] }, { id: 'H4', lane: 'done' }, { id: 'H5' }, { id: 'H6' },
   ]);
@@ -799,13 +812,10 @@ test("the poll links an open same-repo PR whose head is a card's branch, once, a
   assert.deepEqual(items.slice(0, 2).map((i) => [i.lane, i.held]), [['review', undefined], ['review', true]]);
   assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR o/r#12 opened', 'Found PR o/r#12 on branch me/hand/h1']);
   assert.deepEqual(board.thread('h/H5'), []);
-  assert.deepEqual(board.events().map((e) => e.data.prs), [[
-    { file: 'h', id: 'H1', pr: 12, repo: 'o/r', changes: ['linked'] }, { file: 'h', id: 'H2', pr: 13, repo: 'o/r', changes: ['linked'] },
-  ]]);
   assert.deepEqual(queried(home).at(-1), ['o/r#70']);
   await board.poll();
   assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR o/r#12 opened', 'Found PR o/r#12 on branch me/hand/h1']);
-  assert.equal(board.events().length, 1);
+  assert.deepEqual(board.events(), []);
   assert.deepEqual(queried(home).at(-1), ['o/r#12', 'o/r#13', 'o/r#70']);
 });
 

@@ -279,8 +279,8 @@
 //   POST /api/scripts            {name, text | delete | use_kickflip | to_repo} (scriptsRequest), waking no session. → the same
 //                                answer; a refusal → 400 {error}
 //   POST /api/settings           {auto_merge?, auto_close?, auto_start?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
-//                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude, then, when auto_merge turned on,
-//                                `check-github {reason: "auto-merge"}` for one GitHub tick. → {settings, overrides, defaults, id}; a bad body → 400 {error}
+//                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude.
+//                                → {settings, overrides, defaults, id}; a bad body → 400 {error}
 //   GET  /api/permissions        {file, permissions: [{id, name, allows, rule, on, refused, unavailable}]}: the board's session
 //                                permissions, read from its folder's .claude/settings.local.json (permissions.mjs); unavailable
 //                                says why a switch can't be turned on; 404 off the manifest
@@ -1215,8 +1215,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const told = saved.changed.filter((k) => !SILENT_DEFAULTS.includes(k));
         // A setting cleared back to its default, such as build_target, reads null.
         const id = told.length ? await appendEvent('settings', Object.fromEntries(told.map((k) => [k, saved.settings[k] ?? null]))) : null;
-        // An approved PR merges on the session's GitHub tick once auto-merge is on (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md).
-        if (saved.changed.includes('auto_merge') && saved.settings.auto_merge) await appendEvent('check-github', { reason: 'auto-merge' });
         return json(res, 200, { settings: saved.settings, ...(await autoOverrides()), id });
       }
       if (p === '/api/read' && req.method === 'POST') {

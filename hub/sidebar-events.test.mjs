@@ -80,7 +80,7 @@ test("a server's exit sends its row as down, and an owner's tap ends away, each 
   assert.equal(data.away, false);
 });
 
-test("each pass's end sends what it changed once, tells the boards when the gate turns, and sends nothing for no change", async (t) => {
+test("each pass's end sends what it changed once, tells the boards when the gate turns or GitHub was checked, and sends nothing for no change", async (t) => {
   const board = await toldBoard(t);
   const dir = path.join(web, 'sites', 'shop');
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
@@ -134,10 +134,13 @@ test("each pass's end sends what it changed once, tells the boards when the gate
   await hub.hung();
   data = await page.next();
   assert.ok(data.faults.some((f) => f.kind === 'main'));
+  assert.equal(board.told.length, 3, 'only a gate that turned');
   await hub.poll();
   data = await page.next();
   assert.ok(!data.faults.some((f) => f.kind === 'main'));
   assert.equal(page.count(), 7, 'the first send and one a change');
-  assert.equal(board.told.length, 3, 'only a gate that turned');
+  // [A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)
+  await board.heard(4);
+  assert.deepEqual(board.told.slice(3), [path.join(dir, 'data', 'checked.json')], 'the GitHub check, once');
   assert.ok(fs.existsSync(path.join(web, 'machine-state.json')));
 });

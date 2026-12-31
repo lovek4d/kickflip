@@ -8,18 +8,19 @@ import { settingsOf, boardRepoOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
-import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
+import { cardPRs, hasPR, markedRead, parsePRRef, prComments, prNames, prRefOf } from '../shared/card-prs.mjs';
 import { boardsOwnSince } from './after-approval.mjs';
 import { loadToChange, appendStatus, readThreadLog, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 
-// → one report per PR on the card, in its order, each naming its repo.
+// → one report per PR on the card, in its order, each naming its repo, its events every comment and review on the PR,
+// so one that still waits is always among them.
 export async function prReport(site, key) {
   const { itemFile, item } = await readItem(site, key);
   if (!hasPR(item)) fail(`${key} has no PR`);
   const prs = cardPRs(item, boardRepoOf(site, itemFile));
   if (!prs.length) fail(`${key} has no repo`);
-  const since = item.gh_since || '1970-01-01T00:00:00Z';
+  const since = '1970-01-01T00:00:00Z';
   try {
     const me = settingsOf(await boardConfig(site)).github_login || await githubLogin();
     return await Promise.all(prs.map(async ({ repo, number }) => ({ repo, ...reportOf(await fetchPR({ repo, pr: number, since, login: me }), { pr: number, since, me }) })));
@@ -90,6 +91,8 @@ export async function queuePRComment(site, key, comment) {
     item.pr_comments = [...prComments(item), comment];
   });
 }
+// Marks pr {repo, number} on card key read to at (hub/github.mjs recordOnCard). repo is the board's.
+export const markPRRead = (site, key, pr, repo, at) => editItem(site, key, (item) => { item.prs = markedRead(item, pr, repo, at); });
 // Every comment waiting on a card of the board: [{key, comment}].
 async function waitingComments(site) {
   const out = [];

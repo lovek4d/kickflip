@@ -1842,13 +1842,11 @@ test("the settings page's rules save writes board.json, keeps its other keys and
   }
 });
 
-test("the settings page's auto-merge toggle writes board.json, keeping its other keys, wakes Claude only when the value moves, and asks for one GitHub check when it turns on", async () => {
+test("the settings page's auto-merge toggle writes board.json, keeping its other keys, and wakes Claude only when the value moves", async () => {
   const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, rules: [{ id: 'r1', text: 'Ask first', by: 'owner', at: 'x' }] }));
   const save = (body) => fetch(`${base}/api/settings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const settingsEvents = async () => (await (await fetch(`${base}/_claude/events?kind=settings`)).json()).map((e) => e.data);
-  const checks = async () => (await (await fetch(`${base}/_claude/events?kind=check-github`)).json()).map((e) => e.data);
-  const before = (await checks()).length;
   try {
     const builtIns = { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false };
     assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false, auto_close: false, auto_start: false, pull_issues: 'off', linear_mirror: false, skip_draft: false, prs: false },
@@ -1863,7 +1861,6 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
     const written = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
     assert.deepEqual([written.title, written.rules.length, written.auto_merge], ['T', 1, true]);
     assert.deepEqual(await settingsEvents(), [{ auto_merge: true }]);
-    assert.deepEqual((await checks()).slice(before), [{ reason: 'auto-merge' }]);
     await ok200(save({ auto_close: true }));
     assert.equal((await (await fetch(`${base}/api/settings`)).json()).settings.auto_close, true);
     assert.deepEqual((await settingsEvents())[0], { auto_close: true });
@@ -1871,7 +1868,6 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
     for (const bad of [{ auto_merge: 'yes' }, { auto_close: 'yes' }, { auto_build: true }, { auto_review: true }, {}, ['x']]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
     assert.equal((await settingsEvents()).length, 2);
     await ok200(save({ auto_merge: false }));
-    assert.equal((await checks()).length, before + 1);
     await ok200(save({ auto_merge: true }));
     assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8')).auto_merge, true);
     // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md: null drops the override, so

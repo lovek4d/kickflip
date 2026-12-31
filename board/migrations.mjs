@@ -105,6 +105,7 @@ export const MIGRATIONS = [
   { id: 'skill-to-reader', scope: 'board', run: ({ site }) => toReader(site) },
   { id: 'closes', scope: 'board', run: ({ site }) => storeCloses(site) },
   { id: 'codex-share-on', scope: 'hub', run: () => codexShareOn() },
+  { id: 'drop-daily-wake', scope: 'hub', run: () => dropDailyWake() },
   // After stored-state, which stores the onboarding it reads.
   { id: 'no-ticket', scope: 'board', run: ({ site }) => storeNoTicket(site) },
   { id: 'visual-requests', scope: 'board', run: ({ site }) => visualRequests(site) },
@@ -634,6 +635,22 @@ async function dropHubSetting(key) {
   if (!(key in readHubSettings())) return [];
   await updateHubSettings(({ [key]: _, ...rest }) => rest);
   return [`settings.json: dropped ${key}`];
+}
+
+// [A change on a pull request wakes the orchestrator only through its own wait](../docs/adr/2026-12-30-1645-a-change-on-a-pull-request-wakes-the-orchestrator-only-through-its-own-wait.md)
+// The hub sends no daily wake, so its toggle in Overnight work and the record of its sends go. → a line for each that was there
+async function dropDailyWake() {
+  const lines = [];
+  if ('wake' in (readHubSettings().overnight ?? {})) {
+    await updateHubSettings(({ overnight: { wake: _, ...jobs }, ...rest }) => (Object.keys(jobs).length ? { ...rest, overnight: jobs } : rest));
+    lines.push('settings.json: dropped the Daily wake choice');
+  }
+  const sends = path.join(os.homedir(), '.claude', 'kickflip', 'wake-state.json');
+  if (existsSync(sends)) {
+    await fs.rm(sends, { force: true });
+    lines.push('wake-state.json: removed');
+  }
+  return lines;
 }
 
 // docs/adr/2026-12-25-2200-codex-is-off-or-on.md
