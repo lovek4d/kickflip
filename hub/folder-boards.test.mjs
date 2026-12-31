@@ -210,7 +210,7 @@ test('closing and deleting a board on a folder takes its worktrees and branches,
   assert.equal(head(base.path), head(folder));
 
   commit(base.path, 'never-landed');
-  assert.deepEqual((await closeBoard('goes', 'goes', { live })).kept, [`${base.branch}: 1 commit not on main`]);
+  assert.deepEqual((await closeBoard('goes', 'goes', { live })).kept, [{ at: base.branch, why: '1 commit not on main' }]);
   await assert.rejects(deleteClosedBoard('goes'), { status: 409, message: /kickflip\/base\/goes has 1 commit not on main/ });
   git(base.path, 'reset', '--quiet', '--hard', 'main');
   assert.equal((await deleteClosedBoard('goes')).cloneRemoved, false);

@@ -7,9 +7,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import { gitAsync } from '../board/git.mjs';
 import { cloneNodeModules } from '../board/node-modules-clone.mjs';
 import { withFileLock } from './locks.mjs';
+
+const execFileAsync = promisify(execFile);
 
 // The base record of a board's first base worktree, named for its route then. A rename keeps the record, so a board that
 // has one is read by it, never by its route. folder: copy is a folder the owner picked.
@@ -153,6 +158,45 @@ export async function unpushedOn({ branch, copy, folder }, follows) {
   if (!await tipOf(copy, `refs/heads/${branch}`)) return 0;
   const own = folder && await tipOf(copy, `refs/heads/${follows}`) ? [`refs/heads/${follows}`] : [];
   return Number(await must(copy, 'rev-list', '--count', `refs/heads/${branch}`, '--not', '--remotes', ...own));
+}
+
+// The refs that work saved aside from the base worktree goes under.
+export const savedUnder = ({ branch }) => `refs/heads/${branch.replace(/^kickflip\/base\//, 'kickflip/kept/')}/`;
+
+// [A reopen saves what a close kept on a branch of its own](../docs/adr/2026-12-31-1603-a-reopen-saves-what-a-close-kept-on-a-branch-of-its-own.md)
+// Saves what the base worktree holds that nothing else has, the commits unpushedOn counts and the files uncommittedIn
+// does, on a branch of its own, which no pull or remake moves. The branch is named by the commit and tree saved, so the
+// same work saved again takes the same one. The worktree and its index stay as they are. → the branch, or null with
+// nothing to save
+export async function saveAside(base, follows) {
+  const tip = await tipOf(base.copy, `refs/heads/${base.branch}`);
+  if (!tip) return null;
+  const files = await uncommittedIn(base);
+  if (!files && !await unpushedOn(base, follows)) return null;
+  const tree = files ? await treeOf(base.path) : await must(base.copy, 'rev-parse', `${tip}^{tree}`);
+  let at = tip;
+  if (files) {
+    // The tip too when the worktree has another branch checked out, whose commits would else be all that is saved.
+    const parents = new Set([await must(base.path, 'rev-parse', 'HEAD'), tip]);
+    at = await must(base.path, '-c', 'user.name=kickflip', '-c', 'user.email=kickflip@localhost', 'commit-tree', tree,
+      ...[...parents].flatMap((parent) => ['-p', parent]), '-m', 'chore: uncommitted work a close kept');
+  }
+  const ref = `${savedUnder(base)}${tip.slice(0, 8)}-${tree.slice(0, 8)}`;
+  await must(base.copy, 'update-ref', ref, at);
+  return ref.slice('refs/heads/'.length);
+}
+
+// The tree of the worktree at dir with its changed and new files, its permissions file as HEAD has it, built in an index
+// of its own.
+async function treeOf(dir) {
+  const index = path.join(os.tmpdir(), `kickflip-index-${randomUUID()}`);
+  const run = async (...args) => (await execFileAsync('git', ['-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: index }, maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
+  try {
+    await run('read-tree', 'HEAD');
+    await run('add', '-A');
+    await run('reset', '--quiet', 'HEAD', '--', '.claude/settings.local.json');
+    return await run('write-tree');
+  } finally { fs.rmSync(index, { force: true }); }
 }
 
 // How many files of the base worktree hold changes no commit has, those git ignores aside. Its settings.local.json is the

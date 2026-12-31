@@ -92,21 +92,80 @@ window.ready = true;
   await loaded;
   const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
   assert.equal(await run('window.ready'), true);
-  const tap = async (selector) => {
-    const r = await run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+  const click = async ({ x, y }) => { for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); };
+  const tap = async (selector) => click(await run(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+  // act, then wait for the dialog the expression names to close: a close the stack shows again in its place is none.
+  const closing = async (dialog, act) => {
+    await run(`window.gone = new Promise((resolve) => ${dialog}.addEventListener('close', (ev) => { if (!ev.target.open) resolve(true); })); true`);
+    await act();
+    await run('window.gone');
   };
-  // Escape, then wait for the top sheet's own close event.
-  const escape = async () => {
-    await run(`window.closed = new Promise((resolve) => [...document.querySelectorAll('dialog')].filter((d) => d.open).at(-1).addEventListener('close', resolve, { once: true })); true`);
+  const escape = () => closing(`[...document.querySelectorAll('dialog')].filter((d) => d.open).at(-1)`, async () => {
     for (const type of ['keyDown', 'keyUp']) await tab.cdp('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await run('window.closed.then(() => true)');
-  };
-  return { run, tap, escape, state: () => run('state()'), close: () => tab.close() };
+  });
+  return { run, tap, click, cdp: (method, params) => tab.cdp(method, params), closing, escape, state: () => run('state()'), close: () => tab.close() };
 }
 
 // Whether the top sheet dims the one beneath it.
 const DIMS = `document.querySelector('dialog[data-under]').style.filter.startsWith('brightness(')`;
+
+// [What a close or a delete left shows in a sheet that stays until closed](../docs/adr/2026-12-31-1604-what-a-close-or-a-delete-left-shows-in-a-sheet-that-stays.md)
+const KEPT = [{ at: '~/.claude/kickflip/worktrees/harbor/t-19-rebuild-the-tide-table-importer-from-its-first-principles', why: 'git could not remove it (error: failed to delete: Directory not empty\nfatal: files under node_modules/.cache/tide-tables are still held open)' }];
+// The left sheet over a settings modal that reaches higher than it, with the app's own styles for both. → load's page,
+// with strip(): a point on settings outside the top sheet, and pull(): a finger down the top sheet from its header.
+async function loadLeft(width) {
+  const page = await load(width);
+  const styles = ['base.css', 'sheets.css', 'page.css', 'hub.css'].map((name) => `${pub}${name}`).concat(fileURLToPath(new URL('../shared/colors.css', import.meta.url)));
+  await page.run(`Promise.all(${JSON.stringify(styles)}.map((href) => new Promise((onload) => document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href, onload })))))
+    .then(() => Promise.all(${JSON.stringify([`${pub}ui-hub.js`, `${pub}left-sheet.js`])}.map((src) => new Promise((onload) => document.head.append(Object.assign(document.createElement('script'), { src, onload, async: false }))))))
+    .then(() => { settings.style.minHeight = '720px'; settings.style.margin = 'auto auto 0'; return true; })`);
+  const top = `[...document.querySelectorAll('dialog[open]')].find((d) => !d.hasAttribute('data-under'))`;
+  const strip = async () => {
+    const at = await page.run(`(() => { const t = ${top}.getBoundingClientRect(), s = settings.getBoundingClientRect(); return { x: s.left + s.width / 2, y: (s.top + t.top) / 2, room: t.top - s.top }; })()`);
+    assert.ok(at.room > 16, `settings shows above the top sheet: ${at.room}px`);
+    return at;
+  };
+  const pull = async () => {
+    await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    const at = await page.run(`(() => { const r = ${top}.querySelector('.sheet-head h2').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`);
+    await page.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    for (let dy = 40; dy <= 320; dy += 40) await page.cdp('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y + dy }] });
+    await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  };
+  return { ...page, strip, pull };
+}
+
+for (const width of [390, 1280]) {
+  test(`what stayed after a close shows whole at ${width}px, and a tap outside or a swipe leaves it open, as they close a sheet that doesn’t stay`, { skip: !chromeInstalled }, async () => {
+    const page = await loadLeft(width);
+    const titles = async () => (await page.state()).map((s) => s.id);
+    const STAYING = 'sheet left-sheet keyboard-sheet';
+    try {
+      // The same tap and pull on a sheet that doesn't stay close it, so each reaches a sheet.
+      for (const gesture of [async () => page.click(await page.strip()), ...(width < 900 ? [page.pull] : [])]) {
+        await page.run(`window.plain = BoardUI.makeSheet({ labelledBy: 'plain', html: '<div class="sheet-body">' + BoardUI.sheetHead({ id: 'plain', title: 'Plain', close: '' }) + '</div>' }); true`);
+        await page.closing('plain', gesture);
+        assert.deepEqual(await titles(), ['settings']);
+      }
+      // As Close board does, the sheet beneath is shut in the same task, before its close event is heard.
+      await page.run(`window.shut = BoardUI.makeSheet({ labelledBy: 'shut', html: BoardUI.sheetHead({ id: 'shut', title: 'Shut', close: '' }) }); shut.close(); BoardUI.showLeft({ title: 'Harbor', closed: true, kept: ${JSON.stringify(KEPT)} }); true`);
+      assert.deepEqual(await titles(), ['settings', STAYING], 'a shut sheet stays shut');
+      await page.click(await page.strip());
+      if (width < 900) await page.pull();
+      // Two frames, for what a tap or a pull would have closed to leave the stack.
+      await page.run('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+      assert.deepEqual(await titles(), ['settings', STAYING]);
+      const [at, why] = await page.run(`['.title', '.sub'].map((sel) => { const el = document.querySelector('.left-list ' + sel); return { text: el.innerText, clipped: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1 }; })`);
+      assert.deepEqual([at.text, at.clipped, why.text, why.clipped], [KEPT[0].at, false, KEPT[0].why, false]);
+      await page.escape();
+      assert.deepEqual(await titles(), ['settings'], 'Escape closes it');
+      await page.run(`BoardUI.showLeft({ title: 'Harbor', closed: true, kept: ${JSON.stringify(KEPT)} }); true`);
+      await page.closing(`document.querySelector('.left-sheet')`, () => page.tap('.left-actions button'));
+      assert.deepEqual(await titles(), ['settings'], 'Done closes it');
+    } finally { await page.close(); }
+  });
+}
 
 test('on a phone, a sheet opened from settings stacks on it: dims it, settings a peek strip, Escape back to settings', { skip: !chromeInstalled }, async () => {
   const page = await load(390);

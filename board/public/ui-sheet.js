@@ -208,9 +208,11 @@
     if (top.dispatchEvent(new Event('cancel', { cancelable: true }))) closeSheet(top);
     return layers.length < count;
   }
-  // The sheets over sheet's topmost layer close, top first; with sheet null, every one.
+  // A sheet marked data-stays closes by its own controls and Escape alone: no tap outside it and no swipe.
+  const stays = (sheet) => sheet.matches('[data-stays]');
+  // The sheets over sheet's topmost layer close, top first, down to one that stays; with sheet null, every one.
   function closeDownTo(sheet) {
-    while (layers.length && !isTopSheet(sheet) && shutTop());
+    while (layers.length && !isTopSheet(sheet) && !stays(layers.at(-1).sheet) && shutTop());
   }
   // A sheet beneath the top leaves the stack by its own cancel, as often as its pages take.
   function dismiss(sheet) {
@@ -356,8 +358,8 @@
   // beneath it show no strip for it; on a phone it is a sheet like any other.
   function openSheet(sheet, { modal = true, auto = false, centred = false } = {}) {
     const opens = !sheet.open;
-    // A sheet taken off the page just now is in the stack until its close event, and can't show again.
-    for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet.isConnected === false) unstack(at);
+    // A sheet shut or taken off the page just now is in the stack until its close event, and must not show again.
+    for (let at = layers.length - 1; at >= 0; at--) if (!layers[at].sheet.open || layers[at].sheet.isConnected === false) unstack(at);
     if (auto && anchored()) return;
     centred &&= globalThis.matchMedia('(min-width: 900px)').matches;
     const own = () => layers.find((l) => l.sheet === sheet && !l.page);
@@ -409,13 +411,14 @@
   // <dialog class="sheet …"> with id, labelled by its title's id and holding html, its header drawn by sheetHead. It goes
   // on the page, drags to dismiss and opens through openSheet (centred as there). Once it has closed for good it leaves
   // the page, the focus goes back to what had it, and closed runs; a close that restack shows again in its place is no
-  // leaving. Its own controls close it through closeSheet. → the dialog
-  function makeSheet({ id = '', className = '', labelledBy, html, centred = false, closed = () => {} }) {
+  // leaving. Its own controls close it through closeSheet. stays: it is marked data-stays. → the dialog
+  function makeSheet({ id = '', className = '', labelledBy, html, centred = false, stays = false, closed = () => {} }) {
     const previous = document.activeElement;
     const el = document.createElement('dialog');
     if (id) el.setAttribute('id', id);
     el.setAttribute('class', `sheet ${className}`.trim());
     el.setAttribute('aria-labelledby', labelledBy);
+    if (stays) el.setAttribute('data-stays', '');
     el.innerHTML = html;
     el.addEventListener('close', () => {
       if (el.open) return;
@@ -484,7 +487,7 @@
     const clear = () => { sheet.style.transition = ''; sheet.style.transform = ''; sheet.style.removeProperty('--swipe'); };
     const start = (e) => {
       last = e.touches.length === 1 ? { x: e.touches[0].screenX, y: e.touches[0].screenY } : null;
-      from = last && swipeMayStart(e.target, sheet) ? { y: last.y, at: e.timeStamp } : null;
+      from = last && !stays(sheet) && swipeMayStart(e.target, sheet) ? { y: last.y, at: e.timeStamp } : null;
       dragging = false;
     };
     const move = (e) => {

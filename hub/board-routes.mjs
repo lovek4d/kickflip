@@ -34,10 +34,22 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, sessionCheck, r
       else closing.delete(route);
     });
   }
-  const close = async (input) => { await sessionCheck.running; return closeBoard(input.route, input.name); };
+  // hub.log names what a close or a delete left, so what the page said can be found again.
+  const logLeft = (words, { kept }) => { for (const { at, why } of kept) log(`${words}: left ${at}: ${why}`); };
+  const close = async (input) => {
+    await sessionCheck.running;
+    const result = await closeBoard(input.route, input.name);
+    logLeft(`close /${input.route}`, result);
+    return result;
+  };
   async function deleted(route) {
     const result = await deleteClosedBoard(route, { whileTriesStopped: rename.whileTriesStopped, whileStopped: rename.whileStopped });
-    for (const line of result.kept) log(`delete /${route}: left ${line}`);
+    logLeft(`delete /${route}`, result);
+    return result;
+  }
+  async function reopened(route) {
+    const result = await reopenBoard(route);
+    if (result.saved) log(`reopen /${route}: saved what the close kept on ${result.saved}`);
     return result;
   }
 
@@ -63,7 +75,7 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, sessionCheck, r
       holdClosing(input.route, res, work);
       return work;
     },
-    '/_hub/reopen-board': (input, tap) => once(tap, () => reopenBoard(input.route)),
+    '/_hub/reopen-board': (input, tap) => once(tap, () => reopened(input.route)),
     '/_hub/delete-board': (input, tap) => once(tap, () => deleted(input.route)),
     '/_hub/rename-board': (input, tap) => (busyRoutes.has(input.route) && !running.has(tap)
       ? refused('That board is already being renamed, or its orchestrator is exiting.')

@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { gitAsync } from '../board/git.mjs';
-import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { gitApart, gitAsync } from '../board/git.mjs';
+import { shownFolder } from './folders.mjs';
+import { buildsLocally, carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
 import { clearOutage, takeSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
@@ -12,7 +13,7 @@ import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
 import { repoScriptsDir, scriptsUsed } from './repo-scripts.mjs';
 import { mainWorktrees } from './try-main.mjs';
-import { copyOf, localSettings, makeBase, removeBase, uncommittedIn, unpushedOn } from './base-worktree.mjs';
+import { copyOf, localSettings, makeBase, removeBase, saveAside, savedUnder, uncommittedIn, unpushedOn } from './base-worktree.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const checkRoute = (route) => { if (!validRoute(route)) refuse('Choose a board route.'); };
@@ -36,7 +37,7 @@ export function closedBoards(manifest = readManifest()) {
 
 // Takes the board's session away (sessions.mjs takeSession), stops its builders and moves its site to closed. A board with a base worktree (base-worktree.mjs)
 // then gives up its worktrees on disk (removeBaseBoardTrees), never the folder of the owner's they came from; its entry's base {at, settings} is the commit and permissions
-// a reopen makes the base worktree again from. → {route, filesKept, buildersClosed, kept: what stayed, each with why, next}
+// a reopen makes the base worktree again from. → {route, filesKept, buildersClosed, kept: what stayed (stayedAt), next}
 /** @param {string} route @param {any} name @param {any} [options] */
 export async function closeBoard(route, name, { live, stop, run } = {}) {
   checkRoute(route);
@@ -69,13 +70,16 @@ const closeEntry = (route, cursor) =>
     return { site, route, filesKept: site.dir, buildersClosed: builders.length };
   });
 
+// What a close or a delete left on this Mac, as its answer names it: {at: the folder, from ~, or the branch, why}.
+const stayedAt = (at, why) => ({ at: shownFolder(at), why });
+
 // Removes a closed board's task worktrees and its base worktree, each with its branch, from the copy it shares. One
 // holding work that is nowhere else stays, and the base worktree with it while it holds a commit no push took or an
 // uncommitted edit ([A close keeps a board's own worktree that holds uncommitted edits](../docs/adr/2026-12-31-1207-a-close-keeps-a-boards-own-worktree-that-holds-uncommitted-edits.md)):
-// a delete names them (deleteClosedBoard). → what stayed, each "<folder or branch>: why"
+// a delete names them (deleteClosedBoard). → what stayed (stayedAt)
 async function removeBaseBoardTrees(route, site) {
   const kept = [];
-  const keep = (at, why) => { if (why) kept.push(`${at}: ${why}`); };
+  const keep = (at, why) => { if (why) kept.push(stayedAt(at, why)); };
   const { trees } = await boardWork({ site });
   for (const t of trees) {
     try { keep(t.path, await removeClosedWorktree(t, { base: site.branch || 'main', lands: site.base })); } catch (e) { keep(t.path, e.message); }
@@ -96,18 +100,26 @@ const unpushedWords = (count, site) => `${count} commit${count === 1 ? '' : 's'}
 // Under the route's session lock: restores the closed entry, its recorded session's watcher cursor wound back to the
 // one saved at close, and ends its outage record (sessions.mjs clearOutage); the start flow starts its orchestrator
 // once a wait needs one. A base worktree the close removed is made again first, at the commit it was on, so the board
-// hears what landed since on its next pull. → {route, session: the recorded one, or null}
+// hears what landed since on its next pull. What that or the next pull would lose of a kept one is saved on a branch
+// first (saveAside). → {route, session: the recorded one, or null, saved?: that branch}
 export async function reopenBoard(route) {
   checkRoute(route);
   return withSessionLock(route, async () => {
     const closed = routeRecord(readManifest().closed, route);
     if (!isBoardSite(closed?.site)) refuse('That board is not closed.', 404);
     const { base } = closed.site;
-    if (base && !fs.existsSync(base.path)) {
+    const gone = base && !fs.existsSync(base.path);
+    // A pull resets the worktree of a board that isn't local to origin's branch, and making one again takes its branch.
+    let saved = null;
+    if (base && (gone || !buildsLocally(closed.site))) {
+      try { saved = await saveAside(base, closed.site.branch || 'main'); }
+      catch (e) { refuse(`The work the close kept couldn’t be saved: ${e.message}`, 409); }
+    }
+    if (gone) {
       try { await makeBase(base, { ref: closed.base.at, settings: closed.base.settings }); }
       catch (e) { refuse(`The board’s worktree couldn’t be made again: ${e.message}`, 409); }
     }
-    return reopenEntry(route);
+    return { ...await reopenEntry(route), ...(saved ? { saved } : {}) };
   });
 }
 
@@ -144,8 +156,8 @@ async function worktreesOf(repo) {
 
 // What deleting the closed board at entry removes: each worktree its builder records name that git still lists on the
 // record's branch, with that branch, each {repo, path, branch}; and the branches
-// of records whose worktree is already gone, {repo, branch}. A path another board's build has since taken (on another
-// branch) is not this board's.
+// of records whose worktree is already gone and those a reopen saved work on (saveAside), {repo, branch}. A path another
+// board's build has since taken (on another branch) is not this board's.
 async function boardWork(entry) {
   const records = await allRecordedWorktrees(entry.site.dir);
   const trees = new Map();
@@ -157,16 +169,21 @@ async function boardWork(entry) {
     if (at && (await listOf(wt.repo)).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch });
     else if (real(wt.repo) && await branchAt(wt.repo, wt.branch)) branches.set(`${wt.repo}\0${wt.branch}`, { repo: wt.repo, branch: wt.branch });
   }
+  const { base } = entry.site;
+  if (base && real(base.copy)) {
+    const saved = (await gitAsync(base.copy, 'for-each-ref', '--format=%(refname:lstrip=2)', savedUnder(base))).out;
+    for (const branch of saved.split('\n').filter(Boolean)) branches.set(`${base.copy}\0${branch}`, { repo: base.copy, branch });
+  }
   return { trees: [...trees.values()], branches: [...branches.values()] };
 }
 
-// Removes the worktrees Main built route's base branch in, through git, so their repo lists them no more. → what stayed,
-// each "<folder>: why"
+// Removes the worktrees Main built route's base branch in, through git, so their repo lists them no more. → what stayed
+// (stayedAt), why being git's whole error
 async function removeMainWorktrees(route) {
   const kept = [];
   for (const tree of mainWorktrees(route).filter((dir) => fs.existsSync(dir))) {
-    const removed = await gitAsync(tree, 'worktree', 'remove', '--force', tree);
-    if (!removed.ok) kept.push(`${tree}: ${removed.err}`);
+    const removed = await gitApart(tree, 'worktree', 'remove', '--force', tree);
+    if (!removed.ok) kept.push(stayedAt(tree, removed.whole));
   }
   return kept;
 }
@@ -183,7 +200,7 @@ async function removeMainWorktrees(route) {
 // The hub stops a closed board's builds and server on its next pass, so either may still be running. Past the refusals,
 // whileTriesStopped(dir, fn) runs fn, which removes what the builds write into, with them ended, Main included, and none
 // started (try.mjs whileStopped); and whileStopped(route, fn) runs fn, which removes the folder, once that server is gone
-// (hub.mjs). → {route, worktreesRemoved, cloneRemoved, kept: the Main worktrees that wouldn't go, each with why}
+// (hub.mjs). → {route, worktreesRemoved, cloneRemoved, kept: the Main worktrees that wouldn't go (stayedAt)}
 /** @param {string} route @param {{whileTriesStopped?: (dir: string, fn: () => Promise<any>) => Promise<any>, whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
 export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir, fn) => fn(), whileStopped = async (_route, fn) => fn() } = {}) {
   checkRoute(route);

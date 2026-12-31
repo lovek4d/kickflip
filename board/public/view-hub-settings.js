@@ -400,16 +400,19 @@
       // Reopens or deletes the closed board at route, its row reading reopening… or deleting… until the hub answers.
       async function act(route, kind) {
         flash = null;
+        const { title } = last.closed.find((b) => b.route === route);
         const sent = changes.send({ url: `/_hub/${kind}-board`, name: closing(route), at: `[data-closed-open="${route}"]`, value: kind, body: { route } });
         paint();
-        const { ok } = await sent;
+        const { ok, out } = await sent;
         if (ok) {
           last.closed = (last.closed || []).filter((b) => b.route !== route);
           answers.keep();
           ctx.sidebarChanged?.();
-          if (kind === 'reopen') flash = { text: 'Board reopened. The hub starts its orchestrator when something waits on it.' };
+          if (kind === 'reopen') flash = { text: `Board reopened. The hub starts its orchestrator when something waits on it.${out.saved ? ` Work the close kept is saved on the branch ${out.saved}.` : ''}` };
         }
         if (B.alive()) paint();
+        // The page's own sheet, so a delete's answer is told wherever the owner is by now.
+        if (ok && kind === 'delete') globalThis.BoardUI.showLeft({ title, closed: false, kept: out.kept });
       }
       // The devices and the blocked ones, read with each settings refresh and after each change to one. Only the newest
       // read's answer is drawn.

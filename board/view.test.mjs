@@ -1797,6 +1797,60 @@ test("a closed board's Delete asks for its title typed exactly in a sheet saying
   s.view.unmount();
 });
 
+// [What a close or a delete left shows in a sheet that stays until closed](../docs/adr/2026-12-31-1604-what-a-close-or-a-delete-left-shows-in-a-sheet-that-stays.md)
+const LONG_REASON = "git could not remove it (error: failed to delete '/Users/me/.claude/kickflip/worktrees/shop/t-19': Directory not empty\nfatal: could not remove <the working tree>)";
+const STAYED = [{ at: '~/.claude/kickflip/worktrees/shop/t-14', why: '2 changed files' }, { at: '~/.claude/kickflip/worktrees/shop/t-19', why: LONG_REASON }];
+const asHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+test('a close that left something lists every entry whole in a sheet of the page’s own, and one that left nothing shows none', async () => {
+  for (const kept of [[], STAYED]) {
+    const s = await closeBoardSheet({ closure: SHOP_CLOSURE });
+    const sheets = [];
+    /** @type {any} */ (s.page.win.document).body = Object.assign(new s.page.El(), { appendChild: (el) => { sheets.push(el); return el; } });
+    await s.openSheet();
+    s.hold();
+    s.answer({ ok: true, json: async () => ({ next: '/_hub/', kept }) });
+    await s.settle();
+    assert.deepEqual(s.opened, ['/_hub/']);
+    assert.equal(sheets.length, kept.length ? 1 : 0);
+    s.view.unmount();
+    if (!kept.length) continue;
+    const [sheet] = sheets;
+    // It is the page's, so it outlives the view, and it stays.
+    assert.deepEqual([sheet.open, sheet.getAttribute('data-stays')], [true, '']);
+    assert.match(sheet.innerHTML, /The Shop is closed[\s\S]*2 things stayed on this Mac/);
+    for (const { at, why } of kept) assert.ok(sheet.innerHTML.includes(asHtml(at)) && sheet.innerHTML.includes(asHtml(why)), at);
+    assert.match(sheet.innerHTML, /They stay as they are while the board is closed\. To go on with the work, reopen the board from Hub settings, Closed boards\./);
+  }
+});
+
+test('a delete that left a folder names it with its reason, and one that left nothing shows no sheet', async () => {
+  for (const kept of [[], [STAYED[1]]]) {
+    const s = await closedBoardsSettings({ answer: async () => ({ ok: true, out: { route: 'shop', kept } }), confirm: () => true });
+    s.open();
+    s.tap('[data-closed-delete="shop"]');
+    s.root.querySelector('#deleteTyped').value = 'The <Shop>';
+    s.page.fire(s.root.querySelector('#deleteForm'), 'submit');
+    await s.settle();
+    const sheet = /** @type {any} */ (s.page.win.document).body.querySelector('.left-sheet');
+    assert.equal(Boolean(sheet), kept.length > 0);
+    s.view.unmount();
+    if (!sheet) continue;
+    assert.equal(sheet.querySelector('#leftTitle').textContent, 'The <Shop> is deleted');
+    assert.match(sheet.textContent, /1 folder stayed on this Mac[\s\S]*The hub won’t try again\. Remove this folder on the Mac when you like\./);
+    assert.deepEqual([sheet.querySelector('.title').textContent, sheet.querySelector('.sub').textContent], [kept[0].at, kept[0].why]);
+  }
+});
+
+test('a reopen that saved what the close kept says which branch holds it', async () => {
+  const s = await closedBoardsSettings({ answer: async () => ({ ok: true, out: { route: 'shop', saved: 'kickflip/kept/shop/0a1b2c3d-4e5f6071' } }), confirm: () => true });
+  s.open();
+  s.tap('[data-closed-reopen="shop"]');
+  await s.settle();
+  assert.match(s.root.querySelector('.hs-flash').textContent, /Board reopened\..*saved on the branch kickflip\/kept\/shop\/0a1b2c3d-4e5f6071\./);
+  s.view.unmount();
+});
+
 // docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md
 test("a copy of the Hub page's data saved while the page listed its sites paints without them", async () => {
   const page = fakePage(memoryStorage().localStorage);

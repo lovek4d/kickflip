@@ -11,6 +11,8 @@ const home = fs.realpathSync(tempDir('close-board-'));
 process.env.HOME = home;
 const { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } = await import('./close-board.mjs');
 const { makeBase, newBase } = await import('./base-worktree.mjs');
+const { pullSource } = await import('./pull-main.mjs');
+const { boardRepo } = await import('./board-repo.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
 const { readManifest, saveJSON, listBoards } = await import('./boards.mjs');
 const { checkSessions, resumeSession, runSessionStop, startSession, stopSession } = await import('./sessions.mjs');
@@ -18,6 +20,8 @@ const { requestBoard } = await import('./new-board.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+// A path under the home folder as what stayed names it.
+const short = (p) => p.replace(home, '~');
 const id = '12345678-1234-1234-1234-123456789abc';
 const boardServer = fileURLToPath(new URL('../board/server.mjs', import.meta.url));
 const cliFile = fileURLToPath(new URL('../bin/kickflip.mjs', import.meta.url));
@@ -293,8 +297,9 @@ test('a delete removes the worktrees Main built in, so their repo lists none, an
   gitOut(repo, 'worktree', 'lock', trees[2]);
   const { kept } = await deleteClosedBoard('shop');
   assert.deepEqual(trees.map(exists), [false, false, true]);
-  assert.equal(kept.length, 1);
-  assert.ok(kept[0].startsWith(`${trees[2]}: `), kept[0]);
+  assert.deepEqual(kept.map((k) => k.at), [short(trees[2])]);
+  // git's whole reason, each of its lines.
+  assert.match(kept[0].why, /locked working tree[\s\S]*\n[\s\S]*unlock/);
   assert.deepEqual(gitOut(repo, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')), [`worktree ${repo}`, `worktree ${trees[2]}`]);
   assert.equal(exists(dir), false);
 });
@@ -349,7 +354,7 @@ test('a close keeps a task worktree holding work and a base worktree holding a c
   fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved');
   gitOut(own.path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '--allow-empty', '-m', 'never pushed');
   const { kept } = await closeBoard('shop', 'The Shop', { live });
-  assert.deepEqual(kept, [`${tree}: 1 changed file`, `${own.branch}: 1 commit not on origin`]);
+  assert.deepEqual(kept, [{ at: short(tree), why: '1 changed file' }, { at: own.branch, why: '1 commit not on origin' }]);
   assert.deepEqual([exists(tree), exists(own.path)], [true, true]);
   await assert.rejects(deleteClosedBoard('shop'), (/** @type {any} */ e) => e.status === 409 && e.message.includes(tree) && e.message.includes(`${own.branch} has 1 commit not on origin`));
   fs.rmSync(path.join(tree, 'wip.txt'));
@@ -368,7 +373,7 @@ test('a close keeps a base worktree holding uncommitted edits, naming it; a reop
   for (const file of files) write(file, 'unsaved');
   const read3 = () => files.map((file) => fs.readFileSync(file, 'utf8'));
 
-  assert.deepEqual((await closeBoard('shop', 'The Shop', { live })).kept, [`${own.path}: 2 changed files`]);
+  assert.deepEqual((await closeBoard('shop', 'The Shop', { live })).kept, [{ at: short(own.path), why: '2 changed files' }]);
   assert.deepEqual(read3(), ['unsaved', 'unsaved', 'unsaved']);
   await reopenBoard('shop');
   assert.deepEqual(readManifest().sites.shop, site);
@@ -384,6 +389,54 @@ test('a close keeps a base worktree holding uncommitted edits, naming it; a reop
   // What git ignores and the permissions file are left, and neither keeps it.
   assert.deepEqual((await closeBoard('shop', 'The Shop', { live })).kept, []);
   assert.equal(exists(own.path), false);
+});
+
+// Gives repo an origin holding its main, so a pull can fetch and reset.
+function giveOrigin(repo) {
+  const origin = `${repo}-origin.git`;
+  execFileSync('git', ['clone', '--quiet', '--bare', repo, origin]);
+  gitOut(repo, 'remote', 'add', 'origin', origin);
+}
+const keptBranches = (repo) => branches(repo).filter((b) => b.startsWith('kickflip/kept/'));
+const commitByHand = (dir) => gitOut(dir, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '--allow-empty', '-m', 'never pushed');
+
+// [A reopen saves what a close kept on a branch of its own](../docs/adr/2026-12-31-1603-a-reopen-saves-what-a-close-kept-on-a-branch-of-its-own.md)
+test('a reopen saves the edits and commits a close kept on a branch of its own, so the next pull loses none', async () => {
+  const repo = path.join(reposDir(), 'o', 'pulls');
+  const { own } = await baseBoards(repo);
+  giveOrigin(repo);
+  commitByHand(own.path);
+  write(path.join(own.path, 'README.md'), 'edited');
+  write(path.join(own.path, 'new', 'notes.txt'), 'new file');
+  await closeBoard('shop', 'The Shop', { live });
+  const { saved } = await reopenBoard('shop');
+  await pullSource(boardRepo('shop'), 'main');
+  // The pull has reset the worktree to origin's.
+  assert.equal(exists(path.join(own.path, 'new')), false);
+  assert.match(saved, /^kickflip\/kept\/shop\//);
+  assert.deepEqual(keptBranches(repo), [saved]);
+  assert.deepEqual([gitOut(repo, 'show', `${saved}:README.md`), gitOut(repo, 'show', `${saved}:new/notes.txt`)], ['edited', 'new file']);
+  assert.match(gitOut(repo, 'log', '--format=%s', saved), /never pushed/);
+  // The board's permissions are no work to save.
+  assert.doesNotMatch(gitOut(repo, 'ls-tree', '-r', '--name-only', saved), /settings\.local\.json/);
+
+  // The saved work exists nowhere else, so a delete refuses until it is pushed or removed.
+  await closeBoard('shop', 'The Shop', { live });
+  await assert.rejects(deleteClosedBoard('shop'), (/** @type {any} */ e) => e.status === 409 && e.message.includes(`${saved} has `));
+  gitOut(repo, 'push', '--quiet', 'origin', saved);
+  gitOut(repo, 'fetch', '--quiet', 'origin');
+  await deleteClosedBoard('shop');
+  assert.deepEqual(keptBranches(repo), []);
+});
+
+test('a reopen saves a commit a close kept whose worktree has left the disk, before making it again', async () => {
+  const repo = path.join(reposDir(), 'o', 'gone');
+  const { own } = await baseBoards(repo);
+  commitByHand(own.path);
+  await closeBoard('shop', 'The Shop', { live });
+  fs.rmSync(own.path, { recursive: true });
+  const { saved } = await reopenBoard('shop');
+  assert.match(gitOut(repo, 'log', '--format=%s', saved), /never pushed/);
 });
 
 test('a delete takes the shared copy only once no other board uses it', async () => {

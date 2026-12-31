@@ -175,11 +175,14 @@
       // so the hub refuses a board renamed since. A reload drops one still on its way, as a late close would surprise the owner.
       const { ok, out, why } = await changes.send({ url: '/_hub/close-board', name: `close ${route}`, at: closeConfirm, tap: true, quiet: true, body: { route, name: closure.title } });
       closing = false;
-      if (!B.alive()) return;
+      // What stayed is told on the page, wherever the owner is by now.
+      const tell = () => globalThis.BoardUI.showLeft({ title: closure.title, closed: true, kept: out.kept });
+      if (!B.alive()) { if (ok) tell(); return; }
       if (!ok) { $('#closeBoardError').textContent = why; return; }
       closeSheet.close();
       ctx.sidebarChanged?.();
       ctx.open(out.next || '/_hub/');
+      tell();
     }
     // docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md
     B.own(BoardDialogs.hold(closeSheet, {

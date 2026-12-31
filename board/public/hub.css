@@ -167,6 +167,9 @@
 .hub-view .closed-sheet .closed-body { padding: 10px 16px max(16px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 .hub-view .closed-sheet .group { margin-top: 10px; }
 .hub-view .closed-sheet .closed-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* What a close or a delete left on the Mac (left-sheet.js): each entry whole, its reason keeping git's line breaks. */
+.hub-view .left-list .sub { white-space: pre-wrap; }
+.hub-view .left-actions { display: flex; justify-content: flex-end; margin-top: 14px; }
 /* A closed board's Delete asks for its title in a sheet over the detail sheet. */
 .hub-view .delete-sheet { text-align: left; line-height: 1.5; }
 .hub-view .delete-sheet h2 { font-size: var(--size-title); margin: 0; }
