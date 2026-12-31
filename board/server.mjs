@@ -394,6 +394,7 @@ import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readText } from '../shared/request-body.mjs';
+import { callHub } from '../shared/hub-call.mjs';
 import { readUsageGate, gateFor, heldFor, tasksInProgressCap, pausesRunning } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
@@ -1193,11 +1194,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         if (copied) return json(res, 409, { error: copied });
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) return json(res, 400, { error: 'Send an empty object.' });
         try {
-          const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/pull`, {
-            method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ route }), signal: AbortSignal.timeout(30_000),
-          });
-          return json(res, response.status, await response.json());
+          const answer = await callHub('/_hub/pull', { post: { route }, timeout: 30_000 });
+          return json(res, answer.status, answer.body);
         } catch (e) { return json(res, 502, { error: `Could not pull: ${e.message}` }); }
       }
       if ((p === '/api/try' || p === '/api/try/kill') && req.method === 'POST') {

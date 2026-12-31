@@ -143,7 +143,8 @@ export async function exportBoard(route, { out }, io) {
     const root = path.join(stage, BUNDLE);
     const data = path.join(dir, 'data');
     const site = path.join(root, 'site');
-    fs.cpSync(dir, site, { recursive: true, filter: (src) => !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    // The filter runs before a file is looked at, so a lock let go mid-copy, such as a hub export's, doesn't fail it.
+    fs.cpSync(dir, site, { recursive: true, filter: (src) => !NOT_STATE.test(src) && !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
     // From the board's own files, as a copy's times are cut to the millisecond. One deleted since the copy has none.
     fs.writeFileSync(path.join(root, FILE_TIMES), fileTimes(filesIn(site).flatMap(({ name }) => {
       const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });

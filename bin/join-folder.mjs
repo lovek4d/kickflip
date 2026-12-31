@@ -1,8 +1,8 @@
 // Bare `kickflip join` (./kickflip-commands.mjs): the git repo the cwd is in as a board, an imported board's folder, or
 // the boards already on it.
-// io is the CLI's own: out and fail(msg, code), which throws its exit, an Exit; args; hubStatus, hubPort, readManifest,
-// withLock (the manifest lock), freePort(m), siteUrl(route) and start(route), the hub's one start of a board's
-// orchestrator (../hub/sessions.mjs startOrchestrator); canAsk() and ask(question).
+// io is the CLI's own: out and fail(msg, code), which throws its exit, an Exit; args; readManifest, withLock (the
+// manifest lock), freePort(m), siteUrl(route) and start(route), the hub's one start of a board's orchestrator
+// (../hub/sessions.mjs startOrchestrator); canAsk() and ask(question).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import { defaultBranch, githubFromOrigin, remoteFromInput } from '../hub/repos.m
 import { joinName, nameProblem, routeFromName, routeRecord, routeTaken } from '../hub/routes.mjs';
 import { trustFolder } from '../hub/trust.mjs';
 import { homeStamp, writeBoardJSON } from '../board/settings.mjs';
+import { callHub, hubStatus } from '../shared/hub-call.mjs';
 
 const git = (cwd, ...argv) => { const r = spawnAndWait('git', ['-C', cwd, ...argv], { encoding: 'utf8' }); return r.status === 0 ? r.stdout.trim() : null; };
 const holds = (folder, ref) => git(folder, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`) !== null;
@@ -77,7 +78,7 @@ export async function joinFolder(io) {
   const { args, ask, canAsk, fail, out, readManifest } = io;
   const folder = topOf(process.cwd());
   if (!folder) fail(`${process.cwd()} is not in a git repo; run kickflip join in the folder of the repo to add as a board`, 2);
-  if (!(await io.hubStatus())) fail('the hub is not running; run kickflip init to set it up, then kickflip join here again');
+  if (!(await hubStatus())) fail('the hub is not running; run kickflip init to set it up, then kickflip join here again');
   const boards = boardsOn(readManifest(), folder);
   const imported = boardSites(readManifest()).filter(([, s]) => !copyOf(s));
   const branch = await defaultBranch(folder);
@@ -169,8 +170,7 @@ async function restartFolderBoard(io, route, site, branch) {
   const answer = (await ask('Restart its session? (Y/n) ')).toLowerCase();
   if (answer && !'yes'.startsWith(answer)) return;
   if (!site.owner.session) return startBoard(io, route);
-  const r = await fetch(`http://127.0.0.1:${io.hubPort}/_hub/exit-orchestrator`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
-  const body = await r.json();
-  if (!r.ok) fail(body.error);
+  const { ok, body } = await callHub('/_hub/exit-orchestrator', { post: { route }, timeout: 5 * 60_000 });
+  if (!ok) fail(body.error);
   out(`Stopped ${title}’s session; the hub starts a new one when something waits on it.`);
 }

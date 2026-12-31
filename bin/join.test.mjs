@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { MISSES } from '../hub/answering.mjs';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
+import { refuseRestarting } from '../shared/restarting.mjs';
 import * as tailnet from '../shared/fake-tailnet.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -482,4 +483,37 @@ test('kickflip join --description records new-board and when, and a rejoin with 
   const again = await cliIn(home, ['join', '--name', 'Described', '--session', 's-described', '--description', 'Sells shoes']);
   assert.equal(again.status, 0, again.stderr);
   assert.equal(manifest().described.description_at, at);
+});
+
+// [One module calls the hub](../docs/adr/2026-12-31-0416-one-module-calls-the-hub.md)
+test('kickflip join restarting a session while the hub restarts sends the exit again once the hub answers', async (t) => {
+  const repo = gitRepo('restart-app');
+  assert.equal((await cliIn(repo, ['join', '--name', 'Restart app'])).status, 0);
+  const exits = [];
+  const restarting = http.createServer((req, res) => {
+    if (req.url === '/_hub/status.json') return res.end('{"sites":[]}');
+    assert.deepEqual([req.method, req.url], ['POST', '/_hub/exit-orchestrator']);
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      exits.push(JSON.parse(body));
+      if (exits.length === 1) return refuseRestarting(req, res);
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"route":"restart-app"}');
+    });
+  });
+  await new Promise((resolve) => restarting.listen(0, '127.0.0.1', () => resolve(undefined)));
+  t.after(() => restarting.close());
+  const { port } = /** @type {import('node:net').AddressInfo} */ (restarting.address());
+  // join asks before it restarts a session, so it runs as in a terminal, with the answer on its stdin.
+  const child = spawn(process.execPath, ['--import', 'data:text/javascript,process.stdin.isTTY=true;process.stdout.isTTY=true', path.join(ROOT, 'bin', 'kickflip.mjs'), 'join'],
+    { cwd: repo, env: { ...env(), KICKFLIP_HUB_PORT: String(port), KICKFLIP_HUB_AGAIN_MS: '0' } });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  child.stdin.end('y\n');
+  const status = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Stopped Restart app’s session/);
+  assert.deepEqual(exits, [{ route: 'restart-app' }, { route: 'restart-app' }]);
 });

@@ -198,7 +198,7 @@ function doctorCLI(name, { healthy = false, installed = false, terminal = false 
     syncBuiltinESMExports();
     globalThis.fetch = async (url) => {
       if (url !== 'http://127.0.0.1:${port}/_hub/status.json') throw new Error('unexpected URL: ' + url);
-      return { ok: ${healthy}, json: async () => ({ sites: [] }) };
+      return Response.json({ sites: [] }, { status: ${healthy ? 200 : 500} });
     };
   `;
   return {

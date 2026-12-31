@@ -227,7 +227,7 @@ test('kickflip audit --settings prints when, who, the setting and old → new, a
     'setting by owner: linear key: set (workspace: Acme)',
   ]);
   assert.match(run(['audit']), /setting by owner: pauseAt: unset → 80\n[^]*usage-pause: paused\. x/);
-  assert.throws(() => run(['audit', 'x']), /audit takes only --settings/);
+  assert.throws(() => run(['audit', 'x']), /audit does not take x/);
   assert.deepEqual([kickflipActor({}), kickflipActor({ CLAUDECODE: '1' })], [OWNER, ORCHESTRATOR]);
   assert.deepEqual(settingLines([]).length, 1);
 });

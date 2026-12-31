@@ -12,7 +12,7 @@ export const inStopScope = (signal, fn) => scope.run(signal, fn);
 
 // Settles once ms have passed (→ false) or the server is stopping (→ true).
 /** @param {number} ms @returns {Promise<boolean>} */
-function pauseOrStop(ms) {
+export function pauseOrStop(ms) {
   const signal = scope.getStore();
   if (signal?.aborted) return Promise.resolve(true);
   return new Promise((resolve) => {

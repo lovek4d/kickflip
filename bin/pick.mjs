@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnAndWait } from '../shared/waiting-command.mjs';
+import { callHub } from '../shared/hub-call.mjs';
 
 // Looked for without starting it, so a command that can't pick never runs fzf.
 const hasFzf = () => (process.env.PATH || '').split(path.delimiter).some((dir) => {
@@ -20,8 +21,8 @@ function pickWithFzf(rows, { prompt, header, byName = false }) {
   return picked.status === 0 ? { row: rows[Number(picked.stdout.split('\t')[0])] ?? null } : null;
 }
 
-// The pickers over the CLI's own fail(msg, code) and out. terminal(): whether both ends are a terminal; port: the hub's.
-export function pickers({ fail, out, terminal, port }) {
+// The pickers over the CLI's own fail(msg, code) and out. terminal(): whether both ends are a terminal.
+export function pickers({ fail, out, terminal }) {
   const canPick = () => terminal() && hasFzf();
 
   // In a terminal with fzf, the row picked of rows [{name, line}], name what the command would be given; else the names,
@@ -49,8 +50,7 @@ export function pickers({ fail, out, terminal, port }) {
   async function boardRows() {
     const { boardStatus } = await import('../hub/home.mjs');
     try {
-      const r = await fetch(`http://127.0.0.1:${port}/_hub/needs.json`, { signal: AbortSignal.timeout(10_000) });
-      const { sites } = await r.json();
+      const { sites } = (await callHub('/_hub/needs.json', { timeout: 10_000 })).body;
       // A page's needs name no orchestrator.
       return new Map(Object.entries(sites).filter(([, needs]) => needs?.orchestrator !== undefined)
         .map(([route, needs]) => [route, { status: boardStatus(needs).word, count: needs.count }]));

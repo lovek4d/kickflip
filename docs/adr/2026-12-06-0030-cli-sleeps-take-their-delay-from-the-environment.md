@@ -19,6 +19,7 @@ in process works too.
 | install's polls: the old hub's exit and the bootstrap retry, 500 ms each (shared/service.mjs), and the wait before each read of the new hub, 300 ms | bin/install.mjs `runInstall`'s default `wait` | `KICKFLIP_INSTALL_POLL_MS`, which sets every pause | bin/install.test.mjs's init CLI run and hub/sessions.test.mjs's doctor runs; "KICKFLIP_INSTALL_POLL_MS sets each pause…" |
 | the lock retry, 100 ms | hub/locks.mjs `withFileLock` and `withFileLockSync` | `KICKFLIP_LOCK_RETRY_MS` | board/saves-at-once.test.mjs and shared/hub-settings.test.mjs's contending processes; hub/locks.test.mjs |
 | `kickflip link`'s PIN check, once a second | bin/kickflip.mjs `link` | `KICKFLIP_LINK_TICK_MS` | bin/sign-in.test.mjs |
+| the pause between tries of a change a restarting hub turned away, 1 s | shared/hub-call.mjs `callHub` | `KICKFLIP_HUB_AGAIN_MS` | shared/hub-call.test.mjs, bin/join.test.mjs |
 | a launch's scan of the agent's log for its session, every 100 ms | board/agents.mjs `sessionOf` | `KICKFLIP_AGENT_SCAN_MS` | board/agents.test.mjs, board/one-builder.test.mjs |
 
 `runClaude` also clears its settle timer once it has settled on close, so a claude that leaves nothing behind no longer

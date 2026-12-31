@@ -13,6 +13,7 @@ import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { notifiedSubscriptions } from './device-notifications.mjs';
 import { readSettings } from './push.mjs';
 import { tailnetOn, adapter } from '../shared/tailnet.mjs';
+import { hubPort } from '../shared/hub-call.mjs';
 
 // The third entry is the sentence a missing integration shows, or null for a row that shows none. Linear and Slack rows carry keyButton, the words of the
 // button that opens their key modal on the Hub page, in every state (docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md).
@@ -75,8 +76,8 @@ const asyncRun = (env) => (command, args) => new Promise((resolve) => {
 });
 // tailnet() says whether the tailnet is on, read on every check so `kickflip tailnet` shows at once; off probes no tailscale.
 export function readinessReader({ home = os.homedir(), env = process.env, now = Date.now, cacheMs = 60_000, probes = {}, tailnet = () => tailnetOn(home) } = {}) {
-  // The port Tailscale must serve: the one the hub listens on (listenOn), until then KICKFLIP_HUB_PORT, else 4500.
-  let port = Number(env.KICKFLIP_HUB_PORT || 4500);
+  // The port Tailscale must serve: the one the hub listens on (listenOn), until then hubPort().
+  let port = hubPort(env);
   const codex = codexStatusReader({ home, env, now, cacheMs });
   const read = {
     github: () => githubLogin({ env }).catch(() => null),

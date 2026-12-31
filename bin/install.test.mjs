@@ -590,7 +590,7 @@ function healthyDoctor() {
     },
     fetch: async (url) => {
       assert.equal(url, `http://127.0.0.1:${port}/_hub/status.json`);
-      return { ok: true, json: async () => ({ sites: [site] }) };
+      return Response.json({ sites: [site] });
     },
   };
   return { options, responses, calls, plist, site, appRepo };
@@ -982,8 +982,8 @@ test('doctor keeps reporting after bad settings, stopped login items, malformed 
   assert.equal(pick(await doctorReport(options), 'Tailscale signed in').state, 'yours');
   responses.set('tailscale status --json', { status: 1, stdout: JSON.stringify({ BackendState: 'Running' }) });
   assert.equal(pick(await doctorReport(options), 'Tailscale signed in').state, 'yours');
-  for (const response of [{ ok: false, json: async () => ({ sites: [] }) }, { ok: true, json: async () => ({ unrelated: true }) }]) {
-    options.fetch = async () => response;
+  for (const [body, status] of /** @type {[object, number][]} */ ([[{ sites: [] }, 500], [{ unrelated: true }, 200]])) {
+    options.fetch = async () => Response.json(body, { status });
     assert.equal(pick(await doctorReport(options), 'hub').state, 'fixable');
   }
 });
@@ -1072,7 +1072,7 @@ test('the shared install steps run links, settings, launchd and Tailscale once w
   await runInstall({ home, cloneRoot: root, port, uid: 501, platform: 'darwin', tailnet: true, tailscale: CLI, wait: async (ms) => waits.push(ms), log: (line) => logs.push(line),
     fetch: async (url) => {
       assert.equal(url, `http://127.0.0.1:${port}/_hub/status.json`);
-      return { ok: true, json: async () => ({ sites: [] }) };
+      return Response.json({ sites: [] });
     },
     run: (command, argv) => {
       if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' };
@@ -1105,7 +1105,7 @@ test("KICKFLIP_INSTALL_POLL_MS sets each pause of install's polls, the bootstrap
   let bootstraps = 0;
   let reads = 0;
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', tailnet: false, env: { ...process.env, KICKFLIP_INSTALL_POLL_MS: '0' }, log: () => {},
-    fetch: async () => (++reads > 1 ? { ok: true, json: async () => ({ sites: [] }) } : { ok: false, json: async () => ({}) }),
+    fetch: async () => (++reads > 1 ? Response.json({ sites: [] }) : Response.json({}, { status: 500 })),
     run: (command, argv) => {
       if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '' };
       if (command === 'launchctl' && argv[0] === 'bootstrap' && ++bootstraps === 1) return { status: 5, stdout: '', error: 'Bootstrap failed: 5: Input/output error' };
@@ -1120,7 +1120,7 @@ test('on Linux the shared install steps start a systemd user unit in place of a 
   reviewSkills();
   const calls = [];
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 1000, platform: 'linux', tailnet: true, tailscale: CLI, wait: async () => {}, log: () => {},
-    fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+    fetch: async () => Response.json({ sites: [] }),
     run: (command, argv) => {
       calls.push([command, ...argv].join(' '));
       return { status: 0, stdout: argv.join(' ') === 'serve status --json' ? '{}' : '' };
@@ -1328,7 +1328,7 @@ test('install picks the daemon again and records it in the hub’s settings, and
   fs.writeFileSync(path.join(path.dirname(settingsFile), 'hub.log'), '');
   const calls = [];
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 1000, platform: 'linux', tailnet: true, env: { PATH: bin }, wait: async () => {}, log: () => {},
-    fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+    fetch: async () => Response.json({ sites: [] }),
     run: (command, argv) => { if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' }; calls.push([command, ...argv].join(' ')); return { status: 0, stdout: '{}' }; },
   });
   const cli = path.join(bin, 'tailscale');
@@ -1352,7 +1352,7 @@ test('with no tailscale, install still starts the hub and skips only the mapping
   const logs = [];
   const port = 19460;
   await runInstall({ home, cloneRoot: root, port, uid: 501, platform: 'darwin', tailnet: true, tailscale: null, wait: async () => {}, log: (line) => logs.push(line),
-    fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+    fetch: async () => Response.json({ sites: [] }),
     run: (command, argv) => { if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' }; calls.push([command, ...argv].join(' ')); return { status: 0, stdout: '' }; },
   });
   assert.ok(calls.includes(`launchctl bootstrap gui/501 ${path.join(home, 'Library', 'LaunchAgents', 'local.claude.kickflip-hub.plist')}`));
@@ -1363,7 +1363,7 @@ test('with no tailscale, install still starts the hub and skips only the mapping
 test('with the app recorded and quit, install refuses to map / with the recorded-daemon fault, and serves nothing on the daemon that answered', async () => {
   const calls = [];
   await assert.rejects(runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', tailnet: true, tailscale: { ...APP, node: 'nApp' }, wait: async () => {}, log: () => {},
-    fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+    fetch: async () => Response.json({ sites: [] }),
     run: (command, argv) => {
       if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' };
       calls.push([command, ...argv].join(' '));
@@ -1377,7 +1377,7 @@ test('install maps the hub through the chosen daemon, the GUI app’s or brew’
   for (const [daemon, prefix] of [[APP, APP_CLI], [BREW, `${BREW_CLI} --socket ${DARWIN_SOCKET}`]]) {
     const calls = [];
     await runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', tailnet: true, tailscale: daemon, wait: async () => {}, log: () => {},
-      fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+      fetch: async () => Response.json({ sites: [] }),
       run: (command, argv) => { if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' }; calls.push([command, ...argv].join(' ')); return { status: 0, stdout: '{}' }; },
     });
     assert.deepEqual(calls.filter((call) => /tailscale/i.test(call)), [`${prefix} serve --bg 19460`, `${prefix} serve status --json`]);
@@ -1454,7 +1454,7 @@ test('install writes the node that owns the install into the service, and a clon
   const written = [];
   const run = (command, argv) => (command === 'launchctl' && argv[0] === 'print' ? { status: 3, stdout: '', error: 'not loaded' } : { status: 0, stdout: '', error: '' });
   const wait = async () => {};
-  const fetch = async () => ({ ok: true, json: async () => ({ sites: [] }) });
+  const fetch = async () => Response.json({ sites: [] });
   await runInstall({ home, cloneRoot: pkg, platform: 'darwin', uid: 501, run, wait, fetch, tailscale: null, log: (line) => written.push(line) });
   assert.equal(hubService({ platform: 'darwin', home, uid: 501 }).node(), path.join(nvm, 'bin', 'node'));
   fs.rmSync(skills, { recursive: true });
@@ -1467,7 +1467,7 @@ test('with the tailnet off, install starts the hub, runs no tailscale and leaves
   const calls = [];
   const logs = [];
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', wait: async () => {}, log: (line) => logs.push(line),
-    fetch: async () => ({ ok: true, json: async () => ({ sites: [] }) }),
+    fetch: async () => Response.json({ sites: [] }),
     run: (command, argv) => { if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '', error: 'not loaded' }; calls.push([command, ...argv].join(' ')); return { status: 0, stdout: '' }; },
   });
   assert.ok(calls.includes(`launchctl bootstrap gui/501 ${path.join(home, 'Library', 'LaunchAgents', 'local.claude.kickflip-hub.plist')}`));

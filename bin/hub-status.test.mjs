@@ -33,7 +33,7 @@ test('kickflip reads a hub slower than any time limit as running, and one that r
     const slow = `globalThis.fetch = async (url, opts) => {
       if (!url.endsWith('/_hub/status.json')) throw new Error('unexpected fetch ' + url);
       if (opts?.signal) throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-      return { ok: true, json: async () => ({ hub: { port: 1 }, sites: [] }) };
+      return Response.json({ hub: { port: 1 }, sites: [] });
     };`;
     const read = await kickflip(home, slow, 'join', '--name', 'Notes', '--dir', path.join(home, 'page'));
     assert.equal(read.status, 0, read.stderr);

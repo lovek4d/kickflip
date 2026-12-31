@@ -10,9 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { read, update } from './hub-settings.mjs';
+import { hubAddress, hubPort } from './hub-call.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const hubPort = () => Number(process.env.KICKFLIP_HUB_PORT || 4500);
 
 // What every adapter exports. name: how it's named; refusalWords: {account, subject}, how the refusal pages
 // (../hub/front-door.mjs) name the owner's account on it, and name it opening a sentence, account in plain ASCII since
@@ -41,7 +41,7 @@ export const tailnetOn = (home = os.homedir()) => read(home).tailnet === true;
 export const setTailnet = (on, home = os.homedir()) => update(({ tailnet: _, ...rest }) => (on ? { ...rest, tailnet: true } : rest), home);
 
 // The hub, or a site at route, on this host.
-export const localUrl = (route, port = hubPort()) => `http://127.0.0.1:${port}/${route ? route + '/' : ''}`;
+export const localUrl = (route, port = hubPort()) => hubAddress(`/${route ? route + '/' : ''}`, port);
 
 // The HTTPS address the phone opens: the tailnet's / is the hub, so the hub is at https://<host>/ and a site at
 // https://<host>/<route>/. Throws the adapter's one-line reason when it has none. options go to the adapter.

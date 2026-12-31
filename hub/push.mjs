@@ -17,6 +17,7 @@ import os from 'node:os';
 import { validate, settingsOf, flushAt, notifications } from './schedule.mjs';
 import { withFileLock } from './locks.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
+import { callHub } from '../shared/hub-call.mjs';
 import { dropSubscriptions, notifiedSubscriptions, subscriptionId } from './device-notifications.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import { recordKey } from '../shared/setting-audit.mjs';
@@ -76,11 +77,9 @@ function authorization(sub, home) {
 
 // What waits on the owner, fresh from the hub's /_hub/needs.json: {total}, the Home Screen badge count, or {} when the
 // hub doesn't answer.
-const hubUrl = (p) => `http://127.0.0.1:${Number(process.env.KICKFLIP_HUB_PORT || 4500)}${p}`;
 async function hubNeeds(fetch) {
   try {
-    const r = await fetch(hubUrl('/_hub/needs.json?fresh=1'), { signal: AbortSignal.timeout(4000) });
-    const { total } = await r.json();
+    const { total } = (await callHub('/_hub/needs.json?fresh=1', { timeout: 4000, fetch })).body;
     return { total: Number.isInteger(total) ? total : undefined };
   } catch { return {}; }
 }
@@ -91,8 +90,7 @@ async function seenOnHub(url, fetch) {
   const route = /^\/([^/?#_][^/?#]*)\//.exec(url || '')?.[1];
   if (!route) return false;
   try {
-    const r = await fetch(hubUrl(`/_hub/seen.json?route=${encodeURIComponent(route)}`), { signal: AbortSignal.timeout(4000) });
-    return (await r.json()).seen === true;
+    return (await callHub(`/_hub/seen.json?route=${encodeURIComponent(route)}`, { timeout: 4000, fetch })).body.seen === true;
   } catch { return false; }
 }
 

@@ -283,6 +283,7 @@ import { clientIdentity, hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, safeNext } from './front-door.mjs';
 import { agentCaller, isBlocked, noteSeen, redeemPin, signInCookie, signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { hubService } from '../shared/service.mjs';
+import { hubPort } from '../shared/hub-call.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { requireJobs, startClocks } from './clock.mjs';
@@ -1679,7 +1680,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   return { port: PORT, reconcile, hung: checkHung, look: stream.look, tick: () => { checked.begin(); return tick(); }, poll: runPoll, sweep: runSweep, settled, close, shutdown };
 }
 
-// node hub/hub.mjs: the hub on KICKFLIP_HUB_PORT, else 4500, until SIGTERM or SIGINT.
+// node hub/hub.mjs: the hub on hubPort(), until SIGTERM or SIGINT.
 // Each thread line it writes, such as a comment its polls bring in, names the hub as its actor
 // (docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md).
 // Its start, each stop and a crash write to the hub's audit (hub-runs.mjs): a SIGTERM's why is the one kickflip restart or
@@ -1692,7 +1693,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     try { crashed(error, { version: hubVersion() }); } finally { process.exit(1); }
   });
   auditStart({ version: hubVersion(), commit: await hubCommit() });
-  const hub = await startHub({ port: Number(process.env.KICKFLIP_HUB_PORT || 4500) });
+  const hub = await startHub({ port: hubPort() });
   process.on('SIGTERM', () => hub.shutdown(askedStop() ?? 'a SIGTERM from outside the hub'));
   process.on('SIGINT', () => hub.shutdown('a SIGINT'));
 }

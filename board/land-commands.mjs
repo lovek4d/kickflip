@@ -5,6 +5,7 @@ import { UsageError } from './command-flags.mjs';
 import { KEY, oneOf, path as file, value, words } from './command-record.mjs';
 import { card, runs, store, worktrees } from './command-store.mjs';
 import { LINE_WORDS } from './line-length.mjs';
+import { callHub } from '../shared/hub-call.mjs';
 
 const readyLands = () => import('./ready-land.mjs');
 const stop = () => import('./stop.mjs');
@@ -134,12 +135,8 @@ export const LAND_COMMANDS = {
       store.parseKey(key);
       const asked = await store.askedGate(site, key, f.asked);
       try {
-        const r = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/build`, {
-          method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ route: path.basename(site), key }), signal: AbortSignal.timeout(10_000),
-        });
-        const out = await r.json();
-        if (!r.ok) throw new BoardError(out.error || 'The hub refused the build.');
+        const { ok, body } = await callHub('/_hub/build', { post: { route: path.basename(site), key }, timeout: 10_000 });
+        if (!ok) throw new BoardError(body.error || 'The hub refused the build.');
         await store.appendStatus(site, key, 'run-words', { words: asked });
         return { lines: ['started'] };
       } catch (e) {

@@ -21,12 +21,12 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { FEEDBACK_TYPES, feedbackUrl, versionsLine } from './feedback.mjs';
 import { pickers } from './pick.mjs';
 import { header, readFlags, usageOf } from './flags.mjs';
+import { callHub, hubPort, hubStatus } from '../shared/hub-call.mjs';
 
 const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
 const MANIFEST = path.join(HOME, 'manifest.json');
 const LOGS = path.join(HOME, 'logs');
-const HUB_PORT = Number(process.env.KICKFLIP_HUB_PORT || 4500);
 const COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -68,10 +68,10 @@ async function pollFor(route) {
   for (let tries = 0; tries < 2; tries++) {
     let r;
     try {
-      r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flush: false }), signal: AbortSignal.timeout(5 * 60_000) });
+      r = await callHub('/_hub/poll', { post: { flush: false }, timeout: 5 * 60_000 });
     } catch (e) { return `not run (${e.message})`; }
     if (!r.ok) return `not run (the hub answered ${r.status})`;
-    const res = await r.json();
+    const res = r.body;
     if (res.checked?.includes(route)) return 'reached this board';
     if (res.failed?.length) return `missed this board: ${res.failed[0]}`;
   }
@@ -86,22 +86,13 @@ async function withLock(fn) {
 const freePort = (m) => findPort(m).catch((e) => fail(e.message));
 
 // A site's address: the tailnet's while it's on and has one (../shared/tailnet.mjs), else loopback.
-const siteUrl = (route) => anyUrl(route, { port: HUB_PORT });
+const siteUrl = (route) => anyUrl(route);
 
-const { pickRow, pickSite } = pickers({ fail, out, terminal: () => canAsk(), port: HUB_PORT });
+const { pickRow, pickSite } = pickers({ fail, out, terminal: () => canAsk() });
 const siteTitles = (keep = (route, site) => true) => Object.entries(readManifest().sites).filter(([route, site]) => keep(route, site)).map(([route, site]) => [route, site.title || route]);
 async function boardTitles() {
   const { listBoards } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
   return listBoards(readManifest()).map((b) => [b.route, b.title]);
-}
-
-// The hub's status, or null when nothing answers on its port. A hub that is down refuses at once, so a slow one is
-// waited for (docs/adr/2026-11-13-2230-kickflip-waits-for-a-slow-hub.md).
-async function hubStatus() {
-  try {
-    const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/status.json`);
-    return await r.json();
-  } catch { return null; }
 }
 
 const isFolder = (dir) => { try { return fs.statSync(dir).isDirectory(); } catch { return false; } };
@@ -135,7 +126,7 @@ async function ask(question, stopped = 'stopped at the prompt; nothing changed')
   try { return (await rl.question(question)).trim(); } catch (e) { if (e.code === 'ABORT_ERR') fail(stopped); throw e; } finally { rl.close(); }
 }
 // What ./join-folder.mjs takes of the CLI.
-const joinIo = { args, ask, canAsk, out, fail, Exit, hubStatus, hubPort: HUB_PORT, readManifest, withLock, freePort, siteUrl, start };
+const joinIo = { args, ask, canAsk, out, fail, Exit, readManifest, withLock, freePort, siteUrl, start };
 
 // Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
 // stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
@@ -156,7 +147,7 @@ async function joinPage() {
   checkLook();
   const port = args.port === undefined ? undefined : Number(args.port);
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) fail('--port takes a port number', 2);
-  if (port === HUB_PORT) fail(`--port ${port} is the hub's own port`, 2);
+  if (port === hubPort()) fail(`--port ${port} is the hub's own port`, 2);
   let cmd;
   if (args.cmd !== undefined) {
     try { cmd = JSON.parse(args.cmd); } catch { cmd = null; }
@@ -297,7 +288,7 @@ const commands = {
 
   async page() {
     if (args.name !== undefined) fail('page takes the name as its first word, not --name: kickflip page <name>', 2);
-    if (args._.length !== 1) fail('page needs one name, which gives its route: kickflip page <name>', 2);
+    if (!args._.length) fail('page needs one name, which gives its route: kickflip page <name>', 2);
     args.name = args._.shift();
     if (!args.session && !['port', 'dir', 'cmd'].some((k) => args[k] !== undefined)) {
       fail('page needs --port <n> or --dir <folder> for a plain page, or --session <id> for a page this session answers', 2);
@@ -307,7 +298,6 @@ const commands = {
   },
 
   async handoff() {
-    if (args._.length > 1) fail('handoff takes at most one board: kickflip handoff [<route>] --text "<objective>"', 2);
     const [route] = args._;
     let text = String(args.text ?? '');
     if (args.file !== undefined) {
@@ -323,7 +313,7 @@ const commands = {
     const intent = args.request === undefined ? {} : { request: args.request };
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {
-      const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/route`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, handoff: by, ...intent }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const r = await callHub('/_hub/route', { post: { text, handoff: by, ...intent }, timeout: 10_000 }).catch(() => null);
       if (r?.status === 202) return out("handed to the hub's router, which is filing it now on the board it fits; the Hub page's New shows where");
       const { queueRequest } = await import(path.join(SKILL, 'hub/router.mjs'));
       await queueRequest({ text, from: { via: 'handoff', by }, ...(args.request === undefined ? {} : { fields: intent }) });
@@ -338,10 +328,10 @@ const commands = {
 
   // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
   async mcp() {
-    const [what, ...extra] = args._;
-    if (extra.length || !['add', 'remove'].includes(what)) fail('mcp takes add or remove', 2);
+    const [what] = args._;
+    if (!['add', 'remove'].includes(what)) fail('mcp takes add or remove', 2);
     const { addMcp, removeMcp } = await import('./host-mcp.mjs');
-    try { out(what === 'add' ? addMcp(HUB_PORT) : removeMcp()); } catch (e) { fail(e.message); }
+    try { out(what === 'add' ? addMcp() : removeMcp()); } catch (e) { fail(e.message); }
   },
 
   async detach() { fail('kickflip detach is kickflip mcp remove now', 2); },
@@ -378,12 +368,11 @@ const commands = {
     };
     // A ticket tool on the hub's MCP endpoint, which keeps the record. → its words
     const tool = async (name, input) => {
-      const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { session, ...input } } }), signal: AbortSignal.timeout(30_000) })
+      const { status, body } = await callHub('/_hub/mcp', { post: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { session, ...input } } }, timeout: 30_000 })
         .catch((e) => fail(`the hub is not running: ${e.message}`));
-      const answer = await r.json().catch(() => null);
-      if (!answer?.result) fail(answer?.error?.message || `the hub answered ${r.status}`);
-      if (answer.result.isError) fail(answer.result.content[0].text);
-      return answer.result.content[0].text;
+      if (!body.result) fail(body.error?.message || `the hub answered ${status}`);
+      if (body.result.isError) fail(body.result.content[0].text);
+      return body.result.content[0].text;
     };
     const { NOT_THE_OWNER, readNews, newsLine, subscriptionsOf, waitNews } = await import(path.join(SKILL, 'tickets', 'subscriptions.mjs'));
     const told = (news) => out([NOT_THE_OWNER, ...news.map((e) => newsLine(e, { words: true }))].join('\n'));
@@ -502,16 +491,16 @@ const commands = {
   async url() {
     const route = args._[0];
     if (route && !routeRecord(readManifest().sites, route)) fail('no site at /' + route, 2);
-    try { out(await hubUrl(route, { port: HUB_PORT })); } catch (e) { fail(e.message); }
+    try { out(await hubUrl(route)); } catch (e) { fail(e.message); }
   },
 
   async tailnet() {
-    const [word = 'status', ...extra] = args._;
-    if (extra.length || !['on', 'off', 'status'].includes(word)) fail('tailnet takes on, off or status', 2);
+    const [word = 'status'] = args._;
+    if (!['on', 'off', 'status'].includes(word)) fail('tailnet takes on, off or status', 2);
     try {
-      if (word === 'on') out(await turnOn({ port: HUB_PORT }));
-      else if (word === 'off') out(await turnOff({ port: HUB_PORT }));
-      else out(await tailnetStatus({ port: HUB_PORT }));
+      if (word === 'on') out(await turnOn());
+      else if (word === 'off') out(await turnOff());
+      else out(await tailnetStatus());
     } catch (e) { fail(e.message); }
   },
 
@@ -688,7 +677,6 @@ const commands = {
   },
 
   async 'codex-share'() {
-    if (args._.length > 1) fail('codex-share takes off or on', 2);
     const { readCodexShare, setCodexShare } = await import(path.join(SKILL, 'shared', 'hub-settings.mjs'));
     if (!args._.length) return out(readCodexShare());
     try { out(await setCodexShare(args._[0])); } catch (e) { if (e.status === 400) fail(e.message, 2); if (e.status === 409) fail(e.message); throw e; }
@@ -697,10 +685,11 @@ const commands = {
   async 'usage-gate'() {
     const { readUsageGate, setPauseAt, setKeepGoing } = await import('../shared/usage-gate.mjs');
     try {
-      if (rest.length) {
-        if (rest[0] === 'pause-at' && rest.length === 2) await setPauseAt(rest[1]);
-        else if (rest[0] === 'keep-going' && rest.length === 1) await setKeepGoing('on');
-        else if (rest[0] === 'stop' && rest.length === 1) await setKeepGoing('off');
+      const [what, line] = args._;
+      if (what !== undefined) {
+        if (what === 'pause-at' && line !== undefined) await setPauseAt(line);
+        else if (what === 'keep-going') await setKeepGoing('on');
+        else if (what === 'stop') await setKeepGoing('off');
         else fail('usage-gate takes pause-at <1..100>, keep-going, or stop', 2);
       }
       out(readUsageGate());
@@ -708,18 +697,15 @@ const commands = {
   },
 
   async audit() {
-    if (rest.length && rest.join() !== '--settings') fail('audit takes only --settings', 2);
-    out((await import('./audit.mjs')).hubAuditText(rest.length));
+    out((await import('./audit.mjs')).hubAuditText(Boolean(args.settings)));
   },
 
   async migrations() {
-    if (rest.length) fail('migrations takes no arguments', 2);
     const { migrationsLeft } = await import('../board/migrations.mjs');
     out((await migrationsLeft()).map(({ id, scope, left }) => `${id} (${scope}): ${left.length ? `not yet on ${left.map((r) => (scope === 'hub' ? 'the hub' : `/${r}`)).join(', ')}` : 'every ledger lists it'}`).join('\n'));
   },
 
   async feedback() {
-    if (args._.length) fail('feedback takes --type and --title, no arguments', 2);
     if (args.type !== undefined && !FEEDBACK_TYPES.includes(args.type)) fail(`--type takes one of: ${FEEDBACK_TYPES.join(', ')}`, 2);
     const versions = versionsLine(JSON.parse(fs.readFileSync(path.join(SKILL, 'package.json'), 'utf8')).version);
     const url = feedbackUrl({ type: args.type, title: args.title, versions });
@@ -733,10 +719,10 @@ const commands = {
   async 'poll-now'() {
     let r;
     try {
-      r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flush: !args['keep-queue'] }), signal: AbortSignal.timeout(10 * 60_000) });
+      r = await callHub('/_hub/poll', { post: { flush: !args['keep-queue'] }, timeout: 10 * 60_000 });
     } catch (e) { fail('the hub is not running: ' + e.message); }
-    if (!r.ok) fail(`the hub answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    out(await r.json());
+    if (!r.ok) fail(`the hub answered ${r.status}: ${r.body.error}`);
+    out(r.body);
   },
 };
 

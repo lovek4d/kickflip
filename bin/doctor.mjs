@@ -13,7 +13,8 @@ import { codexStatus } from '../shared/codex.mjs';
 import { MATTPOCOCK_SKILLS,SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
-import { BOARD_CLI_RULE, allowsBoardCli, inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, hubStatus, runInstall } from './install.mjs';
+import { BOARD_CLI_RULE, allowsBoardCli, inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, runInstall, STATUS_WAIT } from './install.mjs';
+import { hubPort, hubStatus } from '../shared/hub-call.mjs';
 
 const FIX = 'kickflip doctor --fix';
 const MARKS = { ok: 'ok', fixable: 'fixable', yours: 'yours', optional: 'optional', note: 'note' };
@@ -67,7 +68,7 @@ function oldBoardClones({ home = os.homedir(), cloneRoot = runningClone() } = {}
 // hub handles itself. Reads only: runs the read commands through run(command, argv, {env}) and asks the hub on port.
 // tailnet: whether the tailnet is on (../shared/tailnet.mjs); off asks no adapter and shows one Tailnet row for it.
 // tailnetOptions go to the adapter's check.
-export async function doctorReport({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, username = os.userInfo().username, fetch = globalThis.fetch, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
+export async function doctorReport({ home = os.homedir(), cloneRoot = runningClone(), port = hubPort(), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, username = os.userInfo().username, fetch = globalThis.fetch, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
   const hints = INSTALL[platform === 'darwin' ? 'darwin' : 'other'];
   const items = [];
   let group;
@@ -191,7 +192,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   }
 
   group = 'hub';
-  const hub = await hubStatus({ port, fetch });
+  const hub = await hubStatus({ port, timeout: STATUS_WAIT, fetch });
   // A service restarting its hub: the old one still answers until it exits, so the row follows the service's state.
   if (login.stopping) add('hub', 'note', `stopping; ${hub ? 'still answering' : 'not answering'} on 127.0.0.1:${port}`);
   else add('hub', hub ? 'ok' : 'fixable', `${hub ? 'running' : 'not running'} on 127.0.0.1:${port}`, FIX);

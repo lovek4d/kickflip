@@ -7,6 +7,11 @@ import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { writeStartingSettings } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
+import { hubPort, hubStatus } from '../shared/hub-call.mjs';
+
+// How long install and doctor give the hub's status read
+// ([kickflip waits for a slow hub](../docs/adr/2026-11-13-2230-kickflip-waits-for-a-slow-hub.md)).
+export const STATUS_WAIT = 1500;
 
 // Homebrew's node link survives `brew upgrade`, which removes the versioned Cellar folder process.execPath names.
 // Another install (nvm, a system node) keeps its own execPath.
@@ -142,21 +147,12 @@ export const WATCHER_STOP = 'node "$HOME/.claude/skills/kickflip/hooks-plugin/ho
 export const hasWatcherStop = (settings) => (Array.isArray(settings?.hooks?.Stop) ? settings.hooks.Stop : [])
   .some((group) => Array.isArray(group?.hooks) && group.hooks.some((hook) => hook?.type === 'command' && /\/hooks-plugin\/hooks\/watcher-stop\.mjs\b/.test(hook.command)));
 
-export async function hubStatus({ port = Number(process.env.KICKFLIP_HUB_PORT || 4500), fetch = globalThis.fetch } = {}) {
-  try {
-    const r = await fetch(`http://127.0.0.1:${port}/_hub/status.json`, { signal: AbortSignal.timeout(1500) });
-    if (!r.ok) return null;
-    const hub = await r.json();
-    return Array.isArray(hub?.sites) ? hub : null;
-  } catch { return null; }
-}
-
 // tailnet: whether the tailnet is on (../shared/tailnet.mjs); off leaves the tailnet alone, an existing mapping too.
 // While it's on the adapter serves / to the hub with init's pick of its daemon; tailnetOptions go to it.
 // wait(ms) is each pause of its polls (the old hub's exit, the login item's bootstrap, the new hub's first answer);
 // KICKFLIP_INSTALL_POLL_MS in env sets every pause, as a test's CLI run does with 0
 // (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
-export async function runInstall({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, wait = (ms) => new Promise((resolve) => setTimeout(resolve, Number(env.KICKFLIP_INSTALL_POLL_MS ?? ms))), fetch = globalThis.fetch, dryRun = false, log = console.log, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
+export async function runInstall({ home = os.homedir(), cloneRoot = runningClone(), port = hubPort(), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, wait = (ms) => new Promise((resolve) => setTimeout(resolve, Number(env.KICKFLIP_INSTALL_POLL_MS ?? ms))), fetch = globalThis.fetch, dryRun = false, log = console.log, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
   const state = path.join(home, '.claude', 'kickflip');
   const service = hubService({ platform, home, uid, env, run });
   if (dryRun) {
@@ -191,7 +187,7 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
   let up = false;
   for (let i = 0; i < 30 && !up; i++) {
     await wait(300);
-    up = Boolean(await hubStatus({ port, fetch }));
+    up = Boolean(await hubStatus({ port, timeout: STATUS_WAIT, fetch }));
   }
   if (!up) throw new Error('hub did not start; see ' + hubLog);
   if (!tailnet) return log(`the tailnet is off: the hub serves this host at ${localUrl(undefined, port)}; kickflip tailnet on adds it to your tailnet`);

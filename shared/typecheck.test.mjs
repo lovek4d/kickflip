@@ -29,7 +29,7 @@ const CEILINGS = {
   'bin/feedback.test.mjs': 1,
   'bin/help.test.mjs': 1,
   'bin/install.mjs': 3,
-  'bin/install.test.mjs': 74,
+  'bin/install.test.mjs': 65,
   'bin/join.test.mjs': 2,
   'bin/kickflip-commands.mjs': 1,
   'bin/tickets.test.mjs': 4,

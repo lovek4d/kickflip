@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cloneRoot } from './repos.mjs';
+import { hubAddress, hubPort } from './hub-call.mjs';
 
 export const boardCli = (route) => `kickflip board --site ${route}`;
 
@@ -19,8 +20,8 @@ export const boardCli = (route) => `kickflip board --site ${route}`;
 export const MCP_TOOLS = 'mcp__kickflip';
 export const fallbackLine = (route) => `The board's commands are your ${MCP_TOOLS}__ tools. Only if they are missing or can't connect, run the same command in the shell: \`${boardCli(route)} <the tool's words> <key> --<field> <value>\`, builder_progress being builder progress; --help on a command lists what it takes.`;
 const ORCHESTRATOR_LINE = `Your board's commands are MCP tools here, ${MCP_TOOLS}__<the command's words joined by _> (builder progress is ${MCP_TOOLS}__builder_progress), each flag a field of the same name and the task the field key. Call the tool wherever your instructions name a \`kickflip board --site <route> <command>\`; the command stays the fallback when the tool is missing or can't connect.`;
-export const mcpArgs = (route, role, port = Number(process.env.KICKFLIP_HUB_PORT || 4500), run = null, system = '') => [
-  '--mcp-config', JSON.stringify({ mcpServers: { kickflip: { type: 'http', url: `http://127.0.0.1:${port}/${route}/mcp/${role}${run ? `?run=${encodeURIComponent(JSON.stringify(run))}` : ''}` } } }),
+export const mcpArgs = (route, role, port = hubPort(), run = null, system = '') => [
+  '--mcp-config', JSON.stringify({ mcpServers: { kickflip: { type: 'http', url: hubAddress(`/${route}/mcp/${role}${run ? `?run=${encodeURIComponent(JSON.stringify(run))}` : ''}`, port) } } }),
   '--append-system-prompt', [role === 'orchestrator' ? ORCHESTRATOR_LINE : fallbackLine(route), system].filter(Boolean).join('\n\n'),
 ];
 

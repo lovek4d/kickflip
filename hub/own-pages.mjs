@@ -11,9 +11,7 @@ import { savedByOwner } from './settings-saves.mjs';
 // Taken while the hub stops: the restart button asks for what is under way, and the other two only record something,
 // sent by a hook and a service worker that don't send again.
 const TAKEN = new Set(['/_hub/restart-hub', '/_hub/permission-denied', '/_hub/push/report']);
-// Posted by board servers, which show the answer's words.
-const BUILDS = new Set(['/_hub/build', '/_hub/pull', '/_hub/kill']);
-/** @type {ReturnType<typeof pageChanges> | null} */
+/**@type {ReturnType<typeof pageChanges> | null} */
 let kept = null;
 
 // → run()'s promise, run as the path's actor (settings-saves.mjs savedByOwner), or one that resolves once the request is
@@ -34,9 +32,11 @@ export function ownPage(req, res, url, { stopping, track }, run) {
 }
 
 async function turnAway(req, res, asked) {
-  if (BUILDS.has(asked)) {
-    res.writeHead(503, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ error: 'The hub is stopping. Try again after it restarts.' }));
+  // A Kill is one try: the next hub may have started a build since. A 4xx with its reason is a refusal, which a page
+  // sends no more (board/public/ui.js refusedWhy).
+  if (asked === '/_hub/kill') {
+    res.writeHead(409, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    res.end(JSON.stringify({ error: 'The hub is restarting, so nothing was killed. Kill it again if it still runs.' }));
     req.resume();
     return;
   }

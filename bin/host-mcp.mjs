@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnAndWait } from '../shared/waiting-command.mjs';
 import { HUB_MCP_NAME } from '../hub/mcp-hub.mjs';
 import { claudeBin } from '../hub/sessions.mjs';
+import { hubAddress } from '../shared/hub-call.mjs';
 import { unlinkSkill } from './install.mjs';
 
 const claude = (...argv) => spawnAndWait(claudeBin(), argv, { encoding: 'utf8' });
@@ -14,11 +15,11 @@ const claude = (...argv) => spawnAndWait(claudeBin(), argv, { encoding: 'utf8' }
 const unregister = () => { claude('mcp', 'remove', '--scope', 'user', HUB_MCP_NAME); };
 const skillsDir = () => path.join(os.homedir(), '.claude', 'skills');
 
-// Registers the hub at port at user scope, in place of an earlier registration, and links the skill. Throws with claude's
+// Registers the hub at user scope, in place of an earlier registration, and links the skill. Throws with claude's
 // refusal, or when the skill's path holds something else. → the line that says so
-export function addMcp(port) {
+export function addMcp() {
   unregister();
-  const url = `http://127.0.0.1:${port}/_hub/mcp`;
+  const url = hubAddress('/_hub/mcp');
   const added = claude('mcp', 'add', '--scope', 'user', '--transport', 'http', HUB_MCP_NAME, url);
   if (added.status !== 0) throw new Error(`claude mcp add refused: ${(added.stderr || added.stdout || added.error?.message || '').trim()}`);
   // Linked through the kickflip skill's link as kickflip-hooks is, so it follows the clone.

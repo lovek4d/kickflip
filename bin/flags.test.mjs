@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cloneRoot } from '../shared/repos.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { FLAGS, readFlags, usageOf } from './flags.mjs';
+import { FLAGS, WORDS, header, readFlags, usageOf } from './flags.mjs';
 
 const CLI = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
 const ROOT = path.dirname(path.dirname(CLI));
@@ -59,6 +59,40 @@ for (const [args, said] of /** @type {[string[], string][]} */ ([
     assert.match(r.stderr, new RegExp(`\n\n  kickflip ${args[0]}\\b`));
   });
 }
+
+// [A command refuses an extra word](../docs/adr/2026-12-31-0417-a-command-refuses-an-extra-word.md)
+for (const [args, said] of /** @type {[string[], string][]} */ ([
+  [['init', 'dry-run'], 'init does not take dry-run'],
+  [['doctor', 'fix'], 'doctor does not take fix'],
+  [['update', 'no-restart'], 'update does not take no-restart'],
+  [['uninstall', 'dry-run', 'please'], 'uninstall does not take dry-run, please'],
+  [['export', '--hub', 'shop'], 'export does not take shop'],
+  [['push', '--kind', 'bell', '--title', 'x', 'now'], 'push does not take now'],
+  [['push', 'log', 'all'], 'push does not take all'],
+  [['tickets', 'list', 'mine'], 'tickets does not take mine'],
+  [['usage-gate', 'stop', 'now'], 'usage-gate does not take now'],
+  [['codex-share', 'on', 'off'], 'codex-share does not take off'],
+  [['tailnet', 'on', 'please'], 'tailnet does not take please'],
+  [['handoff', 'desk', 'shop', '--text', 'x'], 'handoff does not take shop'],
+  [['mcp', 'add', 'now'], 'mcp does not take now'],
+  [['audit', 'x'], 'audit does not take x'],
+  [['migrations', 'all'], 'migrations does not take all'],
+])) {
+  test(`kickflip ${args.join(' ')} names the word, prints the usage, exits 2 and changes nothing`, () => {
+    const r = run(...args);
+    assert.deepEqual([r.status, r.stdout, r.changed], [2, '', false], r.stderr);
+    assert.equal(r.stderr.split('\n')[0], `kickflip: ${said}`);
+    assert.match(r.stderr, new RegExp(`\n\n  kickflip .*\\b${args[0]}\\b`));
+  });
+}
+
+test('every command with flags says how many words it takes, or that it reads its own', () => {
+  assert.deepEqual(Object.keys(WORDS).sort(), Object.keys(FLAGS).sort());
+});
+
+test('a flag nobody knows is named before the words after it, which may be its value', () => {
+  assert.equal(readFlags('init', ['--session', 'abc']).refused, 'init does not take --session');
+});
 
 test('a flag that takes a value refuses when the next word is missing or is another flag', () => {
   for (const [args, said] of /** @type {[string[], string][]} */ ([
@@ -122,6 +156,39 @@ test('every flag the usage and the docs name is taken', () => {
     assert.ok(found.some((pair) => pair.join(' ') === probe), `the scan finds ${probe}`);
   }
   for (const [cmd, flag] of found) {
-    if (FLAGS[cmd]) assert.equal(readFlags(cmd, [flag, 'x']).refused, undefined, `${cmd} ${flag}`);
+    if (FLAGS[cmd]) assert.doesNotMatch(readFlags(cmd, [flag, 'x']).refused ?? '', /does not take .*--/, `${cmd} ${flag}`);
+  }
+});
+
+// Every `kickflip <cmd> …` the docs write as code, and every signature line of the header, each as [cmd, its words]. A
+// placeholder reads as one word, an optional one as given, and of alternatives the first.
+function examples() {
+  const written = header().flatMap((line) => line.match(/^ {2}(kickflip .*)/)?.[1] ?? []);
+  for (const doc of ['README.md', 'SKILL.md', 'docs/reference.md', 'skills/kickflip-orchestrator/SKILL.md', 'tickets/kickflip-tickets/SKILL.md']) {
+    const text = fs.readFileSync(path.join(ROOT, doc), 'utf8');
+    for (const [, fence, inline] of text.matchAll(/```[a-z]*\n([^]*?)```|`([^`\n]+)`/g)) written.push(...(fence ?? inline).split('\n'));
+  }
+  return written.flatMap((line) => {
+    const rest = line.match(/^(?:\$ )?(?:kickflip|node \$KF) (.*)/)?.[1];
+    // A quoted log line, such as `kickflip update check: …`, is no command.
+    if (rest === undefined || /^[a-z-]+ [a-z]+:/.test(rest)) return [];
+    let plain = rest.split(/ {2,}|; | #/)[0];
+    while (/<[^<>]*>/.test(plain)) plain = plain.replace(/<[^<>]*>/g, 'x');
+    return plain.replace(/[[\]()]/g, ' ').split(/ \| (?=[a-z-]+(?: |$))/).map((part) => {
+      const [cmd, ...words] = (part.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? []).map((word) => word.split('|')[0]);
+      return /** @type {[string, string[]]} */ ([cmd, words]);
+    });
+  });
+}
+
+test('every example in the usage and the docs runs past the check of its words', () => {
+  const found = examples().filter(([cmd]) => Object.hasOwn(FLAGS, cmd));
+  for (const probe of ['init --dry-run', 'tickets subscribe x', 'push log --json', 'usage-gate pause-at x']) {
+    assert.ok(found.some(([cmd, words]) => [cmd, ...words].join(' ').startsWith(probe)), `the scan finds ${probe}`);
+  }
+  for (const [cmd, words] of found) {
+    if (WORDS[cmd] === null || words.includes('--site')) continue;
+    // A sentence may name a flag without its value, so only what isn't taken is checked.
+    assert.doesNotMatch(readFlags(cmd, words).refused ?? '', /does not take/, `${cmd} ${words.join(' ')}`);
   }
 });

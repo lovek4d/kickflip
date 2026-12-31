@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { read as readSettingsFile, update as updateSettings } from './hub-settings.mjs';
+import { hubPort } from './hub-call.mjs';
 
 // The Tailscale daemon kickflip talks to, and how it reaches it
 // (docs/adr/2026-11-17-0311-kickflip-records-the-tailscale-daemon-it-uses.md). A Mac can run two at once: brew's
@@ -62,7 +63,6 @@ export function servesHub(config, port) {
     return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && Number(url.port) === port && url.pathname === '/' && !url.search && !url.hash;
   } catch { return false; }
 }
-const hubPort = (env) => Number(env.KICKFLIP_HUB_PORT || 4500);
 
 // The running daemons, each with its status. One that answers as an earlier one's node is that daemon reached by a
 // fall-through (the app quit), so it isn't running. → [{daemon, status}]

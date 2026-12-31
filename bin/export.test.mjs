@@ -346,6 +346,18 @@ test('both READMEs close the boards on the old machine before anything runs them
   }
 });
 
+// One that goes while the folder is copied would fail the export.
+test('a board export carries no lock or write in flight, as a hub export does', async () => {
+  const home = path.join(root, 'held-mac');
+  const boards = fixtureHub(home);
+  closeRuns(boards);
+  write(path.join(boards.alpha, 'tickets.lock', 'pid'), String(process.pid));
+  const file = path.join(root, 'held.tgz');
+  json(await cli(home, ['export', 'alpha', '--out', file]));
+  const carried = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).split('\n');
+  assert.deepEqual(carried.filter((f) => /\.(lock|tmp)\b/.test(f)), []);
+});
+
 test('both exports name the branches not pushed, the uncommitted work and the scripts that stay behind, never a script’s text', async () => {
   const home = path.join(root, 'left-mac');
   const boards = fixtureHub(home);
