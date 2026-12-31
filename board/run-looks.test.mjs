@@ -149,6 +149,16 @@ test('nothing is looked at while the board knows what it waits on, or it is stal
   assert.equal((await lookAt(dir, 41)).length, 1, 'it is due as soon as that ends');
 });
 
+test('a look passes by a run quiet for 10 minutes, which is left to be called quiet at 30, and takes it once it moves', async (t) => {
+  const dir = site(t, { A1: run(), 'A1@grill': run({ kind: 'grill', label: 'Grill', session: { id: 'g', pid: 9, log: 'g.log', at: iso(0) } }) });
+  const built = (min) => card('A1', { builder: { held: false, silentSince: iso(min) } });
+  assert.deepEqual(await lookAt(dir, 30, [built(20)]), []);
+  assert.equal((await lookAt(dir, 30, [built(21)])).length, 1);
+  const beside = (min) => card('A1', { agents: [agent('grill', { kind: 'grill', beside: true, pid: 9 })], builder: null, besideRuns: [{ name: 'grill', silentSince: iso(min) }] });
+  assert.deepEqual(await lookAt(dir, 30, [beside(20)]), []);
+  assert.equal((await lookAt(dir, 30, [beside(21)])).length, 1);
+});
+
 test('a look tells the step, the test runs, the commits and the files since the last one', async (t) => {
   const tree = fs.mkdtempSync(path.join(home, 'tree-'));
   t.after(() => fs.rmSync(tree, { recursive: true, force: true }));

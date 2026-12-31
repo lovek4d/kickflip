@@ -18,8 +18,8 @@ export const unreadRequest = (w) => !w.picked && waitKind(w.kind).request === 'w
 
 // [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
 // How long an owed wait goes between wakes: one on the owner's act with no answer (request), and any other. The longer
-// is also when a wait reads orange, how long the board has for a step it could take, and how long a run may be quiet
-// (silence.mjs).
+// is also when a wait reads orange and how long the board has for a step it could take, a dead build's relaunch
+// included (silence.mjs).
 export const REQUEST_REMIND_AFTER = 60000;
 export const REMIND_AFTER = 10 * 60000;
 // How long the session has after its turn ends before anything reminds it.

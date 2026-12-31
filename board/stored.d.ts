@@ -624,6 +624,8 @@ export interface RunRecord {
   worktree?: { path: string; branch: string; repo: string };
   /** when the orchestrator was last woken for a look at it (run-looks.mjs) */
   looked_at?: string;
+  /** when the orchestrator left it be while quiet (leave.mjs), and when it was last active then */
+  left?: { at: string; silentSince: string };
   brief?: ItemBrief;
   calls?: RunCall[];
   verified?: { at: string; note?: string; title?: string };

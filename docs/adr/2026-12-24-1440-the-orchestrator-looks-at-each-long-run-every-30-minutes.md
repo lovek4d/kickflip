@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1998, 2026-12-24.
 
+Amended by [a quiet run is asked about at 30 minutes, then hourly once left](2026-12-31-0355-a-quiet-run-is-asked-about-at-30-minutes-then-hourly-once-left.md): a look passes by a run quiet for 10 minutes, and leaving a quiet run counts as its look.
+
 ## Context
 
 A run with no activity for 10 minutes is stale ([a run with no activity for 10 minutes is stale, its process alive or not](2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md)), which catches one that is stuck. Nothing catches one that is busy and getting nowhere: the same tests failing again and again, or an edit made and undone.

@@ -242,6 +242,14 @@ export const BUILDER_COMMANDS = {
     needsSite: true,
     run: async (site, [key], f, { ps, grace }) => (await import('./stop.mjs')).stopAgent(site, key, { agent: f.agent, ps, grace }),
   },
+  'agent leave': {
+    says: "Leaves a quiet agent be, once you have read its log and it still works. Its stale wait ends, and comes back an hour later while it shows no activity, or 30 minutes after it next does.",
+    more: "It writes nothing in the thread. A run whose process is gone raises its wait at once, left or not. Refuses an agent that isn't quiet, whose process is gone or that isn't running.",
+    args: [KEY],
+    flags: { agent: value("the agent the task's wait names: main for the build, else its name", { required: true, value: '<name>' }) },
+    needsSite: true,
+    run: async (site, [key], f) => (await import('./leave.mjs')).leaveAgent(site, key, f),
+  },
   'agent launch': {
     says: "Asks the board for a helper on the task: an agent it launches headless with the task as its brief, on the task's slot. One that writes gets its own worktree off the task's branch. Wait for it with agent wait.",
     more: "Any session may ask, on an active task. Its record is <id>@<name>, requested until the launch, which comes at once. Its worktree's branch is <id>-<name>, so one that writes needs the task's worktree. Its lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads.",

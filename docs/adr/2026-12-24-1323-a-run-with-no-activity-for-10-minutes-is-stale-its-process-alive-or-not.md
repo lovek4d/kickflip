@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1996, 2026-12-24.
 
+Amended by [a quiet run is asked about at 30 minutes, then hourly once left](2026-12-31-0355-a-quiet-run-is-asked-about-at-30-minutes-then-hourly-once-left.md): a run is quiet after 30 minutes, not 10, and the orchestrator can leave one that still works.
+
 Supersedes "A live process is never stale" and the 15 minutes in [stale is a footer word after 15 minutes, and quiet is gone](2026-11-13-2030-stale-is-a-footer-word-after-15-minutes.md). The footer word stays the only mark.
 
 ## Context

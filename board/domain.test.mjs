@@ -505,33 +505,33 @@ test('a live status line sets the card line and keeps a running build from readi
   assert.deepEqual(shown, [start.text]);
 });
 
-test('a builder goes stale after 10 minutes without progress or transcript movement, clears on either or done, and ignores ordinary thread lines', () => {
+test('a builder goes stale after 30 minutes without progress or transcript movement, clears on either or done, and ignores ordinary thread lines', () => {
   const started = '2026-10-30T10:00:00Z';
   const record = { kind: 'codex', started };
   const card = (minutes, lines = [], agent = record, moved) => board({
     now: Date.parse(started) + minutes * 60000,
     agents: { A1: { main: agent } }, threads: { 'w/A1': lines }, moved,
   }).items.find((i) => i.key === 'w/A1');
-  for (const minutes of [9, 10, 11]) {
+  for (const minutes of [29, 30, 31]) {
     const builder = card(minutes).builder;
-    assert.deepEqual([builder.stale, builder.silentSince, builder.at], [minutes >= 10, started, started]);
+    assert.deepEqual([builder.stale, builder.silentSince, builder.at], [minutes >= 30, started, started]);
   }
   const progress = { ts: '2026-10-30T10:20:00Z', kind: 'status', text: 'Running tests' };
-  assert.deepEqual([card(36, [progress]).builder.stale, card(36, [progress]).builder.silentSince], [true, progress.ts]);
-  assert.equal(card(29, [progress]).builder.stale, false);
-  assert.equal(card(36, [progress, { ts: '2026-10-30T10:30:00Z', who: 'claude', text: 'Checking.' }]).builder.stale, true);
+  assert.deepEqual([card(51, [progress]).builder.stale, card(51, [progress]).builder.silentSince], [true, progress.ts]);
+  assert.equal(card(49, [progress]).builder.stale, false);
+  assert.equal(card(51, [progress, { ts: '2026-10-30T10:45:00Z', who: 'claude', text: 'Checking.' }]).builder.stale, true);
   assert.equal(card(31, [{ ...progress, ts: '2026-10-30T09:59:00Z' }]).builder.silentSince, started);
   assert.equal(card(31, [], { ...record, done: '2026-10-30T10:30:00Z' }).builder, null);
   assert.equal(card(31, [], { kind: 'codex' }).builder, null);
 });
 
-test("a headless builder's transcript changing within 10 minutes keeps it from reading Stalled, and an unread transcript falls back to progress lines", () => {
+test("a headless builder's transcript changing within 30 minutes keeps it from reading Stalled, and an unread transcript falls back to progress lines", () => {
   const worktree = { path: '/w/GH-1' };
   const record = { kind: 'claude', started: '2026-10-30T10:00:00Z', worktree };
   const card = (minutes, moved) => board({ now: Date.parse(record.started) + minutes * 60000, agents: { A1: { main: record } }, moved }).items.find((i) => i.key === 'w/A1').builder;
   const at = (minutes) => Date.parse(record.started) + minutes * 60000;
   assert.deepEqual([card(40, { '/w/GH-1': at(35) }).stale, card(40, { '/w/GH-1': at(35) }).silentSince], [false, new Date(at(35)).toISOString()]);
-  assert.equal(card(50, { '/w/GH-1': at(35) }).stale, true);
+  assert.equal(card(65, { '/w/GH-1': at(35) }).stale, true);
   assert.equal(card(40, { '/w/GH-1': at(1) }).stale, true);
   assert.equal(card(40, {}).stale, true);
   assert.equal(card(40, undefined).stale, true);
@@ -2360,8 +2360,8 @@ test('a triage sees Todo cards only: never a review, a Done card leaving the boa
 
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md
 // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md
-// [A run with no activity for 10 minutes is stale, its process alive or not](../docs/adr/2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md)
-test("a headless builder silent for 10 minutes is stale, its process alive or not known, and stopped the moment its process is gone without done", () => {
+// [A quiet run is asked about at 30 minutes, then hourly once left](../docs/adr/2026-12-31-0355-a-quiet-run-is-asked-about-at-30-minutes-then-hourly-once-left.md)
+test("a headless builder silent for 30 minutes is stale, its process alive or not known, and stopped the moment its process is gone without done", () => {
   const worktree = { path: '/w/GH-1' };
   const record = { kind: 'claude', started: '2026-10-30T10:00:00Z', worktree };
   const at = (minutes) => Date.parse(record.started) + minutes * 60000;
@@ -2370,9 +2370,9 @@ test("a headless builder silent for 10 minutes is stale, its process alive or no
   const stopped = card(1, { alive: { 'w/A1': false } });
   assert.deepEqual([stopped.alive, stopped.stale], [false, true]);
   for (const [alive, live] of [[{ 'w/A1': true }, true], [{}, null]]) {
-    assert.deepEqual([card(9, { alive }).alive, card(9, { alive }).stale], [live, false]);
-    assert.equal(card(10, { alive }).stale, true);
-    assert.equal(card(29, { alive, moved: { '/w/GH-1': at(20) } }).stale, false, 'transcript movement is a sign of life');
+    assert.deepEqual([card(29, { alive }).alive, card(29, { alive }).stale], [live, false]);
+    assert.equal(card(30, { alive }).stale, true);
+    assert.equal(card(49, { alive, moved: { '/w/GH-1': at(20) } }).stale, false, 'transcript movement is a sign of life');
   }
 });
 
@@ -2814,7 +2814,7 @@ test('a paused build owes nothing but the words waiting on a reply, and is owed 
   const running = { A1: { main: { kind: 'claude', started: owedAt(-90) } } };
   assert.deepEqual(owed(running, [ask, resumed]), [['ask', owedAt(-5)]], 'owed from the resume');
   assert.deepEqual(owed(running, [resumed]), [], 'a build quiet since before its pause counts from the resume');
-  assert.deepEqual(owed(running, [{ ...resumed, ts: owedAt(-10) }]), [['stale', owedAt(-10)]]);
+  assert.deepEqual(owed(running, [{ ...resumed, ts: owedAt(-30) }]), [['stale', owedAt(-30)]]);
 });
 
 test('the timings of a wait read it through owedSince: its tone, its re-wakes and the again line', () => {
@@ -2932,7 +2932,7 @@ test("a card whose PR a rebase run fixes stays in In Review with the run's line,
   assert.equal(pullOf(running.items, { cap: 1 }).idle, false, 'the run keeps the board from idle');
   assert.deepEqual(card.waits, []);
   // A run gone silent past the stale limit waits on the orchestrator, the card still In Review.
-  const silent = board({ pr: conflicting, now: Date.parse('2026-11-05T10:30:00Z'), item: { lane: 'progress', rebase_run: run }, agents: { A1: { main: rebasing } }, threads: { 'w/A1': [line] } });
+  const silent = board({ pr: conflicting, now: Date.parse('2026-11-05T10:31:00Z'), item: { lane: 'progress', rebase_run: run }, agents: { A1: { main: rebasing } }, threads: { 'w/A1': [line] } });
   assert.deepEqual(orchestratorWaits(silent).filter((w) => w.key === 'w/A1').map((w) => [w.key, w.kind]), [['w/A1', 'stale']]);
   assert.equal(silent.items.find((i) => i.key === 'w/A1').lane, 'review');
 

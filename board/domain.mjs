@@ -68,7 +68,7 @@ import { orchestratorWaits } from './wait-order.mjs';
 import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
-import { lastActivity, liveStale, plannerStale, processGone, quietBeside, tooQuiet } from './silence.mjs';
+import { besideRuns, buildStale, lastActivity, plannerStale, processGone, tooQuiet } from './silence.mjs';
 import { buildStarts, busyHolds } from './launch-holds.mjs';
 import { reviveSets, reviveStep } from './revive-step.mjs';
 import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
@@ -187,9 +187,10 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, quiet, reachedPhase, agents, allRuns, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
+  const quiet = besides.filter((r) => r.stale);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
   // read without its url (a Done card's PR) keeps the one its repo and number give.
   const views = prs.map((p) => ({ repo: p.repo, number: p.number, ...(p.gh || p.kept || {}), url: (p.gh || p.kept)?.url || prURL(p), status: prStateOf(p.gh, p.merged_at) }));
@@ -340,7 +341,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, type: it.type, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
-    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt),
+    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, besideRuns: besides, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt),
     // docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md: a Done card, or one reopened since, has
     // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards). So has one only
     // a Next holds, which was set on it once it had closed.
@@ -421,7 +422,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
   const requestAt = (kind) => events.filter((e) => isRequest(e, kind)).pop()?.ts || null;
   const lines = thread.filter((m) => m.who === 'claude' && picksUp(m) && !m.command && !['status', 'agent', MOVE].includes(m.kind) && m.line !== BUILD_REFUSED).map((m) => m.ts);
   return {
-    // The runs beside the work gone quiet (silence.mjs quietBeside).
+    // The runs beside the work gone quiet (silence.mjs besideRuns).
     quiet, checkingAt, next: it.next || null, ask: ask ? { at: ask.ts, id: ask.ask, text: ask.text } : null,
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
     grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null,
@@ -587,13 +588,14 @@ const openAsk = (lines) => {
   const answered = new Set(lines.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => m.ask));
   return lines.filter((m) => m.kind === BUILDER_ASK.ask && !answered.has(m.ask)).sort(byTime)[0];
 };
-// docs/adr/2026-12-24-1323-a-run-with-no-activity-for-10-minutes-is-stale-its-process-alive-or-not.md
+// docs/adr/2026-12-31-0355-a-quiet-run-is-asked-about-at-30-minutes-then-hourly-once-left.md
 // reads is silence.mjs Reads, with alive, whether the card's headless process lives (snapshot.mjs readSnapshot), null when
 // the board tracks none for it, or 'held' while a hold keeps its launch; and loggedOut, whether an open run of the card
-// ends on that error, which reads in red until a run resumes. A run whose process is gone is stale at once, and any other
-// once it is too quiet, but not while it is held or paused, waits on its own ask, or was never launched; an answer or a
-// resume starts its quiet over. One the orchestrator stopped (a record's stopped {run, at}, written since that record
-// last started) reads stopped, from the stop.
+// ends on that error, which reads in red until a run resumes. A run whose process is gone is stale at once, a build the
+// board is yet to launch again a little later, and any other once it is too quiet (silence.mjs tooQuiet), but not while
+// it is held or paused, waits on its own ask, or was never launched; an answer or a resume starts its quiet over. One
+// the orchestrator stopped (a record's stopped {run, at}, written since that record last started) reads stopped, from
+// the stop.
 function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = false, ...reads }) {
   const open = agents.filter((a) => a.started && !a.done && !beside(a));
   const planner = open.every(plans);
@@ -622,9 +624,9 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   const pause = planner ? null : running.find((a) => a.pause)?.pause ?? null;
   const held = !planner && !stop && (alive === 'held' || Boolean(pause?.paused));
   const live = planner || held ? null : stop ? false : alive;
-  const gone = planner && running.every((a) => processGone(a, reads));
+  const gone = running.every((a) => processGone(a, reads));
   const waits = held || (planner ? running.every((a) => a.unlaunched) : Boolean(openAsk(lines)));
-  const stale = live === false || gone || (!waits && tooQuiet(silentSince, now, reads));
+  const stale = live === false || (planner && gone) || (!waits && tooQuiet(running, silentSince, now, reads));
   // The builder line's words (a Said) before its age: a stop's, else stopped (a gone process) and the progress line, or starting.
   const words = loggedOut ? LOGGED_OUT_WORDS : stopped ?? (live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting');
   return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stage === 'verifying' && (land?.failed || stored?.state === 'fixing') ? 'working' : stage, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped, ...(stop?.by && { stoppedBy: stop.by }), ...(gone ? { gone } : {}),
@@ -775,7 +777,7 @@ export function buildBoard(snapshot) {
       const draw = (drawn) => workItem({
         slug, itemFile, it, order, repo, remote, base: snapshot.branch || 'main',
         prs: cardPRs(it, repo).map((p) => ({ ...p, gh: ghOf(p, routeRecord(prs, prKeyOf(p))) })),
-        ...((agents, reads) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, reads), quiet: quietBeside(agents, routeRecord(threads, key) || [], now, reads), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(drawn), {
+        ...((agents, reads) => ({ agents, builder: builderOf(agents, readLand(it), routeRecord(threads, key), now, reads), besides: besideRuns(agents, routeRecord(threads, key) || [], now, reads), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(drawn), {
           alive: routeRecord(snapshot.alive, key) ?? null, loggedOut: Boolean(routeRecord(snapshot.loggedOut, key)), sessions: snapshot.sessions, inLine: Boolean(routeRecord(snapshot.inLine, key)),
           movedAt: snapshot.moved?.[worktreeOf(drawn)] ?? null, landerLog: routeRecord(snapshot.landers, key)?.log }),
         allRuns: agentsOf(runs, true),
@@ -1522,8 +1524,6 @@ export function ownerActions(built) {
 // its wakes (waitsStep) and never clears; buildBoard adds held, its pickup in the session's current turn, which the card
 // reads as thinking. → [{kind, since, picked, next}], next saying what it waits for.
 const STALL_NEXT = "item stall it with the reason when it can't go on";
-// docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
 // The end of a Todo card's own planner {at, kind} with no question or report: held until the card has a question (the
 // owner's answer it owes), a planner of that kind started since, the orchestrator writes on it, or it leaves its
@@ -1545,12 +1545,6 @@ function laneSinceOf(it) {
   return it.closedAt || movedIn;
 }
 
-// A stale build's wait: one stopped or gone is restarted, and one whose process runs is looked at. A planner's, its run's.
-function staleOf({ key, builder: b, agents }) {
-  if (b.planner) return plannerStale(key, { ...b, gone: Boolean(b.gone), name: agents.find((a) => plans(a) && a.started && !a.done && !beside(a)).name });
-  if (b.alive) return liveStale(key, b);
-  return { kind: 'stale', since: b.silentSince, next: b.stopped ? `${b.stopped}: ${RESTART_NEXT}, or drop the task` : `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` };
-}
 function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
@@ -1603,7 +1597,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
     ...(ASKING.has(it.action?.kind) ? [] : [
       unblocked,
       // A gone builder waiting on its own ask is the ask's wait, and one whose blocker never landed the unblocked wait's. A block holds a build, not a planner.
-      !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && staleOf(it),
+      !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && buildStale(it),
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, ...callsStep(it.key, facts.next) }
         : !halted && !landing && { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
       landing,

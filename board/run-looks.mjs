@@ -19,6 +19,9 @@ import { readUsageGate } from '../shared/usage-gate.mjs';
 
 // How long a run goes from its launch, and then between looks.
 export const LOOK_AFTER = 30 * 60000;
+// A look is at a run that is busy. One with no activity for this long is silence.mjs's, which calls it quiet at 30
+// minutes, so the two never wake for one run together.
+const BUSY_WITHIN = 10 * 60000;
 
 const latest = (...times) => times.filter(Boolean).map(String).sort().at(-1);
 const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -103,6 +106,9 @@ export async function lookWaits(site, built, previous, { now = () => new Date(),
     const at = now().getTime();
     const due = [];
     for (const run of underWay(it).filter((a) => !a.waits)) {
+      // A run beside the work is judged by itself, and any other by the card's builder line.
+      const active = it.besideRuns?.find((r) => r.name === run.name)?.silentSince ?? it.builder?.silentSince;
+      if (at - Date.parse(active) >= BUSY_WITHIN) continue;
       const record = await readRecord(await builderFile(site, it.key, undefined, run.name));
       if (!record) continue;
       const launched = latest(run.started, record.session?.at);

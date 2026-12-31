@@ -90,8 +90,9 @@ test('a silent builder wakes the session once per silent spell through the orche
   fs.mkdirSync(path.join(dataDir, 'threads'));
   fs.writeFileSync(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(dataDir, 'items.json'), JSON.stringify({ items: [{ id: 'A1', lane: 'progress', title: 'One' }] }));
-  const started = iso(clock.at - 9 * 60000);
-  fs.writeFileSync(agentFile, JSON.stringify({ kind: 'codex', started }));
+  const started = iso(clock.at - 29 * 60000);
+  // Looked at just now, so no long run's look (run-looks.mjs) wakes the session beside its silence.
+  fs.writeFileSync(agentFile, JSON.stringify({ kind: 'codex', started, looked_at: iso(clock.at) }));
   const waits = () => JSON.parse(fs.readFileSync(waitsFile, 'utf8')).waits;
   const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const board = server(t, siteDir);
