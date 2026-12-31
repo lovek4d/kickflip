@@ -47,7 +47,8 @@ function mount(answer, skills) {
     if (p.endsWith('/api/skills')) { win.asked++; return win.skills ? json(win.skills) : json({ error: 'no list' }, 409); }
     return json(p.endsWith('/api/board') ? answer : p.endsWith('/api/thread') ? [] : p.endsWith('/api/sync') ? { threads: {}, notes: {}, questions: {} } : { cards: [], left: 0 });
   };
-  const send = async (kind, data) => { win.sent.push([kind, data]); return {}; };
+  // A send is answered with the board, as the real one does: any other answer is a failed send, which goes again.
+  const send = async (kind, data) => { win.sent.push([kind, data]); return { board: answer }; };
   win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send, events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
   win.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
   const root = document.body.appendChild(document.createElement('div'));

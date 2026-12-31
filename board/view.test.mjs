@@ -124,7 +124,7 @@ function fakePage(localStorage) {
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { frames.set(++ids, fn); return ids; },
     cancelAnimationFrame: (id) => frames.delete(id),
-    fetch: () => new Promise(() => {}),
+    fetch: (_url) => new Promise(() => {}),
     setInterval: (fn, ms) => { intervals.set(++ids, { fn, ms }); return ids; },
     clearInterval: (id) => intervals.delete(id),
     setTimeout: (fn, ms) => { timeouts.set(++ids, { fn, ms }); return ids; },
@@ -137,10 +137,16 @@ function fakePage(localStorage) {
         onChange(fn) { heard.push(fn); return () => heard.splice(heard.indexOf(fn), 1); }, tell: (id) => heard.forEach((fn) => fn(id)) };
     })(),
     ClaudeSite: {
-      site: (root) => ({
-        root, url: (p) => new URL(`${root}/${p}`, 'https://mac.ts.net/').href, send: async () => ({}), events: async () => [], syncBadge() {},
-        watch: () => { const w = { stopped: false, stop() { w.stopped = true; } }; watches.push(w); return w; },
-      }),
+      site: (root) => {
+        const url = (p) => new URL(`${root}/${p}`, 'https://mac.ts.net/').href;
+        // A send is answered with the board the page's fetch serves, as the real one does: any other answer is a failed
+        // send, which goes again.
+        const send = async () => ({ board: await (await win.fetch(url('api/board'))).json() });
+        return {
+          root, url, send, events: async () => [], syncBadge() {},
+          watch: () => { const w = { stopped: false, stop() { w.stopped = true; } }; watches.push(w); return w; },
+        };
+      },
     },
   });
   win.window = win;

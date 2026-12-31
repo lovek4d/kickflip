@@ -38,7 +38,9 @@ function mount(holdChoices) {
     const p = new URL(String(to), location.href).pathname;
     return json(p.endsWith('/api/board') ? answer() : p.endsWith('/api/thread') ? [] : p.endsWith('/api/sync') ? { threads: {}, notes: {}, questions: {} } : {});
   };
-  win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async (kind, data) => { win.sent.push([kind, data]); return {}; }, events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
+  // A send is answered with the board, as the real one does: any other answer is a failed send, which goes again.
+  const send = async (kind, data) => { win.sent.push([kind, data]); return { board: answer() }; };
+  win.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send, events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
   win.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
   const root = document.body.appendChild(document.createElement('div'));
   root.className = 'view-board';

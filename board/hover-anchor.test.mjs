@@ -20,7 +20,9 @@ const SCRIPTS = [...fs.readFileSync(path.join(pub, 'app.html'), 'utf8').matchAll
 function scenario() {
   const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], bumpable: true });
   const lanes = Object.fromEntries([...Array.from({ length: 4 }, (_, i) => [`p${i}`, 'progress']), ...Array.from({ length: 30 }, (_, i) => [`t${i}`, 'todo'])]);
-  const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items: Object.entries(lanes).map(([id, lane]) => card(id, lane)),
+  const bumped = new Set();
+  const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z',
+    items: Object.entries(lanes).map(([id, lane]) => ({ ...card(id, lane), ...(bumped.has(id) ? { bumpedAt: '2026-10-30T09:00:00.000Z' } : {}) })).sort((a, b) => Number(!a.bumpedAt) - Number(!b.bumpedAt)),
     files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   const stamp = (s) => `2026-10-30T09:00:${String(s).padStart(2, '0')}.000Z`;
   const line = (s) => ({ ts: stamp(s), who: 'claude', kind: 'hub', line: 'pulled', text: `Board line ${s}` });
@@ -33,8 +35,14 @@ function scenario() {
     if (p.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});
   };
+  // A send is answered with the board as the tap left it, as the real one does: any other answer is a failed send,
+  // which goes again.
+  const send = async (kind, { key }) => {
+    if (kind === 'card-bump') bumped.add(key.slice(2));
+    return { board: board() };
+  };
   Object.assign(window, {
-    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
+    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send, events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
     BoardAttach: { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} },
   });
   const BoardView = window['BoardView'];
