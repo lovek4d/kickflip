@@ -51,6 +51,7 @@ const failures = new Map();
  */
 
 // Tries run once. What each outcome leaves, for every kind:
+// - a stopping server (io.stopping): nothing is opened, so it stays due for the next server.
 // - launched: saved (up).
 // - ended: a stop or a close ended its run first, and has said so on the card.
 // - held: a hold began since the pass looked. Still due, once it lifts.
@@ -61,6 +62,7 @@ const failures = new Map();
 // Still due means due() keeps what it launches from and the pass is marked, so the minute's check brings in the next.
 /** @param {string} site @param {Launch} run @param {any} io @param {{held?: boolean, refused?: boolean}} pass */
 export async function attemptLaunch(site, run, io, pass) {
+  if (io.stopping?.()) return;
   const { key, agent = 'main', retries } = run;
   const log = (result, reason = run.entry.reason, read = {}) => io.log({ ...run.entry, inputs: { ...run.entry.inputs, ...read }, key, result, reason });
   const because = (words, e) => `${run.entry.reason} ${words}: ${e.message}`;

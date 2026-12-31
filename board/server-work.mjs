@@ -3,6 +3,7 @@
 // is refused before anything reads it, and no pass of the server's own starts; what had begun runs on, and finished()
 // waits for it. Reads are answered until the end and never hold it.
 import { boardPass } from './board-pass.mjs';
+import { BoardError } from './checks.mjs';
 import { inStopScope } from './stop-scope.mjs';
 import { changes, refuseRestarting } from '../shared/restarting.mjs';
 
@@ -12,7 +13,7 @@ const TOLD = '/_claude/changed';
 
 /** @typedef {{name?: string, read?: boolean}} Entry name: what a stop past its limit says still ran; read: a stop doesn't wait for it */
 
-// → {track, settled, pass, request, stop, stopping, finished, names}
+// → {track, settled, pass, launcher, request, stop, stopping, finished, names}
 export function serverWork() {
   /** @type {Map<Promise<void>, Entry>} */
   const running = new Map();
@@ -44,6 +45,15 @@ export function serverWork() {
     // A check of the server's own (board-pass.mjs), which a stopping server doesn't start.
     /** @param {string} name @param {() => any} fn */
     pass: (name, fn) => boardPass(name, () => (stopping() ? undefined : track(fn(), { name }))),
+    // [A board server launches agents only while it answers](../docs/adr/2026-12-30-1843-a-board-server-launches-agents-only-while-it-answers.md)
+    // launch (agents.mjs launchAgent's arguments and answer), which a stopping server refuses: what a launch opens first,
+    // such as its worktree, takes seconds, so the stop is looked for again here. The refusal is a hold, which leaves the
+    // launch due (launch-attempt.mjs).
+    /** @template A, R @param {(args: A) => Promise<R>} launch @returns {(args: A) => Promise<R>} */
+    launcher: (launch) => async (args) => {
+      if (stopping()) throw Object.assign(new BoardError('the board server was restarting'), { hold: 'restarting' });
+      return launch(args);
+    },
     // Answers req with run(entry), whose entry's name run may add to, unless the stop turns it away.
     /** @param {any} req @param {any} res @param {(entry: Entry) => Promise<any>} run */
     request(req, res, run) {

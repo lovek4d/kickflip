@@ -16,7 +16,7 @@ export const logsDir = (home = os.homedir()) => path.join(home, '.claude', 'kick
 // AGENT_KINDS), which AGENT_LOG matches, a past kind's too (LOG_WORDS).
 export const logName = (role, id, at = new Date()) => `${role}-${id}-${at.toISOString().replace(/[:.]/g, '-')}.log`;
 export const AGENT_LOG = new RegExp(`^(?:${LOG_WORDS.join('|')})-.+\\.log$`);
-// The log word of a Merge tap's land (board/server.mjs runHeldMerge), which is no agent's, and its logs' names.
+// The log word of a Merge tap's land (board/held-merge.mjs runHeldMerge), which is no agent's, and its logs' names.
 export const MERGE_WORD = 'merge';
 export const MERGE_LOG = new RegExp(`^${MERGE_WORD}-.+\\.log$`);
 // When the run whose log is name was launched, from its name (logName): ms, NaN for another name.

@@ -189,8 +189,7 @@
 //                                card-merge {key} on a card whose verified branch waits for the owner's Merge (no PR)
 //                                records the tap on the card (cards.mjs tapMerge), with the owner's line "Merge
 //                                requested", and runs `board.mjs merge <key>` detached (runHeldMerge), with no event
-//                                (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). KICKFLIP_MERGE_CMD='["<cmd>", …]'
-//                                replaces node and board.mjs. On a card with a PR it answers, then merges
+//                                (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). On a card with a PR it answers, then merges
 //                                (merge-card.mjs tapPRMerge; {anyway} is Merge anyway), the outcome a thread line; one
 //                                merging, done or blocked → 409 {error}. card-ready {key} is ready-tap.mjs's.
 //                                A kind only a past page sent → 400 {error} (requests.mjs refusedRequest).
@@ -331,7 +330,6 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
@@ -351,13 +349,14 @@ import { shownWaits } from './wait-order.mjs';
 import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
-import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { SANDBOX, SANDBOX_MODULE, esc, recordedPage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { MARK_FILES, askedBy, createRebuildStats } from './rebuild-stats.mjs';
-import { BOARD_CLI, stopAgents, stopUnstopped } from './headless.mjs';
+import { stopAgents, stopUnstopped } from './headless.mjs';
+import { runHeldMerge } from './held-merge.mjs';
 import { failDeadScriptRuns } from './script-offers.mjs';
 import { BoardError } from './checks.mjs';
 import { recordTap } from './record-tap.mjs';
@@ -389,7 +388,6 @@ import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, sessionTurn, linksOf, samePath, withTasks, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { orchestratorNow, orchestratorOut } from '../hub/sessions.mjs';
-import { nodeBin } from '../bin/install.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { FOREVER, HOLD_CHOICES, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
@@ -410,7 +408,7 @@ import { readOutput } from './build-output.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { scriptSha, startScriptRunner } from './scripts.mjs';
-import { logName, logsDir, MERGE_WORD, readTail } from '../shared/run-log.mjs';
+import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
@@ -423,7 +421,8 @@ const COPY_TAPS = ['card-merge', 'card-ready', SCRIPT_EVENTS.run];
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
-// or '' for none), once its start passes have run. home is the HOME its own reads use; now its clock, read for each
+// or '' for none), once its start passes have run. onAnswering(close) is called as it starts to answer, before it
+// launches. home is the HOME its own reads use; now its clock, read for each
 // time it stamps or compares; launch starts each agent the board launches, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
 // passes its own); startLand starts a land (land-pass.mjs startLand unless a test passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
 // test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal (a
@@ -437,7 +436,7 @@ const COPY_TAPS = ['card-merge', 'card-ready', SCRIPT_EVENTS.run];
 // node --test, a test opts in, so no test's board files a triage task when its clock is in the night
 // ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startLand = null, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startLand = null, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home), onAnswering = (_close) => {} } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -848,7 +847,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
         await tapMerge(here, key);
-        runHeldMerge(key);
+        runHeldMerge(here, key, { route, home, at: now() });
       }
       else if (effect.do === 'merge') {
         const merge = await tapPRMerge(here, key, { anyway: effect.anyway, sendId });
@@ -1360,7 +1359,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
   // launches go through launch, log to the board's audit log, and drop the cached board when they write a card's files.
-  const runIo = { launch, startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping };
+  const runIo = { launch: work.launcher(launch), startLand, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping };
   // The relaunches (runs.mjs revive), each step stopped by a file it can't read, since a run that file holds may be going.
   const relaunch = (items, options) => sureRead('nothing was relaunched', () => runs.revive(here, items, runIo, options));
   // A pass that found the board's launches held marks the board held, so the minute check brings in the next pass once
@@ -1383,19 +1382,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Starts card key's offered script id, whose checked text is body, in cwd (startScript), a runner that couldn't start going in the audit log.
   function runOfferedScript(key, id, cwd, body) {
     startScript(here, key, id, cwd, body).on('error', (e) => logCall({ call: 'script-run', key, result: 'failed', reason: e.message, inputs: { id } }));
-  }
-
-  // The land a held card's Merge tap starts: `board.mjs merge <key>`, detached so a land that restarts this server
-  // finishes, writing its outcome to the card's thread itself (finish.mjs landHeld).
-  function runHeldMerge(key) {
-    const logs = logsDir(home);
-    mkdirSync(logs, { recursive: true });
-    const out = openSync(path.join(logs, logName(MERGE_WORD, key.split('/')[1], now())), 'a');
-    const cmd = process.env.KICKFLIP_MERGE_CMD ? JSON.parse(process.env.KICKFLIP_MERGE_CMD) : [nodeBin(), BOARD_CLI];
-    const child = spawn(cmd[0], [...cmd.slice(1), '--site', route, 'merge', key], { detached: true, stdio: ['ignore', out, out] });
-    closeSync(out);
-    child.on('error', (e) => appendStatus(here, key, 'land-failed', { why: `the merge couldn't run (${e.message})` }).catch(() => {}));
-    child.unref();
   }
 
   // The overnight triage (overnight-triage.mjs): when it goes out, the task it files and what an unanswered one holds.
@@ -1519,23 +1505,38 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // startup passes' included, calls changed directly; one in another process POSTs /_claude/changed.
   const untell = tellOnWrite(here, changed);
   // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: another board's pass granting it a card pulls.
-  const stopGrants = watchGrants({ home, site: here }, () => track(checkAuto()));
+  const stopGrants = watchGrants({ home, site: here }, () => track(ready.then(checkAuto)));
+  let closing = null;
+  const close = () => (closing ??= (async () => {
+    work.stop();
+    stopGrants();
+    await work.finished();
+    untell();
+    leaveTurns({ home, site: here });
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  })());
 
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here });
-  if (!(await copy())) await relaunch(async () => (await wholeBoard()).items, { boot: true });
   await fileNewAsks();
   await settleLanes();
   await checkArchive();
   await markNewCards();
   await checkPrototypeWaits();
-  await checkPickUps();
-  await checkAuto();
+  // [A board server launches agents only while it answers](../docs/adr/2026-12-30-1843-a-board-server-launches-agents-only-while-it-answers.md)
+  started();
+  const launching = track((async () => {
+    if (!(await copy())) await relaunch(async () => (await wholeBoard()).items, { boot: true });
+    await checkPickUps();
+    await checkAuto();
+  })(), { name: 'start' });
+  onAnswering(close);
+  await launching;
   track(checkActions());
   track(checkWaits());
   track(checkMerges());
   track(checkUnstopped());
-  started();
 
   // A write no one told the server of (a git or hand edit, a write outside board.mjs and this server, a lost POST) sends no change signal,
   // so no page reloads and no pass runs on it. Each minute the board is stamped, and a change number that moved since
@@ -1568,16 +1569,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkActions());
     track(checkWaits());
   }
-  let closing = null;
-  const close = () => (closing ??= (async () => {
-    work.stop();
-    stopGrants();
-    await work.finished();
-    untell();
-    leaveTurns({ home, site: here });
-    server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
-  })());
   return { server, changed, minute, settled, close };
 }
 
@@ -1587,8 +1578,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   refuseWaits('a board server');
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
-  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT });
-  process.on('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
+  const onAnswering = (close) => process.on('SIGTERM', () => close().then(() => process.exit(0), () => process.exit(1)));
+  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT, onAnswering });
   everyMinute(board.minute, site); // poll: board-minute
   console.log(`site on http://127.0.0.1:${board.server.address().port}/ (prefix ${prefix || 'none'})`);
 }

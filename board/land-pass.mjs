@@ -77,6 +77,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
   const due = waiting.filter((c) => cards.has(c.key) && cards.get(c.key).lane !== 'done');
   if (items.some((i) => ['checking', 'landing'].includes(i.land?.state))) pass.refused = true;
   for (const { key } of firstIn(items)(due)) {
+    if (io.stopping?.()) break;
     // As they are now: an earlier launch of this pass took long enough for a stop, or a restart that drops the entry.
     const c = (await landable(site)).find((d) => d.key === key);
     if (!c) continue;
@@ -118,6 +119,8 @@ export async function launchLanders(site, items, stopped, io, pass) {
       if (!c.session) await appendHoldEnd(site, c.key);
       await trackLaunch(site, c.key, null);
     } catch (e) {
+      // A stopping server's refusal (server-work.mjs launcher): the land stays as it is, for the next server.
+      if (e.hold) break;
       io.log({ ...line, result: 'failed', reason: `${line.reason} The launch failed: ${e.message}` });
       await saveRun(site, LANDERS, c.key, was, { ...next, pid: null });
       await appendStatus(site, c.key, 'lander-failed', { error: e.message });
