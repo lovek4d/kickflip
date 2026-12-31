@@ -1,11 +1,19 @@
-// The page a new site starts with (starter/public/index.html): its scripts run in a mini DOM over a stub server.
+// The page a new site starts with (starter/public/index.html): its scripts run in a mini DOM over a stub server, and
+// its stylesheets load from a copy of the starter's server behind a hub.
 // [A new page says why a message wasn't sent](../docs/adr/2026-12-30-2320-a-new-page-says-why-a-message-wasnt-sent.md)
+// hub-fixture sets HOME as it loads, so it comes first.
+import { web, write, inProcessHub } from '../hub/hub-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { miniDom } from '../board/mini-dom.mjs';
 import { TOO_LONG } from './request-body.mjs';
+import { tempDir } from './temp-dir.mjs';
+import { freePorts } from './test-helpers.mjs';
 
 const read = (name) => fs.readFileSync(new URL(`../starter/public/${name}`, import.meta.url), 'utf8');
 const settle = () => new Promise(setImmediate);
@@ -42,6 +50,37 @@ async function mount() {
     },
   };
 }
+
+// A new site as the hub serves it: the starter's own server, run from a copy of starter/, at /new/. → the hub's URL of it
+async function newSite(t) {
+  const dir = tempDir('starter-');
+  fs.cpSync(fileURLToPath(new URL('../starter', import.meta.url)), dir, { recursive: true });
+  const [port] = await freePorts();
+  const server = spawn(process.execPath, [path.join(dir, 'server.mjs')], { env: { ...process.env, PORT: String(port), PREFIX: '/new' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => server.kill());
+  await new Promise((resolve, reject) => {
+    server.stdout.once('data', resolve);
+    server.once('exit', (code) => reject(new Error(`the starter's server exited ${code}`)));
+  });
+  write(path.join(web, 'manifest.json'), { version: 1, sites: { new: { port, title: 'New' } } });
+  const hub = await inProcessHub(t, { gate: async () => 'owner' });
+  await hub.settled();
+  return `${hub.base}/new/`;
+}
+
+test('every stylesheet the page links loads on a new site, with each corner step the page names', async (t) => {
+  const url = await newSite(t);
+  const page = await (await fetch(url)).text();
+  const links = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
+  const sheets = await Promise.all(links.map(async (href) => {
+    const answer = await fetch(new URL(href, url));
+    assert.deepEqual([answer.status, answer.headers.get('content-type')], [200, 'text/css; charset=utf-8'], href);
+    return answer.text();
+  }));
+  const steps = [...new Set([...page.matchAll(/var\((--radius-[a-z]+)\)/g)].map((m) => m[1]))];
+  assert.notDeepEqual(steps, []);
+  for (const step of steps) assert.ok(sheets.some((css) => css.includes(`${step}:`)), `no linked stylesheet defines ${step}`);
+});
 
 test('a refused message stays in the box, with the reason beside it', async () => {
   const page = await mount();
