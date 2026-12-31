@@ -115,7 +115,7 @@ export async function testHandBack(site, key, check) {
   // [Every land keeps its times](../docs/adr/2026-12-22-0610-every-land-keeps-its-times.md)
   let ended;
   const times = { start: async () => { ended = await startHandBackTests(site, key, asked); }, end: (result) => ended(result) };
-  let failing;
+  let failing, head;
   await throughTestGate(rebasing ? 'rebase check' : whole ? 'whole check' : 'check', { dir: tree.path, repo: tree.repo, branch: tree.branch, base, name, whose: { site, key, name } }, { ask, report, lost, file: await itemFileOf(site, key), times }, {
     runTests,
     prepare: async () => {
@@ -123,13 +123,17 @@ export async function testHandBack(site, key, check) {
         await rebaseOnto(tree.path, tree.repo, on, { branch: tree.branch, base, again: 'run builder done again' });
         await check?.testing(git(tree.path, 'rev-parse', 'HEAD').out);
       }
-      return under(tree.path, on);
+      const at = under(tree.path, on);
+      head = at.head;
+      return at;
     },
   }).catch((e) => {
     if (!rebasing || e.cancelled || !(e instanceof BoardError)) throw e;
     console.log(e.message);
     failing = e.message;
   });
+  // A check of the board's asks check.holds instead.
+  if (!check && head) refuseMoved(tree, head);
   // The tests ran long enough for the run to have been closed or another started, whose record this is no part of.
   if (rebasing) await editRecord(file, (record) => { if (record.started === started && record.done === done) record.failing = failing; });
 }
@@ -137,6 +141,10 @@ export async function testHandBack(site, key, check) {
 // The worktree dir's tip, and the commit of the base on under it, where the base's own failures are rerun however it moves
 // meanwhile ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
 const under = (dir, on) => ({ head: git(dir, 'rev-parse', 'HEAD').out, testedOn: git(dir, 'merge-base', 'HEAD', on).out });
+// Refuses to push or hand back a commit made after the tests began on head.
+const refuseMoved = ({ path: dir, branch }, head) => {
+  if (git(dir, 'rev-parse', 'HEAD').out !== head) fail(`${branch} got a new commit after its tests began, so nothing was pushed or handed back; run builder done again`);
+};
 
 // Where the card's finish works and goes: tree, its recorded worktree and branch, their repo and what its land goes to;
 // base, that branch's name; remote (worktree.mjs builderRepo); and reviewed, whether it is sent for review rather than
@@ -586,7 +594,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   const on = `refs/remotes/origin/${base}`;
   const nothingToTest = () => testedAsIs(repo, branch, branch, on);
   const name = await cardName(site, key);
-  await throughTestGate('push', { dir, repo, branch, base, name, whose: { site, key, name } }, { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key) }, {
+  const { head } = await throughTestGate('push', { dir, repo, branch, base, name, whose: { site, key, name } }, { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key) }, {
     nothingToTest,
     prepare: () => {
       const tested = nothingToTest();
@@ -596,6 +604,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
     runTests: await buildTests(site, key, { dir, branch, on, tests: tests.runTests }),
     runOnBase: tests.runOnBase,
   });
+  refuseMoved({ path: dir, branch }, head);
   await lastCheck();
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found

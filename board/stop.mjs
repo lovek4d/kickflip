@@ -54,7 +54,7 @@ const HAND_BACK_WORDS = ', with its tests and push; a push already sent stays se
 // The processes of card's hand-backs, each leading its lander's group (lander.mjs), so stopAll takes them as it takes an
 // agent. A pid since reused started after its mark.
 async function handBackPids(ref, runner) {
-  const marks = handBacks(ref);
+  const marks = await handBacks(ref);
   const started = await startsBy(runner)(marks.map((m) => m.pid));
   if (!started) fail(NO_PS);
   return marks.filter((m) => started.get(m.pid) <= m.at + 2000).map((m) => m.pid);
@@ -141,7 +141,7 @@ export async function stopAgent(site, key, { agent, started, by, ...runner } = {
   if (named) return ours.includes(named) ? stopRun(site, key, ref, named, runner) : notOurs(ref, wordsFor(named));
   if (ownsBuild(agent)) return stopBuild(site, key, runner);
   const [build] = runs.filter(({ record }) => buildsCard(record) && boardLaunched(record));
-  const coming = build || waits || handBacks(ref).length || startingRecord(await builderFile(site, key)) || await landerSession(site, key);
+  const coming = build || waits || (await handBacks(ref)).length || startingRecord(await builderFile(site, key)) || await landerSession(site, key);
   const running = [...(coming ? [build ?? { name: 'main', record: /** @type {any} */ ({}) }] : []), ...ours];
   if (agent !== undefined) fail(`${ref} has no agent ${agent} running${running.length ? `: stop one with ${listed(key, running)}` : ''}`);
   if (running.length > 1) fail(`${ref} has several agents running, so say which to stop: ${listed(key, running)}`);
@@ -159,7 +159,7 @@ async function stopStarted(site, key, ref, started, options) {
   if (run && !buildsCard(run.record)) return stopRun(site, key, ref, run, options);
   if (run || startingRecord(await builderFile(site, key))?.started === started) return stopBuild(site, key, options);
   if (newestBuild(all.map(({ record }) => record))?.started === started) {
-    if (waits || handBacks(ref).length) return stopBuild(site, key, options);
+    if (waits || (await handBacks(ref)).length) return stopBuild(site, key, options);
     if (landUnderWay(item)) return stopLand(site, key, options);
   }
   fail(`${ref} has no agent running from then: it has just ended`);

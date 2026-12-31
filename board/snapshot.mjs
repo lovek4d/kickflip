@@ -304,7 +304,7 @@ async function itemSnapshot(site, { cfg, github, local, remote, branch }, files)
 // → {<key>: true}
 export async function keptInLine(site, alive) {
   const inLine = await cardsInLine(site);
-  for (const key of Object.keys(alive)) if (alive[key] === true && runningFinish(await cardName(site, key))) inLine[key] = true;
+  for (const key of Object.keys(alive)) if (alive[key] === true && await runningFinish(await cardName(site, key))) inLine[key] = true;
   return inLine;
 }
 

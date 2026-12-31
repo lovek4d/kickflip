@@ -36,7 +36,8 @@ export async function keepBody(site, key, file, f) {
 // off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md).
 export async function builderDone(site, key, flags) {
   const run = () => done(site, key, flags);
-  if (!site || flags.dir || !pushesToPR(await recordOf(site, key, flags.agent))) return run();
+  // A stop (--next) tests and pushes nothing, so a hand-back under way doesn't refuse it.
+  if (!site || flags.dir || flags.next !== undefined || !pushesToPR(await recordOf(site, key, flags.agent))) return run();
   return handingBack(await store.cardName(site, key), run);
 }
 

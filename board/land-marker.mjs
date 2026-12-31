@@ -4,8 +4,9 @@
 // lands: the land pass's land run, the Merge tap, and a typed land of a card the pass can't land.
 import fs from 'node:fs';
 import path from 'node:path';
+import { withHold } from '../shared/hold.mjs';
 import { BoardError } from './checks.mjs';
-import { alive, clearStoppedAsks, kickflipDir, untilGone } from './land-queue.mjs';
+import { alive, clearStoppedAsks, kickflipDir, living, untilGone } from './land-queue.mjs';
 
 const markerOf = (card) => path.join(kickflipDir(), 'landing', encodeURIComponent(card));
 const readMarker = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -47,35 +48,46 @@ export function runningLand(card) {
 }
 
 // A rebase or CI fix run's `builder done` tests and pushes in its own command, which no land marks, and outlives the
-// run's session when that ends first. So it is marked too: ~/.claude/kickflip/handing/<card>/<pid> while it runs, one
-// file for each, since none refuses another.
+// run's session when that ends first. So it is marked too: ~/.claude/kickflip/handing/<card>/<pid> {hold} while it runs,
+// hold saying it is alive (shared/hold.mjs).
+// [A second hand-back is refused while the first runs](../docs/adr/2026-12-31-0248-a-second-hand-back-is-refused-while-the-first-runs.md)
 const handingOf = (card) => path.join(kickflipDir(), 'handing', encodeURIComponent(card));
 
-// fn, card's hand-back, run under its mark.
+// fn, card's hand-back, run under its mark. Refused while an earlier one runs: the mark is written before the others are
+// read, so of two made at once, the later sees the earlier.
 export async function handingBack(card, fn) {
   const file = path.join(handingOf(card), String(process.pid));
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, '');
-  try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
-}
-
-// Card's running hand-backs, each {pid, at: when it was marked}. The mark of one whose process is gone is taken off.
-export function handBacks(card) {
-  let pids;
-  try { pids = fs.readdirSync(handingOf(card)); } catch { return []; }
-  return pids.flatMap((name) => {
-    const file = path.join(handingOf(card), name);
-    const at = alive(Number(name)) && fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
-    if (at) return [{ pid: Number(name), at }];
-    fs.rmSync(file, { force: true });
-    return [];
+  return withHold(async (hold) => {
+    fs.writeFileSync(file, JSON.stringify({ hold: hold.name }));
+    try {
+      const marks = await handBacks(card);
+      const own = marks.find((m) => m.pid === process.pid);
+      const first = marks.find((m) => m.at < own.at || (m.at === own.at && m.pid < own.pid));
+      if (first) throw new BoardError(`${card}'s builder done is already running (pid ${first.pid}, since ${new Date(first.at).toISOString()}) and hands back by itself, so don't run it again while it does. It takes no commit made since its tests began: if you made one, run builder done again once it ends`);
+      return await fn();
+    } finally { fs.rmSync(file, { force: true }); }
   });
 }
-export const runningHandBack = (card) => handBacks(card).length > 0;
+
+// Card's running hand-backs, each {pid, at: when it was marked}. The mark of one that is over is taken off.
+export async function handBacks(card) {
+  let pids;
+  try { pids = fs.readdirSync(handingOf(card)); } catch { return []; }
+  const marks = await Promise.all(pids.map(async (name) => {
+    const file = path.join(handingOf(card), name);
+    const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (at && await living(readMarker(file) ?? {}, Number(name))) return { pid: Number(name), at };
+    fs.rmSync(file, { force: true });
+    return null;
+  }));
+  return marks.filter(Boolean);
+}
+export const runningHandBack = async (card) => (await handBacks(card)).length > 0;
 
 // Whether card's finish, a land or such a hand-back, runs in a process of its own: its run counts as working however
 // its session's process stands (runs.mjs).
-export const runningFinish = (card) => Boolean(runningLand(card)) || runningHandBack(card);
+export const runningFinish = async (card) => Boolean(runningLand(card)) || runningHandBack(card);
 
 // A land of card whose process is gone without removing its marker, as a land killed with its caller leaves it: the
 // marker {pid, at, merge?}, taken off, or null.

@@ -159,12 +159,12 @@ test("a rebase run's builder done still tests in its own command, and words pass
   await Promise.race([b.testing, finishing.then((r) => assert.fail(`ended before its tests: ${r.err}`))]);
   assert.equal(b.record().done, undefined, 'its command waits for its tests');
   const name = await cardName(b.site, 's/L1');
-  assert.equal(runningHandBack(name), true, 'its hand-back reads as running');
+  assert.equal(await runningHandBack(name), true, 'its hand-back reads as running');
   ok(await command('builder', 'resume', 's/L1', '--text', 'Rename the button'));
   b.release();
   const refused = await finishing;
   assert.equal(refused.code, 1, refused.out);
-  assert.equal(runningHandBack(name), false, 'a refused one reads as ended');
+  assert.equal(await runningHandBack(name), false, 'a refused one reads as ended');
   assert.match(refused.err, /New on s\/L1 while you build: the orchestrator wrote: Rename the button\n/);
   const { done: closed, handed_back } = b.record();
   assert.deepEqual([closed, handed_back, b.item().land], [undefined, undefined, undefined]);

@@ -48,7 +48,7 @@ export async function endEarlierRun(site, key, { file, record }, io) {
   const finished = finishedAt(record);
   if (record.handed_back || (finished !== null && Date.now() - finished >= EXITS_WITHIN)) {
     const card = await cardName(site, key);
-    const finishes = new Set([runningLand(card)?.pid, ...handBacks(card).map((h) => h.pid)]);
+    const finishes = new Set([runningLand(card)?.pid, ...(await handBacks(card)).map((h) => h.pid)]);
     try {
       if (!(await startedBy([pid])).some((p) => finishes.has(p.pid))) {
         const stopped = await stopAll([pid]);
