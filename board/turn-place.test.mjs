@@ -126,6 +126,14 @@ function scenario() {
       win.unpin = () => { win.setTimeout = real; sheet.style.width = sheet.style.maxWidth = ''; };
     },
     unpin: () => win.unpin(),
+    // From here, how often anything sets the page's own scroll through scrollTop, as a scrolled box's holder does.
+    watchPage() {
+      let times = 0;
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+      Object.defineProperty(document.scrollingElement, 'scrollTop', { configurable: true, get() { return own.get.call(this); }, set(y) { times++; own.set.call(this, y); } });
+      win.pageSet = () => times;
+    },
+    pageSet: () => win.pageSet(),
     // The names of the animations playing on the open sheet.
     sliding: () => document.querySelector('#readerSheet[open]').getAnimations().map((a) => /** @type {CSSAnimation} */ (a).animationName).filter(Boolean),
     slid: () => Promise.all(document.querySelector('#readerSheet[open]').getAnimations().map((a) => a.finished)).then(() => null),
@@ -244,6 +252,17 @@ for (const side of [874, 956]) {
     await ev('T.touch()');
     await ev('T.scrollBy(70)');
     near(await ev(`T.at('board')`), read - 70, 'the owner’s own scroll after a turn is theirs');
+  }));
+
+  // The page's own scroll, which ui-turn.js holds where no board is shown, is left to the board's one hold.
+  test(`${phone}, the board is held through a turn once, not twice`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {
+    await ev(`T.place('t12', -20)`);
+    await ev('T.watchPage()');
+    await turn();
+    await turn();
+    await ev(`T.place('t12', -20)`);
+    await turn({ early: true });
+    assert.equal(await ev('T.pageSet()'), 0);
   }));
 
   test(`${phone}, turning it at the end of the list comes back there, and at the top stays there`, { skip: !chromeInstalled }, () => onPhone(side, async ({ ev, turn }) => {

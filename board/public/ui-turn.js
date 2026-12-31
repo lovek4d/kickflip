@@ -1,7 +1,7 @@
 // A phone turned on its side and back: the line being read at the top of a scrolled box (readingLine), a place recorded
-// once the page is still (rest), who holds their place through a turn (onTurn), and every box scrolled inside the page,
-// an open sheet's body or the sidebar's list, holding its own. The board's lanes hold theirs in app-core.js. Load it
-// after ui.js; it adds to BoardUI.
+// once the page is still (rest), who holds their place through a turn (onTurn), and every scrolled box holding its own:
+// an open sheet's body, the sidebar's list, and the page itself, as on the hub page. The board's own scroll holds its
+// place in app-core.js. Load it after ui.js; it adds to BoardUI.
 // docs/adr/2026-12-26-1130-a-turned-phone-keeps-the-line-being-read.md
 (function () {
   const topOf = (/** @type {Range | Element} */ el) => el.getBoundingClientRect().top;
@@ -138,24 +138,36 @@
     return () => { holders.delete(holder); due.delete(holder.settle); };
   }
 
-  // Each scrolled box and its place: {line, held, at}. No line means the box's end, such as a log being followed. held
-  // while a turn puts it back, until the owner touches it; at is the scroll the turn left it at, and a box still there
-  // keeps its place, so turning back is exact.
+  // Each scrolled box and its place: {line, top, held, at}. No line means the box's end, such as a log being followed, or
+  // its top. held while a turn puts it back, until the owner touches it; at is the scroll the turn left it at, and a box
+  // still there keeps its place, so turning back is exact. The page is a box too, where no board holds its scroll.
   const boxes = new Map();
-  // The boxes scrolled since their places were recorded.
+  // The boxes scrolled, or drawn anew, since their places were recorded.
   const moved = new Set();
-  // A box's part in view, below what it keeps clear at its top.
+  const isPage = (box) => box === document.scrollingElement;
+  // Whether box's place is held here: the board's column, and the page's scroll while a board is shown, are app-core.js's.
+  const ours = (box) => box?.isConnected && !box.matches('.split > main') && !(isPage(box) && document.querySelector('.view-board'));
+  // Whether el is in box. A sheet over the page isn't in the page, whose scroll it leaves alone.
+  const inBox = (box, el) => box.contains(el) && !(isPage(box) && el.closest?.('dialog'));
+  // A box's part in view, below what it keeps clear at its top. The page's is below its header where that is stuck to
+  // the top, as on a wide screen; a phone upright has it at the foot.
   const viewOf = (box) => {
+    if (isPage(box)) {
+      const header = document.querySelector('body > :not(.sidebar) > .top');
+      return { top: header && getComputedStyle(header).position === 'sticky' ? header.getBoundingClientRect().bottom : 0, bottom: innerHeight };
+    }
     const { top, bottom } = box.getBoundingClientRect();
     return { top: top + (parseFloat(getComputedStyle(box).scrollPaddingTop) || 0), bottom };
   };
   function settleBoxes() {
-    for (const box of boxes.keys()) if (!box.isConnected) boxes.delete(box);
+    for (const box of boxes.keys()) if (!ours(box)) boxes.delete(box);
     for (const box of moved) {
-      if (boxes.get(box)?.at === box.scrollTop) continue;
+      const kept = boxes.get(box);
+      // A box still where a turn left it keeps its place, unless its line was drawn anew and is gone.
+      if (!ours(box) || (kept?.at === box.scrollTop && (!kept.line || kept.line.find()))) continue;
       const atEnd = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
       const line = atEnd || !(box.scrollTop > 0) ? null : readingLine(() => box, viewOf(box));
-      if (box.scrollTop > 0 && (atEnd || line)) boxes.set(box, { line, held: false, at: null }); else boxes.delete(box);
+      if (box.scrollTop > 0 && (atEnd || line)) boxes.set(box, { line, top: false, held: false, at: null }); else boxes.delete(box);
     }
     moved.clear();
   }
@@ -170,8 +182,12 @@
       sizes.disconnect();
       // A box being typed in keeps the box typed in in view instead (ui-sheet.js fit), which a held line would undo.
       const typed = document.activeElement?.matches('textarea, input:not([type=radio], [type=checkbox])') ? document.activeElement : null;
+      // A page with no place recorded was at its top, which the browser's own scroll can have left.
+      const page = document.scrollingElement;
+      if (ours(page) && !boxes.has(page)) boxes.set(page, { line: null, top: true, held: false, at: null });
       for (const [box, kept] of boxes) {
-        if (box.contains(typed)) { letGo(kept); continue; }
+        if (!ours(box)) { boxes.delete(box); continue; }
+        if (typed && inBox(box, typed)) { letGo(kept); continue; }
         kept.held = true;
         for (const el of [box, ...box.children]) sizes.observe(el);
       }
@@ -182,7 +198,7 @@
         if (!kept.held) continue;
         const word = kept.line?.find();
         if (word) box.scrollTop += topOf(word) - viewOf(box).top - kept.line.offset;
-        else if (!kept.line) box.scrollTop = box.scrollHeight;
+        else if (!kept.line) box.scrollTop = kept.top ? 0 : box.scrollHeight;
         kept.at = box.scrollTop;
         kept.held = !last;
       }
@@ -198,16 +214,21 @@
     onTurn(boxHolder);
     globalThis.addEventListener?.('resize', resized);
     globalThis.addEventListener?.('scroll', (ev) => {
-      const box = /** @type {Element} */ (ev.target);
-      // The page's own scroll and the board's column are app-core.js's. A box a turn holds is put back, not recorded.
-      if (typeof box?.scrollTop === 'number' && !box.matches('.split > main') && !boxes.get(box)?.held) restBox(box);
+      const box = /** @type {Element} */ (ev.target === document ? document.scrollingElement : ev.target);
+      // A box a turn holds is put back, not recorded.
+      if (typeof box?.scrollTop === 'number' && ours(box) && !boxes.get(box)?.held) restBox(box);
     }, { capture: true, passive: true });
+    // A box drawn anew, as the hub page is at each answer, has its place read again, the words it was recorded by maybe
+    // gone. One already waiting to be read doesn't put the wait off.
+    new MutationObserver((changes) => {
+      for (const [box, kept] of boxes) if (!kept.held && !moved.has(box) && changes.some((c) => box.contains(c.target))) restBox(box);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
     // A sheet that closes can open next on something else, at its top, which sends no scroll.
     globalThis.addEventListener?.('close', (ev) => {
       for (const [box, kept] of boxes) if (/** @type {Element} */ (ev.target).contains(box)) { letGo(kept); restBox(box); }
     }, true);
     for (const type of ['pointerdown', 'touchmove', 'wheel', 'keydown']) {
-      globalThis.addEventListener?.(type, (ev) => { for (const [box, kept] of boxes) if (type === 'keydown' || box.contains(ev.target)) letGo(kept); }, { capture: true, passive: true });
+      globalThis.addEventListener?.(type, (ev) => { for (const [box, kept] of boxes) if (type === 'keydown' || inBox(box, /** @type {Element} */ (ev.target))) letGo(kept); }, { capture: true, passive: true });
     }
   }
 

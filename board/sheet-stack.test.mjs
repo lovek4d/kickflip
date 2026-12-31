@@ -18,10 +18,11 @@ const pub = fileURLToPath(new URL('./public/', import.meta.url));
 // each that opens the next (c's reopens a), and a board button behind them. modal: whether openSheet shows them modal.
 const SHEET = (id, to) => `<dialog id="${id}" class="sheet reader-sheet"><div class="sheet-head"><h2>Sheet ${id}</h2></div>
 <p><button id="${id}To" data-to="${to}">open ${to}</button></p></dialog>`;
-async function load({ width = 390, height = 760, modal = true } = {}) {
+// still: the page plays no animation of its own accord, which a test of what the stylesheet plays leaves out.
+async function load({ width = 390, height = 760, modal = true, still = true } = {}) {
   const file = path.join(tempDir('stack-'), 'page.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; }</style></head><body><button id="board" style="position:fixed;left:10px;top:200px">board</button>
+<link rel="stylesheet" href="${pub}style.css">${still ? '<style>*, ::backdrop { animation: none !important; }</style>' : ''}</head><body><button id="board" style="position:fixed;left:10px;top:200px">board</button>
 ${SHEET('a', 'b')}${SHEET('b', 'c')}${SHEET('c', 'a')}
 <dialog id="m" class="settings-modal"><div class="sheet-head"><h2>Settings</h2></div><p>body</p></dialog>
 <dialog id="n" class="settings-modal"><div class="sheet-head"><h2>Sign in a device</h2></div><p>pin</p></dialog>
@@ -82,6 +83,17 @@ window.ready = true;
 }
 
 const openDialogs = (p) => p.run(`[...document.querySelectorAll('dialog[open]')].map((d) => d.id)`);
+
+// From 900px the stylesheet names the reader sheet's slide by where it opens, in the pane or folded onto the board.
+for (const [width, folded] of /** @type {[number, boolean][]} */ ([[390, false], [1280, false], [1280, true]])) {
+  test(`with reduced motion, at ${width}${folded ? ' with the pane folded' : ''} a sheet opens with no slide`, { skip: !chromeInstalled }, async () => {
+    const p = await load({ width, still: false });
+    try {
+      await p.run(`document.documentElement.classList.toggle('pane-collapsed', ${folded})`);
+      assert.equal(await p.run('open(a); getComputedStyle(a).animationName'), 'none');
+    } finally { await p.close(); }
+  });
+}
 
 test('a second sheet by hand stacks, from inside the top one or from the board behind, and closing it shows the one beneath', { skip: !chromeInstalled }, async () => {
   const p = await load({ width: 1280, modal: false });

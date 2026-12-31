@@ -98,7 +98,8 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
   .sheet form { padding-bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet.opening, .sheet.reader-sheet.opening, .sheet.closing, .sheet.reader-sheet.closing { animation: none; }
+  /* Important, to outrank the slide each width names for a sheet, further down. */
+  .sheet.opening, .sheet.closing { animation: none !important; }
   html, html::after { transition: none; }
 }
 .view-settings.down .settings-body > :not(.down-landing) { display: none; }
