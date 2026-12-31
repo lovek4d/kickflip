@@ -12578,6 +12578,117 @@ test("a fold the browser opens by itself, as find in page does, stays open throu
   b.view.unmount();
 });
 
+// Each way the board is narrowed: on narrows it, change narrows it another way that todo and Done still match, end
+// takes it off. taggedOnDom's board has a match in both under each.
+const NARROWINGS = {
+  'a search': { on: (b) => b.type('polls'), change: (b) => b.type('poll'), end: (b) => b.type('') },
+  'a chain': { on: (b) => b.view.B.showLinked('w/T-594'), change: (b) => b.view.B.showLinked('w/T-601'), end: (b) => b.view.B.endLinked() },
+  'a tag': { on: (b) => b.view.B.showTag('phone', 'w/T-594'), change: (b) => b.view.B.showTag('perf', 'w/T-598'), end: (b) => b.view.B.endTag() },
+};
+// The board's next update: each title and New ask gains a mark, so the lanes and New are drawn again and not only
+// kept as they were.
+function nextUpdate(b) {
+  const { B } = b.view;
+  const marked = (it) => ({ ...it, title: `${it.title} +`, ...(it.ask ? { ask: { ...it.ask, text: `${it.ask.text} +` } } : {}) });
+  B.state.board = { ...B.state.board, items: B.state.board.items.map(marked) };
+  B.render();
+}
+
+for (const [name, narrowing] of Object.entries(NARROWINGS)) {
+  test(`a lane shut during ${name} stays shut through redraws until it changes or ends, then is as the owner had it`, async () => {
+    const b = taggedOnDom();
+    await b.settle();
+    const open = () => [b.lane('todo').open, b.lane('done').open];
+    const shut = () => { for (const id of ['todo', 'done']) tapFold(b, b.lane(id)); };
+    await narrowing.on(b);
+    assert.deepEqual(open(), [true, true], 'each holds a match');
+    shut();
+    nextUpdate(b);
+    assert.deepEqual(open(), [false, false], 'shut through a redraw');
+    toggled(b, b.lane('todo'));
+    nextUpdate(b);
+    assert.deepEqual(open(), [false, false], 'and after toggle');
+    await narrowing.change(b);
+    assert.deepEqual(open(), [true, true], 'a new match is never hidden by an old tap');
+    await narrowing.on(b);
+    assert.deepEqual(open(), [true, true], 'the tap is gone, not waiting for its narrowing to come back');
+    shut();
+    await narrowing.end(b);
+    assert.deepEqual(open(), [true, false], 'their own state: nothing was stored');
+    await narrowing.on(b);
+    assert.deepEqual(open(), [true, true]);
+    b.view.unmount();
+  });
+}
+
+test('a lane with no match, opened or shut during a search, stays that way until the words change', async () => {
+  const b = taggedOnDom();
+  await b.settle();
+  const open = () => [b.lane('review').open, b.lane('done').open];
+  await b.type('reconcile');
+  assert.deepEqual(open(), [true, false], 'their own state, holding no match');
+  tapFold(b, b.lane('review'));
+  tapFold(b, b.lane('done'));
+  nextUpdate(b);
+  assert.deepEqual(open(), [false, true]);
+  await b.type('reconcile probes');
+  assert.deepEqual(open(), [true, false]);
+  b.view.unmount();
+});
+
+test('a lane shut during a search opens for a link to a task in it, for its pane line, and for find in page', async () => {
+  const b = taggedOnDom();
+  await b.settle();
+  await b.type('polls');
+  const { B } = b.view;
+  const shut = () => { tapFold(b, b.lane('todo')); nextUpdate(b); assert.equal(b.lane('todo').open, false); };
+  const stays = (what) => { nextUpdate(b); assert.equal(b.lane('todo').open, true, what); };
+  shut();
+  B.focusCard('w/T-610');
+  stays('a link');
+  shut();
+  B.openLane('todo');
+  stays('the pane line');
+  shut();
+  b.lane('todo').open = true;
+  toggled(b, b.lane('todo'));
+  stays('find in page');
+  b.view.unmount();
+});
+
+test("New shut during a search stays shut until the words change, whatever a chain does meanwhile", async () => {
+  const b = taggedOnDom();
+  await b.settle();
+  const fold = () => b.root.querySelector('#newStrip details.new-lane');
+  await b.type('something');
+  assert.equal(fold().open, true);
+  tapFold(b, fold());
+  nextUpdate(b);
+  assert.equal(fold().open, false);
+  b.view.B.showLinked('w/T-594');
+  assert.equal(fold().open, false, "a chain doesn't narrow New");
+  await b.type('some');
+  assert.equal(fold().open, true);
+  tapFold(b, fold());
+  await b.type('');
+  assert.equal(fold().open, true, 'its own state');
+  b.view.unmount();
+});
+
+test('a lane shut during a search stays shut across a move to another board and back', async () => {
+  const first = taggedOnDom();
+  await first.settle();
+  await first.type('polls');
+  tapFold(first, first.lane('todo'));
+  first.view.unmount();
+  const back = /** @type {any} */ (first.page.win).BoardView.create(first.root, 'https://mac.ts.net/board-a', { signal: () => () => {} });
+  back.mount();
+  await first.settle();
+  nextUpdate({ view: back });
+  assert.deepEqual([first.lane('todo').open, first.lane('done').open], [false, true]);
+  back.unmount();
+});
+
 test('a lane the search opened, and one tapped during it, store nothing: each is as it was once the search ends', async () => {
   const { b, folds } = await foldBoard();
   const search = async (words) => {

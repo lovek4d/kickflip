@@ -419,13 +419,14 @@
   // entries: newEntries, or {id, routed} for the hub's New rows, the router's requests. label heads it, New on a board.
   // New is a lane's <details> (data-lane new). open: the lanes' remembered state (app-lanes.js), New's open by default.
   // words: the board search's (searchWords), which keep only the entries holding every word in their text or their card's
-  // key, title or ticket, mark them, count them as x of y and open New when it holds a match.
+  // key, title or ticket, mark them, count them as x of y and open New when it holds a match. tapped: New as the owner
+  // tapped it during that search, over both.
   const newMatches = (e, words, links) => matchesWords(words, [searchText(e.text, links), e.ref, e.made?.ref, searchText(e.made?.title, links), e.made?.ticket?.id, e.into?.ref]);
-  const newStrip = (entries, { label = 'New', open = {}, words = [], links = null } = {}) => {
+  const newStrip = (entries, { label = 'New', open = {}, tapped = /** @type {boolean | undefined} */ (undefined), words = [], links = null } = {}) => {
     const draw = (e) => (e.routed ? routedEntry(e.routed) : newEntry(e, words, links));
     const shown = words.length ? entries.filter((e) => newMatches(e, words, links ?? {})) : entries;
     const count = words.length ? `${shown.length} of ${entries.length}` : `${entries.length}`;
-    const opened = (words.length && shown.length) || (open.new ?? true);
+    const opened = tapped ?? ((words.length && shown.length) || (open.new ?? true));
     const rows = shown.map(draw).join('');
     return `<details class="lane new-lane" data-lane="new" ${opened ? 'open' : ''}><summary><span class="lane-name">${esc(label)}</span><span class="count">${count}</span></summary><div class="list">${rows}</div></details>`;
   };

@@ -18,7 +18,8 @@ BoardView.part((B) => {
       .map((e) => ({ ...e, tap: B.startingOf(e) }));
     const el = $('#newStrip');
     el.hidden = !entries.length;
-    BoardUI.setHTML(el, entries.length ? BoardUI.newStrip(entries, { open: B.store.get('lanes', {}), words: B.searchWords(), links: B.links() }) : '');
+    const tapped = B.tappedOpen('new');
+    BoardUI.setHTML(el, entries.length ? BoardUI.newStrip(entries, { open: B.store.get('lanes', {}), tapped, words: B.searchWords(), links: B.links() }) : '');
   }
   // Dismiss, or following the entry's link to its card, marks the card read at the ingest, on every device, so the
   // entry leaves. The strip repaints after the click, so the browser follows the link as it was drawn.

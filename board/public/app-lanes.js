@@ -26,7 +26,29 @@ BoardView.part((B) => {
   // device's.
   let doneOpen = Boolean(B.place?.done?.open);
   const isLaneOpen = (lane) => (lane.id === 'done' ? doneOpen : store.get('lanes', {})[lane.id] ?? lane.open);
+  // docs/adr/2026-12-30-2350-a-lane-tapped-while-the-board-is-narrowed-stays-that-way.md
+  // New, above the lanes (ui-cards.js newStrip), folds as a lane does.
+  const NEW = { id: 'new', open: true };
+  // What opens lane id for a while, null when nothing does: the search's words and, but for New, which only they open,
+  // the chain and the tag.
+  function openedFor(id) {
+    const words = B.searchWords();
+    const chain = id === NEW.id ? null : B.linkedTo()?.key ?? null;
+    const tag = id === NEW.id ? null : B.taggedName()?.toLowerCase() ?? null;
+    return words.length || chain !== null || tag !== null ? JSON.stringify([words, chain, tag]) : null;
+  }
+  // The lanes tapped while the board is narrowed: id → {under: openedFor as it was tapped, open}. Held in the page alone,
+  // and kept over a switch of boards, as what narrows the board is.
+  const taps = new Map(B.place?.narrowedTaps);
+  // The tapped state of lane id, undefined with none. A tap made under another narrowing is dropped here, so each draw
+  // asks for every lane.
+  function tappedOpen(id) {
+    if (taps.has(id) && taps.get(id).under !== openedFor(id)) taps.delete(id);
+    return taps.get(id)?.open;
+  }
+  // Opens or shuts lane id as its own state, over any tap held for now.
   function setLaneOpen(id, open) {
+    taps.delete(id);
     if (id === 'done') doneOpen = open;
     else store.set('lanes', { ...store.get('lanes', {}), [id]: open });
   }
@@ -156,7 +178,7 @@ BoardView.part((B) => {
     fetchOlder().then((added) => { if (added && B.alive()) B.render(); }, () => {});
   }
 
-  B.keep(() => ({ done: { open: doneOpen, moreTaps: [...moreTaps] } }));
+  B.keep(() => ({ done: { open: doneOpen, moreTaps: [...moreTaps] }, narrowedTaps: [...taps] }));
   // Opens lane id if shut and scrolls the board to it, for the pane glance's lane lines.
   function openLane(id) {
     setLaneOpen(id, true);
@@ -202,7 +224,8 @@ BoardView.part((B) => {
   // shown is the board's items less pending deletes. A card still New sits in the New strip, not a lane (ui-cards.js
   // newEntries; docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md).
   // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md: while the board search has words, each lane
-  // keeps only the cards holding every word, its count reads x of y even at 0, and a folded lane holding a match opens.
+  // keeps only the cards holding every word, its count reads x of y even at 0, and a folded lane holding a match opens,
+  // unless it is tapped shut since (tappedOpen).
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md: while a card's chain narrows the board
   // (app-search.js linkedKeys), each lane keeps only the chain's cards, the search's words narrowing them further, and a
   // lane holding none of them hides. Done shows the chain's Done
@@ -239,8 +262,9 @@ BoardView.part((B) => {
     return LANES.map((lane) => {
       const done = lane.id === 'done';
       const { cards, count } = laneCards(d, lane.id, shown);
+      const tapped = tappedOpen(lane.id);
       if ((chain || tagged) && !cards.length) return '';
-      const expanded = narrowed && cards.length ? true : isLaneOpen(lane);
+      const expanded = tapped ?? (narrowed && cards.length ? true : isLaneOpen(lane));
       // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
       // A task with a tap on its way is inside its lane, shut or open (laneMark). While Done is shut, a task the board
       // refused a tap on shows under it, so its reason is seen.
@@ -255,16 +279,15 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
-  // The lanes, and New above them (ui-cards.js newStrip). While the search, a chain or a tag opens lanes, one opened or
-  // shut stores nothing, so each goes back to its own state after. Only the search opens New.
-  const NEW = { id: 'new', open: true };
-  const openedFor = (id) => B.searchWords().length > 0 || (id !== NEW.id && (Boolean(B.linkedTo()) || B.taggedName() !== null));
+  // The lanes, and New above them. While the search, a chain or a tag opens lanes, one opened or shut stores nothing:
+  // the tap is held until what narrows the board ends or changes (tappedOpen), then each goes back to its own state.
   B.atUnmount(globalThis.BoardUI.foldKind({
     has: (d) => d.matches('details.lane') && B.root.contains(d),
-    isOpen: (d) => (openedFor(d.dataset.lane) ? d.open : isLaneOpen([...LANES, NEW].find((lane) => lane.id === d.dataset.lane))),
+    isOpen: (d) => (openedFor(d.dataset.lane) !== null ? tappedOpen(d.dataset.lane) ?? d.open : isLaneOpen([...LANES, NEW].find((lane) => lane.id === d.dataset.lane))),
     save(d, open) {
-      if (openedFor(d.dataset.lane)) return;
-      setLaneOpen(d.dataset.lane, open);
+      const under = openedFor(d.dataset.lane);
+      if (under === null) setLaneOpen(d.dataset.lane, open);
+      else taps.set(d.dataset.lane, { under, open });
       // Done's tasks with a refused tap move in or out of it with its fold, drawn once the repaint this may be in ends.
       if (d.dataset.lane === 'done' && store.get('outbox', []).length) queueMicrotask(() => { if (B.alive()) B.render(); });
     },
@@ -282,5 +305,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, tappedOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });
