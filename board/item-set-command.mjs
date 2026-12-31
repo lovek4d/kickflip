@@ -130,6 +130,10 @@ const FLAGS = {
 };
 export const itemChanges = (f) => Object.entries(FLAGS).filter(([flag, { said }]) => said && f[flag] !== undefined).map(([, { said }]) => said(f)).filter(Boolean).join(', ');
 
+// docs/adr/2026-12-30-2250-a-set-that-only-links-takes-no-task-up.md
+const LINK_FLAGS = ['related', 'relate', 'unrelate'];
+const actsOn = (site, args, f) => (Object.keys(f).every((flag) => LINK_FLAGS.includes(flag)) ? [] : onCard(site, args));
+
 /** @type {import('./command-record.mjs').Command} */
 export const ITEM_SET = {
   says: "Edits a task: its phase, title, links, blocks, tags, PRs, size and model. With the Close switch on, done marks it Done; off, Done is the owner's tap, and reply with close waits for it. A task has no status: the board moves its lane. phase ready refuses a task not staging or ready, one with an open question, and one without size or notes.",
@@ -145,7 +149,7 @@ export const ITEM_SET = {
   flags: FLAGS,
   // The Quick pair also sorts a New card: item notes, then item set --phase ready --from-ask <id>.
   writes: (site, [key], f) => (f.phase === 'ready' && f['from-ask'] !== undefined ? [] : [key]),
-  acts: onCard,
+  acts: actsOn,
   said: async (site, [key], f) => `${await card(site, key)}: ${[f['blocked-until'] || f.look !== undefined ? await blockLeft(site, key) : '', itemChanges(f)].filter(Boolean).join(', ')}`,
   run: async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);

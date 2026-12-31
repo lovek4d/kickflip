@@ -26,3 +26,5 @@ Amended by [a turn never ends on a task left owing nobody](2026-12-23-0905-a-tur
 Amended by [each message keeps one stored state until it is answered](2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md) (lovek4d/kickflip#1950): `builder defer`, `builder verified`, `item set --done` and `--working ""` end only a topic with no message of the owner's unanswered, `builder resume` answers as `builder answer` does, and a card closed under an unanswered message still holds the topic.
 
 Amended by [the orchestrator's line on a longer job reads working… until its answer](2026-12-24-0246-the-orchestrators-line-on-a-longer-job-reads-working-until-its-answer.md) (lovek4d/kickflip#1961): a line with `--keep` reads working…, the turn's end lets go of the task it held, a `--keep` on another task takes the topic, and `item set --working` is gone, `--working ""` now `--let-go`.
+
+Amended by [a set that only links takes no task up](2026-12-30-2250-a-set-that-only-links-takes-no-task-up.md) (lovek4d/kickflip#2223): an `item set` whose only flags are links takes nothing and is never refused.

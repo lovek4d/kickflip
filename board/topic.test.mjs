@@ -170,6 +170,52 @@ const filed = (id, ask) => {
   write(file, { ...wave, items: [...wave.items, { id, title: 'Fix it', from_ask: ask, lane: 'todo', created: new Date().toISOString() }] });
 };
 
+// docs/adr/2026-12-30-2250-a-set-that-only-links-takes-no-task-up.md
+const relatedOf = (id) => read(at_('waves', 'w', 'wave.json')).items.find((i) => i.id === id).related;
+const addCard = (id) => {
+  const file = at_('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: [...wave.items, { id, title: 'feat: more' }] });
+};
+
+test('a set that only links takes no task up, so links on one task after another go through', async () => {
+  addCard('B2');
+  await ok('item', 'set', 'w/A1', '--relate', 'ENG-1');
+  await ok('item', 'set', 'w/ENG-1', '--relate', 'B2');
+  await ok('item', 'set', 'w/B2', '--unrelate', 'ENG-1');
+  await ok('item', 'set', 'w/ENG-1', '--related', 'B2');
+  assert.deepEqual(topic(), {});
+  assert.deepEqual(relatedOf('ENG-1'), ['w/B2']);
+  assert.equal(fs.existsSync(site('orch', 'data', 'acted-on.json')), false, 'no task reads acted on');
+});
+
+test('a set that only links goes through while another task owes an answer, and leaves that one as it was', async () => {
+  addCard('B2');
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  const held = topic();
+  await ok('item', 'set', 'w/ENG-1', '--relate', 'B2');
+  assert.deepEqual(relatedOf('ENG-1'), ['w/B2']);
+  assert.deepEqual(topic(), held);
+});
+
+test("a set that only links takes up none of its task's messages", async () => {
+  addCard('B2');
+  write(deliveredFile(), { since: SINCE, events: {} });
+  sent('m1', 'item-message', { key: 'w/ENG-1', text: 'Where is it?' });
+  await ok('item', 'set', 'w/ENG-1', '--relate', 'B2');
+  assert.equal(fs.existsSync(messagesFile()), false, 'the message still waits');
+});
+
+test('a set with a link and any other change still takes its task', async () => {
+  addCard('B2');
+  await ok('item', 'set', 'w/A1', '--tag', 'ui');
+  assert.match(await refused('item', 'set', 'w/ENG-1', '--relate', 'B2', '--title', 'feat: linked'), /A1 has no answer yet/);
+  assert.equal(relatedOf('ENG-1'), undefined);
+  await ok('thread', 'w/A1', '--text', 'Done.');
+  await ok('item', 'set', 'w/ENG-1', '--relate', 'B2', '--title', 'feat: linked');
+  assert.equal(topic().key, 'w/ENG-1');
+});
+
 test("a read of every card takes the first it hands over, and that card's messages are taken up then", async () => {
   write(deliveredFile(), { since: SINCE, events: { old: '2026-10-23T10:00:00.000Z' } });
   sent('old', 'item-message', { key: 'w/A1', text: 'Long ago' });
