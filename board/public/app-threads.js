@@ -573,8 +573,13 @@ BoardView.part((B) => {
     for (const key of new Set(outbox().map((m) => m.key))) repaint(key);
     sendLapsed();
   }
-  // The board coming back in reach (app-header.js setLink) sends everything that retries, the questions sheet's answers too.
-  const linkChanged = () => { if (state.link === 'online') clock.all(); };
+  // The board coming back in reach (app-header.js setLink) sends everything that retries, the questions sheet's answers and
+  // the drafts too.
+  const linkChanged = () => {
+    if (state.link !== 'online') return;
+    clock.all();
+    BoardUI.draftSends.again();
+  };
 
   // The red word on an open card (ui-cards.js) scrolls to the send it is about instead of folding the card; on a closed
   // card the tap opens it, and its thread draws the message.

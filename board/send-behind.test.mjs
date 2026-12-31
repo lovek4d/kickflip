@@ -37,7 +37,7 @@ function pageOf({ lane = 'review', sheet = false, answer = /** @type {(kind: str
     BoardAttach: { onChange: () => () => {}, list: () => [], files: () => [], saved: () => [], move() {}, clear() {}, restore() {}, settled: async () => true }, BoardDialogs: { hold: () => {} },
     fetch: async () => ({ ok: true, json: async () => [] }),
   });
-  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-threads.js', 'ui-markdown.js', ...(sheet ? ['drafts.js', 'draft-box.js'] : []), 'ui-questions.js', 'ui-snapshot.js', 'app-sends.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-threads.js', 'ui-markdown.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'ui-questions.js', 'ui-snapshot.js']) vm.runInContext(read(file), context);
   const ui = context.BoardUI;
   ui.setHTML = (el, html) => { el.html = html; };
   // The sheet's own gestures, which this dialog has none of.
@@ -71,6 +71,7 @@ function pageOf({ lane = 'review', sheet = false, answer = /** @type {(kind: str
   };
   const B = /** @type {any} */ (new Proxy(parts, { get: (target, name) => (name in target ? target[name] : () => {}) }));
   context.BoardView = { part: (fn) => fn(B) };
+  ui.questionDrafts.use(parts.site);
   for (const file of ['app-outbox.js', 'app-threads.js', 'app-banner.js', ...(sheet ? ['app-questions-sheet.js'] : [])]) vm.runInContext(read(file), context);
 
   const entries = () => stored.get('outbox') ?? [];

@@ -10,7 +10,8 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { HUB, asActor } from './actor.mjs';
 import { editJSON, readEvents, readJSON } from './files.mjs';
-import { boardTimes, savedSettings } from './page-changes.mjs';
+import { entryName, takesEntry } from './made.mjs';
+import { boardTimes, hubTimes, savedSettings } from './page-changes.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
@@ -78,20 +79,27 @@ export const writeReviewerPicks = (site, change) => writeBoardJSON(site, (cfg) =
 });
 
 // Board Settings' Reviewers Save: ticks {id: whether this board picks them now}, the ones it changed; the rest stay.
-// → as writeReviewerPicks
+// One ticked or unticked elsewhere since stays so (made.mjs takesEntry). → as writeReviewerPicks
 export async function tickReviewers(site, ticks) {
-  const changed = Object.entries(ticks ?? {});
-  if (!changed.length || !changed.every(([, on]) => typeof on === 'boolean')) fail('Send ticks, {id: true or false}, one per reviewer ticked or unticked.');
-  return writeReviewerPicks(site, (picks) => [...picks.filter((id) => ticks[id] !== false), ...changed.filter(([, on]) => on).map(([id]) => id)]);
+  const sent = Object.entries(ticks ?? {});
+  if (!sent.length || !sent.every(([, on]) => typeof on === 'boolean')) fail('Send ticks, {id: true or false}, one per reviewer ticked or unticked.');
+  return writeReviewerPicks(site, (picks) => {
+    const taken = new Map(sent.filter(([id]) => takesEntry(id)));
+    return [...picks.filter((id) => taken.get(id) !== false), ...[...taken].filter(([, on]) => on).map(([id]) => id)];
+  });
 }
 
 // The CLI's `reviewers set|add|remove`: names on the hub's reviewer list, each its name ignoring case, its Slack member
 // or its GitHub login, which replace, join or leave the board's picks. → {lines}
 export async function pickReviewers(site, how, names) {
+  let told = [];
   const { after } = await writeReviewerPicks(site, (picks, list) => {
     const ids = names.map((n) => reviewerNamed(list, n).id);
+    // A set says of everyone on the list whether they are picked.
+    told = how === 'set' ? list.map((r) => r.id) : ids;
     return how === 'set' ? ids : how === 'add' ? [...picks, ...ids] : picks.filter((id) => !ids.includes(id));
   });
+  await savedSettings(boardTimes(site), told.map((id) => entryName(PAGE_NAMES.reviewer_picks, id)));
   return { lines: [`reviewers: ${after.map((r) => r.name).join(', ') || 'none'}`] };
 }
 
@@ -392,6 +400,7 @@ export const settingsLines = (settings) => Object.entries(settings).map(([k, v])
 async function changeRules(site, hub, change) {
   const r = hub ? ruleCall(() => change(readHubRules())) : await writeBoardRules(site, change);
   if (hub) { try { await writeHubRules(r.rules); } catch (e) { if (e instanceof RuleError) fail(e.message); throw e; } }
+  await savedSettings(hub ? hubTimes() : boardTimes(site), [entryName(hub ? '/_hub/settings/rules' : PAGE_NAMES.rules, r.rule.id)]);
   return { file: hub ? hubSettingsFile() : r.file, lines: [`id ${r.rule.id}`] };
 }
 

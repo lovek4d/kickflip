@@ -35,11 +35,11 @@ function page(sites = stores(), { clock = START } = {}) {
     const [status, out] = await answerDrafts(sites[url.replace('/api/drafts', '')], method === 'POST' ? async () => JSON.parse(body) : null);
     return { ok: status === 200, status, json: async () => structuredClone(out) };
   };
-  const context = vm.createContext({ Date: PageDate, document, BoardUI: { throughRestart: (fn) => fn() },
+  const context = vm.createContext({ Date: PageDate, document, AbortController, location: { hostname: 'h', host: 'h' }, navigator: { onLine: true }, matchMedia: () => ({ matches: false }),
     fetch: (...args) => { const call = answer(...args); calls.add(call); call.catch(() => {}).finally(() => calls.delete(call)); return call; },
     setTimeout: (fn) => { const timer = { fn }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); } });
-  for (const file of ['draft-box.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
   // The editor and its drafts await only promises and the store's writes.
   const settle = async () => { do { await Promise.allSettled([...calls]); await new Promise(setImmediate); } while (calls.size); };
   // The pause in typing after which a draft saves.

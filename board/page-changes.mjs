@@ -5,17 +5,17 @@
 //   x-kickflip-send      its send id. One already taken answers {already: 'sent'} and changes nothing.
 //   x-kickflip-setting   what it sets. Two changes to one setting run one after the other.
 //   x-kickflip-made      when the owner made it, by the page's clock. One older than the last taken for its setting
-//                        answers {already: 'changed'} and changes nothing. A board's send says it too, and the events
-//                        and lines it writes keep it (made.mjs).
+//                        answers {already: 'changed'} and changes nothing, but for a list (LISTS). A board's send says
+//                        it too, and the events and lines it writes keep it (made.mjs).
 // x-kickflip-changed on every answer to a page is the latest time taken, which a page whose clock is behind stamps past.
 // A setting changed any other way, such as by a command, records its time here too (savedSettings).
-// Kept as {sends: {<send id>: ISO time taken}, made: {<setting>: ISO time made}}, each for KEPT_DAYS.
-import { AsyncLocalStorage } from 'node:async_hooks';
+// Kept as {sends: {<send id>: ISO time taken}, made: {<setting, or "<list> <entry's id>">: ISO time made}}, each for
+// KEPT_DAYS.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
-import { writtenAt } from './made.mjs';
+import { taking, writtenAt } from './made.mjs';
 import { fileMark } from '../shared/file-mark.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 
@@ -39,9 +39,9 @@ const keep = (file, now, edit) => editJSON(file, (held) => {
 // A change made at `made` never moves a setting's time back.
 const later = (held, setting, made) => { if (!(held.made[setting] > made)) held.made[setting] = made; };
 
-// The change a page sent that the running code is taking, open until it has run.
-/** @type {AsyncLocalStorage<{open: boolean}>} */
-const taking = new AsyncLocalStorage();
+// The settings that are lists, whose entries each keep a time: a change older than the last to its list still runs, and
+// goes entry by entry (made.mjs takesEntry).
+const LISTS = new Set(['api/rules', 'api/reviewers', '/_hub/settings/rules']);
 
 // Records in file that the settings named, each as the page's change to it names it, changed now. Every function that
 // saves a setting calls it, so no command has to. It does nothing while a page's change is being taken, which records
@@ -77,9 +77,9 @@ export function pageChanges(file, { now = Date.now } = {}) {
     lines.set(name, ended);
     return run;
   }
-  const record = (id, setting, made) => keep(file, now, (held) => {
+  const record = (id, settings, made) => keep(file, now, (held) => {
     held.sends[id] = new Date(now()).toISOString();
-    if (setting) later(held, setting, made);
+    for (const setting of settings) later(held, setting, made);
   });
 
   // Runs run(), which answers res, unless the request is a repeat or older than what is held. It is recorded once run has
@@ -98,7 +98,8 @@ export function pageChanges(file, { now = Date.now } = {}) {
     return inLine(setting ?? id, async () => {
       const held = await sure();
       const made = new Date(Math.min(Number.isNaN(asked) ? now() : asked, now())).toISOString();
-      const already = held.sends[id] ? 'sent' : setting && made < (held.made[setting] ?? '') ? 'changed' : null;
+      const list = LISTS.has(setting) ? setting : null;
+      const already = held.sends[id] ? 'sent' : setting && !list && made < (held.made[setting] ?? '') ? 'changed' : null;
       const told = [...Object.values(held.made), ...(already ? [] : [made])].sort().at(-1);
       if (told) res.setHeader('x-kickflip-changed', told);
       if (already) {
@@ -110,10 +111,10 @@ export function pageChanges(file, { now = Date.now } = {}) {
       const end = res.end;
       let answer = null;
       res.end = (...args) => { answer = args; return res; };
-      const own = { open: true };
+      const own = { open: true, made, times: held.made, list, entries: [] };
       try {
         const out = await taking.run(own, runs);
-        if (answer && res.statusCode < 400) await record(id, setting, made);
+        if (answer && res.statusCode < 400) await record(id, setting ? [setting, ...own.entries] : [], made);
         return out;
       } finally {
         own.open = false;
@@ -131,7 +132,7 @@ export function pageChanges(file, { now = Date.now } = {}) {
     once: (id, work) => (id ? inLine(id, async () => {
       if ((await sure()).sends[id]) return null;
       const out = await work();
-      await record(id, null, null);
+      await record(id, [], null);
       return out;
     }) : work()),
   };

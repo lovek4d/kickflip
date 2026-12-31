@@ -4,6 +4,7 @@
 // apply to every board; a board's own are `rules` in its board.json. bin/wait-events.mjs prints both after each event.
 import fs from 'node:fs';
 import { read as readSettingsFile, update as updateSettings, settingsFile } from '../shared/hub-settings.mjs';
+import { takesEntry } from '../board/made.mjs';
 import { dropRuleDrafts } from './draft-routes.mjs';
 
 const RULE_BY = ['owner', 'claude'];
@@ -52,7 +53,8 @@ export function removeRule(list, id) {
 // A rules editor's save: `incoming` is the list it shows, [{id?, text?}] in order, and `base` the ids it loaded. A
 // rule keeps its id, author and time unless its text changed; one without a known id is the owner's new rule. One with
 // no text is unchanged there, so it stays as the list holds it, and one removed elsewhere since stays removed. A rule
-// added elsewhere since the page loaded (not in base) stays, after the page's.
+// added elsewhere since the page loaded (not in base) stays, after the page's, and so does one the page removed or
+// reworded before its last change elsewhere (made.mjs takesEntry).
 // → {rules, changes: {added: [text], edited: [{from, to}], removed: [text]}}
 export function applyRules(list, incoming, base = [], now = new Date()) {
   if (!Array.isArray(incoming)) fail('rules must be a JSON array');
@@ -69,6 +71,11 @@ export function applyRules(list, incoming, base = [], now = new Date()) {
       return old;
     }
     const text = ruleText(r.text, `rules[${i}].text`);
+    if (r.id !== undefined && !kept.has(r.id) && !takesEntry(r.id)) {
+      if (!old) return [];
+      kept.add(old.id);
+      return old;
+    }
     if (!old || kept.has(old.id)) {
       changes.added.push(text);
       return { id: r.id && !kept.has(r.id) && !known.has(r.id) ? r.id : newId() + i.toString(36), text, by: 'owner', at: now.toISOString() };
@@ -81,7 +88,7 @@ export function applyRules(list, incoming, base = [], now = new Date()) {
   const loaded = new Set(base);
   for (const r of list) {
     if (kept.has(r.id)) continue;
-    if (loaded.has(r.id)) changes.removed.push(r.text);
+    if (loaded.has(r.id) && takesEntry(r.id)) changes.removed.push(r.text);
     else rules.push(r);
   }
   return { rules: room(rules, 0), changes };

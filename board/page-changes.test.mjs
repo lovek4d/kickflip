@@ -67,6 +67,16 @@ test('an older change to a setting changes nothing once a newer one is in, and a
   assert.equal((await post('other', { id: 's3', setting: 'codex · on', made: iso(5) })).value, 'other');
 });
 
+test('an older change to a list still runs, on the hub as on a board, and one sent again runs once', async (t) => {
+  const { state, post } = await serve(t);
+  for (const list of ['/_hub/settings/rules', 'https://phone.example/shop/api/rules', 'api/reviewers']) {
+    await post(`${list} newer`, { id: `${list} 1`, setting: list, made: iso(60) });
+    assert.equal((await post(`${list} older`, { id: `${list} 2`, setting: list, made: iso(0) })).value, `${list} older`);
+    assert.equal((await post(`${list} older`, { id: `${list} 2`, setting: list, made: iso(0) })).already, 'sent');
+  }
+  assert.equal(state.ran.length, 6);
+});
+
 test('a refused change leaves no trace, so it may come again', async (t) => {
   const { state, post, changes } = await serve(t);
   assert.equal((await post('no', { id: 's1', setting: 'pause', made: iso(30) })).status, 400);

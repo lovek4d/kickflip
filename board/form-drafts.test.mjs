@@ -14,30 +14,30 @@ const read = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.u
 // A device over the store at site. Its clock starts at clock, and pass(ms) moves it and runs the timers due; down cuts it
 // off, and hide() is its page going to the back.
 function device(site, { clock = START } = {}) {
-  const heard = {};
+  const heard = [];
   let now = clock;
   let timers = [];
   const calls = new Set();
   const d = { down: false, saves: 0 };
   class PageDate extends Date { constructor(at = now) { super(at); } static now() { return now; } }
-  const document = { hidden: false, addEventListener: (type, fn) => { heard[type] = fn; } };
+  const document = { hidden: false, addEventListener: (type, fn) => { if (type === 'visibilitychange') heard.push(fn); } };
   const answer = async (_url, { method = 'GET', body = '' } = {}) => {
     if (d.down) throw new TypeError('Failed to fetch');
     if (method === 'POST') d.saves++;
     const [status, out] = await answerDrafts(site, method === 'POST' ? async () => JSON.parse(body) : null);
     return { ok: status === 200, status, json: async () => structuredClone(out) };
   };
-  const context = vm.createContext({ Date: PageDate, document, BoardUI: { throughRestart: (fn) => fn() },
+  const context = vm.createContext({ Date: PageDate, document, AbortController, location: { hostname: 'h', host: 'h' }, navigator: { onLine: true }, matchMedia: () => ({ matches: false }),
     fetch: (...args) => { const call = answer(...args); calls.add(call); call.catch(() => {}).finally(() => calls.delete(call)); return call; },
     setTimeout: (fn, ms) => { const timer = { fn, at: now + ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); } });
-  for (const file of ['draft-box.js', 'form-drafts.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js']) vm.runInContext(read(file), context);
   const settle = async () => { do { await Promise.allSettled([...calls]); await new Promise(setImmediate); } while (calls.size); };
   return Object.assign(d, {
     forms: context.BoardUI.formDrafts, settle,
     async pass(ms) { now += ms; const due = timers.filter((t) => t.at <= now); timers = timers.filter((t) => t.at > now); for (const t of due) t.fn(); await settle(); },
-    async hide() { document.hidden = true; heard.visibilitychange(); await settle(); },
-    async show() { document.hidden = false; heard.visibilitychange(); await settle(); },
+    async hide() { document.hidden = true; for (const fn of heard) fn(); await settle(); },
+    async show() { document.hidden = false; for (const fn of heard) fn(); await settle(); },
   });
 }
 const plain = (value) => JSON.parse(JSON.stringify(value));

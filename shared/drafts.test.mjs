@@ -152,15 +152,6 @@ test('a draft from before its fields had times changed whole at its at', async (
   assert.equal((await saveDraft(site, { id: 'ask', text: 'Newer', files: [], times: { text: ago(1) } })).text, 'Newer');
 });
 
-test('a save answered with its time alone, by a server from before this one, was kept as sent', async (t) => {
-  const answers = [{ at: ago(0) }, { text: 'Newer', files: [], at: ago(0) }];
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => answers.shift() }));
-  const site = { url: (p) => p };
-  const draft = { id: 'ask', text: 'Mine', files: [], times: { text: ago(1) } };
-  assert.equal((await globalThis.BoardDraftBox.post(site, draft, false)).text, 'Mine');
-  assert.equal((await globalThis.BoardDraftBox.post(site, draft, false)).text, 'Newer');
-});
-
 test('a schedule’s edit goes with its schedule, and the board’s own forms stay', () => {
   const keeps = draftKeeper({ items: [], owner: [] }, [{ id: 'news' }]);
   assert.deepEqual(['form:schedule:news', 'form:schedule:gone', 'form:script:build-ios', 'form:reviewers'].filter(keeps), ['form:schedule:news', 'form:script:build-ios', 'form:reviewers']);

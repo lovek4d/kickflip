@@ -24,90 +24,72 @@
   // the note, choice the pick, absent until one is made, and files its uploads, which attach.js holds and withFiles keeps
   // in step; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
   // questions sheet and the prototype viewer's pill (prototype-switcher.js) read and write it here: getDraft and
-  // setDraft work on this page's copy, and setDraft saves it after a pause in typing, or at once on flush().
+  // setDraft work on this page's copy, and setDraft hands each change to draft-sends.js, which keeps it on this device and
+  // sends it until the server has it.
   // The design each prototype page last showed is a draft beside them, shown:<page>, a choice alone: looking at a design
-  // isn't picking it. A save names the fields that changed and when by this device's clock, and the server keeps the
+  // isn't picking it. A change names the fields that changed and when by this device's clock, and the server keeps the
   // newest change to each (docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md).
   //   questionDrafts.use(site, kept)   starts a copy for that board's ClaudeSite.site, which a page does as it mounts,
-  //                                    from what kept() gave as the board was last left, if anything
-  //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, one the page
-  //                                    has a change to only once the server has answered for it → the questions changed
-  //   questionDrafts.flush(keepalive)  saves every unsaved one now; keepalive lets the request outlive the page, and sends
-  //                                    again one still under way that might not
+  //                                    from what kept() gave as the board was last left, if anything, and what this device
+  //                                    has yet to send
+  //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, but for the
+  //                                    fields changed here the server hasn't answered for → the questions changed
   //   questionDrafts.onTake(fn)        fn(ids) after the server's draft replaced those ids' copies, or told(id) → off
   //   questionDrafts.told(id)          id's copy was set outside the questions sheet, which draws it again
   //   questionDrafts.shown(page), show(page, option)  the design a prototype page last showed, undefined for none, and one
   //                                    the owner now looks at
-  //   questionDrafts.kept()            as JSON, the designs last shown and every draft the server hasn't answered for
+  //   questionDrafts.kept()            as JSON, the designs last shown
   //   questionDrafts.withFiles(root)   joins each question's uploads on the board at root to its draft, and puts a draft's
   //                                    in its box, which a page does once use has run → off, after which an upload still
   //                                    running joins its draft as it ends
   const questionDrafts = (function () {
-    // Each by its draft's id: copies {choice?, note?, files?}, was the same as last set, whose fields a change is told by, heard
-    // the server's draft, and changes {times, sending}: when each field the server hasn't answered for changed, and the
-    // save carrying them, {keepalive}, null for none.
+    // Each by its draft's id: copies {choice?, note?, files?}, was the same as last set, whose fields a change is told by,
+    // and heard the server's draft.
     const copies = new Map();
     const was = new Map();
     const heard = new Map();
-    const changes = new Map();
     const listeners = new Set();
     let site = null;
-    let timer = null;
+    let listening = null;
     let moved = false;
+    const KEYS = /^(q|shown):/;
     const isQuestion = (key) => key.startsWith('q:');
     const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}), ...(d.files?.length ? { files: d.files } : {}) });
     const sameFiles = (a = [], b = []) => a.length === b.length && a.every((f, i) => f.url === b[i].url);
     const put = (key, d) => { copies.set(key, d); was.set(key, { ...d }); };
     const hear = (key, d) => { const newer = d.at > (heard.get(key)?.at || ''); if (newer) heard.set(key, d); return newer; };
-    // The server's draft in place of the copy, unless a change to it is still to be answered. → whether that changed it.
+    // The draft as this device has it: the server's, with the changes it hasn't answered for over it.
+    const draftOf = (key) => {
+      const { draftSends } = globalThis.BoardUI;
+      return draftSends.over(heard.get(key) ?? { text: '', files: [] }, draftSends.of(site.root, key));
+    };
+    // The draft in place of the copy. → whether that changed it.
     function settle(key) {
-      if (changes.has(key)) return false;
       const before = copies.get(key) ?? {};
-      const now = copyOf(heard.get(key));
+      const now = copyOf(draftOf(key));
       put(key, now);
       return before.choice !== now.choice || (before.note || '') !== (now.note || '') || !sameFiles(before.files, now.files);
     }
     const tell = (keys) => { const ids = keys.filter(isQuestion).map((key) => key.slice(2)); if (ids.length) for (const fn of listeners) fn(ids); return ids; };
-    function save(key, keepalive) {
-      const to = site;
-      const change = changes.get(key);
-      const sending = change.sending = { keepalive };
-      // Read as it is sent, so one sent again after a restart carries the newest, unless the page has gone to another board.
-      let d = {};
-      return globalThis.BoardUI.throughRestart(async () => {
-        if (to === site) d = copies.get(key) ?? {};
-        return globalThis.BoardDraftBox.post(to, { id: key, text: d.note ?? '', files: d.files ?? [], ...('choice' in d ? { choice: d.choice } : {}), times: change.times }, keepalive);
-      }).then((kept) => {
-        if (to !== site) return;
-        hear(key, kept);
-        // Changed again since, or sent again: that save's answer settles it.
-        if (change.sending !== sending) return;
-        changes.delete(key);
-        if (settle(key)) tell([key]);
-      }).catch(() => { if (change.sending === sending) change.sending = null; });
-    }
-    function flush(keepalive = false) {
-      clearTimeout(timer);
-      timer = null;
-      return Promise.all([...changes].filter(([, { sending }]) => !sending || (keepalive && !sending.keepalive)).map(([key]) => save(key, keepalive)));
+    // Hands the copy of key to the sender, times naming the fields that changed.
+    function keep(key, times, how = {}) {
+      const d = copies.get(key);
+      globalThis.BoardUI.draftSends.put(site.root, { id: key, text: d.note ?? '', files: d.files ?? [], ...('choice' in d ? { choice: d.choice } : {}), times }, how);
     }
     // A pick or note set leaves the files as they are, which only their box changes.
     /** @param {string} key @param {{ choice?: any, note?: string, files?: any[] }} said @param {any[]} [files] */
     function set(key, { files: _, ...said }, files = was.get(key)?.files) {
       const before = was.get(key) ?? {};
       const d = { ...said, ...(files?.length ? { files } : {}) };
+      const over = draftOf(key);
       const { stamp } = globalThis.BoardDraftBox;
       const times = {
-        ...(sameFiles(files, before.files) ? {} : { files: stamp(heard.get(key), 'files') }),
-        ...(d.choice === before.choice ? {} : { choice: stamp(heard.get(key), 'choice') }),
-        ...((d.note || '') === (before.note || '') ? {} : { text: stamp(heard.get(key), 'text') }),
+        ...(sameFiles(files, before.files) ? {} : { files: stamp(over, 'files') }),
+        ...(d.choice === before.choice ? {} : { choice: stamp(over, 'choice') }),
+        ...((d.note || '') === (before.note || '') ? {} : { text: stamp(over, 'text') }),
       };
       put(key, d);
-      if (!Object.keys(times).length) return;
-      const change = changes.get(key) ?? { times: {}, sending: null };
-      changes.set(key, Object.assign(change, { times: { ...change.times, ...times }, sending: null }));
-      clearTimeout(timer);
-      timer = setTimeout(flush, globalThis.BoardDraftBox.PAUSE_MS);
+      if (Object.keys(times).length) keep(key, times);
     }
     // This browser's own copies from before they lived on the server move once, each where the server has none. When one
     // was made isn't known, so any other change is newer.
@@ -124,9 +106,8 @@
         if (!Object.keys(d).length || drafts['q:' + id]) continue;
         const time = new Date(0).toISOString();
         put('q:' + id, d);
-        changes.set('q:' + id, { times: { ...('choice' in d ? { choice: time } : {}), ...(d.note ? { text: time } : {}) }, sending: null });
+        keep('q:' + id, { ...('choice' in d ? { choice: time } : {}), ...(d.note ? { text: time } : {}) }, { now: true });
       }
-      flush();
     }
     function withFiles(root) {
       const { BoardAttach } = /** @type {any} */ (globalThis);
@@ -152,39 +133,39 @@
       return () => {
         unheard();
         listeners.delete(fill);
-        const to = site;
-        // No page is left to send it again, so it goes as a change does (changes.js).
         for (const key of running) {
-          BoardAttach.settled(key, root).then(() => globalThis.BoardUI.changes.send({ url: to.url('api/drafts'), name: `${to.url('api/drafts')} ${key} files`, quiet: true,
-            body: { id: key, text: '', files: BoardAttach.files(key, root), times: { files: globalThis.BoardDraftBox.stamp(null, 'files') } } }));
+          BoardAttach.settled(key, root).then(() => globalThis.BoardUI.draftSends.put(root, { id: key, text: '', files: BoardAttach.files(key, root), times: { files: globalThis.BoardDraftBox.stamp(null, 'files') } }, { now: true }));
         }
       };
     }
     return {
       withFiles,
       use(next, kept = []) {
-        flush();
+        const { draftSends } = globalThis.BoardUI;
         site = next;
-        for (const map of [copies, was, heard, changes]) map.clear();
+        for (const map of [copies, was, heard]) map.clear();
         moved = false;
-        for (const { key, copy, server, times } of kept) {
+        for (const { key, copy, server } of kept) {
           put(key, copy);
           if (server) heard.set(key, server);
-          if (times) changes.set(key, { times, sending: null });
         }
-        flush();
+        for (const { draft } of draftSends.all(site.root)) if (KEYS.test(draft.id)) settle(draft.id);
+        listening ??= draftSends.onKept(({ root, id }, answer) => {
+          if (root !== site.root || !KEYS.test(id)) return;
+          hear(id, answer);
+          if (settle(id)) tell([id]);
+        });
       },
       get: (id) => copies.get('q:' + id) ?? {},
       set: (id, d) => set('q:' + id, d),
       take(drafts) {
         if (!drafts) return [];
         moveLocal(drafts);
-        return tell(Object.entries(drafts).filter(([key, d]) => /^(q|shown):/.test(key) && hear(key, d) && settle(key)).map(([key]) => key));
+        return tell(Object.entries(drafts).filter(([key, d]) => KEYS.test(key) && hear(key, d) && settle(key)).map(([key]) => key));
       },
       shown: (page) => copies.get('shown:' + page)?.choice,
       show: (page, option) => set('shown:' + page, { choice: option }),
-      kept: () => [...copies].filter(([key]) => !isQuestion(key) || changes.has(key)).map(([key, copy]) => ({ key, copy, server: heard.get(key), times: changes.get(key)?.times })),
-      flush,
+      kept: () => [...copies].filter(([key]) => !isQuestion(key)).map(([key, copy]) => ({ key, copy, server: heard.get(key) })),
       onTake(fn) { listeners.add(fn); return () => listeners.delete(fn); },
       told(id) { for (const fn of listeners) fn([id]); },
     };
@@ -206,7 +187,7 @@
   const pillBoard = (site, { board, landed }) => ({
     board, landed, draft: getDraft, shown: questionDrafts.shown, show: questionDrafts.show,
     write(id, draft) { setDraft(id, draft); questionDrafts.told(id); },
-    save: () => { questionDrafts.flush(true); },
+    save: () => { globalThis.BoardUI.draftSends.flush(site.root, { keepalive: true }); },
     resolved: (topic) => resolvedQuestions(site, topic),
     changed: /** @type {null | (() => void)} */ (null),
   });

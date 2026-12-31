@@ -21,7 +21,8 @@ device's notifications go through `changes.js` as a `tap`:
 - **A refusal ends it and says why,** where the button is, or in a toast once that is gone. The hub's routes for these
   answer in JSON, since an answer without a reason reads as no answer and is tried again.
 
-A sign-in PIN being voided and the files of a question whose page was left go the same way.
+A sign-in PIN being voided goes the same way. The files of a question whose page was left are a draft, which
+[is kept on the device until its server answers](2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md).
 
 Left to one try on purpose: stopping a process, Exit orchestrator, Restart hub, Claude's sign-in and its cancel, showing
 a PIN and the test notification. Each is about this moment, and a late one could stop or end something started since. A
@@ -37,7 +38,8 @@ there to tap again.
 - **The latest change wins by the device's clock,** as before: tapped here at 2:04 with no signal, changed on another
   device at 2:08 and sent from here at 2:15, the setting stays as the 2:08 one, and this device shows that value.
 - **A change sends only what the owner changed,** so one made over an old copy undoes nothing else: a schedule its edited
-  fields, the reviewers the ones ticked or unticked, and the rules a kept rule's id without its words.
+  fields, the reviewers the ones ticked or unticked, and the rules a kept rule's id without its words. Rules and reviewers are then ordered one by one
+  ([A change to a list goes by each entry's own time](2026-12-31-1157-a-change-to-a-list-goes-by-each-entrys-own-time.md)).
 - **A few controls wait for the live answer and say why** when tapped (`HubKit.holdUntilLive`): what has to ask the host
   first, which is the repo's branches, Linear's teams and projects, turning on Pull in issues, a sign-in and a PIN, and
   what a late or mistaken try could harm, which is reopening or deleting a closed board and restarting the hub. Close

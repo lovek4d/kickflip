@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { boardTimes, hubTimes, pageChanges, savedSettings } from './page-changes.mjs';
-import { addRuleTo, editRuleIn, pickReviewers, saveBoardDescription, saveBoardSettings, setBoardSetting } from './settings.mjs';
+import { addRuleTo, editRuleIn, pickReviewers, removeRuleFrom, saveBoardDescription, saveBoardRules, saveBoardSettings, setBoardSetting, tickReviewers } from './settings.mjs';
 import { addSchedule, removeSchedule, setSchedule } from './schedules.mjs';
 import { writeScript } from './build-script.mjs';
 import { setCodexShare } from '../shared/hub-settings.mjs';
@@ -77,6 +77,39 @@ test("a page's own change is recorded at the time it was made, not the time it a
   assert.equal(read(path.join(site, 'board.json')).skip_draft, false);
 });
 
+// [A change to a list goes by each entry's own time](../docs/adr/2026-12-31-1157-a-change-to-a-list-goes-by-each-entrys-own-time.md)
+const RULES = 'https://phone.example/shop/api/rules';
+const saveRules = (body) => { const { rules, base } = JSON.parse(body); return saveBoardRules(site, rules, base); };
+const ruleTexts = () => read(path.join(site, 'board.json')).rules.map((r) => r.text);
+const withRules = () => write(path.join(site, 'board.json'), { title: 'Shop', items: 'data/items.json',
+  rules: ['One', 'Two', 'Three'].map((text, i) => ({ id: `r${i + 1}`, text, by: 'owner', at: at(-9000) })) });
+
+test('a rule added with no signal joins a list another device changed since, and an edit or removal goes by the newest for its own rule', async (t) => {
+  withRules();
+  const { post } = await serve(t, boardTimes(site), saveRules);
+  // The other device rewords One and removes Two at -60. This one, before that, reworded One and Two, removed Three and
+  // added a rule, and is back in reach only now.
+  await post(RULES, at(-60), { rules: [{ id: 'r1', text: 'One, reworded there' }, { id: 'r3' }], base: ['r1', 'r2', 'r3'] });
+  assert.deepEqual(await post(RULES, at(-300), { rules: [{ id: 'r1', text: 'One, reworded here' }, { id: 'r2', text: 'Two, reworded here' }, { id: 'rnew', text: 'Added here' }], base: ['r1', 'r2', 'r3', 'rnew'] }), {});
+  assert.deepEqual(ruleTexts(), ['One, reworded there', 'Added here']);
+  // A removal older than the rule's last words leaves it.
+  await post(RULES, at(-200), { rules: [{ id: 'rnew' }], base: ['r1', 'rnew'] });
+  assert.deepEqual(ruleTexts().sort(), ['Added here', 'One, reworded there']);
+});
+
+test("a command's change to a rule or a reviewer keeps an older one from a page out, for that one alone", async (t) => {
+  withRules();
+  write(kf('reviewers.json'), { reviewers: ['Ann', 'Bob'].map((name) => ({ id: `r${name.toLowerCase()}`, name, slack_user: '', github: name })) });
+  const { post } = await serve(t, boardTimes(site), (body) => { const { ticks } = JSON.parse(body); return ticks ? tickReviewers(site, ticks) : saveRules(body); });
+  await editRuleIn(site, 'r1', { text: 'One, by command' });
+  await removeRuleFrom(site, 'r2', {});
+  await post(RULES, at(-60), { rules: [{ id: 'r1', text: 'One, on a page' }, { id: 'r2', text: 'Two, on a page' }], base: ['r1', 'r2', 'r3'] });
+  assert.deepEqual(ruleTexts(), ['One, by command']);
+  await pickReviewers(site, 'add', ['Ann']);
+  await post('https://phone.example/shop/api/reviewers', at(-60), { ticks: { rann: false, rbob: true } });
+  assert.deepEqual(read(path.join(site, 'board.json')).reviewer_picks, ['rann', 'rbob']);
+});
+
 test("a command's change made while an older one from a page is being taken stays the later of the two", async (t) => {
   let go = () => {};
   let started = () => {};
@@ -112,9 +145,10 @@ test("each command that changes a board's setting records it under the name Boar
   await records(() => setBoardSetting(site, 'build-target', 'default'), ['api/settings build_target']);
   await records(() => setBoardSetting(site, 'tickets', '{"source":"none"}'), ['api/settings tickets']);
   await records(() => pickReviewers(site, 'set', []), ['api/reviewers']);
-  let rule = '';
-  await records(async () => { rule = (await addRuleTo(site, { text: 'Ask first', by: 'owner' })).lines[0].slice(3); }, ['api/rules']);
-  await records(() => editRuleIn(site, rule, { text: 'Ask' }), ['api/rules']);
+  const rule = (await addRuleTo(site, { text: 'Ask first', by: 'owner' })).lines[0].slice(3);
+  assert.ok(names(file).includes(`api/rules ${rule}`));
+  await records(() => editRuleIn(site, rule, { text: 'Ask' }), ['api/rules', `api/rules ${rule}`]);
+  await records(() => removeRuleFrom(site, rule, {}), ['api/rules', `api/rules ${rule}`]);
   await records(() => saveBoardDescription(site, 'Sells things', 'triage'), ['api/description']);
   await addSchedule(site, 'tidy', { text: 'Tidy up', cadence: 'every 1h' });
   await records(() => setSchedule(site, 'tidy', { text: 'Tidy', cadence: undefined }), ['api/schedules tidy']);
@@ -133,7 +167,8 @@ test("each command that changes a hub setting records it under the name Hub sett
   await records(() => setKeepGoing('off'), ['/_hub/settings/keep-going']);
   await records(() => setNotifications(false), ['/_hub/settings/notifications']);
   await records(() => setCodexShare('off', { usable: true, reason: '', words: '', fix: '' }), ['/_hub/settings/codex']);
-  await records(() => addRuleTo(site, { text: 'Ask first', hub: true, by: 'owner' }), ['/_hub/settings/rules']);
+  const rule = (await addRuleTo(site, { text: 'Ask first', hub: true, by: 'owner' })).lines[0].slice(3);
+  await records(() => editRuleIn(site, rule, { text: 'Ask', hub: true }), ['/_hub/settings/rules', `/_hub/settings/rules ${rule}`]);
 });
 
 test("a command's change to a hub setting keeps an older one from a page out", async (t) => {

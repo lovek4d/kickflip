@@ -210,13 +210,14 @@ window.BoardView = (function () {
       keep(() => ({ openItems: [...state.openItems], found: { ...state.found, cards: [...state.found.cards] },
         archived: { ...state.archived, cards: [...state.archived.cards], linked: [...state.archived.linked] } }));
       B.drafts = BoardDrafts.create(B);
-      // The questions' unsent picks and notes (ui-questions.js questionDrafts) save as a box loses focus and as the page hides.
       const { questionDrafts } = BoardUI;
       questionDrafts.use(B.site, place?.drafts);
       B.own(questionDrafts.withFiles(B.site.root));
       keep(() => ({ drafts: questionDrafts.kept() }));
-      B.on(B.root, 'focusout', () => questionDrafts.flush());
-      BoardDraftBox.onHide(B, () => questionDrafts.flush(true));
+      // What was typed or picked is sent as a box loses focus and as the board is left (draft-sends.js).
+      const { draftSends } = BoardUI;
+      B.on(B.root, 'focusout', () => draftSends.flush(B.site.root));
+      B.atUnmount(() => draftSends.flush(B.site.root, { keepalive: true }));
       for (const p of parts) p(B);
       shown.set(B.route, () => collect(keepers));
       start(B);

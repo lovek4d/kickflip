@@ -194,7 +194,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
       return { ok: false, json: async () => ({}) };
     },
   });
-  for (const file of ['draft-box.js', 'form-drafts.js', 'ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
+  for (const file of ['draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   heldLive(context, (opts) => { live = opts; });

@@ -4530,8 +4530,8 @@ test('bare repo lookups debounce, cancel when edited or closed, and ignore stale
   const { win, doc } = page;
   const timers = new Map(), pending = new Map(), urls = [];
   let id = 0;
-  // The lookups' timers, not the 1 s pause a draft saves after.
-  win.setTimeout = (fn, ms) => { if (ms !== 1000) timers.set(++id, { fn, ms }); return id; };
+  // The lookups' timers, not the 1 s pause a draft saves after or the 15 s limit of its save.
+  win.setTimeout = (fn, ms) => { if (ms !== 1000 && ms !== 15_000) timers.set(++id, { fn, ms }); return id; };
   win.clearTimeout = (id) => timers.delete(id);
   win.fetch = async (url) => {
     urls.push(url);
@@ -6345,6 +6345,15 @@ test("Reply clears the box and shows the message at once as sending…, its butt
 const draftPosts = (b) => b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, { times, ...d }]) => d);
 const draftChanges = (b) => b.posts.filter(([p]) => p.endsWith('/api/drafts')).map(([, d]) => Object.keys(d.times));
 const draftAt = (n) => `2026-11-13T13:00:0${n}.000Z`;
+// What an earlier page left unsent goes out as the scripts load, before boardOnDom has a server to answer: that try ends
+// at its limit, and the next one goes.
+async function resendDrafts(b) {
+  b.page.runTimers(15_000);
+  await b.settle();
+  b.page.advance(1000);
+  b.page.runTimers(250);
+  await b.settle();
+}
 test("a reply box draws its draft from the board's drafts, and saves what is typed on the board after a 1 s pause, at once as the box loses focus or the page hides, never twice the same; Send empties it there", async () => {
   const board = { ...boardOf([workCard('T1')]), drafts: { 'item:w/T1': { text: 'Begun on the phone', files: [], at: draftAt(1) } } };
   const b = boardOnDom({ open: ['w/T1'], board, threads: { 'w/T1': [] } });
@@ -6379,6 +6388,32 @@ test("a reply box draws its draft from the board's drafts, and saves what is typ
   await b.settle();
   assert.deepEqual([box().value, b.sent.at(-1)[1].text, draftPosts(b).at(-1)], ['', 'Hidden', { id: 'item:w/T1', text: '', files: [] }]);
   b.view.unmount();
+});
+
+// [A draft is kept on the device until its server answers](../docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)
+test("a reply sent with no signal, then a reload: its box is empty over the board's older draft, and the message goes once", async () => {
+  const drafts = { 'item:w/T1': { text: 'ship it', files: [], at: draftAt(1), times: { text: draftAt(1) } } };
+  const setup = { open: ['w/T1'], board: { ...boardOf([workCard('T1')]), drafts }, threads: { 'w/T1': [] } };
+  const phone = boardOnDom({ ...setup, send: () => Promise.reject(Object.assign(new TypeError('Failed to fetch'), { unreachable: true })) });
+  await phone.settle();
+  const boxOf = (b) => b.root.querySelector('form[data-reply="w/T1"] textarea');
+  assert.equal(boxOf(phone).value, 'ship it');
+  const fetched = phone.page.win.fetch;
+  phone.page.win.fetch = (url, opts = {}) => (opts.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : fetched(url, opts));
+  const form = boxOf(phone).closest('form');
+  phone.page.fire(phone.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
+  await phone.settle();
+  assert.equal(boxOf(phone).value, '');
+
+  const back = boardOnDom({ ...setup, stored: [...phone.storage] });
+  await back.settle();
+  assert.equal(boxOf(back).value, '');
+  await resendDrafts(back);
+  assert.equal(boxOf(back).value, '');
+  assert.deepEqual(back.sent.map(([kind, d]) => [kind, d.text]), [['item-message', 'ship it']]);
+  assert.deepEqual(draftPosts(back), [{ id: 'item:w/T1', text: '', files: [] }]);
+  back.view.unmount();
+  phone.view.unmount();
 });
 
 // docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md
@@ -12288,15 +12323,18 @@ test("the design a prototype last showed is a draft of its own: one from another
   pillBoard.show('prototype-x1.html', 'C');
   assert.deepEqual([pillBoard.shown('prototype-x1.html'), { ...getDraft('q1') }], ['C', {}], 'looking at C picks nothing');
   const kept = JSON.parse(JSON.stringify(questionDrafts.kept()));
-  assert.deepEqual(kept.map((d) => [d.key, d.copy.choice, Object.keys(d.times)]), [['shown:prototype-x1.html', 'C', ['choice']]]);
+  assert.deepEqual(kept.map((d) => [d.key, d.copy.choice]), [['shown:prototype-x1.html', 'C']]);
+  const again = boardOnDom({ board, threads: {}, width: 1280, stored: [...b.storage] });
+  assert.equal(/** @type {any} */ (again.page.win).BoardUI.questionDrafts.shown('prototype-x1.html'), 'C', 'as the page left it');
+  await resendDrafts(again);
+  assert.deepEqual(draftPosts(again), [{ id: 'shown:prototype-x1.html', text: '', files: [], choice: 'C' }], 'and the save it was owed goes');
+  again.view.unmount();
   b.page.runTimers(1000);
   await b.settle();
   assert.deepEqual(draftPosts(b), [{ id: 'shown:prototype-x1.html', text: '', files: [], choice: 'C' }]);
 
-  questionDrafts.use({ url: (p) => `https://mac.ts.net/board-a/${p}` }, kept);
-  assert.equal(pillBoard.shown('prototype-x1.html'), 'C', 'as the page left it');
-  await b.settle();
-  assert.equal(draftPosts(b).length, 2, 'and the save it was owed goes again');
+  questionDrafts.use(b.view.B.site, kept);
+  assert.equal(pillBoard.shown('prototype-x1.html'), 'C', 'as the board was left');
   questionDrafts.take(shown('D', '2027-01-01T00:00:00.000Z'));
   assert.equal(pillBoard.shown('prototype-x1.html'), 'D');
   b.view.unmount();
@@ -12310,7 +12348,7 @@ test("a pick here and a note from another device both stay: the pick's save name
   const { getDraft, setDraft } = /** @type {any} */ (b.page.win).BoardUI;
   setDraft('q1', { choice: 'a' });
   await b.change({ board: { ...board, drafts: { 'q:q1': { text: 'From the phone', files: [], at: '2026-11-13T12:59:00.000Z' } } } });
-  assert.deepEqual({ ...getDraft('q1') }, { choice: 'a' }, 'a change the server has yet to answer for stays');
+  assert.deepEqual({ ...getDraft('q1') }, { choice: 'a', note: 'From the phone' }, 'a change the server has yet to answer for stays, beside what it changed elsewhere');
   b.page.runTimers(1000);
   await b.settle();
   assert.deepEqual([held[0].body.choice, Object.keys(held[0].body.times)], ['a', ['choice']]);

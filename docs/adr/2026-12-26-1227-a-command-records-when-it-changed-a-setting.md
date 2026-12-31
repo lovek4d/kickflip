@@ -3,7 +3,8 @@
 lovek4d/kickflip#2148. Amends [A change sent again runs once and never undoes a newer one](2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md),
 under which only a page's change carried a time. A phone out of reach could keep retrying a setting, a command could
 change the same one meanwhile, and the phone's older change then won. It broke the owner's rule that the last change
-wins.
+wins. Amended by [A change to a list goes by each entry's own time](2026-12-31-1157-a-change-to-a-list-goes-by-each-entrys-own-time.md):
+a command that changes a rule or a board's reviewers records each it names as well.
 
 - **Each function that saves a setting records it** (`savedSettings`, `board/page-changes.mjs`), under the name the
   page's change to it sends, in the board's `data/page-changes.json` or the hub's `page-changes.json`. No command records

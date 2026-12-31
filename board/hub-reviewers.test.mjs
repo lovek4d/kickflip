@@ -25,7 +25,7 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true, dra
   const posts = [];
   const asked = [];
   const globals = {
-    document, URL, setTimeout: () => 0, clearTimeout: () => {}, BoardUI: { throughRestart: (fn) => fn() },
+    document, URL, setTimeout: () => 0, clearTimeout: () => {}, AbortController, location: { hostname: 'h', host: 'h' }, navigator: { onLine: true }, matchMedia: () => ({ matches: false }),
     BoardDialogs: { confirm: async (words) => { asked.push(words); return confirm; } },
     fetch: async (url, opts) => {
       assert.equal(opts.headers['content-type'], 'application/json');
@@ -37,7 +37,7 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true, dra
   };
   serveDrafts(globals, drafts);
   const context = pageContext(globals);
-  for (const file of ['ui-icon-text.js', 'ui-hub.js', 'draft-box.js', 'form-drafts.js', 'hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-hub.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js','hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
   const fire = async (target, type, extra = {}) => {
     for (const l of listeners.filter((x) => x.target === root && x.type === type)) l.fn({ target, preventDefault() {}, ...extra });

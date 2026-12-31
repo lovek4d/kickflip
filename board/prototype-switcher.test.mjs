@@ -200,7 +200,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
     fetch: async (to, opts = {}) => {
       if (opts.method === 'POST') { saved.push({ ...JSON.parse(opts.body), keepalive: opts.keepalive }); return { ok: true, json: async () => ({ ...JSON.parse(opts.body), at: '2026-11-18T10:00:00.000Z' }) }; }
       fetches++; asked.push(String(to)); return { json: async () => (/api\/questions/.test(to) ? { questions: resolved } : { owner, drafts: Object.fromEntries(Object.entries(drafts).map(([id, d]) => ['q:' + id, { text: d.note, choice: d.choice, files: [], at: '2026-11-18T09:00:00.000Z' }])), ownerTopics: topics, items: [{ key: 'w/A1', ref: 'INT-1', questions: { topic: 'item:w/A1' }, prototypes: pages && { open: false, pages } }] }) }; },
-    ClaudeSite: { url: (p) => new URL(p, 'https://mac.ts.net/orch/').href, send: async (kind, data) => { sent.push([kind, data]); return {}; } },
+    ClaudeSite: { root: 'https://mac.ts.net/orch', url: (p) => new URL(p, 'https://mac.ts.net/orch/').href, send: async (kind, data) => { sent.push([kind, data]); return {}; } },
   };
   win.window = win;
   if (inSheet) {
@@ -212,7 +212,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
   }
   win.top = framed || inSheet ? { AppShell: { open: (to) => { moves.push(['app', to]); return true; } } } : win;
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
   win.PrototypeSwitcher.mount({ prototypeOptions, initial: 'A', render: (key) => rendered.push(key) });
   const part = (sel) => controls[0].parts[sel];
