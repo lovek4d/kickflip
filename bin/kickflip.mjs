@@ -109,23 +109,26 @@
 //               writes one .tgz (default ./kickflip-<route>.tgz, never over an existing file) holding the board's
 //               folder, without its watcher cursors and watcher record; its manifest entry with only EXPORT_KEYS
 //               (./export.mjs), dropping its folder, port, command, owner session and restart times;
-//               settings.json's EXPORT_SETTINGS; and a README.md of the import steps. No other hub file and no key
-//               goes in. Refuses a site that isn't a board, a board whose cards live outside its folder, and a board
-//               with an open builder record. Prints {route, file, entry, dropped, settings}
+//               settings.json's EXPORT_SETTINGS; and a README.md of the steps, which close the board here before the
+//               import. No other hub file and no key goes in. Refuses a site that isn't a board, a board whose cards
+//               live outside its folder, and a board with an open builder record. Prints {route, file, entry, dropped,
+//               settings, only_here, scripts_left, next}: what only this host has (./export-left.mjs), in the README
+//               too, and the step to take now
 //   kickflip export --hub [--lean] [--out <file>]
 //               writes one .zip (default ./kickflip-hub.zip, never over an existing file) of the whole hub, allowlisted:
 //               the boards' manifest entries as above, settings.json, integrations.json, and each board's board.json,
 //               data/, drafts/ and public/, read under its tickets and Done archive locks. Never a sign-in, push key,
 //               secret, usage, log, worktree, repo, lock or queue. --lean leaves out the Done archives and day logs.
-//               Open builders don't stop it. Prints {file, boards, lean}
+//               Open builders don't stop it. Prints {file, boards, lean, only_here, scripts_left, next}, as a board's
 //   kickflip import <file>
 //               a board's .tgz: unpacks it into ~/.claude/kickflip/sites/<route>/, adds its manifest entry with a free
 //               port and this host's board server, and writes its settings over this host's for those keys.
 //               Refuses a route this host has open, closed or starting,
-//               or whose folder exists. Prints {route, dir, port, settings, join}: `join` is the kickflip join
+//               or whose folder exists. Prints {route, dir, port, settings, next, join}: `next` says to close the board
+//               on the old host first, and `join` is the kickflip join
 //               line that, run in a clone of its repo, gives the board that folder and starts its orchestrator. A hub's .zip: every board the same way, or none when any is
 //               taken; its settings over this host's but the tailnet's, a starting setting it holds none of dropped from
-//               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, join}], settings, integrations}
+//               this host's; its integrations.json where this host has none. Prints {boards: [{route, dir, port, join}], settings, integrations, next}
 //   kickflip sessions [--json]
 //               one line per board: route, session id, live (background or terminal) or not, folder
 //   kickflip handshake <route>

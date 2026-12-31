@@ -358,6 +358,34 @@ test('a close keeps a task worktree holding work and a base worktree holding a c
   assert.deepEqual([exists(tree), exists(own.path)], [false, false]);
 });
 
+// [A close keeps a board's own worktree that holds uncommitted edits](../docs/adr/2026-12-31-1207-a-close-keeps-a-boards-own-worktree-that-holds-uncommitted-edits.md)
+test('a close keeps a base worktree holding uncommitted edits, naming it; a reopen finds it as it was, and a delete refuses until they go', async () => {
+  const repo = path.join(reposDir(), 'o', 'edits');
+  const { site, own } = await baseBoards(repo);
+  // This repo ignores its logs, not the board's permissions, which a close records and so keeps nothing for.
+  fs.writeFileSync(path.join(repo, '.git', 'info', 'exclude'), '*.log\n');
+  const files = ['README.md', 'new/notes.txt', 'debug.log'].map((name) => path.join(own.path, name));
+  for (const file of files) write(file, 'unsaved');
+  const read3 = () => files.map((file) => fs.readFileSync(file, 'utf8'));
+
+  assert.deepEqual((await closeBoard('shop', 'The Shop', { live })).kept, [`${own.path}: 2 changed files`]);
+  assert.deepEqual(read3(), ['unsaved', 'unsaved', 'unsaved']);
+  await reopenBoard('shop');
+  assert.deepEqual(readManifest().sites.shop, site);
+  assert.deepEqual([...read3(), gitOut(own.path, 'symbolic-ref', '--short', 'HEAD')], ['unsaved', 'unsaved', 'unsaved', own.branch]);
+
+  await closeBoard('shop', 'The Shop', { live });
+  const before = readManifest();
+  await assert.rejects(deleteClosedBoard('shop'), (/** @type {any} */ e) => e.status === 409 && e.message.includes(`${own.path} holds uncommitted work`));
+  assert.deepEqual([readManifest(), read3()], [before, ['unsaved', 'unsaved', 'unsaved']]);
+  gitOut(own.path, 'checkout', '--quiet', 'README.md');
+  fs.rmSync(path.join(own.path, 'new'), { recursive: true });
+  await reopenBoard('shop');
+  // What git ignores and the permissions file are left, and neither keeps it.
+  assert.deepEqual((await closeBoard('shop', 'The Shop', { live })).kept, []);
+  assert.equal(exists(own.path), false);
+});
+
 test('a delete takes the shared copy only once no other board uses it', async () => {
   const repo = path.join(reposDir(), 'o', 'shared-copy');
   const { other } = await baseBoards(repo);

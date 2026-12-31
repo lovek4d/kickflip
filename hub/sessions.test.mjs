@@ -768,10 +768,15 @@ test('export bundles a board with its portable entry fields and the three hub se
   assert.match(open.stderr, /a builder is open on \/moving: items\/M1 \(Builder\)/);
   assert.equal(fs.existsSync(file), false);
   write(agent, { label: 'Builder', started: '2026-11-01T00:00:00Z', done: '2026-11-01T01:00:00Z' });
-  assert.deepEqual(json(await cli(['export', 'moving', '--out', file])), {
+  const { next, only_here: onlyHere, ...made } = json(await cli(['export', 'moving', '--out', file]));
+  assert.deepEqual(made, {
     route: 'moving', file, entry: ['title', 'description', 'icon', 'color', 'created', 'watch', 'github', 'branch'],
-    dropped: ['dir', 'port', 'cmd', 'owner', 'updated', 'restart_at'], settings: ['notifications', 'nightly', 'codexShare'],
+    dropped: ['dir', 'port', 'cmd', 'owner', 'updated', 'restart_at'], settings: ['notifications', 'nightly', 'codexShare'], scripts_left: [],
   });
+  // The board's folder is in no git repo, so what it holds is left for the owner to look at.
+  assert.equal(onlyHere.length, 1);
+  assert.ok(onlyHere[0].startsWith(`/moving: git couldn’t read ${repo} (`), onlyHere[0]);
+  assert.match(next, /close \/moving in Board Settings on this machine, then import/);
   const listed = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n').filter((l) => !l.endsWith('/')).sort();
   assert.deepEqual(listed, ['README.md', 'export.json', 'site/board.json', 'site/data/agents/M1.json', 'site/data/items.json', 'site/data/threads/moving__M1.jsonl', 'site/public/prototype-x.html', 'times.json'].map((f) => `kickflip-board/${f}`));
   assert.equal((await cli(['export', 'moving', '--out', file])).status, 2);
@@ -784,7 +789,9 @@ test('export bundles a board with its portable entry fields and the three hub se
   const imported = json(await cli(['import', file], { env: { HOME: other } }));
   const moved = otherWeb('sites', 'moving');
   const site = read(otherWeb('manifest.json')).sites.moving;
-  assert.deepEqual(imported, { route: 'moving', dir: moved, port: site.port, settings: ['notifications', 'nightly', 'codexShare'], join: 'kickflip join --name Moving' });
+  const { next: first, ...placed } = imported;
+  assert.match(first, /^Before you run the join line, close \/moving in Board Settings on the old machine/);
+  assert.deepEqual(placed, { route: 'moving', dir: moved, port: site.port, settings: ['notifications', 'nightly', 'codexShare'], join: 'kickflip join --name Moving' });
   assert.deepEqual(site, { ...entry, dir: moved, port: site.port, cmd: [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), moved], updated: site.updated });
   assert.notEqual(site.port, 4600);
   assert.deepEqual(read(otherWeb('settings.json')), { ...carried, rules: [{ id: 'r2', text: 'New rule' }], pauseAt: 70 });

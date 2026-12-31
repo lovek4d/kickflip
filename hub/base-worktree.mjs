@@ -154,3 +154,11 @@ export async function unpushedOn({ branch, copy, folder }, follows) {
   const own = folder && await tipOf(copy, `refs/heads/${follows}`) ? [`refs/heads/${follows}`] : [];
   return Number(await must(copy, 'rev-list', '--count', `refs/heads/${branch}`, '--not', '--remotes', ...own));
 }
+
+// How many files of the base worktree hold changes no commit has, those git ignores aside. Its settings.local.json is the
+// board's permissions, which a close records whole, so it is none of them. None once the worktree is gone.
+export async function uncommittedIn({ path: dir }) {
+  if (!fs.existsSync(path.join(dir, '.git'))) return 0;
+  const changed = await must(dir, 'status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude,top).claude/settings.local.json');
+  return changed.split('\n').filter(Boolean).length;
+}

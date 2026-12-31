@@ -105,8 +105,10 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
   const home = path.join(root, 'old-mac');
   fixtureHub(home);
   const file = path.join(root, 'hub.zip');
-  const made = json(await cli(home, ['export', '--hub', '--out', file]));
-  assert.deepEqual(made, { file, boards: ['alpha', 'beta'], lean: false });
+  const { next, ...made } = json(await cli(home, ['export', '--hub', '--out', file]));
+  // Nothing is named where nothing stays behind.
+  assert.deepEqual(made, { file, boards: ['alpha', 'beta'], lean: false, only_here: [], scripts_left: [] });
+  assert.match(next, /^Close \/alpha, \/beta in Board Settings on this machine, then import/);
   const whole = ['alpha', 'beta'].flatMap((r) => zipped(r, [...BOARD_FILES, ...DAY_AND_ARCHIVE, threadOf(r)]));
   assert.deepEqual(listed(file), [...whole, ...['README.md', 'hub.json', 'integrations.json', 'manifest.json', 'settings.json', 'times.json'].map((f) => `kickflip-hub/${f}`)].sort());
 
@@ -125,7 +127,8 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
   assert.match(again.stderr, /already exists/);
 
   const lean = path.join(root, 'lean.zip');
-  assert.deepEqual(json(await cli(home, ['export', '--hub', '--lean', '--out', lean])), { file: lean, boards: ['alpha', 'beta'], lean: true });
+  const leanMade = json(await cli(home, ['export', '--hub', '--lean', '--out', lean]));
+  assert.deepEqual([leanMade.file, leanMade.lean], [lean, true]);
   assert.deepEqual(listed(lean).filter((f) => f.includes('/sites/')), ['alpha', 'beta'].flatMap((r) => zipped(r, [...BOARD_FILES, threadOf(r)])).sort());
 });
 
@@ -151,7 +154,8 @@ test('import of a hub zip adds each board with this host\'s folder and port, the
   write(kf(other, 'manifest.json'), { sites: { mine: { dir: mine, port: 4600, cmd: boardCmd(mine) } } });
   // What a new host's init wrote, which the hub moving in holds none of: it takes this host's place.
   write(kf(other, 'settings.json'), { tailnet: false, tailscale: { node: 'n2' }, pauseAt: 70, buildersNormalPriority: true, testsNormalPriority: true, boardDefaults: { pull_issues: 'assigned' } });
-  const imported = json(await cli(other, ['import', file]));
+  const { next, ...imported } = json(await cli(other, ['import', file]));
+  assert.match(next, /^Before you run a join line, close \/alpha, \/beta in Board Settings on the old machine/);
   const m = read(kf(other, 'manifest.json'));
   assert.deepEqual(imported, {
     boards: ['alpha', 'beta'].map((route) => ({
@@ -313,6 +317,110 @@ test('an export with no file times, as an older kickflip wrote, imports with the
   const from = Date.now() - 1000;
   json(await cli(other, ['import', older]));
   assert.ok(fs.statSync(kf(other, 'sites', 'alpha', 'data', 't-1-notes.md')).mtimeMs >= from);
+});
+
+const readmeOf = (file) => (file.endsWith('.zip')
+  ? unzipFiles(fs.readFileSync(file)).find((f) => f.name === 'kickflip-hub/README.md').data.toString('utf8')
+  : execFileSync('tar', ['-xzOf', file, 'kickflip-board/README.md'], { encoding: 'utf8' }));
+const bothExports = async (home, name) => Promise.all([['--hub', `${name}.zip`], ['alpha', `${name}.tgz`]].map(async ([what, out]) => {
+  const file = path.join(root, out);
+  const made = json(await cli(home, ['export', what, '--out', file]));
+  return { what, made, readme: readmeOf(file) };
+}));
+// Board export refuses while a builder is open.
+const closeRuns = (boards) => { for (const dir of Object.values(boards)) write(path.join(dir, 'data', 'agents', 'T-1.json'), { label: 'Builder', started: '2026-12-01T00:00:00Z', done: '2026-12-01T01:00:00Z' }); };
+
+// [An export closes the old boards first and names what stays behind](../docs/adr/2026-12-31-1203-an-export-closes-the-old-boards-first-and-names-what-stays-behind.md)
+test('both READMEs close the boards on the old machine before anything runs them on the new one, and say Reopen brings one back', async () => {
+  const home = path.join(root, 'order-mac');
+  closeRuns(fixtureHub(home));
+  for (const { what, made, readme } of await bothExports(home, 'order')) {
+    const at = (text) => { const i = readme.indexOf(text); assert.ok(i >= 0, `${what} says ${text}: ${readme}`); return i; };
+    assert.ok(at('## On the old machine') < at('Close '), what);
+    assert.ok(at('Close ') < at('## On the new machine'), what);
+    assert.ok(at('## On the new machine') < at('kickflip import '), what);
+    assert.ok(at('kickflip import ') < at('`join` line'), what);
+    assert.match(readme, /Reopen/);
+    assert.doesNotMatch(readme, /answers? there|Only on the old machine|Scripts left/);
+    assert.match(made.next, /in Board Settings on this machine, then import/);
+  }
+});
+
+test('both exports name the branches not pushed, the uncommitted work and the scripts that stay behind, never a script’s text', async () => {
+  const home = path.join(root, 'left-mac');
+  const boards = fixtureHub(home);
+  closeRuns(boards);
+  const env = { ...process.env, HOME: home, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' };
+  const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const commit = (dir, name) => { write(path.join(dir, name), name); git(dir, 'add', name); git(dir, 'commit', '-qm', name); };
+  const clone = (from, to) => execFileSync('git', ['clone', '-q', from, to], { env, stdio: 'pipe' });
+
+  const repo = path.join(home, 'repo');
+  const origin = path.join(home, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin], { env });
+  execFileSync('git', ['init', '-q', '-b', 'main', repo], { env });
+  commit(repo, 'one');
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'push', '-q', 'origin', 'main');
+  git(repo, 'checkout', '-qb', 'pushed');
+  commit(repo, 'two');
+  git(repo, 'push', '-q', 'origin', 'pushed');
+  git(repo, 'checkout', '-q', 'main');
+  commit(repo, 'landed');
+  const tree = kf(home, 'worktrees', 'alpha', 'T-2');
+  git(repo, 'worktree', 'add', '-q', '-b', 'task-2', tree, 'main');
+  commit(tree, 'built');
+  write(path.join(tree, 'half'), 'half');
+  const loose = kf(home, 'worktrees', 'alpha', 'T-3');
+  git(repo, 'worktree', 'add', '-q', '--detach', loose, 'main');
+  commit(loose, 'loose');
+  // Main's build worktrees are the hub's to make again.
+  const main = kf(home, 'try', 'alpha-main');
+  git(repo, 'worktree', 'add', '-q', '--detach', main, 'main');
+  write(path.join(main, 'out'), 'built');
+  // A build from another clone, which only its record names.
+  const other = path.join(home, 'other');
+  clone(origin, other);
+  git(other, 'checkout', '-qb', 'side');
+  commit(other, 'side');
+  write(path.join(boards.alpha, 'data', 'agents', 'T-4.json'), { label: 'Builder', started: '2026-12-01T00:00:00Z', done: '2026-12-01T01:00:00Z', worktree: { repo: other, path: path.join(home, 'gone'), branch: 'side' } });
+
+  const scripts = kf(home, 'repos', '.scripts', 'o', 'alpha');
+  for (const name of ['build', 'test']) write(path.join(scripts, name), '#!/bin/sh\nTOKEN=typed-in-script\n');
+  write(path.join(scripts, 'saved.json'), { saved: {} });
+
+  const work = (who) => [
+    `${who}: branch main in ${repo} has 1 commit not pushed`,
+    `${who}: branch task-2 in ${repo} has 1 commit not pushed`,
+    `${who}: ${tree} has 1 changed file not committed`,
+    `${who}: ${loose} has 1 commit on no branch`,
+  ];
+  const side = `/alpha: branch side in ${other} has 1 commit not pushed`;
+  for (const { what, made, readme } of await bothExports(home, 'left')) {
+    // Both boards work in the one repo.
+    const who = what === '--hub' ? '/alpha, /beta' : '/alpha';
+    assert.deepEqual([...made.only_here].sort(), [...work(who), side].sort(), what);
+    assert.deepEqual(made.scripts_left, [`/alpha: build, test in ${scripts}`], what);
+    for (const line of [...made.only_here, ...made.scripts_left]) assert.ok(readme.includes(`- ${line}\n`), `${what}: ${line}`);
+    assert.ok(readme.indexOf('## Only on the old machine') < readme.indexOf('## On the new machine'), what);
+    // A close keeps what holds work, so the step says only that the export doesn't carry it.
+    assert.match(readme, /1\. Commit and push, or copy, what’s listed under Only on the old machine: the export carries none of it\.\n/);
+    assert.doesNotMatch(readme, /removes/);
+    assert.match(readme, /## Scripts left on the old machine[\s\S]*Board Settings[\s\S]*\.kickflip\//);
+    assert.doesNotMatch(`${readme}${JSON.stringify(made)}`, /typed-in-script/);
+    assert.match(made.next, /^Commit and push, or copy, what only_here lists, then close \/alpha/);
+  }
+
+  // A board with no repo keeps its scripts in its own folder: a board export carries them, and a hub export doesn't.
+  const manifest = read(kf(home, 'manifest.json'));
+  delete manifest.sites.alpha.github;
+  delete manifest.sites.alpha.owner.repo;
+  write(kf(home, 'manifest.json'), manifest);
+  write(path.join(boards.alpha, 'scripts', 'release'), '#!/bin/sh\n');
+  write(path.join(boards.alpha, 'data', 'agents', 'T-4.json'), { label: 'Builder', started: '2026-12-01T00:00:00Z', done: '2026-12-01T01:00:00Z' });
+  const [hub, one] = await bothExports(home, 'own-scripts');
+  assert.deepEqual(hub.made.scripts_left, [`/alpha: release in ${path.join(boards.alpha, 'scripts')}`]);
+  assert.deepEqual(one.made.scripts_left, []);
 });
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

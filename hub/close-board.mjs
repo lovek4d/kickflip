@@ -6,12 +6,13 @@ import { currentRoute, routeRecord, validRoute } from './routes.mjs';
 import { clearOutage, settlePending, stopSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { closeBoardBuilders } from '../board/runs.mjs';
-import { itemSources, sitesDir } from '../board/files.mjs';
+import { sitesDir } from '../board/files.mjs';
+import { allRecordedWorktrees } from '../board/recorded-worktrees.mjs';
 import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
 import { repoScriptsDir, scriptsUsed } from './repo-scripts.mjs';
 import { mainWorktrees } from './try-main.mjs';
-import { copyOf, localSettings, makeBase, removeBase, unpushedOn } from './base-worktree.mjs';
+import { copyOf, localSettings, makeBase, removeBase, uncommittedIn, unpushedOn } from './base-worktree.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const checkRoute = (route) => { if (!validRoute(route)) refuse('Choose a board route.'); };
@@ -66,8 +67,9 @@ const closeEntry = (route, name, { live, stop }) =>
   });
 
 // Removes a closed board's task worktrees and its base worktree, each with its branch, from the copy it shares. One
-// holding work that is nowhere else stays, and the base worktree with it while it holds a commit no push took: a delete
-// names them (deleteClosedBoard). → what stayed, each "<folder or branch>: why"
+// holding work that is nowhere else stays, and the base worktree with it while it holds a commit no push took or an
+// uncommitted edit ([A close keeps a board's own worktree that holds uncommitted edits](../docs/adr/2026-12-31-1207-a-close-keeps-a-boards-own-worktree-that-holds-uncommitted-edits.md)):
+// a delete names them (deleteClosedBoard). → what stayed, each "<folder or branch>: why"
 async function removeBaseBoardTrees(route, site) {
   const kept = [];
   const keep = (at, why) => { if (why) kept.push(`${at}: ${why}`); };
@@ -77,8 +79,10 @@ async function removeBaseBoardTrees(route, site) {
   }
   try {
     const commits = await unpushedOn(site.base, site.branch || 'main');
+    const changed = await uncommittedIn(site.base);
     if (commits) keep(site.base.branch, unpushedWords(commits, site));
-    else await removeBase(site.base);
+    if (changed) keep(site.base.path, `${changed} changed file${changed === 1 ? '' : 's'}`);
+    if (!commits && !changed) await removeBase(site.base);
   } catch (e) { keep(site.base.path, e.message); }
   return kept;
 }
@@ -140,19 +144,12 @@ async function worktreesOf(repo) {
 // of records whose worktree is already gone, {repo, branch}. A path another board's build has since taken (on another
 // branch) is not this board's.
 async function boardWork(entry) {
-  const records = [];
-  for (const source of await itemSources(entry.site.dir)) {
-    if (!source.dir.startsWith(entry.site.dir + path.sep)) continue;
-    const dir = path.join(source.dir, 'agents');
-    for (const name of (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []).filter((d) => d.isFile() && d.name.endsWith('.json')).map((d) => d.name)) {
-      try { records.push(JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).worktree); } catch {}
-    }
-  }
+  const records = await allRecordedWorktrees(entry.site.dir);
   const trees = new Map();
   const branches = new Map();
   const listed = new Map();
   const listOf = async (repo) => { if (!listed.has(repo)) listed.set(repo, real(repo) ? await worktreesOf(repo) : []); return listed.get(repo); };
-  for (const wt of records.filter((w) => w?.repo && w.branch)) {
+  for (const wt of records.filter((w) => w.repo && w.branch)) {
     const at = real(wt.path);
     if (at && (await listOf(wt.repo)).some((w) => w.path === at && w.branch === wt.branch)) trees.set(at, { repo: wt.repo, path: at, branch: wt.branch });
     else if (real(wt.repo) && await branchAt(wt.repo, wt.branch)) branches.set(`${wt.repo}\0${wt.branch}`, { repo: wt.repo, branch: wt.branch });
@@ -176,8 +173,8 @@ async function removeMainWorktrees(route) {
 // its base worktree (base-worktree.mjs), its Main builds' worktrees, its site folder, its shared clone under the clone home when no
 // other open, closed or starting board records it, the scripts kickflip holds for its repo when no other such board is on
 // that repo (repo-scripts.mjs), and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
-// builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
-// each, and for a site folder outside the hub's sites folder. The owner's
+// builder worktree or the base worktree holds uncommitted work, or a builder branch holds commits on neither base nor a
+// remote branch, naming each, and for a site folder outside the hub's sites folder. The owner's
 // own folder (`local`, as a join makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
 // The hub stops a closed board's builds and server on its next pass, so either may still be running. Past the refusals,
@@ -207,6 +204,7 @@ export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir
     for (const t of trees) if ((await gitAsync(t.path, 'status', '--porcelain')).out) dirty.push(t);
     // A copy already gone from disk took the base worktree's branch with it.
     const own = entry.site.base && real(entry.site.base.copy) ? entry.site.base : null;
+    if (own && await uncommittedIn(own)) dirty.push(own);
     const unpushed = own ? await unpushedOn(own, base) : 0;
     const faults = [...dirty.map((t) => `${t.path} holds uncommitted work`), ...unlanded.map((b) => `${b.branch} has ${b.count} commit${b.count === 1 ? '' : 's'} not on ${base}`), ...(unpushed ? [`${own.branch} has ${unpushedWords(unpushed, entry.site)}`] : [])];
     if (faults.length) refuse(`${faults.join('; ')}. Land, push or remove it, then delete again.`, 409);

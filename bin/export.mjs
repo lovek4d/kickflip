@@ -15,6 +15,7 @@ import { withCodexShareOn } from '../shared/codex.mjs';
 import { nodeBin } from './install.mjs';
 import { joinLine } from './join-folder.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
+import { leftBehind } from './export-left.mjs';
 
 const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
@@ -51,25 +52,41 @@ function tar(argv, io) {
   if (r.status !== 0) io.fail(`tar ${argv[0]} failed: ${(r.stderr || r.error?.message || '').trim()}`);
 }
 
-function boardReadme(b, file) {
+// [An export closes the old boards first and names what stays behind](../docs/adr/2026-12-31-1203-an-export-closes-the-old-boards-first-and-names-what-stays-behind.md)
+// What a README and the printed output say of the old machine, left as export-left.mjs leftBehind gives it.
+const listSection = (title, words, lines) => (lines.length ? `\n## ${title}\n\n${words}\n\n${lines.map((l) => `- ${l}`).join('\n')}\n` : '');
+const scriptsSection = (left) => listSection('Scripts left on the old machine', 'The export carries none of these scripts kickflip holds, and closing a board keeps their files. Set each up again on the new machine: copy its text into the board’s Board Settings there, or commit it to the repo as `.kickflip/<name>`. Board Settings adds no release script, so ask the board’s orchestrator to save that one.', left.scripts_left);
+// The steps on the old machine, which come before any on the new one. close: the line that closes its boards.
+function oldSteps(left, close) {
+  const steps = [...(left.only_here.length ? ['Commit and push, or copy, what’s listed under Only on the old machine: the export carries none of it.'] : []), close];
+  return `## On the old machine, right after this export
+
+${steps.map((step, i) => `${i + 1}. ${step}`).join('\n')}
+${listSection('Only on the old machine', 'Read from git as the export was written. None of it is in the export.', left.only_here)}`;
+}
+const CLOSE_WHY = 'before anything runs it on the new machine, so only one machine ever acts on its tasks. Do it right away: what a board writes after the export stays behind. Closing keeps its files, and Reopen, under Closed boards on the Hub page, brings it back.';
+const nextStep = (left, routes) => `${left.only_here.length ? 'Commit and push, or copy, what only_here lists, then close' : 'Close'} ${routes.map((r) => `/${r}`).join(', ')} in Board Settings on this machine, then import on the new one, so two machines never act on the same tasks. Reopen, under Closed boards on the Hub page, brings a board back.`;
+const closeFirst = (routes) => `Before you run ${routes.length > 1 ? 'a' : 'the'} join line, close ${routes.map((r) => `/${r}`).join(', ')} in Board Settings on the old machine if still open there, so two machines never act on the same tasks.`;
+
+function boardReadme(b, file, left) {
   const title = b.entry.title || b.route;
   const settings = Object.keys(b.settings).map((k) => ({ notifications: 'Notifications', nightly: 'Nightly time', digest: 'Review digest time', codexShare: 'Codex share' })[k]);
   return `# Moving ${title} (/${b.route}) to another machine
 
 Exported from ${b.from} at ${b.exported_at}. This bundle holds the board's folder and manifest entry${settings.length ? `, and the hub's ${settings.length > 1 ? `${settings.slice(0, -1).join(', ')} and ${settings.at(-1)}` : settings[0]} settings, which import writes over the new machine's` : ''}.
 
+${oldSteps(left, `Close ${title} in its Board Settings, ${CLOSE_WHY}`)}
 ## On the new machine
 
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when /${b.route} already exists there.
 4. In a terminal, in a clone of the board's repo, run the \`join\` line the import prints. The board works from that folder, and the hub starts its orchestrator.
-5. Once the board answers there, close it in its Board Settings on the old machine, which stops its session, so only one session acts on its tasks. Its files stay on the old machine.
 
 ## Set up again
 
 ${SET_UP_AGAIN}
 - Other hub settings, such as the pause line and Rules for every board, stay on the old machine.
-
+${scriptsSection(left)}
 Manifest fields left out, which the new machine sets itself: ${b.dropped.length ? b.dropped.join(', ') : 'none'}.
 `;
 }
@@ -84,23 +101,23 @@ const SET_UP_AGAIN = `The bundle carries no secret and nothing tied to the old m
 - Codex: \`codex login\`, if Codex builds.
 - Notifications: open the Hub page on each phone and tap Turn on.`;
 
-function hubReadme(b, file) {
+function hubReadme(b, file, left) {
   return `# Moving this hub to another machine
 
 Exported from ${b.from} at ${b.exported_at}${b.lean ? ', lean: without the boards\' Done archives and day logs' : ''}. This zip holds the hub's settings and integrations, and each board's board.json, data/, drafts/ and public/: ${b.boards.map((r) => `/${r}`).join(', ')}.
 
+${oldSteps(left, `Close each board in its Board Settings, ${CLOSE_WHY}`)}
 ## On the new machine
 
 ${NEW_MACHINE}
 3. Run \`kickflip import ${file}\`. It refuses when any of its boards already exists there, and then imports none.
 4. No repo is in the zip: clone each board's repo. Then, in a terminal, run each board's \`join\` line the import prints in the clone of its repo. The board works from that folder, and the hub starts its orchestrator.
-5. Once the boards answer there, close each in its Board Settings on the old machine, which stops its session.
 
 ## Set up again
 
 ${SET_UP_AGAIN}
 - Tailscale: the new machine keeps its own tailnet settings.
-`;
+${scriptsSection(left)}`;
 }
 
 export async function exportBoard(route, { out }, io) {
@@ -120,6 +137,7 @@ export async function exportBoard(route, { out }, io) {
     entry, settings: pick(readSettingsFile(), EXPORT_SETTINGS),
     dropped: Object.keys(site).filter((k) => !EXPORT_KEYS.includes(k)),
   };
+  const left = await leftBehind([{ route, site, dir }], { carriesBoard: true });
   const stage = fs.mkdtempSync(path.join(runDir(), 'export-'));
   try {
     const root = path.join(stage, BUNDLE);
@@ -134,10 +152,10 @@ export async function exportBoard(route, { out }, io) {
     const times = await replyTimesOf(dir);
     if (times) fs.writeFileSync(path.join(site, REPLY_TIMES), times);
     fs.writeFileSync(path.join(root, 'export.json'), JSON.stringify(bundle, null, 2) + '\n');
-    fs.writeFileSync(path.join(root, 'README.md'), boardReadme(bundle, path.basename(file)));
+    fs.writeFileSync(path.join(root, 'README.md'), boardReadme(bundle, path.basename(file), left));
     tar(['-czf', file, '-C', stage, BUNDLE], io);
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
-  return { route, file, entry: Object.keys(entry), dropped: bundle.dropped, settings: Object.keys(bundle.settings) };
+  return { route, file, entry: Object.keys(entry), dropped: bundle.dropped, settings: Object.keys(bundle.settings), ...left, next: nextStep(left, [route]) };
 }
 
 // [A reply's time is stored, not its file's date](../docs/adr/2026-12-29-1417-a-replys-time-is-stored-not-its-files-date.md)
@@ -220,17 +238,18 @@ export async function exportHub({ out, lean }, io) {
       files.push(...own.filter((f) => f.name !== name), ...(times ? [{ name, data: times }] : []));
     } catch (e) { if (e.code === 'ELOCKED') io.fail(`/${route}: ${e.message}`); throw e; }
   }
+  const left = await leftBehind(boards.map(([route, site]) => ({ route, site, dir: fs.realpathSync(site.dir) })), { carriesBoard: false });
   const meta = { kickflip_hub_export: 1, exported_at: new Date().toISOString(), from: os.hostname(), lean: Boolean(lean), boards: Object.keys(manifest.sites) };
   const text = (o) => Buffer.from(JSON.stringify(o, null, 2) + '\n');
   const hubFiles = [
     { name: 'hub.json', data: text(meta) },
-    { name: 'README.md', data: Buffer.from(hubReadme(meta, path.basename(file))) },
+    { name: 'README.md', data: Buffer.from(hubReadme(meta, path.basename(file), left)) },
     { name: 'manifest.json', data: text(manifest) },
     { name: FILE_TIMES, data: fileTimes(written) },
     ...['settings.json', 'integrations.json'].filter((f) => fs.existsSync(path.join(HOME, f))).map((f) => ({ name: f, data: fs.readFileSync(path.join(HOME, f)) })),
   ].map((f) => ({ ...f, name: `${HUB_BUNDLE}/${f.name}` }));
   fs.writeFileSync(file, zipFiles([...hubFiles, ...files]), { flag: 'wx' });
-  return { file, boards: meta.boards, lean: meta.lean };
+  return { file, boards: meta.boards, lean: meta.lean, ...left, next: nextStep(left, meta.boards) };
 }
 
 // What kickflip export wrote: a hub's .zip or a board's .tgz.
@@ -287,7 +306,7 @@ async function importBoard(file, io) {
     });
     const settings = withCodexShareOn(pick(bundle.settings || {}, EXPORT_SETTINGS));
     if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
-    return { route, dir, port: site.port, settings: Object.keys(settings), join: joinLine(route, site.title) };
+    return { route, dir, port: site.port, settings: Object.keys(settings), next: closeFirst([route]), join: joinLine(route, site.title) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }
 
@@ -336,6 +355,6 @@ async function importHub(file, io) {
     const integrations = path.join(HOME, 'integrations.json');
     const carried = named.has(`${HUB_BUNDLE}/integrations.json`) && !fs.existsSync(integrations);
     if (carried) fs.writeFileSync(integrations, named.get(`${HUB_BUNDLE}/integrations.json`));
-    return { boards: placed, settings: Object.keys(settings), integrations: carried };
+    return { boards: placed, settings: Object.keys(settings), integrations: carried, next: closeFirst(placed.map((b) => b.route)) };
   } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 }

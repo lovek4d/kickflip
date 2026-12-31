@@ -345,7 +345,7 @@ _Avoid_: dashboard, kanban
 
 **Closed board**:
 A board whose session and server have stopped and whose sidebar row is gone, with its folder, tasks, threads and notes kept on the host. The owner can reopen it, or delete it for good.
-Rules: [a closed board keeps its folder and can be reopened](docs/adr/2026-10-31-1603-a-closed-board-keeps-its-folder-and-can-be-reopened.md), [a closed board can be deleted](docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md), [closing a board is a press and hold, and deleting one asks its name](docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md), [each board on a hub repo copy works in its own base worktree](docs/adr/2026-12-18-1500-each-board-on-a-hub-repo-copy-works-in-its-own-base-worktree.md).
+Rules: [a closed board keeps its folder and can be reopened](docs/adr/2026-10-31-1603-a-closed-board-keeps-its-folder-and-can-be-reopened.md), [a closed board can be deleted](docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md), [closing a board is a press and hold, and deleting one asks its name](docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md), [each board on a hub repo copy works in its own base worktree](docs/adr/2026-12-18-1500-each-board-on-a-hub-repo-copy-works-in-its-own-base-worktree.md), [a close keeps a board's own worktree that holds uncommitted edits](docs/adr/2026-12-31-1207-a-close-keeps-a-boards-own-worktree-that-holds-uncommitted-edits.md).
 _Avoid_: deleted board, archived board
 
 **Renamed board**:
