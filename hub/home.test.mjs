@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardDoing, boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, sidebarPause, listenSince } from './home.mjs';
+import { boardDoing, boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, listenSince } from './home.mjs';
 
 test('a failed needs read keeps the last good answer, still counted, and marks it stale once two looks in a row missed', () => {
   const good = { working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: false };
@@ -172,14 +172,6 @@ test('a deaf board reads context full from its compact percent, not its whole-wi
   assert.deepEqual([listen(94.9), listen(95), listen(99, 'listening'), listen(99, 'asleep')], ['deaf', 'full', 'listening', 'asleep']);
 });
 
-test('the sidebar pause marks the host busy from its first busy reading, with no pause on', () => {
-  const machine = { state: 'busy', reason: 'load high', since: new Date().toISOString() };
-  assert.deepEqual(sidebarPause({ state: 'normal', machine }).machine, { ...machine, busy: true });
-  assert.equal(sidebarPause({ state: 'going', machine }).machine.busy, true);
-  assert.equal(sidebarPause({ state: 'paused', machine }).machine.busy, false);
-  assert.equal(sidebarPause({ state: 'normal', machine: { state: 'normal' } }).machine.busy, false);
-});
-
 test('a first visit opens the board with the most waiting, the most recently changed among equals, and never a site that is not a board', () => {
   const site = (route, count, changedAt, board = true) => ({ route, count, changedAt, board });
   assert.equal(startRoute([site('a', 1, 1), site('b', 3, 0), site('c', 3, 2), site('page', 9, 9, false)]), 'c');
@@ -216,19 +208,22 @@ test('a sidebar site row carries its board listen state', () => {
 });
 
 test('the hub reads red only while a site is down, amber degraded while a board link stays broken, and not while one settles', () => {
-  const sites = [{ route: 'a', state: 'up' }, { route: 'b', state: 'up' }, { route: 'c', state: 'starting' }];
-  assert.deepEqual(hubHealth(sites, new Map([['a', [{ link: 'events', state: 'settling' }]]])), { tone: 'ok', word: 'healthy', detail: '' });
+  const sites = [{ route: 'a', title: 'A', state: 'up' }, { route: 'b', title: 'B', state: 'up' }, { route: 'c', title: 'C', state: 'starting' }];
+  assert.deepEqual(hubHealth(sites, new Map([['a', [{ link: 'events', state: 'settling' }]]])), { tone: 'ok', word: 'healthy', detail: '', failing: [] });
   const failing = new Map([['b', [{ link: 'github', state: 'ok' }, { link: 'events', state: 'broken' }]]]);
-  assert.deepEqual(hubHealth(sites, failing), { tone: 'wait', word: 'degraded', detail: '2 of 3 sites up · 1 link failing' });
+  assert.deepEqual(hubHealth(sites, failing), { tone: 'wait', word: 'degraded', detail: '2 of 3 sites up · 1 link failing', failing: [{ site: 'B', link: 'events' }] });
   failing.set('a', [{ link: 'github', state: 'broken' }]);
   assert.equal(hubHealth(sites, failing).detail, '2 of 3 sites up · 2 links failing');
-  assert.deepEqual(hubHealth([...sites, { route: 'd', state: 'down' }], failing), { tone: 'down', word: '1 site down', detail: '2 of 4 sites up · 2 links failing' });
-  assert.equal(hubHealth([...sites, { route: 'd', state: 'down' }, { route: 'e', state: 'down' }]).word, '2 sites down');
+  const down = [...sites, { route: 'd', title: 'D', state: 'down' }];
+  assert.deepEqual(hubHealth(down, failing), {
+    tone: 'down', word: 'down', detail: '2 of 4 sites up · 2 links failing', failing: [{ site: 'A', link: 'github' }, { site: 'B', link: 'events' }],
+  }, 'the failing links stay beside a down site');
+  assert.equal(hubHealth([...down, { route: 'e', title: 'E', state: 'down' }]).word, 'down', 'however many are down');
 });
 
 test('the hub reads healthy while every site is up and no link fails, whatever code it runs', () => {
   const sites = [{ route: 'a', state: 'up' }, { route: 'b', state: 'up' }];
-  assert.deepEqual(hubHealth(sites, new Map()), { tone: 'ok', word: 'healthy', detail: '' });
+  assert.deepEqual(hubHealth(sites, new Map()), { tone: 'ok', word: 'healthy', detail: '', failing: [] });
 });
 
 test('a stale row lays out like a fresh one: no wrapper, so the chips stay first in the one flex line', () => {

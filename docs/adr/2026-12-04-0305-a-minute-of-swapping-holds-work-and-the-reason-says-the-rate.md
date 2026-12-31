@@ -1,6 +1,6 @@
 # A minute of swapping holds work, and the reason says the rate
 
-Status: accepted (owner, 12/03 and 12/04). Supersedes the swapping lines and the reason's words of 2026-11-30-2310-memory-thrashing-turns-the-host-busy.md, and amends 2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md.
+Status: accepted (owner, 12/03 and 12/04). Supersedes the swapping lines and the reason's words of 2026-11-30-2310-memory-thrashing-turns-the-host-busy.md, and amends 2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md. Amended by [the Hub row is one word, and Host load says the rest](2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md): Host load says the reason, for any cause, and the Hub row none.
 
 Two readings 15 s apart at 200 MB a minute swapped out turned the host busy and one under 50 eased it, so the hold flapped: from 12/02 09:45 to 20:31 UTC it turned on 209 times at a median load of 2.7, and 208 of those ended in a median 30 s, each refusing builds and test runs for a burst of swapping. The reason read "memory thrashing, fseventsd holds 12 GB", which led the owner to take the largest process for the cause.
 

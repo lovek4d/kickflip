@@ -426,7 +426,7 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
     hub: { tone: 'ok', word: 'healthy', detail: '4 of 4 sites up' }, notifications: { state: 'on', text: 'On' }, polling: { text: 'Every 15 min · next 4:45pm' },
   };
   const html = ui.sidebar(data, { here: 'ios', device: 'on' });
-  assert.equal(text(html), 'Kickflip Hub healthy 4 of 4 sites up Pages LEARN Boards IOS 2 action needed SHOP HUB New');
+  assert.equal(text(html), 'Kickflip Hub healthy Pages LEARN Boards IOS 2 action needed SHOP HUB New');
   const utility = (html) => /<section class="sb-utility"[^>]*>(.*?)<\/section>/.exec(html)[1];
   assert.deepEqual([...utility(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
   assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><svg class="logo" [^>]*>.*?<\/svg><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
@@ -445,7 +445,7 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
     ['on', { state: 'on', text: 'On' }, '', false],
   ]) {
     const hubRow = utility(ui.sidebar({ ...data, notifications }, { device }));
-    assert.equal(text(hubRow), `Hub healthy 4 of 4 sites up${status}`);
+    assert.equal(text(hubRow), `Hub healthy${status}`);
     assert.equal(/class="it it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">Notifications/.test(hubRow), red);
   }
   for (const here of ['_hub', '_hub/', '_hub/settings', '_hub/settings/polling']) {
@@ -3264,21 +3264,11 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'pulse', colour: 'blue', word: 'thinking', since: ago(5 / 60) }, stale: false, chips } }];
   const sidebar = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
   assert.equal([...sidebar.matchAll(PAUSED)].length, 1);
-  assert.ok(text(sidebar).includes(`until ${until}`));
+  assert.equal(text(sidebar).includes(`until ${until}`), false, 'the time is Host load’s to say');
   assert.match(text(sidebar), /thinking \(5m\) 3 todo/);
   // A stale row: the last word and chips, flat grey, with no pulse, no duration and nothing else.
   const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
   assert.match(stale, /<span class="sb-status stale"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">thinking<\/span><\/span><span class="lcs"><span class="lc lc-todo">3 todo<\/span><\/span><\/span>/);
-  // Red beats grey and orange: a fault on the Hub row stays while a pause or busy host lasts.
-  const down = ui.sidebar({ pause, sites, hub: { tone: 'down', word: '1 site down', detail: '0 of 1 site up' } });
-  assert.equal([...down.matchAll(PAUSED)].length, 0);
-  assert.match(down, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
-  const busyDown = ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, since: new Date(NOW - 5 * 60_000).toISOString() } }, sites: [], hub: { tone: 'down', word: '1 site down', detail: 'x' } });
-  assert.match(busyDown, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
-  assert.doesNotMatch(busyDown, />busy</);
-  const degradedPaused = ui.sidebar({ pause, sites: [], hub: { tone: 'wait', word: 'degraded', detail: 'x' } });
-  assert.match(degradedPaused, /it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">degraded/);
-  assert.doesNotMatch(degradedPaused, PAUSED);
 });
 
 // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -3326,20 +3316,14 @@ test("Pause hub reads paused on the Hub row, with Resume on its banner, and not 
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-test("a busy host reads busy on the Hub row, not on a board's, a pause first, and Health has a Machine row", () => {
-  const machine = { state: 'busy', busy: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
+test("a busy host reads busy on the Hub row, not on a board's, and Health has a Machine row", () => {
+  const machine = { state: 'busy', reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
   const working = { status: { shape: 'pulse', colour: 'orange', word: 'working', since: ago(5 / 60) }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.equal([...busy.matchAll(/it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">busy/g)].length, 1, 'the Hub row alone');
-  assert.match(text(busy), /busy \(42m\)/);
-  assert.doesNotMatch(text(busy), /the host is busy/);
-  assert.match(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /it-green"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">healthy<\/span><\/span><\/button><\/span>/, 'healthy reads alone');
   assert.match(text(busy), /working \(5m\) 3 todo/, 'a board keeps its own status');
   assert.match(busy, /<span class="it it-orange" data-since="[^"]+" data-word="working"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>working/, 'its working dot pulses');
-  const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
-  assert.doesNotMatch(both, />busy</, 'a pause reads first');
-  assert.equal([...both.matchAll(PAUSED)].length, 1);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(calm, />busy</);
   assert.match(calm, />working \(5m\)</);
@@ -3350,10 +3334,11 @@ test("a busy host reads busy on the Hub row, not on a board's, a pause first, an
   assert.match(context.HubUI.machineRow({ state: 'normal', reason: null }), /<span class="st ok">normal<\/span>/);
 });
 
-test('a Forever Pause hub reads until you resume on the banner and the Hub row', () => {
+test('a Forever Pause hub reads until you resume on the banner and in Host load', () => {
   const pause = usageGate({ hubPause: 'forever', now: NOW });
   assert.equal(text(context.HubUI.pauseBanner(pause)), 'Work paused: you paused the hub until you resume. Resume');
-  assert.match(text(ui.sidebar({ pause, sites: [], hub: { tone: 'ok', word: 'healthy', detail: 'up' } })), /paused until you resume/);});
+  assert.equal(text(ui.loadStatus({ pause, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }, NOW)), 'paused until you resume');
+});
 
 // docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md
 test('the update row reads the new version, or New version when none is known, with Reload only, shows nothing otherwise, and spins while reloading', () => {
@@ -4208,12 +4193,56 @@ test("only written messages count toward a thread's newest 3: command lines and 
   assert.equal(ui.isMessage({ ts: at(6), who: 'love', kind: 'visual-request', text: 'Show it' }), true);
 });
 
-test('the busy Hub row says why while swapping holds work, and only then', () => {
-  const row = (cause, reason) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, cause, reason, since: new Date(NOW - 42 * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  const reason = 'swapping 420 MB/min, memory pressure warn (largest process: fseventsd, 12 GB)';
-  assert.match(row('swapping', reason), /<\/button><span [^>]+>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\) \(42m\)<\/span><\/span>/);
-  assert.doesNotMatch(row('load high', 'load high'), /load high/);
-  assert.doesNotMatch(row('memory pressure critical', 'swapping reads here too'), /swapping reads/, 'the cause says it, never the reason');
+// The sidebar's data with every state that can hold of the host at once, each taken off by name.
+const hostData = (...without) => {
+  const has = (name) => !without.includes(name);
+  const site = (route, title, state) => ({ route, title, board: true, icon: '', state, sub: null });
+  const failing = [{ site: 'Shop', link: 'github' }, { site: 'Shop', link: 'events' }];
+  return {
+    sites: [site('blog', 'Blog', has('down') ? 'down' : 'up'), site('shop', 'Shop', 'up'), site('web', 'Web <1>', has('down') ? 'down' : 'up')],
+    hub: has('down') ? { tone: 'down', word: 'down', detail: '1 of 3 sites up', failing: has('degraded') ? failing : [] }
+      : has('degraded') ? { tone: 'wait', word: 'degraded', detail: '3 of 3 sites up · 2 links failing', failing }
+        : { tone: 'ok', word: 'healthy', detail: '', failing: [] },
+    pause: {
+      ...(has('paused') ? { paused: true, resets_at: new Date(NOW + 3600_000).toISOString() } : {}),
+      machine: has('busy') ? { state: 'busy', reason: 'swapping 420 MB/min', since: new Date(NOW - 42 * 60_000).toISOString() } : { state: 'normal', reason: null },
+    },
+  };
+};
+const HOST_STATES = ['down', 'degraded', 'busy', 'paused'];
+
+// [The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)
+test('the Hub row is a dot and one word in every state: down, degraded, busy, paused, then healthy, the first that holds', () => {
+  const hubRow = (data) => /<a class="sb-row" href="\/_hub\/">[^]*?<span class="sb-sub">([^]*?)<\/span><\/span><\/a>/.exec(ui.sidebar(data, { now: NOW }))[1];
+  const only = (colour, word) => `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${word}, host load" aria-haspopup="dialog">`
+    + `<span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></button></span>`;
+  for (const [without, colour, word] of [
+    [[], 'red', 'down'],
+    [['down'], 'orange', 'degraded'],
+    [['down', 'degraded'], 'orange', 'busy'],
+    [['down', 'degraded', 'busy'], 'grey', 'paused'],
+    [HOST_STATES, 'green', 'healthy'],
+    // Each alone reads its own word.
+    ...HOST_STATES.map((name, i) => [HOST_STATES.filter((n) => n !== name), ['red', 'orange', 'orange', 'grey'][i], name]),
+  ]) assert.equal(hubRow(hostData(...without)), only(colour, word), `without ${String(without) || 'nothing'}`);
+});
+
+test('Host load says the rest under its title, a line for each state that holds, before the load is read, and none when healthy', () => {
+  const lines = (data) => [...ui.loadStatus(data, NOW).matchAll(/<p>([^]*?)<\/p>/g)].map((m) => text(m[1]));
+  const until = ui.usageClock(new Date(NOW + 3600_000).toISOString());
+  const down = 'down: Blog, Web <1>';
+  const degraded = 'degraded: Shop (GitHub polling), Shop (Events)';
+  const busy = 'busy: swapping 420 MB/min (42m)';
+  assert.deepEqual(lines(hostData()), [down, degraded, busy, `paused until ${until}`]);
+  assert.deepEqual(lines(hostData('down', 'degraded')), [busy, `paused until ${until}`], 'a pause and a busy host, both lines');
+  assert.deepEqual(lines(hostData('down', 'busy', 'paused')), [degraded]);
+  assert.deepEqual(lines(hostData('degraded', 'busy', 'paused')), [down]);
+  assert.equal(ui.loadStatus(hostData(...HOST_STATES), NOW), '', 'healthy adds no line');
+  assert.equal(ui.loadStatus(null, NOW), '', 'no sidebar data yet');
+  assert.match(ui.loadStatus(hostData(), NOW), /class="it it-red"[^]*class="it it-orange"[^]*class="it it-orange" data-since="[^"]+" data-word="busy: swapping 420 MB\/min"[^]*class="it it-grey"/, 'each in its colour, busy counting on');
+  assert.equal(lines({ ...hostData(), pause: { paused: true, resets_at: 'forever', machine: { state: 'normal' } } }).at(-1), 'paused until you resume');
+  const head = text(ui.loadSheet(null, { sidebarData: hostData('down', 'degraded', 'paused'), now: NOW }));
+  assert.equal(head, `Host load ✕ ${busy} Reading the host…`);
 });
 
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
@@ -4221,14 +4250,7 @@ test('the busy Hub row says why while swapping holds work, and only then', () =>
 test("the Hub row's status opens host load at any load: the load now and over its window, then every group collapsed and a held Stop on orphans alone", () => {
   const machine = { state: 'busy', busy: true, reason: 'load high', since: new Date(NOW - 42 * 60_000).toISOString() };
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(busy, /<button type="button" class="sb-load" data-load-sheet aria-label="busy \(42m\), host load" aria-haspopup="dialog">/);
-  const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(calm, /<button type="button" class="sb-load" data-load-sheet aria-label="healthy, host load" aria-haspopup="dialog">/, 'healthy opens it too');
-  const paused = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(paused, /<button type="button" class="sb-load" data-load-sheet [^>]*aria-label="paused [^"]*, host load"/, 'and paused');
-  const detailed = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '3 of 3 sites up' } });
-  assert.equal(detailed.match(/data-load-sheet/g).length, 1, 'the word is the only control on the row');
-  assert.match(detailed, /<button [^>]*data-load-sheet[^>]*>(?:(?!<\/button>).)*healthy<\/span><\/span><\/button><span>3 of 3 sites up<\/span>/, 'the detail sits outside the button, as plain text');
+  assert.equal(busy.match(/data-load-sheet/g).length, 1, 'the word is the only control on the row');
 
   assert.match(text(ui.loadSheet(null)), /Host load ✕ Reading the host…/);
   const H = 3600;

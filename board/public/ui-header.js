@@ -55,15 +55,14 @@
     return `<span class="github${checks.late && !checks.idle ? ' late' : ''}${checks.idle ? ' idle' : ''}" title="${title}">${mark} ${shortSince(checks.at)}${note}</span>`;
   };
 
-  const LINK_NAMES = { github: 'GitHub polling', 'repo-fetch': 'Repo fetch', events: 'Events', slack: 'Reviewer links' };
-  // The Hub links sheet's list, one row per link with a green dot, a muted one while settling, or a red one
-  // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md).
+  // The Hub links sheet's list, one row per link, named by ui-sidebar.js LINK_NAMES, with a green dot, a muted one while
+  // settling, or a red one (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md).
   const LINK_DOTS = { ok: ['green', 'Working'], settling: ['grey', 'Settling'], broken: ['red', 'Not working'] };
   const linkRow = (l) => {
     const st = linkState(l);
     const [colour, label] = LINK_DOTS[st] || LINK_DOTS.broken;
     const detail = st === 'settling' ? `Settling: ${l.detail}` : l.detail;
-    return `<li>${globalThis.BoardUI.iconText('dot', colour, '', { label })}<span><strong>${esc(LINK_NAMES[l.link] || l.link)}</strong><span class="sub">${esc(detail)}</span></span></li>`;
+    return `<li>${globalThis.BoardUI.iconText('dot', colour, '', { label })}<span><strong>${esc(globalThis.BoardUI.LINK_NAMES[l.link] || l.link)}</strong><span class="sub">${esc(detail)}</span></span></li>`;
   };
   const linksList = (links) => (links?.length
     ? `<ul class="hub-links">${links.map(linkRow).join('')}</ul>`

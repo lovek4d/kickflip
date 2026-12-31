@@ -145,9 +145,6 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
 // The colour of a board's context chip, from the percent of the model's whole window it has used.
 const ctxTone = (window) => (window > 90 ? 'danger' : window > 80 ? 'notice' : null);
 
-// The usage gate as the sidebar carries it: machine gains busy, true from the reading that holds work, unless a pause reads first.
-export const sidebarPause = (gate) => ({ ...gate, machine: { ...gate.machine, busy: gate.machine.state === 'busy' && gate.state !== 'paused' } });
-
 // The board a device opens at `/` when it has no last board: the one with the most Action needed, the most
 // recently changed among equals; null with no board, since `/` opens only a board.
 export function startRoute(sites) {
@@ -159,13 +156,17 @@ export function startRoute(sites) {
 // while a board link reads broken, else healthy, which reads alone. A link still settling doesn't count
 // (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md). The hub running older code is no health state: the
 // New hub version banner is its only sign (docs/adr/2026-11-16-0600-older-code-reads-only-as-the-new-server-version-banner.md).
+// The Hub page's Health reads word and detail; the sidebar's Hub row reads the word alone, and Host load names the failing
+// links, by each site's title ([The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)).
 export function hubHealth(sites, linksByRoute = new Map()) {
   const down = sites.filter((s) => s.state === 'down').length;
-  const failing = sites.reduce((n, s) => n + (linksByRoute.get(s.route) || []).filter((l) => l.state === 'broken').length, 0);
+  const failing = sites.flatMap((s) => (linksByRoute.get(s.route) || []).filter((l) => l.state === 'broken').map((l) => ({ site: s.title, link: l.link })));
   const up = sites.filter((s) => s.state === 'up').length;
+  const n = failing.length;
   return {
-    tone: down ? 'down' : failing ? 'wait' : 'ok',
-    word: down ? `${down} site${down === 1 ? '' : 's'} down` : failing ? 'degraded' : 'healthy',
-    detail: down || failing ? `${up} of ${sites.length} site${sites.length === 1 ? '' : 's'} up${failing ? ` · ${failing} link${failing === 1 ? '' : 's'} failing` : ''}` : '',
+    tone: down ? 'down' : n ? 'wait' : 'ok',
+    word: down ? 'down' : n ? 'degraded' : 'healthy',
+    detail: down || n ? `${up} of ${sites.length} site${sites.length === 1 ? '' : 's'} up${n ? ` · ${n} link${n === 1 ? '' : 's'} failing` : ''}` : '',
+    failing,
   };
 }

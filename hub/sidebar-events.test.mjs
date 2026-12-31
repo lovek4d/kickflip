@@ -103,7 +103,7 @@ test("each pass's end sends what it changed once, tells the boards when the gate
   machine = { ...calm, load: 40 };
   await hub.tick();
   let data = await page.next();
-  assert.deepEqual([data.pause.machine.state, data.pause.machine.busy], ['busy', true], 'busy from its first reading');
+  assert.equal(data.pause.machine.state, 'busy', 'busy from its first reading');
   await board.heard(1);
   assert.deepEqual(board.told, [path.join(dir, 'data')]);
 
@@ -115,7 +115,7 @@ test("each pass's end sends what it changed once, tells the boards when the gate
   machine = calm;
   await hub.tick();
   data = await page.next();
-  assert.equal(data.pause.machine.busy, false);
+  assert.equal(data.pause.machine.state, 'normal');
   await board.heard(2);
 
   usage(95);

@@ -4,6 +4,8 @@ Superseded in part by commit 54487981: tapping the status no longer jumps to Int
 
 Superseded in part by [the Hub page lists no boards or pages](2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md): the board rows and the failing link named under each go; the Hub row's word and its count of failing links stay.
 
+Amended by [the Hub row is one word, and Host load says the rest](2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md): "1 site down" reads "down", and the sidebar's Hub row shows no detail.
+
 This supersedes in part [hub links turn red only after a grace period](2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md): its push link and that link's grace period go, and a link past its grace period reads amber on the hub page, not red. It also changes the "<n> broken" and "Needs a restart" words of the hub's status ([every builder works in a worktree, and the hub's own fault shows once](2026-10-30-1654-every-builder-works-in-a-worktree.md) keeps its stale-code detail).
 
 The owner asked on the `hub-orchestrator` board (#57, 11/03): "It should not say one broken like that. The one broken makes it look like one of the websites is down." The hub's status read a red "1 broken" while every site was up. The only failing link was `push`, "No device has turned on notifications", a setup step. Then: "It wasn't broken. it was kinda like a warning. In fact, notifications shouldn't even be one of those things … It should say healthy or degraded. And then you click in and you see the integrations for more information." The owner settled the grill and take A of prototype `gh57-linkrow`.

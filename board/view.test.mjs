@@ -4876,6 +4876,23 @@ test("Board Settings' repo row reads Local only, merges don't push, for a board 
   view.unmount();
 });
 
+// [The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)
+test("an open Host load's lines change with the sidebar's data, the sheet staying open", () => {
+  const page = repoPage();
+  const { win, doc } = /** @type {any} */ (page);
+  win.fetch = () => new Promise(() => {});
+  const calm ={ sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } };
+  const sidebar = win.Sidebar.mount({ data: calm, poll: false });
+  const aside = doc.getElementById('sidebar');
+  page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
+  const lines = () => doc.getElementById('loadSheet').querySelector('.ls-status').textContent;
+  assert.equal(lines(), '');
+  sidebar.setData({ ...calm, pause: { paused: true, resets_at: 'forever', machine: { state: 'normal' } } });
+  assert.equal(lines(), 'paused until you resume');
+  sidebar.setData(calm);
+  assert.equal(lines(), '');
+});
+
 // docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md
 // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
 test("a starting board's duration counts on in place each half-minute without a repaint, and at join its row turns into the board's row, which fades in", () => {

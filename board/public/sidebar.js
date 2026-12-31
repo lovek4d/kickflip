@@ -59,7 +59,7 @@
     const aside = document.getElementById('sidebar');
     const scrim = document.getElementById('sidebarScrim');
     // ui.js replaces the BoardUI global when it loads after this, so the renderers are held here.
-    const { sidebar, sidebarBody, logoState, failedStart, loadSheet, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
+    const { sidebar, sidebarBody, logoState, failedStart, loadSheet, loadStatus, recount, updateRow, othersWaiting, switchKeys, shortcuts } = globalThis.BoardUI || {};
     const none = { setHere() {}, setData() {}, setUpdate() {}, checkDevice() {}, close() {}, toggle() {}, keydown() {}, pointerdown() {} };
     if (!aside || !sidebar) return none;
     if (!data) { try { data = JSON.parse(read(DATA_KEY) || 'null'); } catch { data = null; } }
@@ -163,6 +163,8 @@
       data = next;
       write(DATA_KEY, JSON.stringify(data));
       paint();
+      const loadLines = document.getElementById('loadSheet')?.querySelector('.ls-status');
+      if (loadLines) loadLines.innerHTML = loadStatus(data);
     }
     function setUpdate(state) {
       update = state;
@@ -270,15 +272,15 @@
     // redraws its top alone (ui-sidebar.js loadTop) and counts the rows' ages on, so a hold or a refusal in the rows stays put. A fold opens or
     // shuts its group; the window's label redraws the top at the window it names. Stop is held (dialogs.js hold): held, it waits
     // (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the re-read drops the stopped row; let go
-    // sooner, it toasts "Hold to stop".
+    // sooner, it toasts "Hold to stop". The lines under the title come from the sidebar's data, which setData redraws.
     function openLoad() {
       if (document.getElementById('loadSheet')) return;
       const TOP_MS = 15000;
       const el = BoardUI.makeSheet({
-        id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(null), centred: true,
+        id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(null, { sidebarData: data }), centred: true,
         closed: () => { offHold(); toasts?.destroy(); clearInterval(topTicker); },
       });
-      let data = null;
+      let machine = null;
       let hours = 1;
       let reading = false;
       // The toasts sit in the sheet: a page's own would show under the modal.
@@ -287,7 +289,7 @@
       const drawTop = () => {
         // Focus stays on the window label it was on, CPU's or memory's.
         const focused = [...el.querySelectorAll('.ls-window')].indexOf(document.activeElement);
-        el.querySelector('.ls-top').outerHTML = BoardUI.loadTop(data, { hours });
+        el.querySelector('.ls-top').outerHTML = BoardUI.loadTop(machine, { hours });
         if (focused >= 0) el.querySelectorAll('.ls-window')[focused]?.focus();
       };
       // A tick's read skips while another read is out; a full read never does.
@@ -297,10 +299,10 @@
         try {
           const response = await fetch('/_hub/machine.json', { headers: { accept: 'application/json' } });
           if (!response.ok) throw new Error(`The hub answered ${response.status}.`);
-          data = await response.json();
+          machine = await response.json();
           if (top && el.querySelector('.ls-top')) drawTop();
           else {
-            el.innerHTML = loadSheet(data, { hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
+            el.innerHTML = loadSheet(machine, { sidebarData: data, hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
             BoardUI.focusIn(el);
           }
         } catch (e) {

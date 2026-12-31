@@ -5,7 +5,7 @@
 // Its links are root-absolute, since every site and hub page sits beside this one on the hub. sidebar.css styles it.
 (function () {
   // ui.js replaces the BoardUI global when it loads after this, so the header renderer is held here.
-  const { header, progressBar, iconText, counted, withCount } = globalThis.BoardUI || {};
+  const { header, progressBar, iconText, counted } = globalThis.BoardUI || {};
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (paths, size = 17) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const ICONS = {
@@ -30,8 +30,11 @@
     const word = !status ? '' : stale ? iconText('dot', 'grey', words) : counted(`it it-${status.colour}`, words, status.since, iconText(status.shape, 'current', ''), now);
     return `<span class="sb-status${stale ? ' stale' : ''}">${word}${lanes}</span>`;
   };
-  // hub/home.mjs hubHealth's tones, and the paused and busy ones the Hub row reads here, in the colour priority (AGENTS.md).
+  // hub/home.mjs hubHealth's tones and the paused one of hostStates, in the colour priority (AGENTS.md).
   const HUB_COLOURS = { down: 'red', wait: 'orange', ok: 'green', paused: 'grey' };
+  // Each of a board's links to the hub (hub/boards.mjs linksOf) by the name the board menu (ui-header.js) and Host load
+  // give it.
+  const LINK_NAMES = { github: 'GitHub polling', 'repo-fetch': 'Repo fetch', events: 'Events', slack: 'Reviewer links' };
   const usageProducts = (data) => ['claude', 'codex'].filter((p) => data?.[p]);
   const usageNames = { claude: 'Claude', codex: 'Codex' };
   function usageClock(iso) {
@@ -249,8 +252,30 @@
       + `${why ? `<p class="ls-why">${esc(why)}</p>` : ''}</div>`;
     return `<div class="ls-top">${cpu}${memory}</div>`;
   };
-  function loadSheet(data, { open = new Set(), now = Date.now(), hours = 1 } = {}) {
-    const head = globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' });
+  // What holds of the host, in the order the Hub row reads it
+  // ([The Hub row is one word, and Host load says the rest](../../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)):
+  // the row takes the first one's tone and word, and Host load draws each one's words. data: /_hub/sidebar.json.
+  function hostStates(data) {
+    const { hub, pause, sites = [] } = data ?? {};
+    const machine = pause?.machine;
+    const down = sites.filter((s) => s.state === 'down').map((s) => s.title).join(', ');
+    // A kept copy from before the hub sent the links has none.
+    const failing = (hub?.failing ?? []).map((f) => `${f.site} (${LINK_NAMES[f.link]})`).join(', ');
+    return [
+      hub?.tone === 'down' && { tone: 'down', word: 'down', words: `down: ${down}` },
+      failing && { tone: 'wait', word: 'degraded', words: `degraded: ${failing}` },
+      machine?.state === 'busy' && { tone: 'wait', word: 'busy', words: `busy: ${machine.reason}`, since: machine.since },
+      pause?.paused && { tone: 'paused', word: 'paused', words: `paused ${pauseUntilWords(pause.resets_at)}` },
+    ].filter(Boolean);
+  }
+  // The lines under Host load's title that say what the Hub row's one word leaves out, one for each state that holds and
+  // none while healthy. They draw from the sidebar's data, so they show before the load is read.
+  const loadStatus = (data, now) => hostStates(data)
+    .map((s) => `<p>${counted(`it it-${HUB_COLOURS[s.tone]}`, s.words, s.since, iconText('dot', 'current', ''), now)}</p>`).join('');
+  /** @param {any} data @param {{sidebarData?: any, open?: Set<string>, now?: number, hours?: number}} [options] */
+  function loadSheet(data, { sidebarData, open = new Set(), now = Date.now(), hours = 1 } = {}) {
+    const head = globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' })
+      + `<div class="ls-status">${loadStatus(sidebarData, now)}</div>`;
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
     const load = loadTop(data, { hours, now });
     const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${counted('', [r.owner, orphan && `pid ${r.pid}`].filter(Boolean).join(' · '), r.startedAt, '', now)}</span></span>`
@@ -296,10 +321,6 @@
       + `<span class="sb-text"><span class="sb-title">${version ? `v${esc(version)}` : 'New version'}</span></span><span class="sb-go">Reload</span></button>`;
   }
 
-  // Whether the Hub row reads busy: the hub's pause.machine.busy (hub/home.mjs sidebarPause).
-  const hubBusy = (data) => Boolean(data?.pause?.machine?.busy);
-  // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs busyCause).
-  const swappingWhy = ({ pause: { machine } }) => (machine.cause === 'swapping' ? machine.reason : '');
   // [The logo's arrows show the state](../../docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md)
   // The states a logo's arrows show, highest first, each in words for its label and hover.
   const STATE_WORDS = { busy: 'the host is busy', paused: 'paused', working: 'working', thinking: 'thinking', idle: 'idle' };
@@ -333,10 +354,6 @@
   function sidebarBody(data, { here = '', device = null, switching = false, update = null, now = Date.now() } = {}) {
     const sites = data?.sites || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
-    const paused = Boolean(data?.pause?.paused);
-    // A busy host holds every board's new builds and landers but shows here only on the Hub row, never on a board's, and a pause reads before it
-    // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
-    const busy = hubBusy(data);
     const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
       attrs: !s.board && s.listen === 'asleep' ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
@@ -360,7 +377,10 @@
       : device === 'install' ? row({ href: '/_hub/#devices', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
       : '';
     const usage = sidebarUsage(data?.usage, data?.pause?.week);
-    const hub = data?.hub?.tone === 'down' || data?.hub?.tone === 'wait' ? data.hub : paused ? { tone: 'paused', word: 'paused', detail: pauseUntilWords(data.pause.resets_at) } : busy ? { tone: 'wait', word: 'busy', why: swappingWhy(data), since: data.pause.machine.since } : data?.hub;
+    // A busy or paused host shows here only on the Hub row, never on a board's
+    // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). With nothing holding, the row
+    // reads the hub's healthy.
+    const hub = hostStates(data)[0] ?? data?.hub;
     const n = data?.notifications || {};
     const lower = (text) => String(text || '').replace(/^\w/, (c) => c.toLowerCase());
     // Notifications that can't reach the owner need them now: red (AGENTS.md).
@@ -368,8 +388,8 @@
       : n.state === 'off' ? iconText('dot', 'red', `Notifications ${lower(n.text || 'Off')}`) : '';
     const subs = {
       // The status word, whatever it says, is a button that opens host load (loadSheet; sidebar.js), as the footer's version is a
-      // button beside its link; the detail beside it is plain text, and a tap there or on the rest of the row opens the hub page.
-      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([withCount(hub.word, hub.since, now), hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}${hub.since ? counted('', hub.why, hub.since, '', now) : ''}</span>` : '')
+      // button beside its link; a tap on the rest of the row opens the hub page.
+      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc(hub.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button></span>` : '')
         + (notify ? `<span class="sb-status">${notify}</span>` : ''),
     };
     const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;
@@ -385,5 +405,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
 })();

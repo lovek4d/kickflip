@@ -14,8 +14,8 @@
 //   /_hub/api/hub, /_hub/api/settings
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
 //   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {code, version, total, start,
-//                     sites: [{route, title, board, state, since, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: {tone, word, detail},
-//                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause); each site's row from its GET /_claude/needs
+//                     sites: [{route, title, board, state, since, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: home.mjs hubHealth's,
+//                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate; each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
 //                     starting lists New boards still cloning, and courses, each with
 //                     its start step and, while starting, its session's last activity and whether it stalled (starting-boards.mjs startHealth)
@@ -63,7 +63,7 @@
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
 //   /_hub/restart-hub POST answers {restarting, command} (the hub service's restart command, for a restart by hand), then
 //                     restarts the hub through close() (restartSelf); 409 while one is out
-//   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, busy,
+//   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's word opens: {load, cores, busy,
 //                     memory, samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
 //                     503 {error} when ps gave no answer (stopOrphan)
@@ -239,7 +239,7 @@ import { oneAtATime, sharedPs } from './one-check.mjs';
 import { boardLinksReader } from './board-links.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
-import { sidebarSites, startRoute, hubHealth, sidebarPause } from './home.mjs';
+import { sidebarSites, startRoute, hubHealth } from './home.mjs';
 import { needsCopies } from './needs-copy.mjs';
 import { checkSessions, sessionOf } from './sessions.mjs';
 import { ownPage } from './own-pages.mjs';
@@ -1029,7 +1029,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       home: fs.realpathSync(os.homedir()),
       starting,
       usage: readUsage({ codexShare: readCodexShare(readCodex()), pauseAt: gate.pause_at }),
-      pause: sidebarPause(gate),
+      pause: gate,
       notifications: readSettings().notifications.on ? { state: 'on', text: 'On' } : { state: 'off', text: 'Off' },
       away: !owner.state().present,
       faults: hubFaults({ sites, heardSince, servers: [...procs.keys()].filter((r) => procs.get(r).hung?.lost), now: clock() }),

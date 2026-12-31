@@ -104,8 +104,8 @@ Rules: [reconcile probes each board once a pass on the 15 s clock](docs/adr/2026
 _Avoid_: timer list, cron
 
 **Hub status**:
-The word for how the hub's sites and their links are doing, on the sidebar's Hub row and in the hub page's Health. It reads **healthy** (green), **degraded** (orange) while a board's link to the hub stays broken, or "1 site down" (red).
-Rules: [the hub reads Healthy, Degraded or a site down, and notifications leave the board links](docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md), [hub links turn red only after a grace period](docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md), [older code reads only as the New server version banner](docs/adr/2026-11-16-0600-older-code-reads-only-as-the-new-server-version-banner.md), [the Hub page lists no boards or pages](docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md).
+The word for how the hub's sites and their links are doing, on the sidebar's Hub row and in the hub page's Health. It reads **healthy** (green), **degraded** (orange) while a board's link to the hub stays broken, or **down** (red) while a site is down.
+Rules: [the Hub row is one word, and Host load says the rest](docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md), [the hub reads Healthy, Degraded or a site down, and notifications leave the board links](docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md), [hub links turn red only after a grace period](docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md), [older code reads only as the New server version banner](docs/adr/2026-11-16-0600-older-code-reads-only-as-the-new-server-version-banner.md), [the Hub page lists no boards or pages](docs/adr/2026-12-19-1200-the-hub-page-lists-no-boards-or-pages.md).
 _Avoid_: broken, hub health
 
 **Integration readiness**:
