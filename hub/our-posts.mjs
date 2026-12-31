@@ -33,8 +33,10 @@ function readJSON(file, fallback) {
 function saveJSON(file, value) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
+    fs.renameSync(tmp, file);
+  } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
 
 // Notes id, a post on place (one of PLACES), and drops each entry older than KEEP_DAYS.

@@ -9,7 +9,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isBoardSite, readManifest } from './boards.mjs';
+import { eachBoard, isBoardSite, readManifest } from './boards.mjs';
 import { buildLogFile } from '../board/build-script.mjs';
 import { timesFileOf } from '../board/build-output.mjs';
 import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/files.mjs';
@@ -104,15 +104,18 @@ async function expireDays(home, now, manifest) {
 }
 
 // The try serve logs in each board's data/try, each deleted with its times file (board/build-output.mjs) once last written over their days ago, but for one whose serve is
-// up: its entry in data/try.json (hub/try.mjs) is running or ready. → the logs deleted
-async function expireTryLogs(now, manifest) {
+// up: its entry in data/try.json (hub/try.mjs) is running or ready. A board whose try.json can't be read keeps its logs,
+// and failed names it. → the logs deleted
+/** @param {string[]} failed */
+async function expireTryLogs(now, manifest, failed) {
   const expired = [];
-  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
-    const dir = path.join(site.dir, 'data', 'try');
-    const saved = await readJSON(path.join(site.dir, 'data', 'try.json'), {});
+  const boards = Object.entries(manifest.sites || {}).filter(([, site]) => isBoardSite(site)).map(([route, site]) => ({ route, dir: site.dir }));
+  await eachBoard(boards, failed, async (board) => {
+    const dir = path.join(board.dir, 'data', 'try');
+    const saved = await readJSON(path.join(board.dir, 'data', 'try.json'), {});
     const up = new Set();
     for (const [key, entry] of [['main', saved.main], ...Object.entries(saved.cards || {})]) {
-      if (['running', 'ready'].includes(entry?.state)) up.add(path.basename(buildLogFile(site.dir, key)));
+      if (['running', 'ready'].includes(entry?.state)) up.add(path.basename(buildLogFile(board.dir, key)));
     }
     for (const name of (await list(dir)).filter((n) => n.endsWith('.log') && !up.has(n))) {
       const file = path.join(dir, name);
@@ -120,7 +123,7 @@ async function expireTryLogs(now, manifest) {
       await Promise.all([file, timesFileOf(file)].map((gone) => fs.rm(gone, { force: true })));
       expired.push(file);
     }
-  }
+  });
   return expired;
 }
 
@@ -178,7 +181,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   for (const repo of repos) await gitAsync(repo, 'worktree', 'prune');
   const home = os.homedir();
   const runLogs = (await expireLogs({ manifest, now })).map((name) => path.join(logsDir(home), name));
-  const logs = [...runLogs, ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
+  const logs = [...runLogs, ...await expireTryLogs(now, manifest, failed), ...await expireDays(home, now, manifest)];
   const runs = await sweepRunDirs();
   const temps = runs.removed;
   /** @param {string} kind @param {string[]} gone */

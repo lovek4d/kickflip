@@ -46,7 +46,7 @@ const OWN_WRITERS = {
   'hub/slack-intake.mjs': "the hub's Slack intake mark",
   'hub/slack.mjs': "the hub's Slack settings, call status and run log",
   'hub/trust.mjs': "Claude's own .claude.json",
-  'hub/try.mjs': "data/try.json, the hub's own",
+  'hub/try-state.mjs': "data/try.json, the hub's own",
   'hub/usage.mjs': "the host's usage gate",
   'scripts/build.mjs': "the built package.json",
   'scripts/merge-ceilings.mjs': "the ceilings file git hands the merge driver",

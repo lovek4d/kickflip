@@ -68,6 +68,21 @@ test("while the record can't be read no post is taken for another's, and a new n
   assert.ok(isOurs({ place: 'slack', id: '9.0' }));
 });
 
+// [A failed save leaves no temp file](../docs/adr/2026-12-31-1556-a-failed-save-leaves-no-temp-file.md)
+test('a note whose save fails leaves no temp file', async (t) => {
+  await noteOurs('slack', '10.0');
+  const write = fs.writeFileSync;
+  // A disk that fills part way through the record's write; the lock's own files take theirs.
+  t.mock.method(fs, 'writeFileSync', (to, data) => {
+    if (!String(to).endsWith('.tmp')) return write(to, data);
+    write(to, String(data).slice(0, 1));
+    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+  });
+  await assert.rejects(async () => noteOurs('slack', '10.1'), { code: 'ENOSPC' });
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((name) => name.endsWith('.tmp')), []);
+  assert.deepEqual([isOurs({ place: 'slack', id: '10.0' }), isOurs({ place: 'slack', id: '10.1' })], [true, false]);
+});
+
 test('notes from several writers at once all land', async () => {
   fs.rmSync(file, { force: true });
   await Promise.all(Array.from({ length: 20 }, (_, i) => noteOurs('linear', `p-${i}`)));

@@ -254,3 +254,17 @@ test("the sweep deletes an old run log, trims each board server's log to its day
   assert.equal(swept.logs.includes(runLog), true);
   for (const kept of [recent, recentTimes,upCard, upMain]) assert.equal(fs.existsSync(kept), true);
 });
+
+// [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
+test("a board whose try.json can't be read keeps its build logs, named among what failed, while another board's old log goes", async (t) => {
+  onHome(t);
+  boardsManifest();
+  const made = (route) => { const file = site(route, 'data', 'try', 'w__T-3.log'); write(file, 'serve output\n'); age(file, 40); return file; };
+  const [up, other] = [made('orch'), made('audit')];
+  write(site('orch', 'data', 'try.json'), { cards: { 'w/T-3': { state: 'ready' } } });
+
+  const swept = await unreadable(site('orch', 'data', 'try.json'), () => sweepLeftovers({ now: NOW }));
+  assert.deepEqual([up, other].map((file) => fs.existsSync(file)), [true, false]);
+  assert.equal(swept.failed.length, 1);
+  assert.match(swept.failed[0], /^orch: try\.json can't be read, so .*: EACCES/);
+});

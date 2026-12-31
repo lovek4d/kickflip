@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile } from './boards.mjs';
+import { listBoards, readManifest, readJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { originGitBy, pullSource } from './pull-main.mjs';
 import { buildFailure, refusedByOld } from './build-log.mjs';
@@ -24,7 +24,7 @@ import { createRelay, listenOn } from './try-relay.mjs';
 import { execFileAsync, gitBy, installWorktree, unfinishedTasks, worktreeCommits, worktreesOf } from './try-worktree.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { probe } from './try-probe.mjs';
-import { isTryPort, readTryState } from './try-state.mjs';
+import { dropEntry, entryOf, isCard, isTryPort, setEntry, tryStates } from './try-state.mjs';
 import { createTryPorts } from './try-ports.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 import { failureError, firstLine } from '../shared/failure.mjs';
@@ -38,8 +38,6 @@ export { isTryPort };
 // reads Build failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
 const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
-// Main is no card: it keeps its own entry in try.json and posts no thread line.
-const isCard = (key) => key !== 'main';
 const exists = fs.existsSync;
 
 // run: the commands it runs (git, lsof); ps and grace: ../shared/process-tree.mjs stopAll's.
@@ -49,7 +47,6 @@ const exists = fs.existsSync;
 export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => anyUrl('') } = {}) {
   const git = gitBy(exec);
   const commits = worktreeCommits(git);
-  const boards = new Map();
   const runs = new Map();
   // Main's old run, still serving its port while its successor builds: board.dir → run
   // (docs/adr/2026-11-09-1815-a-main-re-serve-keeps-the-old-server-up-until-the-new-one-answers.md).
@@ -117,30 +114,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (check()) resolve(); else waiters.add({ check, resolve });
   }));
   const stamp = () => new Date(now()).toISOString();
-  function stateOf(board) {
-    if (boards.has(board.dir)) return boards.get(board.dir);
-    const record = readTryState(board.dir);
-    const { state } = record;
-    boards.set(board.dir, record);
+  const { boards, stateOf, readable, persist, update } = tryStates({ log, stamp, changed: notify, read(board, state) {
     if (state.main_port) ports.keepMain(board.dir, Number(state.main_port));
     for (const [key, card] of Object.entries(state.cards)) if (card.state === 'running') interrupted.add(runKey(board, key));
-    persist(board);
-    return record;
-  }
-  // Whether the board's try.json has been read, reading it now if not. One that can't be is tried again on each call, and
-  // logged once.
-  const unread = new Map();
-  function readable(board) {
-    try { stateOf(board); }
-    catch (e) {
-      if (!isFailedRead(e)) throw e;
-      if (unread.get(board.dir) !== e.message) log(`try /${board.route}: ${e.message}`);
-      unread.set(board.dir, e.message);
-      return false;
-    }
-    unread.delete(board.dir);
-    return true;
-  }
+  } });
   // Stops, once for each board, what a dead hub left running; before the board's first build of this hub.
   const swept = (board) => stateOf(board).swept ||= sweepGroups(board).catch((e) => log(`try startup sweep /${board.route}: ${e.message}`));
   // For a tap: the board once it is read and swept, else a refusal that says why.
@@ -148,20 +125,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     try { await swept(board); }
     catch (e) { throw isFailedRead(e) ? new BuildError(e.message, 503) : e; }
   }
-  function persist(board) {
-    const record = boards.get(board.dir);
-    const value = JSON.stringify(record.state);
-    if (value === record.written) return;
-    saveJSON(record.file, record.state);
-    record.written = value;
-    notify(board);
-  }
   // Each live run's process group, so a hub that died hard can stop what it left running at its next startup.
   function recordGroup(run) {
     const { state } = stateOf(run.board);
     run.group = { pgid: run.child.pid, key: run.key, worktree: run.worktree };
     (state.groups ||= []).push(run.group);
-    persist(run.board);
+    mustSave(run, persist(run.board));
   }
   function forgetGroup(run) {
     const { state } = stateOf(run.board);
@@ -191,22 +160,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     log(`build /${board.route} ${key}: port ${port} still answers after its build was stopped`);
   }
   const runKey = (board, key) => `${board.dir}\0${key}`;
-  const entryOf = (state, key) => isCard(key) ? state.cards[key] : state.main;
-  const setEntry = (state, key, entry) => { if (isCard(key)) state.cards[key] = entry; else state.main = entry; };
-  const dropEntry = (state, key) => { if (isCard(key)) delete state.cards[key]; else state.main = null; };
-  function update(board, key, change) {
-    const { state } = stateOf(board);
-    const entry = entryOf(state, key);
-    if (!entry) return;
-    const changedState = Object.hasOwn(change, 'state') && change.state !== entry.state;
-    // The owner's tap on Main is on the one run.
-    Object.assign(entry, change, changedState ? isCard(key) ? { at: stamp() } : { tap: undefined } : {});
-    persist(board);
-  }
-  function publicPort({ board, key }) {
+  function publicPort(run) {
+    const { board, key } = run;
     if (isCard(key)) return ports.card(runKey(board, key));
     const port = stateOf(board).state.main_port = ports.main(board.dir);
-    persist(board);
+    mustSave(run, persist(board));
     return port;
   }
   async function removePort(port) {
@@ -303,6 +261,13 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     run.ending = stopScript(run.child.pid, run.board, run.key);
     return run.ending;
   }
+  // Stops run's build as failed, saying why; the first why stands.
+  function fail(run, why) {
+    run.failed ||= new Error(why);
+    terminate(run);
+  }
+  // A running build's own save, given persist's or update's answer: one that failed fails that build.
+  const mustSave = (run, error) => { if (error) fail(run, `The build’s state can’t be saved: ${error.message}`); };
   async function halt(run, keepPort = false) {
     run.keepPort = keepPort;
     run.stopped = true;
@@ -353,17 +318,18 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
     const output = buildOutput(board, key, log, preface);
     setEntry(state, key, entry);
-    persist(board);
     const id = runKey(board, key);
     const { promise: done, resolve: finish } = Promise.withResolvers();
     const run = { child: null, left: new AbortController(), done, finish, asked, entry: entryId(), source, board, key, worktree, sha, at: metadata.at, metadata, output, stopped: false, port: null, ready: false };
     runs.set(id, run);
+    mustSave(run, persist(board));
     const waits = Promise.withResolvers();
     let waited = false;
-    const onWait = (_, words) => { waited = true; update(board, key, { waits: words, asked: run.asked }); waits.resolve(); };
+    const onWait = (_, words) => { waited = true; mustSave(run, update(board, key, { waits: words, asked: run.asked })); waits.resolve(); };
     const started = track((async () => {
       const { signal } = run.left;
       try {
+        signal.throwIfAborted();
         run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
           kind: 'build', check: true, tap: Boolean(entry.tap), first: card ? await rankOn(board.dir, key) : 0, asked, site: board.dir, key: card ? key : null, signal, onWait,
           id: run.entry, ...(!card && !entry.tap && { onYield: () => giveWay(run) }),
@@ -378,7 +344,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           await retire(board);
           signal.throwIfAborted();
         }
-        if (waited) update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(card && { head: run.sha }) });
+        if (waited) mustSave(run, update(board, key, { sha: run.sha, waits: undefined, asked: undefined, since: stamp(), ...(card && { head: run.sha }) }));
+        signal.throwIfAborted();
         begin(run, argv);
       } catch (e) {
         await run.turn?.release();
@@ -387,8 +354,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         if (runs.get(id) === run) runs.delete(id);
         finish();
         if (run.stopped) return;
-        if (!waited) throw e;
-        await failure(run, 1, null, e).catch((fault) => log(`build /${board.route} ${key}: ${fault.message}`));
+        if (!waited && !run.failed) throw e;
+        await failure(run, 1, null, run.failed || e).catch((fault) => log(`build /${board.route} ${key}: ${fault.message}`));
       }
     })());
     await Promise.race([started, waits.promise]);
@@ -405,8 +372,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       env: { ...process.env, ...run.turn.env, KICKFLIP_BOARD: board.route, HOST: '127.0.0.1' } });
     recordGroup(run);
     let spawnError;
-    let failed;
-    const fail = (message) => { failed ||= new Error(message); terminate(run); };
     child.on('error', (e) => { spawnError = e; });
     for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (chunk) => run.quiet || output.add(chunk));
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
@@ -414,15 +379,17 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const match = /^port (\d{1,5})$/.exec(line);
       if (!match || run.port || run.stopped) return;
       const port = Number(match[1]);
-      if (port < 1 || port > 65535) { fail('Build script printed an invalid port.'); return; }
+      if (port < 1 || port > 65535) { fail(run, 'Build script printed an invalid port.'); return; }
       run.port = port;
       run.group.port = port;
-      persist(board);
+      mustSave(run, persist(board));
+      // Main's old server stays up.
+      if (run.failed) return;
       clearTimeout(run.deadline);
       let until;
       let probing = false;
       // Whether nothing is left to probe for: a failed run's process may take a while to end.
-      const over = () => run.stopped || failed || child.exitCode !== null || child.signalCode !== null;
+      const over = () => run.stopped || run.failed || child.exitCode !== null || child.signalCode !== null;
       const check = async () => {
         if (probing || run.ready || over()) return;
         probing = true;
@@ -435,27 +402,27 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             run.ready = true;
             await run.turn.release();
             state.kind = 'web';
-            update(board, key, { state: 'ready', port, https: run.https });
+            mustSave(run, update(board, key, { state: 'ready', port, https: run.https }));
             clearInterval(run.poll);
             if (key === 'main') await retire(board);
-          } else if (now() >= until) fail('Nothing answered on the build script’s port within 60 seconds.');
+          } else if (now() >= until) fail(run, 'Nothing answered on the build script’s port within 60 seconds.');
         } finally { probing = false; }
       };
       const probeFrom = () => {
         if (run.stopped) return;
         until = now() + 60_000;
-        run.poll = setInterval(() => track(check()).catch((e) => fail(e.message)), 250); // poll: try-port-wait
-        track(check()).catch((e) => fail(e.message));
+        run.poll = setInterval(() => track(check()).catch((e) => fail(run, e.message)), 250); // poll: try-port-wait
+        track(check()).catch((e) => fail(run, e.message));
       };
       // A build on Main's old server's port can't overlap it: the old server stops first, so the probe hears the new one,
       // and a stop of this run waits for its end (closePort).
       if (key === 'main' && serving.get(board.dir)?.port === port) {
         run.opening = track(retire(board));
-        run.opening.then(probeFrom, (e) => fail(e.message));
+        run.opening.then(probeFrom, (e) => fail(run, e.message));
       } else probeFrom();
     });
     // A serve that prints no port within the hour has hung; an app build, such as an archive, prints none and may run longer.
-    if (kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
+    if (kindOf(board) === 'web') run.deadline = setTimeout(() => fail(run, 'No port line within 60 minutes.'), 60 * 60_000);
     // A script's process owns the server; surviving children cannot keep a dead run served.
     child.once('exit', () => { terminate(run); });
     child.once('close', (code, signal) => {
@@ -466,7 +433,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await terminate(run);
         await run.turn.release();
         // A card's serve that was up and exits on its own starts again on the same port while its budget lasts.
-        const again = isCard(key) && run.ready && !run.stopped && !stopping && restartsLeft(id);
+        const again = isCard(key) && run.ready && !run.stopped && !run.failed && !stopping && restartsLeft(id);
         if (again) run.keepPort = true;
         await closePort(run);
         forgetGroup(run);
@@ -478,7 +445,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           update(board, key, { serving: undefined });
           return;
         }
-        if (key === 'main' && !run.ready && refusedByOld(serving.get(board.dir), output.file) && !stopping) {
+        if (key === 'main' && !run.ready && !run.failed && refusedByOld(serving.get(board.dir), output.file) && !stopping) {
           await handOverFailed(run);
           return;
         }
@@ -492,19 +459,20 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             .catch((e) => (holds.has(board.dir) ? undefined : failure({ board, key, output: failureOutput(board, key, e) }, 1)));
           return;
         }
-        if (isCard(key) && run.ready && !run.stopped && !stopping) {
+        if (isCard(key) && run.ready && !run.stopped && !run.failed && !stopping) {
           restarts.delete(id);
           await failure(run, code ?? 1, signal, new Error(`The server exited on its own ${RESTARTS + 1} times within ${RESTART_WINDOW_MS / 60_000} minutes.`));
           return;
         }
-        if (failed || spawnError || code !== 0 || (run.port && !run.ready)) await failure(run, code ?? 1, signal, failed || spawnError || (run.port && !run.ready ? new Error('Build script exited before its port answered.') : null));
+        if (run.failed || spawnError || code !== 0 || (run.port && !run.ready)) await failure(run, code ?? 1, signal, run.failed || spawnError || (run.port && !run.ready ? new Error('Build script exited before its port answered.') : null));
         else if (run.ready) {
           if (key === 'main') { delete state.main.state; delete state.main.port; delete state.main.https; }
           else dropEntry(state, key);
           persist(board);
         } else {
           state.kind = 'app';
-          update(board, key, { state: 'ready' });
+          mustSave(run, update(board, key, { state: 'ready' }));
+          if (run.failed) await failure(run, 1, null, run.failed);
         }
       })().catch((e) => log(`build /${board.route} ${key}: ${e.message}`)).finally(() => {
         if (runs.get(id) === run) runs.delete(id);
