@@ -13,7 +13,9 @@ const priorPath = process.env.PATH;
 process.env.PATH = `${fakeGh(home)}:${priorPath}`;
 writeUser(home, { login: 'owner' });
 const { checkGitHub } = await import('./github.mjs');
-const { mergeCard } = await import('../board/merge-card.mjs');
+const { mergeCard, tapPRMerge } = await import('../board/merge-card.mjs');
+const { reviewItem } = await import('../board/card-reviewers.mjs');
+const { changeReviewers } = await import('./reviewer-routes.mjs');
 after(() => { process.env.PATH = priorPath; });
 
 const stateFile = path.join(home, '.claude', 'kickflip', 'github-state.json');
@@ -91,6 +93,44 @@ test('a task with a reviewer waits for their approval, and one GitHub asks a rev
   writePR(home, required.pr, clean({ reviewDecision: 'REVIEW_REQUIRED' }));
   await required.settle();
   assert.equal(required.merges(), 0);
+});
+
+// [A board's default reviewers join a task once, and can come off](../docs/adr/2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md)
+test("a task whose last reviewer was removed is never merged for the owner, approved or not, and their Merge lands it", async () => {
+  for (const reviewDecision of ['', 'APPROVED']) {
+    const b = board({ reviewer: true });
+    writePR(home, b.pr, clean({ reviewDecision }));
+    writeReviews(home, b.pr, reviewDecision ? approvedAt('aaa') : []);
+    await reviewItem(b.dir, 'w/A1', { unreviewer: 'ann' });
+    await b.settle();
+    assert.deepEqual([b.merges(), b.records(), b.itemOf().pr_refused], [0, [], undefined], reviewDecision);
+    await assert.rejects(mergeCard(b.dir, 'w/A1'), /Not merged: w\/A1's last reviewer was removed, so its merge is the owner's/);
+    assert.equal(b.merges(), 0);
+    await (await tapPRMerge(b.dir, 'w/A1'))();
+    assert.deepEqual([b.merges(), b.itemOf().lane], [1, 'done'], reviewDecision);
+  }
+});
+
+test("a reviewer deleted from the hub's list leaves the merge to the owner, one left still has to approve, and one added back ends the hold", async () => {
+  const deleted = board({ reviewer: true });
+  writePR(home, deleted.pr, clean());
+  await changeReviewers({ remove: 'ann', confirmed: true }, [{ dir: deleted.dir, title: 'B', picks: ['ann'], cards: [] }]);
+  await deleted.settle();
+  assert.deepEqual([deleted.merges(), typeof deleted.itemOf().reviewers_removed_at], [0, 'string']);
+
+  const b = board({ item: { reviewers_filled_at: '2026-12-29T09:00:00Z', extra_reviewers: ['ann', 'bob'] } });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'reviewers.json'), JSON.stringify({ reviewers: ['ann', 'bob'].map((id) => ({ id, name: id, github: `${id}-gh`, slack_user: '' })) }));
+  writePR(home, b.pr, clean());
+  await reviewItem(b.dir, 'w/A1', { unreviewer: 'bob' });
+  await b.settle();
+  await reviewItem(b.dir, 'w/A1', { unreviewer: 'ann' });
+  await reviewItem(b.dir, 'w/A1', { reviewer: 'bob' });
+  await b.settle();
+  assert.equal(b.merges(), 0, 'neither the one left nor the one added back has approved');
+  writePR(home, b.pr, clean({ reviewDecision: 'APPROVED' }));
+  writeReviews(home, b.pr, approvedAt('aaa'));
+  await b.settle();
+  assert.equal(b.merges(), 1);
 });
 
 test('a push or a Ready with no checks listed yet merges only once a check a minute on reads it the same', async () => {

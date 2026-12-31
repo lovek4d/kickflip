@@ -28,7 +28,9 @@ export const writeMerge = (dir, n, value) => write(dir, 'merge', n, value);
 const SQUASH_SOURCE = { title: 'feat: the work', body: 'Checked it.', commits: [{ messageBody: 'Refs: A1\nCo-Authored-By: Claude <noreply@anthropic.com>' }] };
 // {error}: gh pr ready <n> fails, printing error.
 export const writeReady = (dir, n, value) => write(dir, 'ready', n, value);
-// {status, message}: a review request for login fails with GitHub's answer; null lets it go through.
+// [login]: the reviewers PR n asks for now, as gh api repos/<repo>/pulls/<n>/requested_reviewers lists them.
+export const writeRequested = (dir, n, value) => write(dir, 'requested', n, value);
+// {status, message}: a review request for login, or its withdrawal, fails with GitHub's answer; null lets it go through.
 export const writeReviewRequestFail = (dir, login, value) => write(dir, 'review-request-fail', login, value);
 // [{number, headRefName, isCrossRepository}]: the PRs opened in repo by someone else as gh pr create runs, which fails
 // and leaves them its open PRs (writeOpen).
@@ -197,11 +199,19 @@ if (updated) {
   if (refused) { console.error('gh: ' + refused.message + ' (HTTP ' + refused.status + ')'); process.exit(1); }
   process.exit(0);
 }
-// A review requested with gh api repos/<repo>/pulls/<n>/requested_reviewers -f reviewers[]=<login>: goes through, or
+// gh api repos/<repo>/pulls/<n>/requested_reviewers: writeRequested's logins for PR n.
+const reviewersOf = args[0] === 'api' ? /^repos\\/([^/]+\\/[^/]+)\\/pulls\\/(\\d+)\\/requested_reviewers$/.exec(args[1]) : null;
+if (reviewersOf && args.length === 2) {
+  let logins = [];
+  try { logins = JSON.parse(fs.readFileSync(fixture('requested', reviewersOf[1], reviewersOf[2]), 'utf8')); } catch {}
+  console.log(JSON.stringify({ users: logins.map((login) => ({ login })), teams: [] }));
+  process.exit(0);
+}
+// A review requested there with -f reviewers[]=<login>, or withdrawn with -X DELETE before it: goes through, or
 // answers writeReviewRequestFail's error body as gh does, the body on stdout and its message on stderr.
-if (args.length === 4 && args[0] === 'api' && args[2] === '-f' && args[3].startsWith('reviewers[]=') && /^repos\\/[^/]+\\/[^/]+\\/pulls\\/\\d+\\/requested_reviewers$/.test(args[1])) {
+if (reviewersOf && args.at(-1).startsWith('reviewers[]=') && (args.length === 4 || (args.length === 6 && args[3] === 'DELETE'))) {
   let refused = null;
-  try { refused = JSON.parse(fs.readFileSync(path.join(dir, 'review-request-fail', args[3].slice('reviewers[]='.length) + '.json'), 'utf8')); } catch {}
+  try { refused = JSON.parse(fs.readFileSync(path.join(dir, 'review-request-fail', args.at(-1).slice('reviewers[]='.length) + '.json'), 'utf8')); } catch {}
   console.log(JSON.stringify(refused ?? { number: Number(args[1].split('/')[4]) }));
   if (refused) { console.error('gh: ' + refused.message + ' (HTTP ' + refused.status + ')'); process.exit(1); }
   process.exit(0);

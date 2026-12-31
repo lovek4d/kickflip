@@ -48,6 +48,8 @@ const KIND = 'prototype', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc
 // A time as the lines word it, "Wed, 11/30, 12:00 PM" ('hold-ended', the owner's "Blocked until").
 export const timeWords = (at) => new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const PR = { type: 'pr', project: 'owner/a-long-repo-name', id: 100000 };
+// A fault on a PR that opens no wait.
+const prFault = (head) => ({ mark: FAULT, fault: true, wait: null, ...failed(head), longest: { pr: PR } });
 const TICKET = { type: 'issue', project: 'owner/a-long-repo-name', id: 1000000 };
 // The place a ticket line says its ticket is, by the ticket source (tickets/tickets.mjs).
 const SOURCES = { github: 'GitHub', linear: 'Linear' };
@@ -293,10 +295,11 @@ export const HUB_LINES = {
   'late-hand-back': { tone: 'grey', mark: MOVE, text: () => 'Builder handed back after the task closed, so nobody is asked to check its build or its judgment calls' },
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
   'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => say(`PR ${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: PR } },
-  'fix-run-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ pr }) => `PR ${pr} has red CI, but its fix run couldn't start: `), longest: { pr: PR } },
+  'fix-run-failed': prFault(({ pr }) => `PR ${pr} has red CI, but its fix run couldn't start: `),
   // [The hub requests review on GitHub from a PR's reviewers](../docs/adr/2026-12-18-1707-the-hub-requests-review-on-github-from-a-prs-reviewers.md):
-  // a request GitHub refused (hub/review-requests.mjs).
-  'review-request-refused': { mark: FAULT, fault: true, wait: null, ...failed(({ who, pr }) => `Couldn't ask ${who} to review PR ${pr}: `), longest: { pr: PR } },
+  // a request, or its withdrawal, GitHub refused (hub/review-requests.mjs).
+  'review-request-refused': prFault(({ who, pr }) => `Couldn't ask ${who} to review PR ${pr}: `),
+  'review-withdraw-refused': prFault(({ who, pr }) => `Couldn't withdraw ${who}'s review request on PR ${pr}: `),
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
   // builder resume, to a running builder (told), its summary over the whole message, or a handed-back one the board
   // resumed (rerun).
@@ -332,7 +335,7 @@ export const HUB_LINES = {
   'resume-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't resume the builder headless: ") },
   'relaunch-failed': { mark: FAULT, fault: true, wait: 'resuming', ...failed("Couldn't relaunch the builder headless: ") },
   'lander-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't start its merge; merge it by hand: ") },
-  'rebase-failed': { mark: FAULT, fault: true, wait: null, ...failed(({ pr }) => `PR ${pr} conflicts, but the rebase run couldn't start: `), longest: { pr: PR } },
+  'rebase-failed': prFault(({ pr }) => `PR ${pr} conflicts, but the rebase run couldn't start: `),
   'rebase-launch-failed': { mark: FAULT, fault: true, wait: 'stale', ...failed("Couldn't launch the rebase run; it reads stopped: ") },
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
   'gh-limited': { mark: FAULT, fault: true, wait: null, detail: ({ words }) => words, text: ({ what, words }) => say(`${what}: `, words), longest: { what: 'Not merged' } },

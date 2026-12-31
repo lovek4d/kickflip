@@ -9,7 +9,7 @@ import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, B
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { HUB, asActor } from './actor.mjs';
-import { editJSON, readEvents, readJSON } from './files.mjs';
+import { boardConfig, editJSON, readEvents, readJSON } from './files.mjs';
 import { entryName, takesEntry } from './made.mjs';
 import { boardTimes, hubTimes, savedSettings } from './page-changes.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
@@ -206,6 +206,9 @@ export async function readBoardSettings(site) {
   const dir = needSite(site);
   return settingsOf(await readJSON(path.join(dir, 'board.json'), {}), listBoards().find((b) => samePath(b.dir, dir)));
 }
+// The ids of the reviewers a task of the board gets at its first handover (review.mjs fillReviewers), or null on a board
+// that opens no PRs, whose tasks get none.
+export const defaultReviewers = async (site) => ((await readBoardSettings(site)).prs ? (await boardConfig(site)).reviewer_picks ?? [] : null);
 // A board's description is the hub's, in its manifest entry, where the router reads it on each request
 // (hub/router.mjs routingBoards): description, with description_source, new-board, triage or settings, and
 // description_at, the ISO time it was set. → {description, source, at}; source and at are '' for a board whose

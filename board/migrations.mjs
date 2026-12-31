@@ -11,6 +11,7 @@ import { timeNamed } from '../hub/duration.mjs';
 import { ICON_COLORS } from '../hub/icons.mjs';
 import { editJSON, itemSources } from './files.mjs';
 import { BoardError } from './checks.mjs';
+import { fillTaskReviewers } from './card-reviewers.mjs';
 import { storeCloses } from './close-migration.mjs';
 import { dropAgentPhases } from './agent-phases-migration.mjs';
 import { keepMessages } from './messages.mjs';
@@ -42,6 +43,7 @@ export const MIGRATIONS = [
   { id: 'fixes-by-head', scope: 'board', run: ({ site }) => fixesByHead(site) },
   { id: 'owner-acts', scope: 'board', run: ({ site }) => storeOwnerActs(site) },
   { id: 'prototype-replaces', scope: 'board', run: ({ site }) => storeReplaces(site) },
+  { id: 'task-reviewers', scope: 'board', run: ({ site }) => fillTaskReviewers(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];

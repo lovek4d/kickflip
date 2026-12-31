@@ -26,8 +26,8 @@ const fail = (msg) => { throw new BoardError(msg); };
 // Refuses words for Slack while it is off, which would sit in the queue unposted
 // ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
 export const needSlack = () => { if (!slackOn()) fail(`${SLACK_OFF}, so nothing was queued`); };
-// The reviewers with a Slack member, the ones PR links, digests and day threads go to: (item) → the board's picks and
-// that card's extras (review.mjs reviewersOn).
+// The reviewers with a Slack member, the ones PR links, digests and day threads go to: (item) → that card's (review.mjs
+// reviewersOn).
 function slackReviewers(cfg) {
   const list = readReviewerList();
   const picked = pickedReviewers(cfg, list);
@@ -233,8 +233,8 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
     if (!reviewers.has(r.name)) reviewers.set(r.name, { name: r.name, slack_user: r.slack_user, dm: r.dm, items: [] });
     return reviewers.get(r.name);
   };
-  // The board's picks come first, then the extras of its cards, whose digests hold only those cards' PRs.
-  reviewersOf({}).forEach(digestFor);
+  // In the order of the hub's list; one with nothing to read and nothing sent drops out below.
+  readReviewerList().forEach(digestFor);
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
     for (const item of itemFile.items || []) {
@@ -504,17 +504,19 @@ export async function slackAnswer(site, eventId, words) {
   return { lines: [`queued the answer for ${q.reviewer}'s day thread; the hub posts it within a minute`] };
 }
 
-// The reviewer on Slack called name or whose Slack user is name, a leading @ ignored: one the board picks, or an extra on
-// one of its cards, only those holding the PR pr when given.
+// The reviewer on Slack called name or whose Slack user is name, a leading @ ignored: one the board picks, or one on any
+// of its cards, only those holding the PR pr when given.
 async function reviewerNamed(site, name, pr) {
-  const extra_reviewers = [];
+  const cfg = await boardConfig(site);
+  const list = readReviewerList();
+  const ids = new Set(pickedReviewers(cfg, list).map((r) => r.id));
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
     for (const item of itemFile.items || []) {
-      if (!pr || cardPRs(item, boardRepoOf(site, itemFile)).some((p) => prKeyOf(p) === pr)) extra_reviewers.push(...(item.extra_reviewers || []));
+      if (!pr || cardPRs(item, boardRepoOf(site, itemFile)).some((p) => prKeyOf(p) === pr)) for (const id of item.extra_reviewers || []) ids.add(id);
     }
   }
-  const reviewers = slackReviewers(await boardConfig(site))({ extra_reviewers });
+  const reviewers = list.filter((r) => r.slack_user && ids.has(r.id));
   const wanted = String(name).replace(/^@/, '');
   return reviewers.find((r) => sameName(r.name, wanted) || r.slack_user === wanted)
     || fail(`no reviewer "${name}" on this board; its reviewers are ${reviewers.map((r) => r.name).join(', ') || 'none'}`);

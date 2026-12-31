@@ -52,7 +52,7 @@
   <h2>Reviewers</h2>
   <p class="muted small">Everyone ticked here gets each PR link on this board once it's ready, and the weekday digest. Someone you tick also gets the links of PRs already in review.</p>
   <div id="list"><p class="muted small">Loading…</p></div>
-  <p class="muted small" id="manageReviewers" hidden>Names, Slack people and GitHub logins are kept in Hub settings › Reviewers. <a href="/_hub/#reviewers">Open Hub settings</a></p>
+  <p class="muted small" id="manageReviewers" hidden>The ones ticked join each task once, as it first goes In Review, and you can remove them there. Names, Slack people and GitHub logins are kept in Hub settings › Reviewers. <a href="/_hub/#reviewers">Open Hub settings</a></p>
   <div class="row reviewers-save" role="group" aria-label="Reviewers"><span class="edit-pair"><span class="edit-slot" id="saveDiscard"></span><button class="primary" id="save" disabled>Save</button></span></div>
   <div class="muted small edit-note" id="saveStatus" role="status"></div>
   </div>

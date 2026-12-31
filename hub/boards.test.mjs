@@ -116,9 +116,9 @@ test('the registry lists every board site, over the waves or its own file, with 
   assert.deepEqual(orch.files.map((w) => w.slug), ['w1']);
   // A2 was reopened by a message with its PR recorded merged: it has none to poll.
   assert.deepEqual(orch.prs, [{ file: 'w1', id: 'A1', pr: 11, repo: 'o/r', since: '2026-10-20T00:00:00Z' }]);
-  assert.deepEqual([orch.reviewers, orch.reviewerLogins], [['Ann', 'Bea'], { ann: 'Ann', cy: 'Cy' }]);
+  assert.deepEqual([orch.picked.map((r) => r.name), orch.reviewerLogins], [['Ann', 'Bea', 'Cy'], { ann: 'Ann', cy: 'Cy' }]);
   assert.deepEqual(shop.prs.map((p) => [p.file, p.id, p.pr, p.repo]), [['shop', 'S1', 722, 'o/r'], ['shop', 'S2', 11, 'o/r']]);
-  assert.deepEqual(shop.reviewers, []);
+  assert.deepEqual(shop.picked, []);
   const bare = listBoards({ sites: { bare: { dir: site('bare'), port: 1, cmd: boardCmd('bare') } } });
   assert.deepEqual(bare.map((b) => [b.title, b.files.map((w) => w.slug), b.prs]), [['bare', ['items'], []]]);
   assert.deepEqual(listBoards({}), []);
@@ -230,7 +230,7 @@ test("an unfinished card's extra reviewers join its board's login map, and its P
   write(site('extra', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'E1', prs: [{ number: 722 }], extra_reviewers: ['rann', 'rcy'] }, { id: 'E2', prs: [{ number: 11 }] },
     { id: 'E3', lane: 'done', extra_reviewers: ['rbea'] }] });
   const [extra] = listBoards({ sites: { extra: { dir: site('extra'), port: 1, cmd: boardCmd('extra') } } });
-  assert.deepEqual([extra.reviewers, extra.reviewerLogins], [[], { ann: 'Ann', cy: 'Cy' }]);
+  assert.deepEqual(extra.reviewerLogins, { ann: 'Ann', cy: 'Cy' });
   const open = { at: 'T', state: 'OPEN', isDraft: false };
   const github = { prs: { 'o/r#722': open, 'o/r#11': open }, lastCheck: { at: 'T', boards: ['extra'] } };
   const slack = linksOf(extra, { github, listen: 'listening', faults: {} }).find((l) => l.link === 'slack');

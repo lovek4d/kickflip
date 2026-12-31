@@ -13,7 +13,8 @@ import { addPRs, dropPR } from './card-pr.mjs';
 import { endDropped } from './dropped-requests.mjs';
 import { landAsWritten } from './land-state.mjs';
 import { startTitleFault } from './commit-message.mjs';
-import { readBoardRules } from './settings.mjs';
+import { fillReviewers } from './review.mjs';
+import { defaultReviewers, readBoardRules } from './settings.mjs';
 import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps } from './blockers.mjs';
 import { changeBlock, conditionWords, dropBlock, setHold, waitsOnDeps } from './blocks.mjs';
@@ -159,6 +160,9 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   // [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md):
   // a task's first PR waits on the orchestrator where the board's own rules may ask something then (pr-waits.mjs).
   if (pr !== undefined && site && !hasPR(item) && !item.first_pr_at && (await readBoardRules(site)).length) item.first_pr_at = new Date().toISOString();
+  // In the edit that stores the PR, so nothing reads the PR before its reviewers.
+  const defaults = handover && site && !item.reviewers_filled_at ? await defaultReviewers(site) : null;
+  if (defaults) fillReviewers(item, defaults);
   if (pr !== undefined) addPRs(item, pr, repo);
   const dropped = unpr === undefined ? null : dropPR(key, item, unpr, repo);
   // A card In Review on nothing now goes back to Todo.

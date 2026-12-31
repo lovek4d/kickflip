@@ -51,7 +51,7 @@ import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-lin
 import { liveAgents, reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
 import { footerOf, resumeWait, stillPaused } from './paused-build.mjs';
-import { reviewed, placeMergeWait, mergeAnywayOf } from './merge-wait.mjs';
+import { reviewed, placeMergeWait, mergeAnywayOf, mergeWords } from './merge-wait.mjs';
 import { fixesDue, fixesDraft, redsOf } from './ci-fix.mjs';
 import { rebasesDue } from './rebases-due.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits, prStateWaits } from './pr-waits.mjs';
@@ -188,7 +188,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, eta,thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, lastReviewerOff, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   const quiet = besides.filter((r) => r.stale);
@@ -239,7 +239,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const othersAt = [...heard.map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
   // A branch pushed to a plain git remote, which has no PR (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushed = !hasPR(it) && it.pushed?.branch && !it.nothing_landed_at ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;
-  // A verified branch waiting for the owner's Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
+  // A verified branch waiting for the owner's Merge.
   const mergeReady = !hasPR(it) && it.merge_ready?.branch ? { branch: it.merge_ready.branch, at: it.merge_ready.at || null, base } : null;
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: the run the server started
   // (rebase_run) until its push, and the push it made (rebased), while that is still the PR's head.
@@ -378,7 +378,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     ticket: ticketOf(tickets, it.ticket, { repo }),
     ticketSource: tickets?.source || null,
     pr: views[least] || null, prs: views,
-    reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
+    reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), lastReviewerOff, review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
     grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt),
@@ -512,7 +512,7 @@ function placeOwnerWait(it, questionById, autoMerge) {
     Object.assign(it, { action: it.doneWait ? closeOf(it) : null, waitsOn: 'owner', next: it.action.label });
     return;
   }
-  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : OWNER_WORDS.merge;
+  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : mergeWords(it, autoMerge);
   // A card waiting on its Done from its state waits for it in In Review, with no bump.
   if (it.doneWait && it.action?.kind === ACTION_KIND.close) {
     Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null, forcedAt: null });

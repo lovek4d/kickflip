@@ -3,6 +3,7 @@
 import { saying } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
 import { awaitsCheck } from './land-records.mjs';
+import { OWNER_WORDS } from './next-words.mjs';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -40,8 +41,12 @@ export function mergeBlockers(pr, { needsApproval = true } = {}) {
 const mergeable = (pr, needsApproval) => !mergeBlockers(pr, { needsApproval }).length;
 
 // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
-// Auto merge merges only a card that had its Start (go-ahead.mjs), so any other's Merge is the owner's.
-export const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || !it.goAhead || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
+// Auto merge merges only a card that had its Start (go-ahead.mjs) and whose last reviewer wasn't removed (review.mjs
+// reviewersOn), so any other's Merge is the owner's.
+const heldForOwner = (it, autoMerge) => autoMerge && it.goAhead && it.lastReviewerOff;
+// What the card's Next calls the Merge it owes, with why Auto merge leaves it where a removed reviewer is the cause.
+export const mergeWords = (it, autoMerge) => (heldForOwner(it, autoMerge) ? `${OWNER_WORDS.merge} · last reviewer removed` : OWNER_WORDS.merge);
+export const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || !it.goAhead || it.lastReviewerOff || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
 export const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady && !it.merging;
 
 // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md

@@ -190,9 +190,15 @@ export async function commitOf({ repo, sha }) {
 
 // Requests login's review on PR pr of repo, as gh's active account. A failure throws with GitHub's reason, refused when
 // GitHub answered that this request can't be made (the status its error body carries), rather than failing to answer it.
-export async function requestReview({ repo, pr, login }) {
-  const r = await ghRun(['api', `repos/${repo}/pulls/${pr}/requested_reviewers`, '-f', `reviewers[]=${login}`], { env: withPath(), timeout: 90_000 });
-  if (r.status === 0) return;
+export const requestReview = ({ repo, pr, login }) => reviewersCall(repo, pr, ['-f', `reviewers[]=${login}`]);
+// Withdraws the request for login's review. A failure throws as requestReview's does.
+export const withdrawReview = ({ repo, pr, login }) => reviewersCall(repo, pr, ['-X', 'DELETE', '-f', `reviewers[]=${login}`]);
+// The logins whose review PR pr of repo asks for now, in lower case. GitHub takes one off as they review.
+export const requestedLogins = async ({ repo, pr }) => JSON.parse(await reviewersCall(repo, pr, [])).users.map((u) => u.login.toLowerCase());
+
+async function reviewersCall(repo, pr, args) {
+  const r = await ghRun(['api', `repos/${repo}/pulls/${pr}/requested_reviewers`, ...args], { env: withPath(), timeout: 90_000 });
+  if (r.status === 0) return r.stdout;
   let answer = null;
   try { answer = JSON.parse(r.stdout); } catch {}
   const { reason, whole } = ghFailure(r);

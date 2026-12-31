@@ -3,7 +3,7 @@
 // reviewer list (shared/reviewer-list.mjs):
 //   /_hub/api/reviewers            GET → {reviewers: [{id, name, slack_user, github, boards: [title], cards: ["<board
 //                                  title>: <card title>"]}]}, boards being the boards that pick each, a closed one's
-//                                  title followed by " (closed)", and cards those they are an extra reviewer on
+//                                  title followed by " (closed)", and cards the unfinished ones they are on
 //   /_hub/settings/reviewers       POST {add: {name, slack_user, github}} adds one; {edit: {id, name, slack_user,
 //                                  github}} changes one in place; {remove: id, confirmed?} removes one, and with it
 //                                  from every board's picks and every card. → GET's answer, or 400 {error}; removing
@@ -27,16 +27,16 @@ import { renameReviewer } from '../board/slack-store.mjs';
 import { dropFromCards } from '../board/card-reviewers.mjs';
 import { BoardError } from '../board/checks.mjs';
 
-// Every board, closed ones too, with its picks and its cards that carry extra reviewers: [{dir, title, picks, cards: [item]}].
+// Every board, closed ones too, with its picks and its cards that carry reviewers of their own: [{dir, title, picks, cards: [item]}].
 function everyBoard(manifest = readManifest()) {
   const picksOf = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).reviewer_picks || []; } catch { return []; } };
   return [...listBoards(manifest).map((b) => ({ dir: b.dir, title: b.title })), ...closedBoards(manifest).map((b) => ({ dir: b.dir, title: `${b.title} (closed)` }))]
     .map((b) => ({ ...b, picks: picksOf(b.dir), cards: boardFiles(b.dir).flatMap(({ itemFile }) => itemFile.items.filter((it) => it?.extra_reviewers)) }));
 }
-// Where reviewer id reviews: the titles of the boards that pick them, and each card they are an extra on, after its board's.
+// Where reviewer id reviews: the titles of the boards that pick them, and each unfinished card they are on, after its board's.
 const placesOf = (boards, id) => ({
   boards: boards.filter((b) => b.picks.includes(id)).map((b) => b.title),
-  cards: boards.flatMap((b) => b.cards.filter((it) => it.extra_reviewers.includes(id)).map((it) => `${b.title}: ${it.title}`)),
+  cards: boards.flatMap((b) => b.cards.filter((it) => it.lane !== 'done' && it.extra_reviewers.includes(id)).map((it) => `${b.title}: ${it.title}`)),
 });
 
 export function reviewersView(boards = everyBoard()) {
@@ -67,12 +67,15 @@ export async function changeReviewers(body, boards = everyBoard(), exists = gith
       if (named.length && body.confirmed !== true) {
         return { status: 409, error: `${entry?.name} is a reviewer on ${named.join(', ')}: confirm to remove them from ${named.length === 1 ? 'it' : places.cards.length ? 'each of those' : 'those boards'} too.`, ...places };
       }
+      // Off the cards, then the boards' picks, then the list, so no card waiting for their approval reads as one nobody
+      // reviews before it is marked as having lost its last reviewer.
+      if (entry) for (const b of boards) {
+        const picks = b.picks.includes(entry.id);
+        if (picks || b.cards.some((it) => it.extra_reviewers.includes(entry.id))) await dropFromCards(b.dir, entry);
+        if (picks) await writeReviewerPicks(b.dir, (ids) => ids.filter((id) => id !== entry.id));
+      }
       await removeReviewer(body.remove);
       await dropReviewerDraft(body.remove);
-      for (const b of boards) {
-        if (b.picks.includes(body.remove)) await writeReviewerPicks(b.dir, (picks) => picks.filter((id) => id !== body.remove));
-        if (b.cards.some((it) => it.extra_reviewers.includes(body.remove))) await dropFromCards(b.dir, entry);
-      }
     } else return { status: 400, error: 'Send add, edit or remove.' };
   } catch (e) {
     if (e instanceof BoardError) return { status: 400, error: e.message };

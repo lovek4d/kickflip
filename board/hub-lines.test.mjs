@@ -57,7 +57,7 @@ test('a stored line keeps its words whole, its line breaks too, and folds its de
 test("every fault that gives an error says its first line, however long, and folds the whole of one that says more", () => {
   const long = 'x'.repeat(3000);
   const kinds = Object.entries(HUB_LINES).filter(([, kind]) => kind.reason);
-  for (const name of ['ticket-failed', 'push-failed', 'run-failed', 'land-failed', 'merge-refused', 'check-failed', 'review-request-refused', 'post-failed', 'post-dropped', 'planner-ended', 'check-broken']) assert.ok(kinds.some(([k]) => k === name), name);
+  for (const name of ['ticket-failed', 'push-failed', 'run-failed', 'land-failed', 'merge-refused', 'check-failed', 'review-request-refused', 'review-withdraw-refused', 'post-failed', 'post-dropped', 'planner-ended', 'check-broken']) assert.ok(kinds.some(([k]) => k === name), name);
   for (const [name, kind] of kinds) {
     // The error under both names a kind takes it by.
     const of = (error, whole) => ({ ...kind.longest, error, why: error, whole });

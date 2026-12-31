@@ -212,7 +212,7 @@
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-linked="${esc(key)}"${on ? ' data-on' : ''}>${LINK}<span>Linked</span></button>`;
   };
   // [A card adds extra reviewers from the hub's list](../../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md):
-  // an unfinished card of a board that opens PRs (it.extraReviewers isn't null) takes extra reviewers, and Add reviewer
+  // an unfinished card of a board that opens PRs (it.extraReviewers isn't null) takes reviewers, and Add reviewer
   // opens its Reviewers row's search (app-cards.js).
   const takesReviewers = (it) => Boolean(it.extraReviewers) && it.lane !== 'done';
   const PERSON = iconText('person', 'current', '');

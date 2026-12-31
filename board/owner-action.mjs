@@ -2,7 +2,7 @@
 // What the owner acts on next on a built card (domain.mjs buildBoard), and what its Next line names for it.
 import { OUTSIDE } from './ask-from.mjs';
 import { CONVERSATION } from './lane-of.mjs';
-import { mergeOwed, stepsOwed } from './merge-wait.mjs';
+import { mergeOwed, mergeWords, stepsOwed } from './merge-wait.mjs';
 import { OWNER_WORDS } from './next-words.mjs';
 import { ACTION_KIND } from './page-enums.mjs';
 import { PICK_URL } from './prototype-rounds.mjs';
@@ -19,7 +19,8 @@ const reviewerOwed = (it) => Boolean(it.extraReviewers) && it.lane !== 'done' &&
 // What the owner acts on next, or null: {kind, url, label}, url relative to the site root. kind is pick (a prototype
 // question), questions, ready (a draft's review, then Ready on GitHub), reviewer (Add reviewer, reviewerOwed), close (the
 // owner's Done, closeOf), steps (manual steps on an approved PR, which the session never merges on its own) or merge (the
-// open card's Merge, while the board's auto-merge is off, and always on a verified branch held for it), or, ahead of all
+// open card's Merge, while the board's auto-merge is off, and always on a verified branch held for it or once its last
+// reviewer was removed), or, ahead of all
 // of them, stalled (a card the orchestrator stalled, cleared by a message in its thread), then script (an offered script
 // waiting on the owner's Run or Decline in its thread). respond, a recommended reply waiting on the owner's answer at its
 // source, comes after every other owner action and before questions, so the card's own taps stay first. A blocked card
@@ -76,7 +77,7 @@ export function ownerNextOf(it, autoMerge) {
     open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || OWNER_WORDS.done),
     reviewerOwed(it) && OWNER_WORDS.reviewer,
     open && !it.blocked && stepsOwed(it) && OWNER_WORDS.steps,
-    open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && OWNER_WORDS.merge,
+    open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && mergeWords(it, autoMerge),
     ...it.recommends.map(respondLabel),
     asking(it) && it.questions.words,
   ].filter(Boolean).join(', ') || null;

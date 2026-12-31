@@ -23,7 +23,7 @@ const ACTS_ON = ['CLEAN', 'BEHIND', 'BLOCKED'];
 // Takes card key of board a step on once every open PR of it could merge by the Merge button's test (merge-wait.mjs
 // reviewed): merges them, or has GitHub bring each that is behind up to date first. prs is every PR on the card,
 // [{repo, pr, view, seen}], view GitHub's or null when it didn't answer, seen what an earlier check kept of it
-// (seenAs). A task with no Start or with manual steps is the owner's to merge, a block or an ask for Done holds it, and
+// (seenAs). A task with no Start, with manual steps or whose last reviewer was removed is the owner's to merge, a block or an ask for Done holds it, and
 // one a builder works on waits for its push. What GitHub or the merge refuses stays on the card for the orchestrator (pr-refused.mjs), and isn't
 // tried again until the PR changes; a failure of the call itself goes in failed.
 export async function autoMerge(board, key, prs, failed) {
@@ -31,7 +31,7 @@ export async function autoMerge(board, key, prs, failed) {
   const open = prs.filter((p) => p.view.state === 'OPEN');
   if (!open.length || !open.every(({ view, seen }) => !view.isDraft && ACTS_ON.includes(view.mergeStateStatus) && reviewed(view, false) && checksPassed(view.statusCheckRollup) && settled(seen, view))) return;
   const card = await shownCard(board.dir, key);
-  if (!card.goAhead || card.manualSteps.length || card.merging || card.doneAsked || blockWordsOf(card) ||['builder', 'checking'].includes(card.waitsOn)) return;
+  if (!card.goAhead || card.lastReviewerOff || card.manualSteps.length || card.merging || card.doneAsked || blockWordsOf(card) ||['builder', 'checking'].includes(card.waitsOn)) return;
   const needsApproval = card.reviewers.length > 0;
   if (!open.every((p) => reviewed(p.view, needsApproval))) return;
   const { item } = await loadToChange(board.dir, key);

@@ -236,8 +236,12 @@ export interface Item {
   /** the tasks the owner chose to keep it beside, by key, when asked if one replaces the other (replace.mjs keepBoth) */
   kept_with?: { key: string; at: string }[];
   tags?: string[];
-  /** the hub's reviewers added to this card, by id (card-reviewers.mjs) */
+  /** the card's own reviewers, by their id on the hub's list (review.mjs) */
   extra_reviewers?: string[];
+  /** when the board's default reviewers joined them, which happens once (review.mjs fillReviewers) */
+  reviewers_filled_at?: string;
+  /** when its last reviewer was taken off, which leaves its merge to the owner until one is added (review.mjs keepReviewers) */
+  reviewers_removed_at?: string;
   prs?: unknown[];
   ticket?: string;
   ticket_created?: boolean;

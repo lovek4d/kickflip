@@ -442,7 +442,7 @@ export function reviewState() {
     const itemFile = await store.readJSON(${JSON.stringify(at('waves', 'w', 'wave.json'))}, {});
     const prs = { 'o/r#7': { state: 'OPEN', isDraft: false } };
     const card = buildBoard({ ...await readSnapshot(site, await outsideData(site)), prs }).items.find((i) => i.key === 'w/A1');
-    const board = { dir: site, reviewers: ['Ann', 'Bob'], files: [{slug: 'w', itemFile}], prs: [{file: 'w', id: 'A1', pr: 7, repo: 'o/r'}] };
+    const board = { dir: site, picked: [{ id: 'rann' }, { id: 'rbob' }], files: [{slug: 'w', itemFile}], prs: [{file: 'w', id: 'A1', pr: 7, repo: 'o/r'}] };
     console.log(JSON.stringify({ card, slack: linksOf(board, { github: {prs}, listen: 'listening', faults: {} }).find((l) => l.link === 'slack') }));
   `);
 }

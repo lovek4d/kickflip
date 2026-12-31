@@ -1,14 +1,39 @@
 import { routeRecord } from '../hub/routes.mjs';
-import { prKeyOf } from '../shared/card-prs.mjs';
+import { hasPR, prKeyOf } from '../shared/card-prs.mjs';
 
-// [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-// The reviewers of a card's PRs: picked, the board's picks, then the card's extras, the people of list (the hub's) its
-// extra_reviewers name that the board doesn't pick. → {reviewers, extras}, extras null with no list, on a board that
-// opens no PRs (snapshot.mjs)
+// [A board's default reviewers join a task once, and can come off](../docs/adr/2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md)
+// A card's own reviewers are its item's extra_reviewers [id], people of the hub's list. The board's picks join them once,
+// at its first handover (fillReviewers), which reviewers_filled_at marks. A card with a PR and no mark, handed over
+// before cards kept their own, counts the picks beside them until it is filled.
+export const owesFill = (item) => !item.reviewers_filled_at && hasPR(item);
+
+// The reviewers of a card's PRs, in the order of list (the hub's), picked being the board's picks. → {reviewers, extras,
+// lastReviewerOff}: extras is the same people, or null with no list, on a board that opens no PRs (snapshot.mjs), and
+// lastReviewerOff whether its merge is the owner's alone, as its last reviewer was taken off or its ids name nobody now.
 export function reviewersOn(item, picked = [], list = null) {
-  if (!list) return { reviewers: picked, extras: null };
-  const extras = list.filter((r) => item.extra_reviewers?.includes(r.id) && !picked.some((p) => p.id === r.id));
-  return { reviewers: [...picked, ...extras], extras };
+  const off = Boolean(item.reviewers_removed_at);
+  if (!list) return { reviewers: picked, extras: null, lastReviewerOff: off };
+  const own = item.extra_reviewers || [];
+  const reviewers = list.filter((r) => own.includes(r.id) || (owesFill(item) && picked.some((p) => p.id === r.id)));
+  return { reviewers, extras: reviewers, lastReviewerOff: off || (own.length > 0 && !reviewers.length) };
+}
+
+// Makes ids item's reviewers. Taking off the last one sets reviewers_removed_at, which keeps its merge for the owner's
+// Merge until someone is added.
+export function keepReviewers(item, ids) {
+  if (ids.length) {
+    item.extra_reviewers = ids;
+    delete item.reviewers_removed_at;
+  } else if (item.extra_reviewers) {
+    delete item.extra_reviewers;
+    item.reviewers_removed_at = new Date().toISOString();
+  }
+}
+
+// Joins picks, the ids a board picks, to item's reviewers and marks it filled.
+export function fillReviewers(item, picks) {
+  keepReviewers(item, [...new Set([...(item.extra_reviewers || []), ...picks])]);
+  item.reviewers_filled_at = new Date().toISOString();
 }
 
 // Each reviewer's first posted link among a card's PRs, from data/pr-slack.json (board/slack-store.mjs) and the card's

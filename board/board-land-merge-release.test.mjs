@@ -70,6 +70,10 @@ test("with the board's auto-merge off, merge refuses a PR naming the setting and
   assert.deepEqual(calls(dir), []);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'review');
   autoMergeBoard();
+  const stored = read(at('waves', 'w', 'wave.json'));
+  write(at('waves', 'w', 'wave.json'), { ...stored, items: [{ ...stored.items[0], reviewers_removed_at: '2026-12-31T20:00:00.000Z' }] });
+  assert.match((await merge('w/A1')).err, /last reviewer was removed, so its merge is the owner's/, 'nor does it on a task whose last reviewer was removed');
+  write(at('waves', 'w', 'wave.json'), stored);
   const merged = await merge('w/A1');
   assert.equal(merged.code, 0, merged.err);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'done');

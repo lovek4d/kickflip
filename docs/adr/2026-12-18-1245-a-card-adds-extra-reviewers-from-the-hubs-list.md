@@ -1,5 +1,7 @@
 # A card adds extra reviewers from the hub's list
 
+Amended by [a board's default reviewers join a task once, and can come off](2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md): `extra_reviewers` holds every reviewer on the task, the board's defaults too, each has a ×, and any of them can be added by hand.
+
 A board's picked reviewers got every PR of the board, so asking one more person to look at one task meant picking them for the whole board or messaging them by hand. A card now takes extra reviewers from the hub's list ([Each hub keeps one reviewer list that boards pick from](2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)), stored on its item as `extra_reviewers: [id]`, so an edit in the list reaches the card too.
 
 - An extra reviews all of the card's PRs beside the board's picks. They get those PRs' links and reactions, and their digest holds only the PRs of the cards they were added to.

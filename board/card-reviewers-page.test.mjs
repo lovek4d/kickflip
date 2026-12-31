@@ -50,7 +50,7 @@ before(async () => {
   write(path.join(site, 'data', 'owner.json'), { topics: [], items: [] });
   const filler = Array.from({ length: 14 }, (_, i) => ({ id: `F${i}`, title: `feat: filler ${i}`, phase: 'discussing' }));
   write(path.join(site, 'data', 'items.json'), { repo: 'o/r', items: [...filler.slice(0, 9),
-    { id: 'R1', title: 'feat: checkout shows the saved address', phase: 'discussing', tags: ['phone'], extra_reviewers: ['bob', 'max'] }, ...filler.slice(9)] });
+    { id: 'R1', title: 'feat: checkout shows the saved address', phase: 'discussing', tags: ['phone'], extra_reviewers: ['ann', 'bob', 'max'] }, ...filler.slice(9)] });
   const { startServer } = await import('./server.mjs');
   const options = { site, signedIn: () => true };
   board = await startServer(options);
@@ -73,7 +73,7 @@ function measure() {
   const at = field?.getBoundingClientRect();
   return {
     wide: document.documentElement.scrollWidth - innerWidth,
-    chips: [...dd.querySelectorAll('.add-chip')].map((el) => ({ ...box(el), picked: el.classList.contains('picked') })),
+    chips: [...dd.querySelectorAll('.add-chip')].map(box),
     cut: [...dd.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > edge + 1 || (el.tagName !== 'INPUT' && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)).map((el) => el.textContent),
     hits: [...dd.querySelectorAll('.add-hit .add-name')].map((el) => el.firstChild?.textContent), note: dd.querySelector('.add-note')?.textContent,
     focused: Boolean(field) && document.activeElement === field, inView: Boolean(at) && at.top >= 0 && at.bottom <= innerHeight,
@@ -132,12 +132,10 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
       await load();
 
       await click(`${R1} > summary .title-wrap`);
-      await ev(`document.querySelector('${R1} .add-chip.picked').scrollIntoView({ block: 'center' })`);
+      await ev(`document.querySelector('${R1} .add-chip[data-chip="ann"]').scrollIntoView({ block: 'center' })`);
       const rest = await row('at rest');
       await shot('1-rest');
-      assert.deepEqual(rest.chips.map((c) => [c.text, c.picked]), [['Ann Lee', true], ['Bob Stone×', false], [`${LONG}×`, false]]);
-      const [ann, bob] = rest.chips;
-      assert.deepEqual([ann.top, ann.height], [bob.top, bob.height], "the board's pick lines up with the extra beside it");
+      assert.deepEqual(rest.chips.map((c) => c.text), ['Ann Lee×', 'Bob Stone×', `${LONG}×`], "the board's default has a × as the others do");
 
       await click(`${R1} button[data-add-open="reviewers"]`);
       const open = await row('searching');

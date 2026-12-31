@@ -103,7 +103,7 @@ const FLAGS = {
     value: '<name>,<name>', said: (f) => `reviewer ${listed(f.reviewer)} added`,
     more: "It messages people, so only on their word. They come beside the board's own reviewers, by name, Slack member ID or GitHub login, each a line in its thread, and get this task's PRs alone, their links and digest.",
   }),
-  unreviewer: value('added reviewers to take off it', { value: '<name>,<name>', said: (f) => `reviewer ${listed(f.unreviewer)} removed` }),
+  unreviewer: value("reviewers to take off it, the board's defaults too", { value: '<name>,<name>', said: (f) => `reviewer ${listed(f.unreviewer)} removed` }),
   install: value("a device build's install URL for its Install button", {
     value: '<url>', said: () => 'install published',
     more: 'Stamped built_at now: itms-services://?action=download-manifest&url=https://…/manifest.plist for iOS, an https:// .apk URL for Android. Hidden once the task is Done.',

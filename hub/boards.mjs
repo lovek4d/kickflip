@@ -6,9 +6,9 @@
 // A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since, mark?}] (prsOf),
 // depPRs: the PRs its open cards are blocked by (depPRsOf),
 // picked: its picked reviewers (shared/reviewer-list.mjs pickedReviewers),
-// githubLogin: board.json github_login or null, reviewers: [name] of its picked reviewers with a Slack member,
-// reviewerLogins: {login: name} of its picks (shared/reviewer-list.mjs pickedReviewers) and its unfinished cards' extras
-// (board/review.mjs reviewersOn) with a GitHub login, owner, watch, filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
+// githubLogin: board.json github_login or null,
+// reviewerLogins: {login: name} of its picks (shared/reviewer-list.mjs pickedReviewers) and its unfinished cards'
+// reviewers with a GitHub login, owner, watch, filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
 // monitor.json opt-in; a card showing a PR is the opt-in.
 // boardAt gives a board without what comes from its tasks: files, prs, depPRs and reviewerLogins.
 import fs from 'node:fs';
@@ -211,7 +211,7 @@ function entryOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, picked, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, picked, owner: s.owner || null, folder: folderOf(s), watch: boardWatch(s), filter: s.filter || null,
   };
 }
 
@@ -219,8 +219,9 @@ function entryOf(route, s, defaults = readBoardDefaults()) {
 /** @param {ReturnType<typeof entryOf>} entry */
 export function withTasks(entry) {
   const files = boardFiles(entry.dir);
-  const onCards = { extra_reviewers: files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || [])) };
-  return { ...entry, files, prs: prsOf(files, entry.github), depPRs: depPRsOf(files), reviewerLogins: reviewerLogins(reviewersOn(onCards, entry.picked, readReviewerList()).reviewers) };
+  const onCards = files.flatMap(({ itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done').flatMap((it) => it.extra_reviewers || []));
+  const ids = new Set([...entry.picked.map((r) => r.id), ...onCards]);
+  return { ...entry, files, prs: prsOf(files, entry.github), depPRs: depPRsOf(files), reviewerLogins: reviewerLogins(readReviewerList().filter((r) => ids.has(r.id))) };
 }
 
 // docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
@@ -577,8 +578,7 @@ function slackLink(board, state) {
     inReview++;
     const links = prLinks(record, [{ repo: p.repo, number: p.pr }]);
     const card = board.files.find((f) => f.slug === p.file).itemFile.items.find((it) => it?.id === p.id);
-    const extras = reviewersOn(card, [], list).reviewers.filter((r) => r.slack_user).map((r) => r.name);
-    const lacking = [...new Set([...board.reviewers, ...extras])].filter((n) => !Object.hasOwn(links, n));
+    const lacking = reviewersOn(card, board.picked, list).reviewers.filter((r) => r.slack_user && !Object.hasOwn(links, r.name)).map((r) => r.name);
     if (lacking.length) missing.push(`#${p.pr} has no link for ${lacking.join(', ')}`);
   }
   if (missing.length) return { link: 'slack', ok: false, detail: `${missing.join('; ')}.` };

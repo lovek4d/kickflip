@@ -198,7 +198,9 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
   const list = readReviewerList();
-  const needsApproval = reviewersOn(item, pickedReviewers(await boardConfig(site), list), list).reviewers.length > 0;
+  const { reviewers, lastReviewerOff } = reviewersOn(item, pickedReviewers(await boardConfig(site), list), list);
+  if (lastReviewerOff && !tapped) notMerged(`${key}'s last reviewer was removed, so its merge is the owner's, from its Merge button`);
+  const needsApproval = reviewers.length > 0;
   // Every reason in order, and those of them left to the owner's judgment.
   const reasons = [], judged = [];
   const owners = (reason, cli) => { reasons.push(tapped ? reason : `${reason}: ${cli}`); judged.push(reason); };

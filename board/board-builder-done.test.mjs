@@ -237,6 +237,18 @@ test("a pull that resets the branch to origin's between a land's fast-forward an
   assert.equal(git(origin, 'rev-parse', 'main'), landed);
 });
 
+// [A board's default reviewers join a task once, and can come off](../docs/adr/2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md)
+test("with Auto merge on, a land of a task whose last reviewer was removed waits for the owner's Merge", async () => {
+  const { repo, finish } = pushBoard();
+  const before = git(repo, 'rev-parse', 'main');
+  const file = at('waves', 'w', 'wave.json');
+  const stored = read(file);
+  stored.items.find((i) => i.id === 'A1').reviewers_removed_at = '2026-12-31T20:00:00.000Z';
+  write(file, stored);
+  assert.equal((await finish('A1')).code, 0);
+  assert.deepEqual([git(repo, 'rev-parse', 'main'), itemOf('A1').lane, typeof itemOf('A1').merge_ready.branch], [before, 'review', 'string']);
+});
+
 test('a land killed after its fast-forward, before its push, is finished by the next finish', async () => {
   const { repo, origin, finish } = pushBoard();
   heldBoard();

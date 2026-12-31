@@ -7820,8 +7820,8 @@ test("a removal another page holds stays held as the board loads, and goes once 
 });
 
 // [A card adds extra reviewers from the hub's list](../docs/adr/2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)
-test("a card's menu offers Add reviewer, which opens the card on its Reviewers row's search; a hit adds that person, and an extra's × removes them", async () => {
-  const extra = { reviewers: ['Ann', 'Zoe'], extraReviewers: [{ id: 'rzoe', name: 'Zoe' }] };
+test("a card's menu offers Add reviewer, which opens the card on its Reviewers row's search; a hit adds that person, and a reviewer's × removes them", async () => {
+  const extra = { reviewers: ['Zoe'], extraReviewers: [{ id: 'rzoe', name: 'Zoe' }] };
   const cards = [workCard('T1', { bumpable: false, ...extra }), workCard('T2', { bumpable: false, reviewers: [], extraReviewers: null }), workCard('D1', { lane: 'done', bumpable: false, ...extra })];
   const reviewers = [{ id: 'rann', name: 'Ann', github: 'ann', picked: true }, { id: 'rbob', name: 'Bob', github: 'bobby', picked: false }, { id: 'rzoe', name: 'Zoe', github: 'zoe', picked: false }];
   const b = boardOnDom({ open: ['w/T2', 'w/D1'], board: { ...boardOf(cards), reviewers }, threads: {}, confirm: true });
@@ -7841,15 +7841,13 @@ test("a card's menu offers Add reviewer, which opens the card on its Reviewers r
   assert.deepEqual([card('w/T1').open, Boolean(field()), menu().hidden], [true, true, true]);
   assert.deepEqual(labels('w/T1').slice(0, 3), ['Tags', 'Reviewers', 'Related to']);
   const picks = () => [...card('w/T1').querySelectorAll('[data-add-pick]')].map((h) => h.dataset.addPick);
-  assert.deepEqual(picks(), ['rbob'], "neither the board's pick nor the card's extra is offered");
+  assert.deepEqual(picks(), ['rann', 'rbob'], "a board's pick that isn't on the card is offered, and nobody on it is");
   field().value = 'bobby';
   b.page.fire(b.root, 'input', { target: field() });
   assert.deepEqual(picks(), ['rbob'], 'a GitHub login finds them');
   b.page.fire(b.root, 'click', { target: card('w/T1').querySelector('[data-add-pick="rbob"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b).at(-1), ['card-reviewer', { key: 'w/T1', reviewer: 'rbob', name: 'Bob', on: true }]);
-  const removes = () => card('w/T1').querySelectorAll('button[data-add-row="reviewers"]').map((x) => x.dataset.chipRemove);
-  assert.equal(removes().includes('rann'), false, "the board's own pick has no ×");
   b.page.fire(b.root, 'click', { target: card('w/T1').querySelector('button[data-chip-remove="rzoe"]') });
   await undoTimePasses(b);
   assert.deepEqual([b.confirms, sentNoIds(b).at(-1)], [[], ['card-reviewer', { key: 'w/T1', reviewer: 'rzoe', name: 'Zoe', on: false }]]);

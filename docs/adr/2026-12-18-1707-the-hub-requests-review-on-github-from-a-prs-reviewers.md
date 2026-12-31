@@ -1,5 +1,7 @@
 # The hub requests review on GitHub from a PR's reviewers
 
+Amended by [a board's default reviewers join a task once, and can come off](2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md): a request is withdrawn as its reviewer is taken off the task.
+
 A PR's reviewers, the board's picks and the card's extras ([A card adds extra reviewers from the hub's list](2026-12-18-1245-a-card-adds-extra-reviewers-from-the-hubs-list.md)), got its link in Slack, but nobody was asked on GitHub unless the owner did it by hand. The hub's GitHub check now requests their reviews, through the GitHub logins on the hub's reviewer list (`hub/review-requests.mjs`).
 
 - **When.** As a PR on a board's open card leaves draft, or is first seen out of draft, every reviewer is asked. An extra added to a card whose PR is already out of draft is asked at the next check. A pick added to the board later is asked only on PRs that leave draft after it, so ticking a name in Board settings asks nobody about everything open.

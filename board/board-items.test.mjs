@@ -75,9 +75,10 @@ test("item set --pr adds each PR, repeatable, in the board's repo or owner/repo#
 
 test('item set edits the item in a waves board and in a file board', async () => {
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'Run tests', '--pr', '42')).code, 0);
-  const { lane_at: _w, review_since: arrived, handed_over_at: handed, next_at: nextAt, ...edited } = read(at('waves', 'w', 'wave.json')).items[0];
+  const { lane_at: _w, review_since: arrived, handed_over_at: handed, reviewers_filled_at: filled, next_at: nextAt, ...edited } = read(at('waves', 'w', 'wave.json')).items[0];
   assert.equal(typeof arrived, 'string');
   assert.equal(typeof handed, 'string');
+  assert.equal(typeof filled, 'string');
   assert.equal(typeof nextAt, 'string');
   assert.deepEqual(edited, { id: 'A1', title: 'feat: one', lane: 'review', next: 'Run tests', prs: [{ number: 42 }], todo_phase: 'ready', ...STARTED });
   for (const [key, route, file] of [['w/A1', 'orch', at('waves', 'w', 'wave.json')], ['audit/A1', 'audit', site('audit', 'data', 'items.json')]]) {
@@ -97,7 +98,7 @@ test('item set edits the item in a waves board and in a file board', async () =>
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', '')).code, 0);
   assert.deepEqual([read(at('waves', 'w', 'wave.json')).items[0].lane, 'next' in read(at('waves', 'w', 'wave.json')).items[0]], ['done', false]);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--clear-next')).code, 0);
-  const { lane_at, closed_at, closed, review_since: _r, handed_over_at: _o, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
+  const { lane_at, closed_at, closed, review_since: _r, handed_over_at: _o, reviewers_filled_at: _f, unblocked_at: _u, ...audit } = read(site('audit', 'data', 'items.json')).items[0];
   assert.equal(closed_at, lane_at);
   assert.equal(closed.by, 'land');
   assert.deepEqual(audit,{ id: 'A1', title: 'feat: one', lane: 'done', phase: 'closed', prs: [{ number: 7 }], ...STARTED });

@@ -1,0 +1,1 @@
+A task's `extraReviewers` lists every reviewer on it, which the Reviewers row draws alone. A copy saved before leaves out the board's own picks, so the row would miss them, and Add reviewer would offer them again.

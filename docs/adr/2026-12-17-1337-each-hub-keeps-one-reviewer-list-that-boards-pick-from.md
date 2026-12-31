@@ -1,5 +1,7 @@
 # Each hub keeps one reviewer list that boards pick from
 
+Amended by [a board's default reviewers join a task once, and can come off](2026-12-31-1615-a-boards-default-reviewers-join-a-task-once-and-can-come-off.md): a board's picks are defaults that join a task once, so a changed pick reaches only tasks that haven't been In Review.
+
 A reviewer was a line in each board's `board.json` `reviewers`, copied into every new item file's own `reviewers`, so one person added to three boards was three records, and a changed Slack ID or GitHub login had to be fixed on each. Each hub now keeps one list in `~/.claude/kickflip/reviewers.json`, `{reviewers: [{id, name, slack_user, github, dm?}]}`, and a board stores only which of them it picks, `board.json` `reviewer_picks: [id]`. PR links, the digest, the Slack poll and GitHub's login map read a board's picks through the list, in the list's order, so an edit in the list reaches every board at once.
 
 - An entry has a name and at least one of a Slack person and a GitHub login. The two are independent: a Slack-only reviewer gets links and digests but no GitHub review request, and a GitHub-only one the reverse. Names are unique ignoring case.
