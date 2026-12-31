@@ -4,7 +4,7 @@
 // and the board menu the board's name opens, with Filters, Waits, Orchestrator and its panel, and Settings. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
-  const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, pendingCheck, githubRefresh, headerControls } = BoardUI;
+  const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, githubRefresh, headerControls } = BoardUI;
 
   function renderHeader(d) {
     renderStatus();
@@ -54,8 +54,62 @@ BoardView.part((B) => {
   B.tick(() => { if (!document.hidden) renderStatus(); });
   // Every live status counts up in place (ui-progress-bar.js recount).
   B.tick(() => { if (!document.hidden) BoardUI.recount(document); }, 2);
-  const githubHeader = (d) => (d.remote ? `<span class="lane-github">${remoteLine(d.remote, { links: d.links })}</span>`
-    : `<span class="lane-github">${githubLine(d.checks, { links: d.links })}${githubRefresh(d.checks)}</span>`);
+  // [The ↻ runs the hub's GitHub check and wakes no one](../../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
+  // The ↻'s own check: null, or {state: 'checking' | 'retrying' | 'failed', seen: when GitHub was last checked as it was
+  // asked, out while a try is, words and until for a failed one, and the retry clock's sendId, ts, tries and retryAt}.
+  // It is over once a check has landed since, and a failed one once a check lands after until.
+  let ask = null;
+  function askNow(checks) {
+    if (ask && (ask.state === 'failed' ? checks?.at > ask.until : (checks?.at ?? null) !== ask.seen)) ask = null;
+    return ask;
+  }
+  const githubHeader = (d) => {
+    if (d.remote) return `<span class="lane-github">${remoteLine(d.remote, { links: d.links })}</span>`;
+    const tap = askNow(d.checks);
+    return `<span class="lane-github">${githubLine(d.checks, { links: d.links, tap })}${githubRefresh(tap)}</span>`;
+  };
+  // Why the hub's check didn't read this board from GitHub, or null. out is POST /_hub/poll's answer (hub/github.mjs).
+  function unreadWords(out) {
+    const why = out.unread?.[B.route];
+    if (why) return why.limited ? `GitHub’s limit is reached, back at ${globalThis.BoardUI.clock(new Date(why.limited))}` : why.reason;
+    return out.checked.includes(B.route) ? null : out.failed[0] ?? 'The check didn’t reach this board.';
+  }
+  // A try as long as the longest the hub's check takes (bin/kickflip-commands.mjs poll-now waits longer still).
+  const GIVE_UP_MS = 5 * 60_000;
+  // One try of the ask: the hub runs its GitHub check now, or joins the one running (POST /_hub/poll), which adds no
+  // event, so the orchestrator hears only of what changed, as from any check. A hub out of reach is asked again on the
+  // retry clock; a refusal ends it with its reason.
+  async function tryCheck() {
+    const mine = ask;
+    mine.out = true;
+    const began = Date.now();
+    const abort = new AbortController();
+    B.later(GIVE_UP_MS, () => abort.abort());
+    let out = null;
+    let refusal = null;
+    try {
+      const r = await fetch('/_hub/poll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flush: false }), signal: abort.signal });
+      const body = await r.json();
+      if (r.ok) out = body;
+      else refusal = globalThis.BoardUI.refusedWhy({ status: r.status, reason: body.error });
+    } catch { /* no answer: tried again below */ }
+    if (out) await B.loadBoard({ via: 'signal' });
+    mine.out = false;
+    // A later tap's ask stands in its place.
+    if (!B.alive() || (ask && ask !== mine)) return;
+    if (out) {
+      const words = unreadWords(out);
+      ask = words ? { state: 'failed', words, until: out.unread?.[B.route]?.at ?? state.board.checks?.at ?? '' } : null;
+    } else if (!ask) return;
+    else if (refusal) ask = { state: 'failed', words: refusal, until: state.board.checks?.at ?? '' };
+    else {
+      mine.state = 'retrying';
+      mine.tries = (mine.tries || 0) + 1;
+      mine.retryAt = Math.max(Date.now(), began + B.outbox.clock.gap(mine, mine.tries));
+    }
+    B.render();
+  }
+  B.outbox.clock.add({ retrying: () => (ask?.state === 'retrying' && !ask.out ? [ask] : []), go: tryCheck });
 
   // The Hub links sheet: the GitHub mark opens it, from inside the lane's summary, so the tap must not fold the lane.
   const linksSheet = $('#linksSheet');
@@ -77,13 +131,14 @@ BoardView.part((B) => {
   B.on(linksSheet, 'click', (ev) => { if (BoardUI.onBackdrop(ev, linksSheet)) closeLinks(); });
   B.atUnmount(BoardUI.swipeToDismiss(linksSheet));
   B.on(linksSheet, 'cancel', (ev) => { ev.preventDefault(); closeLinks(); });
-  // The send's answer carries the board with the request on it, which draws the spinner.
-  const askGitHub = () => B.send('check-github', {}).catch(() => toast('Could not ask Claude to check GitHub'));
+  // A tap asks for a check, and while one retries, tries now.
   B.on(B.root, 'click', (ev) => {
-    const b = ev.target.closest('[data-check-github]');
-    if (!b) return;
+    if (!ev.target.closest('[data-check-github]')) return;
     ev.preventDefault();
-    if (state.link === 'online' && state.board && !pendingCheck(state.board.checks)) askGitHub();
+    if (!state.board || ask?.out) return;
+    if (ask?.state !== 'retrying') ask = { state: 'checking', seen: state.board.checks?.at ?? null, sendId: 'github-check', ts: new Date().toISOString() };
+    tryCheck();
+    B.render();
   });
 
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
@@ -282,7 +337,7 @@ BoardView.part((B) => {
     if (state.link === 'reconnecting') setLink('offline');
   }
 
-  // The header refresh reloads the board and its open threads; only the GitHub ↻ asks Claude to check GitHub.
+  // The header refresh reloads the board and its open threads; only the GitHub ↻ has the hub check GitHub.
   // Offline, it retries the board load instead.
   B.on($('#refresh'), 'click', () => {
     if (state.link === 'offline') { reconnect(); return; }

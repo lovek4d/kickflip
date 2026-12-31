@@ -137,7 +137,7 @@
 //                     202 {queued}, or 400 {error} for no text, no label or another request; a page's → 403
 //   /_hub/mcp         POST JSON-RPC, loopback only: the MCP endpoint `kickflip mcp add` registers for any session
 //                     here, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
-//   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
+//   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
 //   /_hub/build       POST {route, key, tap?}, key <file>/<id> or main (its newest tip), tap: the owner's, loopback only:
 //                     runs the board's build[-<build target>] script, <worktree>/.kickflip/ or its site's scripts/
@@ -746,7 +746,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       let result;
       // checked.json's minutes are the away cadence's, the longest the next check can take, so a quiet page never reads late.
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
-      catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], changes: [], events: [], checked: [], merged: [], linear: { moved: [], failed: [] }, rate: null }; }
+      catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], changes: [], events: [], checked: [], merged: [], tickets: { moved: [], failed: [] }, rate: null }; }
       polls.remaining = result.rate?.remaining ?? null;
       await pollRepos({ merged: result.merged, manifest: loadManifest, tryManifest, log });
       if (result.failed.length && clock() - polls.errorLoggedAt > ERROR_LOG_MS) {

@@ -34,6 +34,7 @@ import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, eachBoard, appendEvent, prKey, readState, saveJSON } from './boards.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
+import { limitedUntil } from '../shared/gh.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, shownCard, prsInputs } from '../board/cards.mjs';
 import { closeCard, waitForDone } from '../board/close.mjs';
 import { mergedBefore } from '../board/close-cause.mjs';
@@ -119,7 +120,7 @@ function writeChecked(dir, every) {
 }
 
 // One check. every: the most minutes until the next check, for checked.json. manifest: the hub's manifest.
-// → {at, watched, failed: [message], changes: [{repo, pr, changes}], events: [{route, id}], checked: [route], merged: [route],
+// → {at, watched, failed: [message], changes: [{repo, pr, changes}], events: [{route, id}], checked: [route], unread (below), merged: [route],
 // tickets: {moved, failed} of the ticket layer's PR poll (tickets/tickets.mjs followPRs), rate: GitHub's {remaining, resetAt} after the query, null when no PR made one}. merged names each board where this check recorded a card merged, for the hub to refresh its Main
 // (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // watched counts distinct PRs; github-state.json's lastCheck also names the boards the check reached, and each PR
@@ -194,6 +195,8 @@ export async function checkGitHub({ every, manifest }) {
   if (query || !distinct.length) await requestReviews(boards, raw, state.prs, failed);
   const events = [];
   const checked = [];
+  // By route, why this check couldn't read a board: {at, limited: GitHub's reset} while its limit holds, else {at, reason}.
+  const unread = {};
   const undelivered = new Set();
   const merged = new Map();
   const mergedRoutes = new Set();
@@ -221,12 +224,15 @@ export async function checkGitHub({ every, manifest }) {
     const changed = cards.filter((c) => c.changes.length);
     let reached = cards.every((c) => c.next);
     let accepted = true;
+    // The hub's own step that failed for this board.
+    let missed = null;
+    const miss = (why) => { missed = why; failed.push(`${board.route}: ${why}`); };
     if (changed.length || linked.get(board.route).length) {
       try {
         const prs = [...changed.map(({ p, changes }) => ({ file: p.file, id: p.id, pr: p.pr, repo: p.repo, changes })), ...linked.get(board.route)];
         events.push({ route: board.route, id: await appendEvent(board, 'github-change', { prs }) });
       } catch (e) {
-        failed.push(`${board.route}: could not add the github-change event (${e.message})`);
+        miss(`could not add the github-change event (${e.message})`);
         for (const { key } of changed) undelivered.add(key);
         reached = accepted = false;
       }
@@ -239,8 +245,15 @@ export async function checkGitHub({ every, manifest }) {
         state.acknowledged[key][recipient] = carry(previous, next);
       }
     }
-    if (!reached) continue;
-    try { writeChecked(board.dir, board.prs.length ? every : null); checked.push(board.route); } catch (e) { failed.push(`${board.route}: could not write checked.json (${e.message})`); }
+    if (reached) {
+      try { writeChecked(board.dir, board.prs.length ? every : null); checked.push(board.route); } catch (e) { miss(`could not write checked.json (${e.message})`); }
+    }
+    // A board with nothing to ask GitHub missed none of its answer.
+    const refused = board.prs.map((p) => raw.get(prKey(p))?.error).find(Boolean) ?? (board.prs.length || repoList(board).length ? unanswered : null);
+    if (refused || missed) {
+      const limited = refused && limitedUntil({ budget: 'graphql' });
+      unread[board.route] = { at: new Date().toISOString(), ...(limited ? { limited } : { reason: refused ?? missed }) };
+    }
   }
   const changes = [];
   for (const [key, p] of prs) {
@@ -266,7 +279,7 @@ export async function checkGitHub({ every, manifest }) {
   state.lastCheck = { at, watched: prs.size, failed: failed.length, changed: changes.length, boards: checked, unanswered: reasons };
   saveJSON(githubStateFile(), state);
   const tickets = await followPRs(ticketCards(boards, fetched, fetchKey));
-  return { at, watched: prs.size, failed, changes, events, checked, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };
+  return { at, watched: prs.size, failed, changes, events, checked, unread, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };
 }
 
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR a card is blocked by (boards.mjs

@@ -255,7 +255,6 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(text(ui.statusLine(undefined, { link: 'offline' })), '');
   assert.equal(text(ui.githubLine(checks)), 'GitHub 4 min');
   assert.match(ui.githubLine(checks), /<svg class="gh-mark"[^>]*aria-label="GitHub"/);
-  assert.equal(text(ui.githubLine({ ...checks, requested: { at: checks.at, state: 'pending' } })), 'GitHub Checking…');
   assert.equal(text(ui.githubLine({ ...checks, at: null })), 'GitHub not checked');
   const late = ui.githubLine({ ...checks, at: ago(2), late: true });
   assert.match(late, /^<span class="github late" title="GitHub checked 2 h ago; checks are late">/);
@@ -273,16 +272,25 @@ test('the page goes quiet after 5 minutes without an answer from the host', () =
   assert.equal(ui.quiet(null, later(60)), false, 'before any answer there is nothing to grey');
 });
 
-test("the GitHub refresh spins and rests only while the server's checks.requested reads pending", () => {
-  const checks = (state) => ({ at: '2026-10-23T11:59:00.000Z', requested: state && { at: '2026-10-23T12:00:00.000Z', state } });
+// [The ↻ runs the hub's GitHub check and wakes no one](../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
+test("the GitHub refresh spins and rests while its tap's check is out, pulses red while it retries, and the line reads why it failed", () => {
+  const checks = { at: '2026-10-23T11:59:00.000Z', every: 5 };
   const spinning = (html) => /aria-disabled="true"/.test(html) && /class="[^"]*\bspinning\b/.test(html);
-  for (const [state, pending] of [[null, false], ['landed', false], ['gave-up', false], ['pending', true]]) {
-    assert.equal(spinning(ui.githubRefresh(checks(state))), pending, String(state));
-    assert.equal(/Checking…/.test(ui.githubLine(checks(state))), pending, String(state));
-  }
-  assert.match(ui.githubRefresh({ at: null }), /data-check-github/);
+  const line = (tap) => ui.githubLine(checks, { tap });
+  const button = (tap) => ui.githubRefresh(tap);
+  assert.deepEqual([spinning(button(null)), /Checking…|retrying/.test(line(null))], [false, false]);
+  assert.deepEqual([spinning(button({ state: 'checking' })), text(line({ state: 'checking' }))], [true, 'GitHub Checking…']);
+  const retrying = button({ state: 'retrying' });
+  assert.match(retrying, /class="ghost gh-refresh changing retrying"[^>]*data-send="github-check"/);
+  assert.doesNotMatch(retrying, /aria-disabled|spinning/);
+  assert.equal(text(line({ state: 'retrying' })), 'GitHub retrying…');
+  assert.match(line({ state: 'retrying' }), /class="github failed"/);
+  const failed = { state: 'failed', words: 'GitHub’s limit is reached, back at 2:40 pm' };
+  assert.equal(text(line(failed)), `GitHub ${failed.words}`);
+  assert.match(line(failed), /class="github failed"/);
+  assert.ok(!spinning(button(failed)));
   assert.match(ui.githubRefresh(null), /data-check-github/);
-  assert.equal(ui.checkLanded, undefined);
+  assert.doesNotMatch(ui.githubLine({ ...checks, at: null }, { tap: failed }), /not checked/);
 });
 
 test('header controls turn on together once the first board load lands, refresh spinning until then', () => {

@@ -5020,7 +5020,7 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
 // seen: card key → its readAt on the board, the read mark board/server.mjs keeps for every device.
 // streaming: {open}, the shell's change stream as the view reads it (BoardView.create's streaming), or null for a board
 // outside the shell.
-function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, exit = null }) {
+function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, threads, notes = undefined, confirm = false, realDialogs = false, send = null, width = 390, streaming = null, pause = null, exit = null, poll = null }) {
   const { storage, localStorage } = memoryStorage(stored);
   const page = fakePage(localStorage);
   page.win.innerWidth = width;
@@ -5049,6 +5049,7 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     const u = new URL(url, 'https://mac.ts.net/');
     if (opts.method === 'POST' && u.pathname.endsWith('/api/drafts')) { posts.push([u.pathname, JSON.parse(opts.body)]); draftSaved = Math.max(draftSaved, ...Object.values(server.board?.drafts || {}).map((d) => Date.parse(d.at))) + 1; const at = new Date(draftSaved).toISOString(); return { ok: true, status: 200, json: async () => ({ ...JSON.parse(opts.body), at }) }; }
     if (opts.method === 'POST' && u.pathname === '/_hub/exit-orchestrator') { posts.push([u.pathname, JSON.parse(opts.body)]); return exit.answer(); }
+    if (opts.method === 'POST' && u.pathname === '/_hub/poll') { posts.push([u.pathname, JSON.parse(opts.body)]); return poll(); }
     if (u.pathname === '/_hub/exit-orchestrator/board-a') return exit.stops ? exit.stops() : { ok: true, status: 200, json: async () => ({ busy: false, task: null, helpers: [] }) };
     if (opts.method === 'POST') { posts.push([u.pathname, JSON.parse(opts.body)]); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
     gets.push(u.pathname);
@@ -5098,9 +5099,9 @@ const workCard = (id, extra) => {
 };
 
 // docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md
-test("an idle open board asks the host nothing while the change stream is open: its 15 s check runs only while the stream is down, a pending GitHub check waits for the change signal, and no asks watch polls", async () => {
+test("an idle open board asks the host nothing while the change stream is open: its 15 s check runs only while the stream is down, the change signal brings a new GitHub check, and no asks watch polls", async () => {
   const stream = { open: true };
-  const board = { ...boardOf([workCard('T1')]), version: 'v1', checks: { requested: { state: 'pending', at: '2026-10-30T10:00:00.000Z' } } };
+  const board = { ...boardOf([workCard('T1')]), version: 'v1', checks: { at: '2026-10-30T10:00:00.000Z' } };
   const b = boardOnDom({ board, threads: {}, streaming: stream });
   await b.settle();
   // The 30 s count-up (ui-progress-bar.js recount) reads the page's elements.
@@ -5110,13 +5111,122 @@ test("an idle open board asks the host nothing while the change stream is open: 
   for (let minute = 0; minute < 5; minute++) for (const ms of [5000, 15000, 15000]) b.page.runIntervals(ms);
   await b.settle();
   assert.deepEqual(b.gets.slice(asked), [], 'five idle minutes with the stream open ask nothing');
-  await b.change({ board: { ...board, checks: { requested: { state: 'landed', at: '2026-10-30T10:00:00.000Z' } }, version: 'v2' } });
+  await b.change({ board: { ...board, checks: { at: '2026-10-30T10:01:00.000Z' }, version: 'v2' } });
   assert.deepEqual([boardGets(b), b.downloads], [2, ['v1', 'v2']], 'the change signal brings the landed check');
   stream.open = false;
   b.page.runIntervals(15000);
   await b.settle();
   assert.equal(boardGets(b), 3, 'with the stream down the 15 s check reloads');
   b.view.unmount();
+});
+
+// [The ↻ runs the hub's GitHub check and wakes no one](../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
+// A board last checked 30 minutes before NOW, whose ↻ asks a hub that answers only what answer(reply) is told, or
+// fail() fails the oldest ask. landed(at) is the board once the hub's check has written it.
+async function githubBoard() {
+  const asks = [];
+  const poll = () => new Promise((resolve, reject) => { asks.push({ resolve, reject }); });
+  const board = { ...boardOf([workCard('R1', { lane: 'review' })]), version: 'v1', checks: { at: new Date(NOW - 30 * 60000).toISOString(), every: 5 } };
+  const b = boardOnDom({ board, threads: {}, poll, streaming: { open: true } });
+  await b.settle();
+  const line = () => b.root.querySelector('.lane-github').textContent.trim();
+  const button = () => b.root.querySelector('[data-check-github]');
+  const tap = async () => { b.page.fire(b.root, 'click', { target: button() }); await b.settle(); };
+  const asked = () => b.posts.filter(([p]) => p === '/_hub/poll').map(([, body]) => body);
+  const landed = (at = NOW) => ({ ...board, checks: { at: new Date(at).toISOString(), every: 5 }, version: `v${at}` });
+  const answer = async (reply, { status = 200, headers = {} } = {}) => {
+    asks.shift().resolve({ ok: status < 400, status, headers: { get: (name) => headers[name] ?? null }, json: async () => reply });
+    await b.settle();
+  };
+  const fail = async () => { asks.shift().reject(new TypeError('Load failed')); await b.settle(); };
+  const checked = { checked: ['board-a'], unread: {}, failed: [] };
+  // ms later, with the retry clock's look then run.
+  const later = async (ms) => { b.page.advance(ms); b.page.runTimers(250); await b.settle(); };
+  return { b, line, button, tap, asked, landed, answer, fail, checked, later };
+}
+const spins = (button) => button.classList.contains('spinning') && button.getAttribute('aria-disabled') === 'true';
+
+test("a tap on the GitHub ↻ asks the hub for one check and adds no event, a second tap joins it, and Checking… ends as it lands", async () => {
+  const g = await githubBoard();
+  assert.match(g.line(), /30 min/);
+  await g.tap();
+  await g.tap();
+  assert.deepEqual([g.asked(), g.b.sent], [[{ flush: false }], []], 'one check, and nothing that wakes the orchestrator');
+  assert.match(g.line(), /Checking…/);
+  assert.ok(spins(g.button()));
+  g.b.server.board = g.landed();
+  await g.answer(g.checked);
+  assert.match(g.line(), /now/);
+  assert.ok(!spins(g.button()));
+  await g.tap();
+  assert.equal(g.asked().length, 2, 'the next tap asks again');
+  // The board's change signal can bring the check before the hub answers: the line says so at once.
+  await g.b.change({ board: g.landed(NOW + 1000) });
+  assert.doesNotMatch(g.line(), /Checking…/);
+  assert.ok(!spins(g.button()));
+  await g.answer(g.checked);
+  assert.doesNotMatch(g.line(), /Checking…|retrying/);
+  g.b.view.unmount();
+});
+
+test("a hub out of reach turns the ↻ red and pulsing, and the check is asked for again by itself until it answers", async () => {
+  const g = await githubBoard();
+  await g.tap();
+  await g.fail();
+  assert.match(g.line(), /retrying…/);
+  assert.ok(g.button().classList.contains('changing') && g.button().classList.contains('retrying'));
+  assert.ok(!spins(g.button()), 'and a tap tries now');
+  assert.doesNotMatch(g.line(), /Claude/);
+  await g.later(500);
+  assert.equal(g.asked().length, 1);
+  await g.later(600);
+  assert.equal(g.asked().length, 2, 'a second after the first try it goes again');
+  // The hub restarting turns it away: still not a refusal.
+  await g.answer({ error: 'Restarting.' }, { status: 503, headers: { 'x-kickflip-restarting': '1' } });
+  assert.match(g.line(), /retrying…/);
+  await g.tap();
+  assert.equal(g.asked().length, 3);
+  g.b.server.board = g.landed();
+  await g.answer(g.checked);
+  assert.match(g.line(), /now/);
+  assert.ok(!g.button().classList.contains('retrying'));
+  await g.later(60_000);
+  assert.equal(g.asked().length, 3, 'nothing goes on retrying');
+  g.b.view.unmount();
+});
+
+test("GitHub's limit and GitHub's own answer read on the line in red, never naming Claude, until a later check lands", async () => {
+  const g = await githubBoard();
+  const unread = (why) => ({ ...g.checked, checked: [], unread: { 'board-a': { at: new Date(NOW).toISOString(), ...why } } });
+  const red = () => g.b.root.querySelector('.lane-github .github').classList.contains('failed');
+  await g.tap();
+  await g.answer(unread({ limited: new Date(2026, 10, 13, 14, 40).toISOString() }));
+  assert.match(g.line(), /GitHub’s limit is reached, back at 2:40 pm/);
+  assert.ok(red() && !spins(g.button()));
+  await g.tap();
+  await g.answer(unread({ reason: "o/r#7: Could not resolve to a PullRequest with the number of 7." }));
+  assert.match(g.line(), /o\/r#7: Could not resolve to a PullRequest with the number of 7\./);
+  assert.doesNotMatch(g.line(), /Claude|limit/);
+  await g.b.change({ board: g.landed(NOW + 1000) });
+  assert.ok(!red());
+  assert.doesNotMatch(g.line(), /PullRequest/);
+  g.b.view.unmount();
+});
+
+test("a check that didn't reach the board, or one the hub refuses, says why", async () => {
+  const g = await githubBoard();
+  await g.tap();
+  await g.answer({ checked: [], failed: ['github-state.json is unreadable'] });
+  assert.match(g.line(), /github-state\.json is unreadable/);
+  await g.tap();
+  await g.answer({ error: 'This host only.' }, { status: 403 });
+  assert.match(g.line(), /retrying…/, 'signed out is no refusal');
+  await g.tap();
+  await g.answer({ error: 'Send JSON.' }, { status: 400 });
+  assert.match(g.line(), /Send JSON\./);
+  await g.later(60_000);
+  assert.equal(g.asked().length, 3, 'a refusal ends the tries');
+  g.b.view.unmount();
 });
 
 test('a page runs its repaints from one 15 s timer: a 30 s job runs every second beat, and the down-check runs only while the stream is down', () => {

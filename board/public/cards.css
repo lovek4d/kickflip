@@ -68,6 +68,8 @@
 }
 .lane-github { margin-left: auto; font-size: var(--size-status); font-weight: 400; color: var(--muted); text-align: right; }
 .lane-github .late { color: var(--color-notice); }
+.lane-github .failed { color: var(--color-danger); }
+.lane-github:has(.failed), .lane-github .failed > span { min-width: 0; overflow-wrap: anywhere; }
 /* A lane's folds are inset boxes in its list, so they read as part of that lane, not as more lanes. */
 .lane .list:has(> .fold) { padding-bottom: 8px; }
 .fold { margin: 8px 8px 0; border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; }
@@ -306,7 +308,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .lane-github:has(.remote) { min-width: 0; }
 .lane-github .remote { min-width: 0; }
 .lane-github .remote-name { min-width: 0; overflow-wrap: anywhere; }
-.lane > summary:has(.remote) .lane-name { flex: none; }
+.lane > summary:has(.remote, .lane-github .failed) .lane-name { flex: none; }
 /* The GitHub line's own refresh, resting and spinning with the header's (base.css). */
 .lane-github .gh-refresh { font-size: var(--size-icon); line-height: 1; padding: 2px 4px; margin-right: -6px; color: var(--muted); }
 .lane-github .gh-refresh[aria-disabled="true"] { opacity: .35; cursor: default; }

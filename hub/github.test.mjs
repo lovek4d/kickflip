@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
+import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeOpen, writeRate, writeLimit, calls, queried } from '../shared/fake-gh.mjs';
 import { fakeLinear, linearWorld, eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
@@ -816,4 +816,36 @@ test("a board whose cards have no PR still lists the repo's open PRs", async () 
   assert.deepEqual((await board.poll()).failed, []);
   assert.deepEqual(queried(home).slice(before), [[]]);
   assert.ok(calls(home).some((a) => a[1] === 'graphql' && /pullRequests\(states: OPEN/.test(a[3])));
+});
+
+// [The ↻ runs the hub's GitHub check and wakes no one](../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
+test("a check names each board GitHub didn't answer for, with GitHub's reason, for its ↻ to say", async () => {
+  const board = fileBoard('unread', { slug: 'u' }, [{ id: 'U1', prs: [{ number: 90 }] }]);
+  writePR(home, 90, prView());
+  assert.deepEqual((await board.poll()).unread, {});
+  writePR(home, 90, { fail: true });
+  const { unread } = await board.poll();
+  assert.match(unread.unread.reason, /o\/r#90/);
+  assert.ok(Date.parse(unread.unread.at) <= Date.now());
+  writeRate(home, { fail: true });
+  try {
+    const idle = fileBoard('unread-idle', { slug: 'i' }, [{ id: 'I1' }]);
+    assert.match((await idle.poll()).unread['unread-idle'].reason, /\S/);
+  } finally { fs.rmSync(path.join(home, 'rate.json')); }
+});
+
+test("while GitHub's limit holds, a check names each board it couldn't read with the limit's reset", async () => {
+  const board = fileBoard('limit', { slug: 'l' }, [{ id: 'L1', prs: [{ number: 91 }] }]);
+  writePR(home, 91, prView());
+  const reset = new Date(Math.floor(Date.now() / 1000 + 3600) * 1000).toISOString();
+  writeLimit(home, { graphql: reset });
+  try {
+    assert.equal((await board.poll()).unread.limit.limited, reset);
+    assert.equal((await board.poll()).unread.limit.limited, reset, 'and while the gate refuses the query');
+    assert.deepEqual(board.events(), []);
+  } finally {
+    fs.rmSync(path.join(home, 'limit.json'));
+    fs.rmSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'));
+  }
+  assert.deepEqual((await board.poll()).unread, {});
 });

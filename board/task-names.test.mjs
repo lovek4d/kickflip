@@ -239,7 +239,8 @@ const PLAIN = {
   'ui-card-links.js': ['esc(answer.error)'],
   // A pick's chip, the other board's task or session an ask came from, already named, and the hub page's routed asks.
   'ui-cards.js': ['esc(c.label)', 'esc(ask.from.words)', 'esc(from.words)', 'esc(p.reason)', 'esc(a.text)', 'esc(to.title)'],
-  'ui-header.js': ['esc(show.words)'],
+  // And why the ↻'s GitHub check failed: GitHub's, the hub's or the board's reason, as written.
+  'ui-header.js': ['esc(show.words)', 'esc(tap.words)'],
   'ui-hub.js': null,
   // A kept prototype's page title, which names the design, not a task, and can hold no link.
   'ui-prototype.js': ['esc(`${pack.title} · prototype`)', 'esc(`${pack.title} · stage`)'],

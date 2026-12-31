@@ -1,7 +1,6 @@
 // A built board with the hub's side added: whether the board's orchestrator hears it, which changes outside the board's
 // data, so the server reads it each time rather than into the build it shares.
 import { actionNeeded, needsSummary } from './needs.mjs';
-import { requestedAt } from './board-checks.mjs';
 import { needsOrchestrator } from './domain.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { CACHE_TTL } from '../hub/session-activity.mjs';
@@ -68,5 +67,5 @@ export function withHub(built, { listen, busy, held = false, limitResets = null,
   }
   const orchestrator = orchestratorState({ listen, busy, wait, working: items.some((it) => it.working), lastTurn, limitResets, now });
   const heldBy = built.heldBy ?? (limitResets && firstWait(items, boardAsks, listen, held) ? 'paused' : null);
-  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, heldBy, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items), checks: { ...built.checks, requested: requestedAt(built.checks.requested, now) } };
+  return { ...built, items, boardAsks, threadViews, orchestrator, limitResets, heldBy, wakingSince: waking?.since ?? null, waitingSince: (!waking && wait?.since) || null, needsSummary: needsSummary(built.needs), actionNeeded: actionNeeded(items) };
 }

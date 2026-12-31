@@ -43,10 +43,12 @@
   // (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const REMOTE_MARK = '<svg class="gh-mark" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7"/><path d="M18 10.5c0 4-6 3-11 6"/></svg>';
   const remoteLine = (remote, { links = null } = {}) => `<span class="github remote" title="This board’s repo">${linksMark(links, REMOTE_MARK)} <span class="remote-name">${esc(remote.name)}</span></span>`;
-  // The In Review header's right end; checks.requested says whether a check-github request is waiting.
-  const githubLine = (checks, { links = null } = {}) => {
+  // The In Review header's right end. tap is the ↻'s own check (app-header.js), if any: {state: 'checking' | 'retrying' |
+  // 'failed', words: why it failed}.
+  const githubLine = (checks, { links = null, tap = null } = {}) => {
     const mark = linksMark(links);
-    if (pendingCheck(checks)) return `<span class="github">${mark} Checking…</span>`;
+    if (tap?.state === 'checking') return `<span class="github">${mark} Checking…</span>`;
+    if (tap) return `<span class="github failed">${mark} <span>${tap.state === 'retrying' ? 'retrying…' : esc(tap.words)}</span></span>`;
     if (!checks?.at) return `<span class="github idle" title="GitHub not checked yet">${mark} not checked</span>`;
     const title = `GitHub checked ${since(checks.at)}${checks.idle ? '; no task shows an open PR' : checks.late ? '; checks are late' : ''}`;
     const note = checks.late && !checks.idle ? ' · checks are late' : '';
@@ -77,12 +79,15 @@
       ${setup.github === undefined ? '' : step(setup.github, 'GitHub checks reach this board', 'Waiting for the hub\'s next GitHub check')}
     </ul>`;
   };
-  // The server's checks.requested says whether a page's check-github request is waiting (domain.mjs checksOf).
-  const pendingCheck = (checks) => checks?.requested?.state === 'pending';
   const refreshIcon = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
-  // The GitHub line's own refresh, spinning and resting while a request is pending. It sits in the lane's summary, so
-  // it is aria-disabled, not disabled: a resting tap must still reach app-header.js's handler, which keeps the lane from folding.
-  const githubRefresh = (checks) => `<button class="ghost gh-refresh${pendingCheck(checks) ? ' spinning' : ''}" type="button" data-check-github aria-label="Check GitHub" title="Check GitHub"${pendingCheck(checks) ? ' aria-disabled="true"' : ''}>${refreshIcon(14)}</button>`;
+  // The GitHub line's own refresh, spinning and resting while its check is out, and pulsing red while it retries, when
+  // a tap tries now. It sits in the lane's summary, so it is aria-disabled, not disabled: a resting tap must still reach
+  // app-header.js's handler, which keeps the lane from folding.
+  const githubRefresh = (tap) => {
+    const checking = tap?.state === 'checking', retrying = tap?.state === 'retrying';
+    const label = retrying ? 'GitHub not checked, retrying' : 'Check GitHub';
+    return `<button class="ghost gh-refresh${checking ? ' spinning' : ''}${retrying ? ' changing retrying' : ''}" type="button" data-check-github${retrying ? ' data-send="github-check"' : ''} aria-label="${label}" title="${label}"${checking ? ' aria-disabled="true"' : ''}>${refreshIcon(14)}</button>`;
+  };
 
   // Which header controls take taps, and whether refresh spins. The header paints them disabled with refresh spinning;
   // both turn on together once the first board load has answered or failed.
@@ -166,5 +171,5 @@
       + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small"><kbd>←</kbd> (agent view) or <kbd>Ctrl+Z</kbd> (shell) leaves it running.</p>`;
   };
 
-  Object.assign(globalThis.BoardUI, { GITHUB_PATH, statusLine,quiet, githubLine, remoteLine, brokenLinks, linksList, setupCard, pendingCheck, githubRefresh, refreshIcon, headerControls, joinState, canExit, boardMenu, boardShowMenu, joinSheet });
+  Object.assign(globalThis.BoardUI, { GITHUB_PATH, statusLine,quiet, githubLine, remoteLine, brokenLinks, linksList, setupCard, githubRefresh, refreshIcon, headerControls, joinState, canExit, boardMenu, boardShowMenu, joinSheet });
 })();

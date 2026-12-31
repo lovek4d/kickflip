@@ -547,6 +547,37 @@ test("a GitHub change goes to every board showing that PR, and pushes alone neve
   assert.equal(events('shop', 'github-change').length, 1);
 });
 
+// [The ↻ runs the hub's GitHub check and wakes no one](../docs/adr/2026-12-30-1618-the-github-refresh-runs-the-hubs-check.md)
+test("two boards' ↻ tapped at once share one GitHub check, which tells a changed PR's board once", async () => {
+  writePR(home, 722, prView({ failing: ['lint'], head: 'two' }));
+  const asked = queried(home).length, told = events('shop', 'github-change').length;
+  const tap = async () => (await fetch(`${base}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flush: false }) })).json();
+  const [one, two] = await Promise.all([tap(), tap()]);
+  assert.deepEqual([one.at, one.unread], [two.at, {}]);
+  assert.equal(queried(home).length, asked + 2, "one check's two queries, the repos' and the PRs'");
+  assert.equal(events('shop', 'github-change').length, told + 1);
+  assert.deepEqual(events('shop', 'check-github'), []);
+  assert.deepEqual((await tap()).changes, [], 'a tap that finds nothing changed tells no one');
+  assert.equal(events('shop', 'github-change').length, told + 1);
+});
+
+test('a GitHub check that throws still answers a tap with why', async () => {
+  // A folder where the check saves what it read, so its save throws.
+  const state = claude('kickflip', 'github-state.json');
+  fs.renameSync(state, `${state}.kept`);
+  fs.mkdirSync(state);
+  try {
+    const answer = await fetch(`${base}/_hub/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"flush":false}' });
+    assert.equal(answer.status, 200);
+    const { checked, failed } = await answer.json();
+    assert.deepEqual(checked, []);
+    assert.match(failed[0], /github-state\.json/);
+  } finally {
+    fs.rmdirSync(state);
+    fs.renameSync(`${state}.kept`, state);
+  }
+});
+
 test('a device that lost its subscription is dropped from the hub, and Integrations counts the devices left', async () => {
   const subs = claude('kickflip', 'push', 'subs.json');
   const before = read(subs);
