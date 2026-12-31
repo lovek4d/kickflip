@@ -223,6 +223,17 @@ BoardView.part((B) => {
     const narrowed = words.length > 0 || chain !== null || B.taggedName() !== null || unchecked().length > 0 || (!done && cards.length < all.length);
     return { cards, count: narrowed ? `${cards.length} of ${total}` : `${total}` };
   }
+  // The mark beside a lane's name while a task inside has a tap on its way: the lane's ring, pulsing, red once a try
+  // failed. cards.css hides it while the lane is open, where each task shows its own. data-lane-sends names the sends it
+  // carries, which count as on screen while it does (app-outbox.js shown).
+  function laneMark(lane, cards) {
+    const marks = cards.flatMap((it) => Object.values(it.trying || {}));
+    if (!marks.length) return '';
+    const state = marks.some((mark) => mark.state === 'retrying') ? 'retrying' : 'sending';
+    const words = state === 'retrying' ? 'Not sent, retrying' : 'Sending';
+    const sends = globalThis.BoardUI.attrsHtml({ 'data-lane-sends': marks.map((mark) => mark.sendId).join(' ') });
+    return `<span class="status lane-mark ${lane} ${globalThis.BoardUI.markClass({ state })}" role="img" aria-label="${words}" title="${words}"${sends}></span>`;
+  }
   function lanesHtml(d, shown) {
     const words = B.searchWords();
     const chain = B.linkedKeys();
@@ -234,12 +245,13 @@ BoardView.part((B) => {
       if ((chain || tagged) && !cards.length) return '';
       const expanded = narrowed && cards.length ? true : isLaneOpen(lane);
       // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
-      // While Done is shut, a task with a tap on its way there, or one the board refused, shows under it.
-      const unsaved = done && !expanded ? cards.filter((it) => it.trying?.state || it.refusals) : [];
+      // A task with a tap on its way is inside its lane, shut or open (laneMark). While Done is shut, a task the board
+      // refused a tap on shows under it, so its reason is seen.
+      const unsaved = done && !expanded ? cards.filter((it) => it.refusals) : [];
       const listed = unsaved.length ? cards.filter((it) => !unsaved.includes(it)) : cards;
       const rows = done ? doneRows(d, listed) : lane.capped ? cappedRows(lane.id, listed) : cardsHtml(listed);
       return `<details class="lane" data-lane="${lane.id}" ${expanded ? 'open' : ''}>
-        <summary><span class="lane-name">${lane.name}</span><span class="count">${count}</span>${lane.id === 'review' ? B.githubHeader(d) : ''}</summary>
+        <summary><span class="lane-name">${lane.name}</span>${laneMark(lane.id, listed)}<span class="count">${count}</span>${lane.id === 'review' ? B.githubHeader(d) : ''}</summary>
         <div class="list">${rows || (words.length ? '' : '<div class="empty">Nothing here.</div>')}</div>
       </details>${unsaved.length ? `<div class="lane unsaved" data-lane="${lane.id}"><div class="list">${cardsHtml(unsaved)}</div></div>` : ''}`;
     }).join('');
@@ -251,7 +263,7 @@ BoardView.part((B) => {
     if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.fold')) return;
     if (el.matches?.('details.lane')) {
       setLaneOpen(el.dataset.lane, el.open);
-      // Done's tasks with a tap on its way move in or out of it with its fold.
+      // Done's tasks with a refused tap move in or out of it with its fold.
       if (el.dataset.lane === 'done' && store.get('outbox', []).length) B.render();
     }
     else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);

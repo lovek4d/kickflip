@@ -151,7 +151,21 @@ function scenario() {
     markAt: (id) => centre(marks(id)[0].getBoundingClientRect()),
     xAt: (id) => centre(el(id).querySelector('.sub.refused [data-unsend]').getBoundingClientRect()),
     // The marks' clocks: when each mark's pulse started, which one clock makes the same.
-    clocks: () => [...root.querySelectorAll('.trying')].map((n) => n.getAnimations().find((a) => /** @type {CSSAnimation} */ (a).animationName === 'send-pulse')?.startTime),
+    clocks: () => [...root.querySelectorAll('.trying')].filter((n) => n.checkVisibility())
+      .map((n) => n.getAnimations().find((a) => /** @type {CSSAnimation} */ (a).animationName === 'send-pulse')?.startTime),
+    // The mark beside lane's name, null when it shows none.
+    laneMark(lane) {
+      const node = root.querySelector(`details.lane[data-lane="${lane}"] > summary .trying`);
+      if (!node?.checkVisibility()) return null;
+      return { says: node.getAttribute('aria-label'), animation: getComputedStyle(node).animationName, red: inkOf(node) === colour('--color-danger'), beside: node.previousElementSibling.matches('.lane-name') };
+    },
+    // Whether each send on card id counts as on screen, so its retries come as often.
+    onScreen: (id) => B.outbox.outbox().filter((m) => m.key === `w/${id}`).map((m) => B.outbox.shown(m)),
+    // The retry clock looks now, as it does by itself, trying what came on screen.
+    async retryLook() { B.outbox.clock.look(); await settle(); },
+    laneMarkAt: (lane) => centre(root.querySelector(`details.lane[data-lane="${lane}"] > summary .trying`).getBoundingClientRect()),
+    async showLane(lane, block) { root.querySelector(`details.lane[data-lane="${lane}"] > summary`).scrollIntoView({ block }); await settle(); },
+    count: (lane) => Number(root.querySelector(`details.lane[data-lane="${lane}"] > summary .count`).textContent),
     toasts: () => [...document.querySelectorAll('.toast')].map((n) => n.textContent),
     // Never -0, which the page can't hand back.
     top: (id) => Math.round(el(id).getBoundingClientRect().top) + 0,
@@ -165,6 +179,7 @@ function scenario() {
     // The Bump button of the open card menu.
     menuBump: () => centre(root.querySelector('#cardMenu button[data-card-bump]').getBoundingClientRect()),
     async unfold(lane) { /** @type {HTMLDetailsElement} */ (root.querySelector(`details.lane[data-lane="${lane}"]`)).open = true; await settle(); },
+    async fold(lane) { /** @type {HTMLDetailsElement} */ (root.querySelector(`details.lane[data-lane="${lane}"]`)).open = false; await settle(); },
     // Every open card is this much taller from now on.
     async tall(px) { document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[open] > .detail { min-height: ${px}px; }` })); await settle(); },
     async place(id, y) { (desk() ? main() : window).scrollBy(0, el(id).getBoundingClientRect().top - (desk() ? main().getBoundingClientRect().top : 0) - y); await settle(); },
@@ -318,11 +333,12 @@ test('each tap pulses in place while it saves, in red while it retries, and a re
     await tapAt(`T.xAt('${id}')`);
     assert.deepEqual((await look()).refused, [], 'the X takes the reason away');
 
-    // Saving: in the lane it will have, in its own colour.
+    // Saving: in the lane it will have, in its own colour. A task in Done shows in place once Done is unfolded.
+    if (to === 'done') await ev(`T.unfold('done')`);
     await enqueue();
     await ev(`T.show('${id}')`);
     const saving = await look();
-    assert.deepEqual([saving.lane, saving.under, saving.shows, saving.action], [to, to === 'done', true, false]);
+    assert.deepEqual([saving.lane, saving.under, saving.shows, saving.action], [to, false, true, false]);
     assert.equal(saving.marks.length, n);
     for (const mark of saving.marks) {
       assert.deepEqual([mark.says.replace(lead, ''), mark.tries, mark.animation, mark.red, mark.dashed], [`${name}: sending${flips ?? ''}`, false, 'send-pulse', false, false]);
@@ -332,7 +348,7 @@ test('each tap pulses in place while it saves, in red while it retries, and a re
     // Retrying: red, and nothing moved.
     await ev(`T.answer('${id}', 'fail')`);
     const retrying = await look();
-    assert.deepEqual([retrying.lane, retrying.under, retrying.marks.length], [to, to === 'done', n]);
+    assert.deepEqual([retrying.lane, retrying.under, retrying.marks.length], [to, false, n]);
     for (const mark of retrying.marks) {
       assert.deepEqual([mark.says.replace(lead, ''), mark.tries, mark.animation, mark.red], [`${name}: not sent, retrying${flips ?? NOW}`, !flips, 'send-pulse', true]);
       assert.deepEqual([mark.struck, mark.dashed], [chip && off, chip && off], 'dashed too while it retries');
@@ -350,8 +366,58 @@ test('each tap pulses in place while it saves, in red while it retries, and a re
     const after = await look();
     assert.deepEqual([after.lane, after.marks, after.refused], [flips ? from : to, [], []]);
     if (id === 'tag' || id === 'reviewed' || id === 'merge') assert.deepEqual(after.boxes, retrying.boxes, 'nothing shifts as it is saved');
-    assert.equal(after.shows, to !== 'done', 'a saved Done goes into the folded lane');
+    if (to === 'done') await ev(`T.fold('done')`);
   });
+}));
+
+test("a task a tap moves into a folded lane is inside it at once, and the lane's mark pulses beside its name, red once a try failed", { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {
+  const mark = (lane) => ev(`T.laneMark('${lane}')`);
+  const saving = { says: 'Sending', animation: 'send-pulse', red: false, beside: true };
+  const retrying = { says: 'Not sent, retrying', animation: 'send-pulse', red: true, beside: true };
+  assert.equal(await mark('done'), null, 'no mark at rest');
+  await ev(`T.fold('review')`);
+  for (const [kind, id, lane] of [['card-done', 'done', 'done'], ['card-reopen', 'reopen', 'review']]) {
+    const look = () => ev(`T.look('${id}')`);
+    const count = await ev(`T.count('${lane}')`);
+    await ev(`T.enqueue('${id}', { kind: '${kind}' })`);
+    const inside = await look();
+    assert.deepEqual([inside.lane, inside.under, inside.shows], [lane, false, false]);
+    assert.equal(await ev(`T.count('${lane}')`), count + 1, 'counted there');
+    assert.deepEqual(await mark(lane), saving);
+    await ev(`T.answer('${id}', 'fail')`);
+    assert.deepEqual(await mark(lane), retrying);
+
+    // Done's title at the foot of the screen has the task it holds below the screen, so only the mark is in view.
+    await ev(`T.showLane('${lane}', '${lane === 'done' ? 'end' : 'center'}')`);
+    assert.deepEqual(await ev(`T.onScreen('${id}')`), [true], 'the mark in view counts, so it retries as often as a task in view');
+    // A mark that came into view has its send tried at once, which fails too.
+    await ev('T.retryLook()');
+    await ev('T.failAll()');
+    const tries = await ev(`T.posts('${id}', '${kind}')`);
+    await tapAt(`T.laneMarkAt('${lane}')`);
+    await ev('T.retryLook()');
+    const unfolded = await look();
+    assert.deepEqual([unfolded.under, unfolded.shows, await ev(`T.posts('${id}', '${kind}')`)], [false, true, tries], 'a tap on the mark only unfolds the lane');
+    assert.deepEqual(unfolded.marks.map((m) => [m.animation, m.red]), [['send-pulse', true]]);
+    assert.equal(await mark(lane), null, 'the open lane has none, its task showing its own');
+
+    await ev(`T.fold('${lane}')`);
+    assert.deepEqual(await mark(lane), retrying);
+    await ev(`T.saved('${id}')`);
+    assert.deepEqual([await mark(lane), (await look()).shows], [null, false]);
+  }
+
+  // One failed try among the tasks inside turns it red, and a refused Done leaves the lane with its red line.
+  await ev(`T.enqueue('reviewed', { kind: 'card-done' })`);
+  await ev(`T.enqueue('merge', { kind: 'card-done' })`);
+  await ev(`T.answer('reviewed', 'fail')`);
+  assert.deepEqual(await mark('done'), retrying);
+  await ev(`T.answer('merge', 'refuse')`);
+  const refused = await ev(`T.look('merge')`);
+  assert.deepEqual([refused.lane, refused.refused], ['review', ['Not done: It moved on.']]);
+  assert.deepEqual(await mark('done'), retrying);
+  await ev(`T.saved('reviewed')`);
+  assert.equal(await mark('done'), null);
 }));
 
 test("a tap on a saving bump takes it off, one on a saving lane icon opens the task, and every mark pulses on one clock", { skip: !chromeInstalled }, () => onBoard({}, async ({ ev, tapAt }) => {

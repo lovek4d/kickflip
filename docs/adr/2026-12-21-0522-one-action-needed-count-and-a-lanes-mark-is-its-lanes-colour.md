@@ -32,8 +32,10 @@ a question; a question has its own push, and one already pushed pushes nothing w
 pane's list of In Progress tasks is headed In Progress, and reads "Nothing in progress" when empty.
 
 **The lanes' colours.** A lane's own mark is its lane's colour, whatever its tasks are: Todo grey, In Progress orange,
-In Review blue, Done grey (`app-lanes.js` `LANES`). This is the one exception to the colour priority (AGENTS.md): the
-mark names the lane, and is no status. A fault shows red on its task's row in the pane and on its card.
+In Review blue, Done grey (`app-lanes.js` `LANES`). This is an exception to the colour priority (AGENTS.md): the
+mark names the lane, and is no status. A fault shows red on its task's row in the pane and on its card. A folded lane's
+mark on the board is red while a try to save a tap on a task inside has failed
+([A tap moves its task at once and pulses until it's saved](2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md#a-folded-lane-carries-the-state)).
 
 **Red in the sidebar, orange on the board.** The sidebar's Action needed chip is red and first in its row, as "N need
 you" was; the owner picked it over orange. On the board itself Action needed stays orange.

@@ -89,12 +89,13 @@ globalThis.BoardView.part((B) => {
   const heldUrl = (m) => B.site.url(`api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`);
   const takeBack = (m, tap, signal) => B.send('take-back', { send: m.sendId, ...(m.key ? { key: m.key } : {}), ...(tap ? { tap } : {}) }, null, { signal });
 
-  // Whether a send's line, or its card's flag while the card is closed (ui-progress-bar.js outgoingWord), is on screen.
+  // Whether a send's line, its card's flag while the card is closed (ui-progress-bar.js outgoingWord), or the mark of
+  // the folded lane its card is in (app-lanes.js laneMark), is on screen.
   const inView = (el) => {
     const at = el.getBoundingClientRect();
     return at.width > 0 && at.height > 0 && at.bottom > 0 && at.right > 0 && at.top < globalThis.innerHeight && at.left < globalThis.innerWidth;
   };
-  const shown = (m) => !document.hidden && [...B.$$(`[data-send="${CSS.escape(m.sendId)}"], [data-try="${CSS.escape(m.sendId)}"]${m.key ? `, details.item[data-key="${CSS.escape(m.key)}"] [data-not-sent]` : ''}`)].some(inView);
+  const shown = (m) => !document.hidden && [...B.$$(`[data-send="${CSS.escape(m.sendId)}"], [data-try="${CSS.escape(m.sendId)}"], [data-lane-sends~="${CSS.escape(m.sendId)}"]${m.key ? `, details.item[data-key="${CSS.escape(m.key)}"] [data-not-sent]` : ''}`)].some(inView);
   // The clock every outbox of this board retries on.
   const clock = BoardUI.retryClock({ later: B.later, online: () => state.link === 'online', shown });
   B.on(document, 'visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });

@@ -266,6 +266,9 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .lane[open] > summary { border-bottom: 0; border-radius: var(--radius-l) var(--radius-l) 0 0; }
 .lane[open] > .list { border-radius: 0 0 var(--radius-l) var(--radius-l); }
 .lane > summary .count { color: var(--muted); font-weight: 400; }
+/* A shut lane's mark while a task inside is being saved (app-lanes.js laneMark). */
+.lane-mark { flex: none; }
+.lane[open] > summary .lane-mark { display: none; }
 /* The New strip above the lanes, headed like a lane (docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md):
    an ask's line grey while it waits, orange while it is processed, and once ingested grey with its outcome link blue. */
 .new-strip { margin-bottom: 14px; }
