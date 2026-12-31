@@ -241,7 +241,7 @@ const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk
 
 // Launches the agent of a build startBuild started ({key, kind, model}), the rebase run when the card has one
 // open (rebase-run.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
-// a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
+// a verified card, why what its land was last sent back with, or with planner the planner startPlanner opened ({key, kind: grill|prototype|reader, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}), or with skill a reader running that skill of the owner's, in the card's
 // worktree when it has one (SKILL_LAUNCH), through the adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff (carryOn's), for one that carries on from a
@@ -251,11 +251,11 @@ const SKILL_LAUNCH = { prompt: skillPrompt, folder: ({ onDisk, repo }) => onDisk
 // its log names by then, become the board's list (skills.mjs).
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent, or {runEnded: true} when its
 // run was stopped or closed first (launchClaimed); rejects when the agent can't start.
-/** @param {string} site @param {any} run @param {{lander?: boolean, handoff?: {why?: string, last?: string, cap: number}, claim?: any, launch?: any}} [opts] */
-export async function launchRun(site, run, { lander = false, handoff, claim = undefined, launch = launchAgent } = {}) {
+/** @param {string} site @param {any} run @param {{lander?: boolean, why?: string, handoff?: {why?: string, last?: string, cap: number}, claim?: any, launch?: any}} [opts] */
+export async function launchRun(site, run, { lander = false, why, handoff, claim = undefined, launch = launchAgent } = {}) {
   const { key } = run;
   const { card, agent, label, args, base, plans, takes } = await launchFacts(site, run, lander);
-  const said = await takes.prompt(card, site);
+  const said = await takes.prompt({ ...card, why }, site);
   const work = async () => {
     const [commits, stat] = await Promise.all([gitAsync(args.cwd, 'log', '--oneline', `${base}..HEAD`), gitAsync(args.cwd, 'diff', '--stat', `${base}...HEAD`)]);
     return { commits: commits.out, stat: stat.out };
@@ -465,7 +465,7 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   const at = builderRepo(site, { id: key.split('/')[1] });
   const base = rebase ? rebase.base : elsewhere ?? baseRef(at);
   const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebase?.pr, prRepo: f.rebase?.repo, why, resumed: true });
-  const freshLaunch = { lander: !rebase };
+  const freshLaunch = { lander: !rebase, why };
   const agent = rebase ? 'main' : LANDER_AGENT;
   let launched;
   try {

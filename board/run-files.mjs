@@ -3,8 +3,9 @@
 // ([A launch pass saves each launch as it makes it](../docs/adr/2026-12-22-1438-a-launch-pass-saves-each-launch-as-it-makes-it.md)).
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { queuedPlannerKey } from './agent-kinds.mjs';
+import { LANDER_AGENT, queuedPlannerKey, REBASE_LABEL } from './agent-kinds.mjs';
 import { openBuild } from './builder-news.mjs';
+import { readItem } from './done-archive.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
 import { heldStarts, stoppedByHold } from './held-starts.mjs';
@@ -30,16 +31,36 @@ export const saveRun = (site, name, key, was, entry) => editJSON(fileOf(site, na
 });
 
 // The card's build record as it is now, for a pass whose board was read before its other launches: open, whether one is;
-// stopped, whether the orchestrator stopped it since it started; paused, whether it stands paused; and the record itself.
+// stopped, whether the orchestrator stopped it since it started; paused, whether it stands paused; resumes, whether it
+// goes on by its own resume, paused or marked to rerun, so its gone process is no run that died; and the record itself.
 /** @param {string} site @param {string} key */
 export async function buildNow(site, key) {
   const record = (await openBuild(site, key))?.record;
-  return { open: Boolean(record), stopped: record?.stopped?.at >= record?.started, paused: Boolean(record?.pause?.paused), record };
+  const paused = Boolean(record?.pause?.paused);
+  return { open: Boolean(record), stopped: record?.stopped?.at >= record?.started, paused, resumes: paused || Boolean(record?.rerun), record };
 }
 
 // Sets a key's headless-builders.json entry, or with null drops it (a lander takes the card over from its builder).
 export async function trackLaunch(site, key, entry) {
   await editJSON(fileOf(site, TRACKED), (tracked) => { if (entry) tracked[key] = entry; else delete tracked[key]; });
+}
+
+// Tracks the resumed run of the card's build record, agent's, as a fresh launch, {kind, pid, log}, in the file whose pass
+// starts it again if it dies: a lander's stays in landers.json, with the verification it lands and the words it resumed
+// with, a rebase run's that the rebase pass launched in rebases.json, with its conflict, and any other is a build's.
+/** @param {string} site @param {string} key @param {string} agent @param {any} record @param {{kind: string, pid: number, log?: string}} launched */
+export async function trackResumed(site, key, agent, record, { kind, pid, log }) {
+  const launched = { at: new Date().toISOString(), pid, log, relaunched: 0 };
+  if (agent === LANDER_AGENT) {
+    const lander = (await readJSON(fileOf(site, LANDERS), {}))[key];
+    const words = record.rerun?.text ?? lander?.words;
+    return saveRun(site, LANDERS, key, lander, { verified: lander?.verified, session: true, ...(words && { words }), ...launched });
+  }
+  const { item } = await readItem(site, key);
+  const rebase = record.label === REBASE_LABEL && item.rebase_run && (await readJSON(fileOf(site, REBASES), {}))[key];
+  if (!rebase?.pid) return trackLaunch(site, key, { kind, model: record.model, pid, log, relaunched: false });
+  const { conflict, of, past } = rebase;
+  await saveRun(site, REBASES, key, rebase, { conflict, of, past, ...launched });
 }
 
 // data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether the

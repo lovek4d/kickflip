@@ -50,7 +50,8 @@ async function landersNow(site) {
 // an agent's session only for a land that needs one (landable's session): its builder's first (headless.mjs
 // landByBuilder), a relaunch a fresh lander. Either takes the card's lander claim, so one of them runs at a time. A
 // lander whose process has gone while its own record is still open stopped partway: its card is handed back again
-// (relaunchLander) and takes its step in this pass. A lander the orchestrator stopped (stopped) is neither sent back nor
+// (relaunchLander) and takes its step in this pass, the words it was resumed with going to the lander after it. A lander
+// the orchestrator stopped (stopped), or one paused or marked to resume (buildNow's resumes), is neither sent back nor
 // relaunched. A gone lander's entry stays while its card's land still waits, so its relaunch is counted, and is dropped
 // after (landed, archived, or built again). Forced cards' lands go first, then bumped ones'; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
@@ -60,14 +61,15 @@ async function landersNow(site) {
 export async function launchLanders(site, items, stopped, io, pass) {
   await resumeWaiting(site, io, pass);
   const status = Object.fromEntries(items.map((i) => [i.key, i.waitsOn === 'checking' ? 'checking'
-    : i.lane !== 'done' && i.agents?.some((a) => a.started && !a.done && a.label === LANDER) ? 'landing' : null]));
+    : i.lane !== 'done' && i.agents?.some((a) => a.started && !a.done && (a.name === LANDER_AGENT || a.label === LANDER)) ? 'landing' : null]));
   const sent = await landersNow(site);
   const gone = Object.entries(sent).filter(([key, entry]) => entry.pid && !entry.alive && !stopped.has(key) && status[key] !== 'checking').map(([key]) => key);
   for (const key of gone.filter((k) => status[k] === 'landing')) {
     // The entry's pid is the launched process; a lander resumed beside it (its own session) may still be landing.
     if (await runWorks(site, key, (await openRuns(site, key)).some((r) => builds(r) && Number.isInteger(r.pid) && pidAlive(r.pid)))) continue;
-    if ((await buildNow(site, key)).stopped) continue;
-    await relaunchLander(site, key);
+    const { stopped: stoppedNow, resumes } = await buildNow(site, key);
+    if (stoppedNow || resumes) continue;
+    await relaunchLander(site, key, sent[key].words);
     io.log({ call: 'lander', key, result: 'handed back again', reason: 'Its lander exited with its record still open.', inputs: storedOf(sent[key]) });
   }
   const waiting = await landable(site);

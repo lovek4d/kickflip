@@ -1,7 +1,7 @@
 // What a card's run records say of its build's hand-back, verification and land. It imports no module that reads or
 // writes files: domain.mjs, runs.mjs and the modules of a land read it.
 import { hasPR } from '../shared/card-prs.mjs';
-import { beside, builds, byLatestRun, HELPER } from './agent-kinds.mjs';
+import { beside, builds, byLatestRun, HELPER, LANDER_AGENT } from './agent-kinds.mjs';
 import { openLand } from './land-state.mjs';
 
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
@@ -37,9 +37,23 @@ export const newestBuild = (agents) => agents.filter((a) => a?.started && isBuil
 // the task's, as stored and as the board shows it: Done in either is a closed task, which resumes nobody.
 export const canGoOn = (record, land, ...lanes) => !lanes.includes('done') && Boolean(record?.started) && builds(record)
   && Boolean(!record.done || record.handed_back || record.rerun || record.stopped || land);
-// The agent of a built card whose waiting resume the board is to start, or undefined: its main build's, marked rerun,
-// unless the build is held since an ask for Done (done-ask.mjs).
-export const dueRerun = (card) => (card.doneAsked ? undefined : card.agents?.find((a) => a.name === 'main' && a.rerun && canGoOn(a, null, card.storedLane, card.lane)));
+// Which of a task's two build runs, its main build's and its lander's, is its run now: the lander's while that alone is
+// open, else the main build's.
+const isOpen = (run) => Boolean(run?.started) && !run.done && builds(run);
+export const runNow = (main, lander) => (isOpen(lander) && !isOpen(main) ? lander : main);
+// The agent of a built card that is marked to resume, or undefined.
+export function markedRun({ agents }) {
+  const named = (name) => agents?.find((a) => a.name === name);
+  const run = runNow(named('main'), named(LANDER_AGENT));
+  return run?.rerun ? run : undefined;
+}
+// The one whose resume the board is to start, or undefined: none while an ask for Done holds the build (done-ask.mjs).
+export function dueRerun(card) {
+  const run = markedRun(card);
+  return !card.doneAsked && canGoOn(run, null, card.storedLane, card.lane) ? run : undefined;
+}
+// The build among a card's run records that runs, or that the board is to resume, or undefined.
+export const goingBuild = (records) => records.find((r) => r.started && isBuild(r) && (!r.done || r.rerun));
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // When the card's newest build handed back for the orchestrator's check (hand-back-calls.mjs, runs.mjs relaunchLander): that

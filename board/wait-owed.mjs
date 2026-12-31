@@ -2,6 +2,7 @@
 // Whose a card's wait is now: the orchestrator's, or another's while a block, a hold the board lifts by itself or an
 // agent has it. The one place that decides it, for every wait a built card opens (domain.mjs orchestratorWaitsOf).
 import { plans } from './agent-kinds.mjs';
+import { markedRun } from './land-records.mjs';
 import { PR_COMMENT } from './pr-waits.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { WRITTEN } from './wait-order.mjs';
@@ -36,7 +37,7 @@ export function cardWait(it, facts, wait, { startDue = false, workingSince = nul
   const restarts = holds(kind, 'restart');
   const planners = holds(kind, 'planner') ? it.agents.filter((a) => plans(a) && a.started) : [];
   const elsewhere = (!['resuming', 'block-check'].includes(kind) && (it.builder?.held || it.builder?.pause?.paused)) || planners.some((a) => !a.done)
-    || (restarts && (startDue || it.agents.some((a) => a.name === 'main' && a.rerun))) || (kind === 'unowned' && it.stuckSince);
+    || (restarts && (startDue || markedRun(it))) || (kind === 'unowned' && it.stuckSince);
   const owed = 'owed' in wait ? wait.owed : asked ? since : elsewhere ? null
     : latest(since, facts.resumedAt, facts.blockEndedAt, ...planners.map((a) => a.done));
   const from = owed ?? since;

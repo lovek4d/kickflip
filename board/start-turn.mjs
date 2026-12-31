@@ -15,12 +15,10 @@ import { blockWordsOf, BUILD_REFUSED } from './domain.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { releaseLaunched } from './headless.mjs';
-import { endLand, landTo } from './land-moves.mjs';
-import { onlyChecked } from './land-records.mjs';
-import { openLand } from './land-state.mjs';
+import { landStops } from './land-moves.mjs';
 import { clearNext } from './questions.mjs';
 import { builderFile, builderFiles, clearRefusal, readRecord } from './runs.mjs';
-import { BY_OWNER, landStopped } from './stop-words.mjs';
+import { BY_OWNER } from './stop-words.mjs';
 import { lockedSince, withFileLock } from '../hub/locks.mjs';
 
 // Runs fn, a start on the builder record file, once no other start on it runs, in any process, so a second reads the
@@ -96,10 +94,12 @@ export function refuseStopped(file, asked) {
 const isOpen = (record) => Boolean(record?.started) && !record.done;
 
 // [A builder that comes up ends a failed land](../docs/adr/2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md)
-// Ends the check of a build a stop takes: the card has no land, and its build's record reads stopped and open, as a
-// running builder's does, handed back no more, so the card waits on the stop and not on the check or its calls.
-export async function stopCheck(site, key, by) {
-  await endLand(site, key);
+// Takes a stop of the card's run (land-after.mjs) to its land. A build that was only being checked has none after it, and
+// its record reads stopped and open, as a running builder's does, handed back no more, so the card waits on the stop and
+// not on the check or its calls. → whether it was
+/** @param {string} site @param {string} key @param {'land' | 'wait'} run @param {string} [by] */
+export async function stopLanding(site, key, run, by) {
+  if (!await landStops(site, key, run, by)) return false;
   await editRecord(await builderFile(site, key), (record) => {
     delete record.done;
     delete record.handed_back;
@@ -107,13 +107,13 @@ export async function stopCheck(site, key, by) {
     record.stopped = { run: 'build', at: new Date().toISOString(), ...(by && { by }) };
   });
   await clearNext(site, key);
+  return true;
 }
 
 // Takes the rerun mark off each closed build of the card's, so the board server resumes none (build-resume.mjs
-// takeRerun), and marks it stopped. Its news stays for the next resume, and a land it was fixing has failed, or the land
-// pass would land or check it again, unless the build was only being checked (stopCheck). The take and this edit the
-// record under its lock, so whichever comes second sees the other: a build already taken reads open, and is stopped as a
-// running one. → whether one waited
+// takeRerun), and marks it stopped. Its news stays for the next resume, and its land is stopped with it. The take and
+// this edit the record under its lock, so whichever comes second sees the other: a build already taken reads open, and is
+// stopped as a running one. → whether one waited
 async function endResume(site, key, by) {
   const { source } = await loadToChange(site, key);
   const at = new Date().toISOString();
@@ -128,11 +128,7 @@ async function endResume(site, key, by) {
       ended = true;
     });
   }
-  const land = ended ? openLand((await loadToChange(site, key)).item) : null;
-  if (!land) return ended;
-  const records = (await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map(readRecord))).filter(Boolean);
-  if (onlyChecked(land, records)) await stopCheck(site, key, by);
-  else if (land.state === 'fixing') await landTo(site, key, 'failed', { ...landStopped(by, 'its run was stopped'), ...(land.check && { check: land.check }) });
+  if (ended) await stopLanding(site, key, 'wait', by);
   return ended;
 }
 

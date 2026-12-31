@@ -162,14 +162,14 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
   ].join('\n');
 }
 
-// The brief for a lander, launched (or, with resumed, sent to the card's builder session, with why the land needs it) once the session verified a handed-back build's calls. card as builderBrief's, with
+// The brief for a lander, launched (or, with resumed, sent to the card's builder session), with why the land needs it, once the session verified a handed-back build's calls. card as builderBrief's, with
 // answers [{ask, question, answer}], the owner's answers to the asks the session deferred.
 export function landerBrief({ route, tools, key, ref, ticket = null, title, thread, worktree, base, answers = [], resumed = false, why }) {
   const c = commandsFor({ route, role: 'builder', tools });
   return [
     resumed
       ? `The board resumes you, the builder of task ${ref} (${key}, "${title}") on the kickflip board /${route}, to land your build: ${why ?? 'the orchestrator verified your judgment calls'}, and it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`
-      : `You are the headless lander for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its build is done and the orchestrator verified its judgment calls; it waits only to land. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
+      : `You are the headless lander for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its build is done and the orchestrator verified its judgment calls; it waits only to land.${why ? ` It was last sent back with this, so see to it first: ${why}` : ''} Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
     '',
     `1. Run ${c.call('builder start', { key, kind: 'build', label: 'Lander', phase: 'landing', progress: 'taking up the verified build' })}. If it refuses, stop.`,
     `2. Report progress with ${c.call('builder progress', { key, phase: 'landing', text: PLAIN })}. The board adds the phase word; don't start the text with it.`,

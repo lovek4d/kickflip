@@ -25,8 +25,8 @@
 // The run-state files, in data/, read and saved through run-files.mjs:
 // - headless-builders.json {<key>: {kind, model, pid, log, relaunched, handedBack?}}: each headless builder launched, pid
 //   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
-// - landers.json {<key>: {verified, at, pid, log, relaunched, session?, limited?}}: the lander of each verification, at
-//   its launch, with session when it is an agent's rather than the land's own process (land-pass.mjs).
+// - landers.json {<key>: {verified, at, pid, log, relaunched, session?, words?, limited?}}: each verification's lander at
+//   its launch, session when an agent's, not a plain process (land-pass.mjs), words what it resumed with.
 // - rebases.json {<key>: {conflict, of, past, at, pid, log?, relaunched?, handedBack?, limited?}}: the newest rebase run,
 //   of the PR of ("#n", or "owner/name#n" in another repo), and past {<of>: conflict}, the last of each other PR
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
@@ -42,7 +42,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, itemSources, namesIn, readJSON } from './files.mjs';
-import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, REBASES, saveRun, TRACKED, trackLaunch } from './run-files.mjs';
+import { buildNow, fileOf, FIXES, LANDERS, queuedPlanners, REBASES, saveRun, TRACKED, trackLaunch, trackResumed } from './run-files.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { liftAsk, toVerify } from './done-lift.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchRun, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf } from './headless.mjs';
@@ -317,7 +317,7 @@ export async function closeGone(site, io) {
 // until the PR's head or base moves; one refused its launch claim, or stopped by a failed read, stays due. A run takes no task slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // A run gone with its record open, its card not finishing, takes dead-run.mjs runStep's step: a fault is the
-// exited-twice line and handedBack, so its card reads stopped (alive). One the orchestrator stopped takes none.
+// exited-twice line and handedBack, so its card reads stopped (alive). One stopped or due to resume takes none.
 async function launchRebases(site, items, due, stopped, io, pass) {
   const sent = await readJSON(fileOf(site, REBASES), {});
   const held = await heldStarts(site);
@@ -327,8 +327,8 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     if (!items.find((i) => i.key === key)?.agents?.some((a) => a.started && !a.done && a.label === REBASE_LABEL)) continue;
     if (await finishing(site, key)) { pass.refused = true; continue; }
     // As it is now: an earlier launch of this pass took long enough for a stop.
-    const { record: open, stopped: stoppedNow } = await buildNow(site, key);
-    if (open?.label !== REBASE_LABEL || stoppedNow) continue;
+    const { record: open, stopped: stoppedNow, resumes: later } = await buildNow(site, key);
+    if (open?.label !== REBASE_LABEL || stoppedNow || later) continue;
     const save = (entry) => saveRun(site, REBASES, key, run, entry);
     const limited = stoppedByHold(held, key, run);
     const step = runStep({ kind: 'rebase', limited, relaunched: run.relaunched, held: launchHeldWords(gateFor(gate, items.find((i) => i.key === key).forcedAt), open.kind ?? 'claude', true) });
@@ -421,7 +421,7 @@ async function launchFixes(site, due, io, pass) {
 const RETRY_MS = 60_000;
 function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why, tells }) {
   const up = async ({ pid, log = undefined, resumed = false }, taken) => {
-    await trackLaunch(site, key, { kind, model: record.model, pid, log, relaunched: false });
+    await trackResumed(site, key, agent, record, { kind, pid, log });
     await taken.resumed(resumed);
   };
   return attemptLaunch(site, {
@@ -1218,13 +1218,12 @@ async function cardLinks(site, key) {
 }
 
 // A card whose lander stopped partway (its process gone) keeps the lander's record open, the verification on it
-// (startBuilder); this closes that record as handed back, its land verified again, so landable finds the card and the
-// board server's land step for it (land-step.mjs landStep) relaunches or faults it, counting from its data/landers.json
-// entry.
-export async function relaunchLander(site, key) {
+// (startBuilder); this closes it as handed back, its land verified again, so the land step (land-step.mjs landStep)
+// relaunches or faults it, counting from its landers.json entry. refused is settleLand's.
+export async function relaunchLander(site, key, refused) {
   releaseLaunch(site, key, LANDER_AGENT);
   await setItem(site, key, { handBack: true });
-  await settleLand(site, key);
+  await settleLand(site, key, undefined, { refused });
 }
 
 // Whether a build's record on the card is open (started, not done).
@@ -1354,7 +1353,7 @@ export async function closeRecord(site, key, { dir, agent, startId, note, next, 
   if (!closed) return file;
   if (site) releaseLaunch(site, key, agent);
   if (next !== undefined) await editJSON(source.file, (itemFile) => placeNext(itemIn(itemFile)));
-  if (site && !dir && ownsBuild(agent ?? 'main') && item?.land?.state === 'fixing') await leaveFix(site, key, item.land);
+  if (site && !dir && ownsBuild(agent ?? 'main') && item?.land?.state === 'fixing') await leaveFix(site, key);
   return file;
 }
 

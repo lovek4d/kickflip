@@ -8,7 +8,7 @@ import { buildersCommands } from './brief-commands.mjs';
 import { fail } from './checks.mjs';
 import { shownCard } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { canGoOn } from './land-records.mjs';
+import { canGoOn, runNow } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { liveRun } from './run-alive.mjs';
 import { dropNews, markTold, tell, unreadNews } from './run-notes.mjs';
@@ -20,6 +20,11 @@ const buildRecords = (site, key) => Promise.all(['main', LANDER_AGENT].map(async
   return { agent, file, record: await readRecord(file) };
 }));
 const running = ({ record }) => Boolean(record?.started) && !record.done && builds(record);
+// The one of the two that is the card's run now (land-records.mjs runNow).
+async function recordNow(site, key) {
+  const [main, lander] = await buildRecords(site, key);
+  return runNow(main.record, lander.record) === main.record ? main : lander;
+}
 
 // The agent a builder command with no --agent acts as (commands.mjs runCommand): the lander, for the commands a
 // lander runs (its start goes there by its label), while its record is open and the main build's isn't, else main.
@@ -27,8 +32,7 @@ const running = ({ record }) => Boolean(record?.started) && !record.done && buil
 const LANDER_RUNS = new Set(['builder progress', 'builder notes', 'builder call', 'builder ask', 'builder done']);
 export async function landerAgent(site, name, key, dir) {
   if (!LANDER_RUNS.has(name) || dir) return {};
-  const [main, lander] = await buildRecords(site, key);
-  return running(lander) && !running(main) ? { agent: LANDER_AGENT } : {};
+  return (await recordNow(site, key)).agent === LANDER_AGENT ? { agent: LANDER_AGENT } : {};
 }
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
@@ -86,8 +90,7 @@ export async function writeStart(site, file, key, record, { dispatch, resumed, r
 // while it can go on (land-records.mjs canGoOn), in whatever open lane the card is. → {agent, file, record} or null
 export async function newsBuild(site, key) {
   const { item } = await readItem(site, key);
-  const [main, lander] = await buildRecords(site, key);
-  const build = running(lander) && !running(main) ? lander : main;
+  const build = await recordNow(site, key);
   return canGoOn(build.record, openLand(item), item.lane) ? build : null;
 }
 

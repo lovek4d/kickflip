@@ -18,16 +18,16 @@ import { builderFile, builderFiles, closeRecord, isLanding, launchedBuilds, mark
 import { bumpCard, forceItem, moveToRank } from './owner-marks.mjs';
 import { ownerMessage } from './owner-words.mjs';
 import { RANK } from './page-enums.mjs';
-import { endStart, markStopped, openRecords, startingRecord, stopCheck } from './start-turn.mjs';
+import { endStart, markStopped, openRecords, startingRecord, stopLanding } from './start-turn.mjs';
 import { boardLaunched } from './card-agents.mjs';
 import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
 import { dropAsked, giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
-import { landTo, settledLand, settleLand } from './land-moves.mjs';
+import { settleLand } from './land-moves.mjs';
 import { landUnderWay, newestBuild, onlyChecked } from './land-records.mjs';
-import { openLand, readLand } from './land-state.mjs';
-import { BY_OWNER, landStopped, orchestratorDid, stoppedWords } from './stop-words.mjs';
+import { openLand } from './land-state.mjs';
+import { BY_OWNER, orchestratorDid, stoppedWords } from './stop-words.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 
@@ -86,7 +86,7 @@ async function runningCheck(site, key) {
 // Ends check (runningCheck), which fails no land: the card's build reads stopped, unless the stop of a waiting resume has
 // already ended it so, and the check's process stops. → the processes it stopped
 async function endCheck(site, key, check, runner, by) {
-  if (openLand((await readItem(site, key)).item)?.state === 'checking') await stopCheck(site, key, by);
+  await stopLanding(site, key, 'wait', by);
   return check.pid ? stopAll([check.pid], runner) : [];
 }
 
@@ -258,8 +258,7 @@ export async function stallCard(site, key, reason, runner = {}) {
     : lander ? await stopLandProcess(site, key, { pid: lander }, sure)
     : ownLand ? await stopLandProcess(site, key, land, sure) : [];
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  // A failed land stays failed: settled as its verified build's, the next pass would land it again.
-  if ((await settledLand(site, key))?.state !== 'failed') await settleLand(site, key);
+  await settleLand(site, key, undefined, { what: 'stalled' });
   await appendMessage(site, key, { text: `stalled by orchestrator: ${words}` });
   return { lines: [`${ref} stalled: ${words}`, ...pidLines([...(earlier ?? []), ...processes]), ...unread] };
 }
@@ -274,27 +273,20 @@ const startedAs = async (land, runner) => (await startsBy(runner)([land.pid]) ??
 // finds it stopped and lands it again. → the processes it stopped
 /** @param {string} site @param {string} key @param {{pid: number}} land @param {any} runner @param {string} [by] */
 async function stopLandProcess(site, key, land, runner, by) {
-  await failLand(site, key, by);
+  await stopLanding(site, key, 'land', by);
   return stopAll([land.pid], runner);
 }
-// The card's land fails as stopped, a check that hasn't passed kept on it.
-async function failLand(site, key, by) {
-  const check = readLand((await readItem(site, key)).item)?.check;
-  await landTo(site, key, 'failed', { ...landStopped(by), ...(check && { check }) });
-}
 // The owner's stop of a land under way that no marked land runs: its check, whose process the land pass started, or its
-// wait for its turn. A check stopped is no failed land (endCheck), and its build reads stopped. → {lines}
+// wait for its turn. A check stopped is no failed land, and its build reads stopped. → {lines}
 async function stopLandUnderWay(site, key, ref, runner, by) {
   const pid = launchedPid(site, key, LANDER_AGENT);
   if (pid && !await startsBy(runner)([pid])) fail(NO_PS);
-  const checking = openLand((await readItem(site, key)).item)?.state === 'checking';
-  const earlier = checking ? await stopEarlierRun(site, key, runner) : null;
+  const earlier = openLand((await readItem(site, key)).item)?.state === 'checking' ? await stopEarlierRun(site, key, runner) : null;
   const { unread, runner: sure } = unrefused(runner);
-  if (!checking) await failLand(site, key, by);
-  const stopped = checking ? await endCheck(site, key, { pid }, sure, by) : pid ? await stopAll([pid], sure) : [];
-  const processes = [...(earlier ?? []), ...stopped];
+  const checked = await stopLanding(site, key, 'land', by);
+  const processes = [...(earlier ?? []), ...(pid ? await stopAll([pid], sure) : [])];
   clearStoppedLand(ref, processes.map((p) => p.pid));
-  const words = stoppedWords(checking ? 'build' : 'land', by);
+  const words = stoppedWords(checked ? 'build' : 'land', by);
   await appendStatus(site, key, 'run-stopped', { words });
   return { lines: [...stoppedLines(ref, words, processes), ...unread] };
 }

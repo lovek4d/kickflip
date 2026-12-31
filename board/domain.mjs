@@ -44,7 +44,7 @@ import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
-import { awaitsCheck, checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { awaitsCheck, canGoOn, checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
@@ -641,23 +641,23 @@ const mainBuild = (it) => (it.agents || []).find((a) => ownsBuild(a.name) && a.s
 // (usageHeld(kind, forcedAt)) or a usage limit that hasn't reset.
 const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usageHeld(kind ?? 'claude', it.forcedAt)
   || Boolean(pause.until && now < Date.parse(pause.until));
-// One pass of the board's card pauses over built items. → {ask, drop, stop, resume}, each a list of keys: ask the
-// running builds a usage pause on their kind now holds, neither pausing already nor landing; drop
+// One pass of the card pauses over built items. → {ask, drop, stop, resume}, lists of keys: ask the
+// running builds a usage pause on their kind holds, neither pausing nor landing; drop
 // pauses whose cause cleared before their builder stopped; stop builds still running PAUSE_HARD_STOP after they were
 // asked; resume paused builds nothing pauses any more, in firstIn's order, oldest pause first. A stopped build is in none.
 export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
   const resumes = [];
-  // A build a block paused resumes only while the slot holders, the ones waiting to resume apart, are fewer than the cap.
+  // A build a block paused, on a card that takes a slot, resumes only while the other slot holders are under the cap.
   const waits = (it) => {
     const run = it.lane === 'progress' && mainBuild(it);
     return Boolean(run?.pause?.paused) && !it.forcedAt && ['blocked', 'held'].includes(run.pause.cause) && !stillPaused(it, run.pause, run.kind, { now, usageHeld });
   };
   let held = items.filter((i) => i.kind === 'work' && holdsSlot(i) && !waits(i)).length;
   for (const it of items) {
-    if (it.kind !== 'work' || it.lane !== 'progress') continue;
+    if (it.kind !== 'work') continue;
     const run = mainBuild(it);
-    if (!run || run.stopped) continue;
+    if (!canGoOn(run, null, it.storedLane, it.lane) || run.stopped) continue;
     const { pause } = run;
     if (!pause) {
       if (!it.landing && usageHeld(run.kind ?? 'claude', it.forcedAt)) out.ask.push(it.key);

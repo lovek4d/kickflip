@@ -5,7 +5,7 @@ import { editRecord } from './edit-item.mjs';
 import { editJSON, remove } from './files.mjs';
 import { sessionIdOf } from './headless.mjs';
 import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
-import { endFailedLand, settleLand } from './land-moves.mjs';
+import { builderIsUp, settleLand } from './land-moves.mjs';
 import { launchFailure } from './launch-holds.mjs';
 import { newsBuild, newsLines, newsPointer, openBuild, pointNews } from './builder-news.mjs';
 import { liveRun } from './run-alive.mjs';
@@ -19,7 +19,7 @@ import { resumes } from '../shared/run-log.mjs';
 // A resumed builder is up: a land that failed before it is over, as a new build's is (runs.mjs startBuilder), and the
 // thread says why it resumed, its line, data and, when its own session carried on, its run.
 async function builderUp(site, key, line, data, run) {
-  await endFailedLand(site, key);
+  await builderIsUp(site, key);
   await appendStatus(site, key, line, data, run);
 }
 

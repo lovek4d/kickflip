@@ -3,6 +3,7 @@
 // wait-step.mjs waitsStep times: owed once the step has been free for REMIND_AFTER. A held step carries none, so its
 // time starts over when the hold ends.
 import { gateFor, heldFor } from '../shared/usage-gate.mjs';
+import { markedRun } from './land-records.mjs';
 import { REMIND_AFTER } from './wait-step.mjs';
 
 // The launches due (domain.mjs launchesDue), by what the board has yet to start. A pull is passed-over.mjs's.
@@ -24,7 +25,7 @@ const SAID = new Set(['resuming', 'stale', 'unowned', 'refused']);
 const overdue = (key, step, hand) => `The board hasn't ${step} in ${REMIND_AFTER / 60000} minutes, though nothing blocks or pauses it: find why in audit ${key}, ${hand}, fix what kept the board from it, and file the cause with item add`;
 
 const RESUME_WORDS = '--text "<what to carry on with>"';
-const rerunOf = (card) => card.agents.find((a) => a.name === 'main' && a.rerun)?.rerun ?? null;
+const rerunOf = (card) => markedRun(card)?.rerun ?? null;
 // The Next of card's marked resume that lasts: what it waits on, when its earlier run is still going (earlier-run.mjs).
 const resumeOverdue = ({ key }, { waits_on: pid }) => (pid
   ? `Its resume has waited ${REMIND_AFTER / 60000} minutes on its last run (pid ${pid}), which handed back and is still going: read that run's log, then agent stop ${key} --agent main ends both, and builder resume ${key} ${RESUME_WORDS} starts it again`
