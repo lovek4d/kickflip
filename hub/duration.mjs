@@ -6,7 +6,8 @@ export const FOREVER = 'forever';
 export const CHOICES = Object.freeze([['1h', '1h'], ['3h', '3h'], ['6h', '6h'], ['1d', '1d'], [FOREVER, 'Forever']]);
 const MAX_MS = 30 * 86_400_000;
 
-export const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
+const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };
 
 // When a choice made at `now` ends: FOREVER for `forever`; `<n>m`, `<n>h`, `<n>d` or `<n>w` of elapsed time, a day
@@ -18,6 +19,13 @@ export function durationEnd(now, choice) {
   const m = /^([1-9]\d{0,3})([mhdw])$/.exec(c);
   const end = m ? new Date(now.getTime() + Number(m[1]) * UNIT_MS[m[2]]) : AT_RE.test(c) ? new Date(c) : null;
   return inRange(now, end) ? end : null;
+}
+
+// The ISO date and time a value is nothing but, as blocked-until takes one: spaces may stand for its T, and a date alone
+// is that day at 09:00, the host's time. null for any other words.
+export function timeNamed(value) {
+  const at = DAY_RE.test(value) ? `${value}T09:00` : value.replace(/^(\d{4}-\d{2}-\d{2}) +/, '$1T');
+  return AT_RE.test(at) ? at : null;
 }
 
 export const inRange = (now, end) => Boolean(end) && end > now && end - now <= MAX_MS;

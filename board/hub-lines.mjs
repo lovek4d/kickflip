@@ -55,7 +55,7 @@ const KIND = 'prototype', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc
 // A time as the lines word it, "Wed, 11/30, 12:00 PM" ('hold-ended', the owner's "Blocked until").
 export const timeWords = (at) => new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 // docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: a stored blocked_until that is a time, the
-// UTC ISO cards.mjs untilOf writes, which ends its block by itself; null for a condition.
+// UTC ISO blockers.mjs untilOf writes, which ends its block by itself; null for a condition.
 export const timedUntil = (value) => (/^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value) ? value : null);
 const PR = { type: 'pr', project: 'owner/a-long-repo-name', id: 100000 };
 const TICKET = { type: 'issue', project: 'owner/a-long-repo-name', id: 1000000 };

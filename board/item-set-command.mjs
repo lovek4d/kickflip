@@ -4,6 +4,8 @@ import { UsageError, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { LINE_WORDS } from './line-length.mjs';
+import { timeWords } from './hub-lines.mjs';
+import { timeNamed } from '../hub/duration.mjs';
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so neither item
 // set nor item add takes one.
@@ -15,6 +17,11 @@ export function refuseNotesFile(f, instead) {
 export const NOTES_FILE_FLAGS = { 'notes-file': { kind: 'retired' }, plan: { kind: 'retired' } };
 
 const listed = (names) => names.split(',').map((name) => name.trim()).join(', ');
+// --blocked-until as a command prints it: a time worded as the board words it, so a wrong reading shows, else the words.
+export const untilSaid = (value) => {
+  const at = timeNamed(value.trim());
+  return `blocked until ${at ? timeWords(at) : value}`;
+};
 const IDS = '<id>,<file>/<id>';
 
 /** @type {Record<string, import('./command-record.mjs').Field>} */
@@ -86,8 +93,8 @@ const FLAGS = {
     more: "<route>:<file>/<id> is another board's task, which its close unblocks; #<n> a PR in the board's repo, which its merge or close unblocks, as owner/repo#<n>'s does.",
   }),
   'blocked-until': value('block it until a condition an agent can check, or an ISO local time, when it ends by itself; "" clears it', {
-    value: '"<condition>"|<time>', said: (f) => (f['blocked-until'] ? `blocked until ${f['blocked-until']}` : 'blocked until cleared'),
-    more: "Every block says what ends it: this, or blocked-by. On a task In Progress it asks the running build to pause at its next stopping point; one In Review stays, unlanded. The orchestrator checks the condition on its passes over the tasks. A time is such as 2026-11-04T09:00 (the host's local time without an offset; a past time is refused), stored as UTC; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
+    value: '"<condition>"|<time>', said: (f) => (f['blocked-until'] ? untilSaid(f['blocked-until']) : 'blocked until cleared'),
+    more: "Every block says what ends it: this, or blocked-by. On a task In Progress it asks the running build to pause at its next stopping point; one In Review stays, unlanded. The orchestrator checks the condition on its passes over the tasks. A time is such as 2026-11-04T09:00 (a space serves as the T, and a date alone is 09:00; the host's local time without an offset; a past time is refused), stored as UTC and printed; within a minute of it the board server ends the block, with a thread line and card-unblocked {key, until} once nothing else blocks it. Clearing either threads and emits card-unblocked {key} once nothing else blocks it.",
   }),
   'block-reason': value('why it is blocked; "" clears it', {
     value: '"<reason>"', said: (f) => (f['block-reason'] ? 'block reason set' : 'block reason cleared'),

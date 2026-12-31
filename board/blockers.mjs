@@ -6,7 +6,8 @@ import { COMMANDS, refOf } from './domain.mjs';
 import { outside, parseDep } from './deps.mjs';
 import { depSaid } from './outside-deps.mjs';
 import { saying } from '../shared/refs.mjs';
-import { BoardError, fail } from './checks.mjs';
+import { BoardError, fail, text } from './checks.mjs';
+import { timeNamed } from '../hub/duration.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { editItem } from './edit-item.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -54,6 +55,18 @@ export function clearReady(item) {
   setBlockedUntil(item, null);
   setDeps(item, '', { list: [], ended: {} });
 }
+// docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: --blocked-until's condition, or the time
+// it names (timeNamed, local unless it has an offset) as UTC; a past one is refused, so a typo can't start a card at once.
+export function untilOf(value) {
+  const words = text(value, '--blocked-until');
+  const at = timeNamed(words);
+  if (!at) return words;
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) fail(`--blocked-until ${words} is no time: pass an ISO time such as 2026-11-04T09:00, or a condition in words`);
+  if (ms <= Date.now()) fail(`--blocked-until ${words} has passed; pass a later time, or "" to unblock the task now`);
+  return new Date(ms).toISOString();
+}
+
 // Puts the condition or time until on item, with when it was set, or with null takes it off, for the caller to write. A
 // wait open before it was set was left on purpose (wait-owed.mjs blockKeeps).
 export function setBlockedUntil(item, until) {

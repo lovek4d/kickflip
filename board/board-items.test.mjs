@@ -735,6 +735,39 @@ test('--blocked-until takes a time, read as local time without an offset and sto
   assert.deepEqual([item('A2').blocked_until, item('A2').held], [nine, undefined]);
 });
 
+test('--blocked-until takes a date and time with a space as with a T, and a date alone as that day at 09:00, printing when the block ends; a past one is refused and a date among other words stays words', async () => {
+  write(at('waves', 'd', 'wave.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
+  const item = (id = 'A1') => read(at('waves', 'd', 'wave.json')).items.find((it) => it.id === id);
+  const later = new Date(Date.now() + 2 * 86_400_000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}`;
+  const clock = (h, m) => new Date(later.getFullYear(), later.getMonth(), later.getDate(), h, m);
+  const printed = (time) => time.toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const set = (value) => board('item', 'set', 'd/A1', '--blocked-until', value, '--site', 'orch');
+
+  const forms = /** @type {[string, Date][]} */ ([[`${day} 17:00`, clock(17, 0)], [`${day}  17:15`, clock(17, 15)], [day, clock(9, 0)], [` ${day} 17:30 `, clock(17, 30)], [`${day}T17:00`, clock(17, 0)]]);
+  for (const [value, time] of forms) {
+    const r = await set(value);
+    assert.deepEqual([r.code, item().blocked_until], [0, time.toISOString()], `${value}: ${r.err}`);
+    assert.ok(r.out.startsWith(`A1: blocked until ${printed(time)}\n`), r.out);
+  }
+  for (const past of ['2020-01-01 09:00', '2020-01-01']) {
+    const r = await set(past);
+    assert.equal(r.code, 1, past);
+    assert.match(r.err, /has passed/);
+  }
+  assert.equal(item().blocked_until, clock(17, 0).toISOString(), 'a refused date leaves the block as it was');
+  for (const words of [`the release after ${day} ships`, `${day} at 5pm`, `${day} 17:00, if CI is green`]) {
+    const r = await set(words);
+    assert.deepEqual([r.code, item().blocked_until], [0, words], words);
+    assert.ok(r.out.startsWith(`A1: blocked until ${words}\n`), r.out);
+  }
+
+  const added = await board('item', 'add', 'd/A2', '--parent', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', day, '--site', 'orch');
+  assert.deepEqual([added.code, item('A2').blocked_until], [0, clock(9, 0).toISOString()], added.err);
+  assert.ok(added.out.startsWith(`A2 added as d/A2, blocked until ${printed(clock(9, 0))}\n`), added.out);
+});
+
 test("a build's start takes any answer to the card's prototypes, a pick or a note alone, and refuses while a prototype the owner asked for isn't drawn", async () => {
   const card = (id, url, extra = {}) => question(id, { topic: 'item:w/A1', ...(url ? { url: `${url}?q=${id}` } : {}), ...extra });
   write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [

@@ -4,7 +4,7 @@ import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, intoParts, readInput, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
-import { ITEM_SET, NOTES_FILE_FLAGS, TICKET_MARK_FLAGS, noTicketOf, refuseNotesFile } from './item-set-command.mjs';
+import { ITEM_SET, NOTES_FILE_FLAGS, TICKET_MARK_FLAGS, noTicketOf, refuseNotesFile, untilSaid } from './item-set-command.mjs';
 import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 
@@ -77,7 +77,7 @@ export const ITEM_COMMANDS = {
       ...NOTES_FILE_FLAGS,
       state: { kind: 'retired' },
     },
-    said: async (site, _, f, { key }) => `${await card(site, key)} added as ${key}${f.ask !== undefined ? ', Triaging: sort it with item triage' : ''}`,
+    said: async (site, _, f, { key }) => `${await card(site, key)} added as ${key}${f.ask !== undefined ? ', Triaging: sort it with item triage' : ''}${f['blocked-until'] === undefined ? '' : `, ${untilSaid(f['blocked-until'])}`}`,
     run: async (site, [key], f, options) => {
       refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
       await store.refuseUnborn(site, f.text);

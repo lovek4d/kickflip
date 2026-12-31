@@ -14,7 +14,6 @@ import { builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
-import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
 import { citeFault, shortRefFault } from './cites.mjs';
@@ -56,7 +55,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf } from './settings.mjs';
 import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
-import { setBlockedUntil, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
+import { setBlockedUntil, untilOf, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
@@ -903,16 +902,6 @@ export function setHold(item, hold) {
   if (hold?.until) item.pick_up_at = hold.until; else delete item.pick_up_at;
   item.held_at = new Date().toISOString();
 }
-// docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: --blocked-until's condition, or an ISO
-// time (local unless it names an offset) as UTC; a past one is refused, so a typo can't start a card at once.
-export function untilOf(value) {
-  if (!AT_RE.test(value)) return text(value, '--blocked-until');
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) fail(`--blocked-until ${value} is no time: pass an ISO time such as 2026-11-04T09:00, or a condition in words`);
-  if (ms <= Date.now()) fail(`--blocked-until ${value} has passed; pass a later time, or "" to unblock the task now`);
-  return new Date(ms).toISOString();
-}
-
 // A card whose block until a time `until` has passed (board/server.mjs checkPickUps), the owner's or its timed
 // --blocked-until, unblocked in its item file. announce first adds a thread line and, unless another block still
 // holds it, ends the block (blockEnded, with until); false when those were sent before a restart.

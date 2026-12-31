@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { buildsLocally, isBoardSite, listBoards, readManifest, samePath, withManifestLock, writeManifest } from '../hub/boards.mjs';
+import { timeNamed } from '../hub/duration.mjs';
 import { editJSON, itemSources, readEvents } from './files.mjs';
 import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
@@ -108,9 +109,33 @@ export const MIGRATIONS = [
   { id: 'visual-requests', scope: 'board', run: ({ site }) => visualRequests(site) },
   // After visual-requests, which takes the visual agents' queued briefs.
   { id: 'stopped-planners', scope: 'board', run: ({ site }) => pauseStopped(site) },
+  { id: 'dated-blocks', scope: 'board', run: ({ site }) => timeBlocks(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];
+
+// [A blocked-until date with a space, or alone, is a time](../docs/adr/2026-12-30-1615-a-blocked-until-date-with-a-space-or-alone-is-a-time.md)
+// A stored blocked_until that is nothing but a date, such as "2027-01-08 17:00", stood as words, so its block never
+// ended: it is stored as that time, one already past included, which the server's minute check then ends. → a line per
+// file changed
+async function timeBlocks(site) {
+  const lines = [];
+  const timeOf = ({ blocked_until: was }) => {
+    const ms = Date.parse((was && timeNamed(was)) || '');
+    const time = Number.isNaN(ms) ? was : new Date(ms).toISOString();
+    return time === was ? null : time;
+  };
+  for (const { file } of await itemSources(site)) {
+    const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+    if (!now.items?.some(timeOf)) continue;
+    const timed = await editJSON(file, (itemFile) => itemFile.items.filter(timeOf).map((item) => {
+      item.blocked_until = timeOf(item);
+      return item.id;
+    }), { told: false });
+    lines.push(`${path.basename(file)}: stored the blocked-until time of ${timed.join(', ')}`);
+  }
+  return lines;
+}
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)
 // No board is the hub board any more, so `hub` goes from the board's manifest entry, once its board.json lands as it did
