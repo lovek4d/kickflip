@@ -149,11 +149,16 @@ test('codex-share prints the setting in effect, refuses a change while Codex is 
       assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { ...other, codexShare: value });
     }
     const before = fs.readFileSync(file, 'utf8');
-    for (const args of [['auto'], ['always'], [''], ['On'], ['toString'], ['--help'], ['on', 'off'], ['on', '--json']]) {
+    for (const args of [['auto'], ['always'], [''], ['On'], ['toString'], ['on', 'off']]) {
       const r = cli(...args);
       assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'kickflip: codex-share takes off or on\n']);
       assert.equal(fs.readFileSync(file, 'utf8'), before);
     }
+    const flagged = cli('on', '--json');
+    assert.deepEqual([flagged.status, flagged.stdout, flagged.stderr.split('\n')[0]], [2, '', 'kickflip: codex-share does not take --json']);
+    const asked = cli('on', '--help');
+    assert.deepEqual([asked.status, asked.stderr, asked.stdout.split('\n')[0]], [0, '', '  kickflip codex-share [off|on]']);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
     fs.unlinkSync(auth);
     assert.equal(cli().stdout, 'off\n');
     fs.writeFileSync(auth, '{}');

@@ -160,7 +160,7 @@
 //               restarts the site at that route; with no route, restarts the hub through its service
 //   kickflip logs [<route>] [--lines <n>]
 //               prints the last lines (40) of a site's server log
-//   kickflip init [--dry-run]
+//   kickflip init [--dry-run] [--json]
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin,
 //               orchestrators' skill and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
@@ -168,6 +168,7 @@
 //               Conflicting skill links and real paths are refused. A dangling status-line link can be replaced.
 //               On a host whose hub has never run it first writes the starting settings (../shared/hub-settings.mjs).
 //               --dry-run prints what init would move, link and start, and changes nothing.
+//               --json prints the closing report as doctor's --json does.
 //               It makes no board: the hub starts empty.
 //   kickflip uninstall
 //               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
@@ -227,7 +228,10 @@
 //               opens GitHub's new-issue form for kickflip (macOS `open`; elsewhere, or with --print, prints the URL) with the type,
 //               title and the kickflip, node and OS versions filled in. You write the details in the browser, under your own GitHub
 //               account; nothing from boards, paths or hosts is sent
-// Exit codes: 0 ok, 1 error, 2 bad usage, 3 route owned by another session (join/leave), or its recorded session is
+// A command refuses a flag it doesn't take before it does anything, saying which and printing its usage, and so does a
+// flag that takes a value with none after it (./flags.mjs). --help or -h on a command prints its usage.
+// ([kickflip refuses a flag it doesn't know](../docs/adr/2026-12-31-0008-kickflip-refuses-a-flag-it-doesnt-know.md))
+// Exit codes: 0 ok, 1 error, 2 bad usage,3 route owned by another session (join/leave), or its recorded session is
 // live (attach). attach passes through claude's exit code. A command dropped from here (start, resume, close, reopen,
 // rename) exits 2, saying where it went
 // ([The terminal keeps fewer board commands](../docs/adr/2026-12-25-0440-the-terminal-keeps-fewer-board-commands.md)).

@@ -4,7 +4,6 @@ import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline/promises';
 import { spawnAndWait } from '../shared/waiting-command.mjs';
-import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
@@ -21,6 +20,7 @@ import { runDoctor } from './doctor.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { FEEDBACK_TYPES, feedbackUrl, versionsLine } from './feedback.mjs';
 import { pickers } from './pick.mjs';
+import { header, readFlags, usageOf } from './flags.mjs';
 
 const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
@@ -30,16 +30,7 @@ const HUB_PORT = Number(process.env.KICKFLIP_HUB_PORT || 4500);
 const COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 const [cmd, ...rest] = process.argv.slice(2);
-const args = Object.assign(Object.create(null), { _: [] });
-for (let i = 0; i < rest.length; i++) {
-  const a = rest[i];
-  if (a.startsWith('--')) {
-    const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'lean') args[k] = true;
-    else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
-    else args[k] = rest[++i];
-  } else args._.push(a);
-}
+const { args, help: helpAsked, refused } = readFlags(cmd, rest);
 
 const out = (o) => console.log(typeof o === 'string' ? o : JSON.stringify(o, null, 2));
 // Throwing (not process.exit) lets withLock release the lock on every exit path.
@@ -697,11 +688,10 @@ const commands = {
   },
 
   async 'codex-share'() {
-    const bad = 'codex-share takes off or on';
-    if (rest.length > 1 || (rest.length && args._.length !== 1)) fail(bad, 2);
+    if (args._.length > 1) fail('codex-share takes off or on', 2);
     const { readCodexShare, setCodexShare } = await import(path.join(SKILL, 'shared', 'hub-settings.mjs'));
-    if (!rest.length) return out(readCodexShare());
-    try { out(await setCodexShare(rest[0])); } catch (e) { if (e.status === 400) fail(e.message, 2); if (e.status === 409) fail(e.message); throw e; }
+    if (!args._.length) return out(readCodexShare());
+    try { out(await setCodexShare(args._[0])); } catch (e) { if (e.status === 400) fail(e.message, 2); if (e.status === 409) fail(e.message); throw e; }
   },
 
   async 'usage-gate'() {
@@ -762,12 +752,10 @@ if (Object.hasOwn(MOVED, cmd ?? '')) {
   process.exit(2);
 }
 if (!commands[cmd]) {
-  const lines = fs.readFileSync(fileURLToPath(new URL('./kickflip.mjs', import.meta.url)), 'utf8').split('\n').slice(1);
-  const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));
   // A block runs from its "  kickflip <cmd>" line to the next one, its indented paragraphs included; of the
   // unindented lines only the first, naming kickflip, shows.
   let shown = true;
-  const help = header.filter((l) => {
+  const help = header().filter((l) => {
     const name = l.match(/^ {2}kickflip (\S+)/)?.[1];
     if (name) shown = LISTED.has(name);
     else if (!l.startsWith(' ')) shown = l.startsWith('kickflip:');
@@ -777,10 +765,16 @@ if (!commands[cmd]) {
   out(help.join('\n'));
   process.exit(!cmd || cmd === '--help' || cmd === '-h' ? 0 : 2);
 }
-try {
-  await commands[cmd]();
-} catch (e) {
-  if (!(e instanceof Exit)) throw e;
-  if (e.message) console.error('kickflip: ' + e.message);
-  process.exit(e.code);
+if (helpAsked && usageOf(cmd)) out(usageOf(cmd));
+else if (refused) {
+  console.error(`kickflip: ${refused}\n\n${usageOf(cmd)}`);
+  process.exitCode = 2;
+} else {
+  try {
+    await commands[cmd]();
+  } catch (e) {
+    if (!(e instanceof Exit)) throw e;
+    if (e.message) console.error('kickflip: ' + e.message);
+    process.exit(e.code);
+  }
 }

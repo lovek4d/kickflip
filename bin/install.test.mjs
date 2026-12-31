@@ -366,7 +366,7 @@ test('the init command refuses conflicting links before touching launchd or hub 
   fs.mkdirSync(skills, { recursive: true });
   const link = path.join(skills, 'kickflip');
   fs.symlinkSync(root, link);
-  const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init', '--force'], {
+  const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init'], {
     env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: 'claude', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stderr);
