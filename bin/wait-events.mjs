@@ -72,7 +72,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher, withTasks } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
-import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
+import { ackPing, markDelivered, readDelivered, readStagingWaits } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logMark, logParts, unseen } from '../shared/retention.mjs';
@@ -146,6 +146,8 @@ async function tell(route, dir, session, waits, log) {
   const before = readTold(dir, session);
   const { lines, told } = waitLines(route, waits, before);
   for (const line of lines) log(line);
+  // A staging wait printed hands the orchestrator the owner's Start (../board/staged-start.mjs).
+  try { await readStagingWaits(dir, waits); } catch (e) { log(`the Starts these waits name stay unread (${e.message})`); }
   let { standing } = before;
   try {
     const words = await standingWords(dir);

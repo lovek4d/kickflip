@@ -5,6 +5,7 @@
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
+import { actorNow } from '../board/actor.mjs';
 import { sourceOf } from '../board/ask-from.mjs';
 import { READER, kindNow } from '../board/agent-kinds.mjs';
 import { readDelivered } from '../board/marks.mjs';
@@ -16,6 +17,7 @@ import { heldUsageEvent } from '../shared/usage-gate.mjs';
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
 // cards.mjs loads when a line names a card, so board.mjs waits stays out of the store's import cycle.
 const cards = () => import('../board/cards.mjs');
+const staged = () => import('../board/staged-start.mjs');
 const cardName = async (dir, key) => (await cards()).cardName(dir, key);
 
 // The plain line the watcher prints for a re-wake's cards at time at (ms):
@@ -45,8 +47,10 @@ export function waitsOf(dir) {
 export const waitLine = (w) => `waits ${w.kind} ${w.ref} ${w.key}${w.bumpedAt ? ' bumped' : ''} since ${w.since}${w.picked ? `, picked up ${w.picked}` : ''}: ${w.kind === 'intake' && w.title ? `The ask, whole: ${String(w.title).trim().replace(/\n+/g, ' | ')}. Next: ` : ''}${w.next}`;
 // board.mjs waits [<key or ref>…]: each wait open now in full, or the named tasks' alone, for a session that no longer
 // holds a line the watcher has since collapsed (docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md).
-export function waitsAgain(dir, tasks = []) {
+export async function waitsAgain(dir, tasks = []) {
   const waits = waitsOf(dir).filter((w) => !tasks.length || tasks.includes(w.key) || tasks.includes(w.ref));
+  // A staging wait printed to the orchestrator hands it the owner's Start (../board/staged-start.mjs).
+  if (actorNow().role === 'orchestrator' && waits.some((w) => w.kind === 'staging')) await (await staged()).readStagingWaits(dir, waits);
   if (waits.length) return { lines: waits.map(waitLine) };
   return { lines: [tasks.length ? `no wait on you for ${tasks.join(', ')}` : 'nothing waits on you'] };
 }
@@ -296,6 +300,7 @@ export async function readInbox(dir, key = null, now = Date.now()) {
   const held = await (await import('../board/messages.mjs')).handOver(dir, found.map(({ e }) => e.id));
   const unread = found.filter(({ e }) => held.includes(e.id));
   if (!unread.length) return { lines: [`nothing unread${key ? ` on ${await cardName(dir, key)}` : ''}`] };
+  await (await staged()).readStartWords(dir, unread.map(({ e }) => e));
   const lines = [];
   for (const { line, e } of unread) {
     // An ask from outside is one a Slack DM filed; a teammate's message from outside (one with a sender's name)

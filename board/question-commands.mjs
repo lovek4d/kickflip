@@ -10,6 +10,9 @@ export const askedAfter = (asked) => `${plural(asked.map((q) => q.id), 'question
 // The tasks the questions are on, an ask's own topic left out.
 const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
 
+// A question on a staged task takes it out of staging, so it is refused while the owner's Start there is unread.
+const refuseUnreadStarts = async (site, questions) => { for (const key of itemTopics(questions)) await store.refuseUnreadStart(site, key); };
+
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: input, the --questions file as read
 // (questionsWithRefs), is checked, post() writes the message, and input's questions go after it. A reply's task is
 // their topic, the only one taken.
@@ -27,6 +30,7 @@ export async function withQuestions(site, f, input, post, task = undefined) {
     }
   }
   await store.checkQuestions(site, input, renderCheck());
+  await refuseUnreadStarts(site, [input].flat());
   const posted = await post();
   const added = await store.addQuestions(site, input, renderCheck());
   return { ...posted, lines: [...(posted?.lines || []), ...(added.lines || [])], asked: [input].flat(), staged: added.staged };
@@ -67,6 +71,7 @@ export const QUESTION_COMMANDS = {
       const read = readJSONInput(f.file);
       const input = questionsWithRefs(read, refsWith(f, questionWords(read)));
       await store.refuseInIntake(site, itemTopics(input));
+      await refuseUnreadStarts(site, input);
       return { ...(await store.addQuestions(site, input, renderCheck())), asked: [input].flat() };
     },
   },

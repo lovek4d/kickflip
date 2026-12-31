@@ -150,8 +150,8 @@ class RpcError extends Error {
 }
 
 const PARTS = { thread: 'text/plain', notes: 'text/markdown' };
-async function readResource({ site, route }, uri) {
-  if (uri === `kickflip://${route}/waits`) return { mimeType: 'text/plain', text: (await waitsAgain(site, [])).lines.join('\n') };
+async function readResource({ site, route, actor }, uri) {
+  if (uri === `kickflip://${route}/waits`) return { mimeType: 'text/plain', text: (await asActor(actor, () => waitsAgain(site, []))).lines.join('\n') };
   const m = /^kickflip:\/\/([^/]+)\/([^/]+\/[^/]+?)(?:\/(thread|notes))?$/.exec(uri);
   if (!m || m[1] !== route) throw new RpcError(-32602, `no resource ${uri}`);
   const [, , key, part] = m;

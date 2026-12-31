@@ -134,8 +134,8 @@ test('a question added on a staged or ready card moves it to discussing, where i
     const r = await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'));
     assert.equal(r.code, 0, r.err);
     assert.deepEqual([item().phase, item().staged_at, item().briefs], ['discussing', undefined, undefined]);
-    // Going back to discussing is silent: the thread holds only the questions-added line.
-    assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.line).slice(-1), ['questions-added']);
+    // A Start is never taken off in silence: the questions-added line, then the one saying the task is in discussing.
+    assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.line ?? m.command).slice(-2), ['questions-added', 'discussing']);
   }
 });
 

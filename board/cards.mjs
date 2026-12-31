@@ -791,7 +791,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   facts.shared = done && await sharedOpen(site, { file: source.file, id: read.id }, draft.ticket, repo);
   const offered = done && close !== 'tap' && site ? await waitingScript(site, key) : null;
 
-  const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
+  const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
     .catch((e) => { throw facts.made?.created ? stranded(e, facts.made.ticket, `item set ${key} --ticket ${facts.made.ticket}`) : e; });
   const unlink = replacing ? dropLinksTo(site, key, (own) => !replacing.includes(own)) : unrelating ? dropLinksTo(site, key, (own) => unrelating.includes(own)) : null;
   // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block leaves the card's phase as it is, ready included;
@@ -813,8 +813,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
   if (readied && item.owner_step) await appendStatus(site, key, 'owner-step-waits', { step: item.owner_step });
   if (stepOff && !done) await appendStatus(site, key, 'owner-step-dropped');
-  // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
-  if (phase === 'staging') await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
+  if (phaseLine) await appendCommand(site, key, phaseLine);
   if (blocked) {
     const pausing = site && !(await isLanding(site, key)) && await requestPause(site, key, { cause: 'blocked', words: saying(blocked, (by) => `blocked ${by}`) });
     await appendStatus(site, key, pausing ? 'blocked-pausing' : 'blocked-stays', { blocked });

@@ -204,10 +204,17 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   let left = false;
   /** @type {any[]} */
   const offBriefs = [];
+  const staged = STAGED.includes(item.phase);
   if (phase !== undefined) {
     left = moveTodo(item, phase, { dropAsked: !triaged, dropped: offBriefs });
     if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
+  // The orchestrator sorted or readied it, so it knows of the owner's Start (staged-start.mjs).
+  if (triaged || readied) delete item.start_unread;
+  // The thread line this phase change leaves, if any: a Start taken off is never taken off in silence. Its staged line
+  // and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
+  const phaseLine = phase === 'staging' ? { command: 'staged', ts: item.staged_at }
+    : staged && !STAGED.includes(item.phase) ? { command: 'discussing' } : null;
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
   if (item.phase === 'ready' && ASKS_READY.test(item.next ?? '')) fail(`${key} would read ready with Next "${item.next}", which asks for the phase it is already in; pass --next with what happens next, or --clear-next`);
   if (built) item.install = built;
@@ -262,7 +269,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     await endDropped(site, key, offBriefs, 'phase-set');
     return resolve();
   };
-  return { item, records, wasFinished, depsBefore, changed, lifted, resolve: settle, handover, judged, readied, left, moveLine, moveRefs, pulledMoved, target };
+  return { item, records, wasFinished, depsBefore, changed, lifted, resolve: settle, handover, judged, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target };
 }
 
 // The card's Related to: list, or none.

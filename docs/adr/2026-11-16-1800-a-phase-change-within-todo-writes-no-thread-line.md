@@ -1,5 +1,7 @@
 # A phase change within Todo writes no thread line; only requests do
 
+Amended by [A Start the orchestrator hasn't seen holds its task staged](2026-12-30-2122-a-start-the-orchestrator-hasnt-seen-holds-its-task-staged.md): a move out of staged or ready writes a line, `new-question`'s included.
+
 The footer's phase word shows where a Todo card is, so a thread line that only reports the phase moving says it twice. A line stays when it records a request that caused the move.
 
 Dropped (no longer written; the kinds still render in hub-lines.mjs for threads written before):

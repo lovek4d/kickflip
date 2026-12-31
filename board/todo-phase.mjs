@@ -45,7 +45,7 @@ export function moveTodo(item, to, { at = new Date().toISOString(), dropAsked = 
   const row = TODO_PHASES[phase];
   if (by) letStart(item, by, at);
   if (row.time) refuseNoStart(item.id ?? 'the new task', item);
-  else delete item.go_ahead;
+  else { delete item.go_ahead; delete item.start_unread; }
   const entered = item.phase !== phase;
   const left = sortedPhase(phase) && leaveNew(item, at);
   item.phase = phase;

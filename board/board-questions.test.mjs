@@ -181,7 +181,8 @@ test('question resolve --close or --implement resolves the question, writes the 
   assert.equal((await board('question', 'resolve', 'qc', '--site', 'orch', '--note', 'Close it.', '--close')).code, 0);
   assert.deepEqual(resolved(), ['Close it.']);
   assert.equal(itemOf().waits_on_owner.on, 'close');
-  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Close it.']);
+  // The fixture's card is ready, so the question took it back to discussing, with its line.
+  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Marked as discussing', 'Close it.']);
   await add('qi');
   assert.equal((await board('question', 'resolve', 'qi', '--site', 'orch', '--note', 'Build it.', '--implement')).code, 0);
   assert.equal(itemOf().waits_on_owner.on, 'implement');

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, stateOf } from './domain.mjs';
 import { PICK_URL, roundOf } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
+import { askAgain } from './staged-start.mjs';
 import { plans, READER, runsBeside } from './agent-kinds.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
@@ -549,14 +550,6 @@ export async function planAgain(site, key, kind, ask = {}, event) {
 export async function oweBrief(site, key, kind) {
   await editItem(site, key, (item) => owe(item, kind));
 }
-// A question published on a staged or ready card leaves the owner something to decide, so the card is discussing again.
-async function askAgain(site, key) {
-  if (!(await loadToChange(site, key).catch(() => null))) return;
-  await editItem(site, key, (item) => {
-    if (STAGED_PHASES.includes(item.phase) && !leftTodo(item)) talkOver(item);
-  });
-}
-
 // The ids of a topic's answered questions that Claude acting on the card resolves.
 const answeredOnClaude = (views) => views.filter((q) => q.state === 'answered').map((q) => q.id);
 

@@ -12,10 +12,14 @@ export const CAUSES = ['tap', 'switch', 'split', 'schedule', 'rule', 'earlier'];
 
 /** @typedef {import('./stored.d.ts').Item} Item */
 
-/** @param {Pick<Item, 'go_ahead' | 'start_cancelled'>} item @param {string} by one of CAUSES @param {string} [at] */
+// The owner's own Start is also kept as item.start_unread until the orchestrator is handed it (staged-start.mjs); it
+// knows of every other cause, having made or filed the task by it.
+/** @param {Pick<Item, 'go_ahead' | 'start_cancelled' | 'start_unread'>} item @param {string} by one of CAUSES @param {string} [at] */
 export function letStart(item, by, at = new Date().toISOString()) {
   if (!CAUSES.includes(by)) throw new Error(`"${by}" is nothing that lets a task start`);
   item.go_ahead = { by, at };
+  if (by === 'tap') item.start_unread = at;
+  else delete item.start_unread;
   delete item.start_cancelled;
 }
 

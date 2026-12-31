@@ -12,6 +12,7 @@ export { handoff } from './handoff.mjs';
 export { prototypeOptionFile, readPrototypes, addPrototype, listPrototypes, removePrototype, showPrototype } from './prototypes.mjs';
 export { addQuestions, checkQuestions, settleQuestion, settleAnswers, followUp, addNotes, stageImplement, clearOwnerWait, planAgain, oweBrief, resolveQuestion, moveQuestions, resolveNoteAnswers, resolveSentAnswers, unrecorded, handedOver, topicQuestions, checkClose, readNotes, itemNotes } from './questions.mjs';
 export { restoreBrief, writeBrief } from './written-briefs.mjs';
+export { readStagingWaits, refuseUnreadStart } from './staged-start.mjs';
 export { landerAgent } from './builder-news.mjs';
 export { builderNotes } from './run-notes.mjs';
 export { noteLoggedOut, testReport, cardOfWorktree, startBuilder, startBuild, implementAsIs, requestPause, markPaused, passNews, takeNews, refuseNews, takeRerun, resumePaused, dropPause, abandonLaunch, abandonPlanner, recordSession, openRuns, markStopped, stopHeldMerge, markStalled, clearStall, isLanding, startHelper, isHelper, isPlanner, cutOffBuilds, pickBuilder, recordedWorktree, recordedSession, builderProgress, landingLine, askOrchestrator, answerBuilder, listAsks, verifyCalls, briefFacts, relaunchLander, hasOpenRecord, refuseDetached, verifiedFinish, takeHoldStopped, closeRecord, openBoardBuilders } from './runs.mjs';
