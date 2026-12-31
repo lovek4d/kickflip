@@ -447,15 +447,19 @@ test("in the open task a retrying tag's name tries now, and its × takes it off 
   assert.deepEqual([(await ev(`T.look('tag')`)).marks, (await ev(`T.look('tag')`)).open], [[], true]);
 }));
 
-test('of two taps on one task, one retries in red while the other is saved', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {
+test('a tap behind a failed one on the same task reads retrying, and goes once the first is in', { skip: !chromeInstalled }, () => onBoard({}, async ({ ev }) => {
+  const marks = async () => (await ev(`T.look('block').marks`)).map((m) => [m.says, m.red]);
+  const sent = async () => [await ev(`T.posts('block', 'card-bump')`), await ev(`T.posts('block', 'card-hold')`)];
   await ev(`T.enqueue('block', { kind: 'card-bump' })`);
   await ev(`T.answer('block', 'fail')`);
   await ev(`T.enqueue('block', { kind: 'card-hold', fields: { hold: true } })`);
-  const both = await ev(`T.look('block').marks`);
-  assert.deepEqual(both.map((m) => [m.says, m.red]), [['Block: sending', false], ['Bump: not sent, retrying. Tap to take it off', true]]);
+  assert.deepEqual(await marks(), [['Block: not sent, retrying. Tap to try now', true], ['Bump: not sent, retrying. Tap to take it off', true]]);
+  assert.deepEqual(await sent(), [1, 0], 'the second waits');
+  await ev(`T.saved('block')`);
+  assert.deepEqual(await marks(), [['Block: sending', false]]);
+  assert.deepEqual(await sent(), [2, 1], 'the second goes');
   await ev(`T.answer('block', 'take')`);
-  const left = await ev(`T.look('block').marks`);
-  assert.deepEqual(left.map((m) => [m.says, m.red]), [['Bump: not sent, retrying. Tap to take it off', true]]);
+  assert.deepEqual(await marks(), []);
 }));
 
 test('with reduced motion a saving mark is still at half strength, and a retrying one still, red and at full strength', { skip: !chromeInstalled }, () => onBoard({ calm: true }, async ({ ev }) => {
