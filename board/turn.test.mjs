@@ -15,7 +15,7 @@ import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './tur
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
-import { ended, shAwaits, shWrites, until, writeWhole, written } from '../shared/test-helpers.mjs';
+import { ended, nodeWrites, shAwaits, shWrites, until, untilTestEnds, writeWhole, written } from '../shared/test-helpers.mjs';
 
 const CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 const KEY = 'w/A1';
@@ -218,14 +218,17 @@ test('a turn killed as its command starts, or later, by any signal, ends the com
   assert.deepEqual(await runningNow(), [], 'the turn is free');
 });
 
+// The command is node's, which has its handler before it says it is ready.
+// [A test signals only a command that has its handler](../docs/adr/2026-12-30-1831-a-test-signals-only-a-command-that-has-its-handler.md)
 test("Ctrl-C reaches the command as itself, and the turn waits for its answer", async (t) => {
   onHome(t);
-  const run = turn(t, ['--', `trap 'echo half done; kill $!; exit 7' INT; ${holds('interrupted')}; wait`]);
-  const pids = await pidsIn('interrupted', run);
+  const ready = path.join(home, 'interrupted');
+  const command = `process.on('SIGINT', () => { console.log('half done'); process.exit(7); }); ${nodeWrites(ready, 'process.pid')}; ${untilTestEnds()}`;
+  const run = turn(t, ['--', process.execPath, '-e', command]);
+  await written(ready, run.done);
   run.child.kill('SIGINT');
   const { code, out } = await run.done;
   assert.deepEqual([code, out], [7, 'half done\n']);
-  await ended(pids);
 });
 
 // [The system says whether a run is alive](../docs/adr/2026-12-25-0621-the-system-says-whether-a-run-is-alive.md)
