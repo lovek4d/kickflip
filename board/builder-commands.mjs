@@ -209,7 +209,7 @@ export const BUILDER_COMMANDS = {
     },
   },
   'builder verified': {
-    says: "Marks the record's calls checked; land refuses while a call is newer. On a handed-back build with every call verified the board lands it next, on its own; this returns at once, and the land's outcome comes as the task's thread line and event. While a question on the task is open it waits.",
+    says: "Marks the record's calls checked; land refuses while a call is newer. A resume not yet started is dropped, the thread saying which words the builder never read. On a handed-back build with every call verified the board lands it next, on its own; this returns at once, and the land's outcome comes as the task's thread line and event. While a question on the task is open it waits.",
     more: "A refused land resumes the task's builder.",
     args: [KEY],
     flags: {

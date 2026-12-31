@@ -17,7 +17,7 @@ export const markRework = (item, from, to) => {
 // for the owner's Done. An open PR is In Review, a draft too whatever its CI, apart
 // from red CI that goes back to Claude: on a PR out of draft, or on a draft the board fixes (fixesReds), as any is while the
 // board skips the draft (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md, ci-fix.mjs fixesDraft). A card the board's rebase run works on
-// (rebasing) stays in its open PR's lane while the run builds and once it hands back
+// (rebasing, rebasingOf) stays in its open PR's lane while the run builds and once it hands back
 // (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md). running and checking are the
 // card's runs that can change its code, and busy is any run or hand-back: one that can't (an install run, a lander)
 // leaves a card with an open PR or a held branch In Review, and puts any other in In Progress
@@ -32,6 +32,12 @@ export function laneOf(item, pr, running, checking, pushed, reopened, fixesReds,
   if (!pr && !reopened && item.lane === 'review' && hasPR(item)) return 'review';
   return pr || busy ? 'progress' : 'todo';
 }
+
+// Whether the card's rebase run holds it in its open PR's lane (laneOf): while it has rebase_run, but not while its main
+// build's record is marked to resume. The board resumes only a card In Progress, which it stays until the builder is up
+// ([A rebase run's mark never holds a waiting resume](../docs/adr/2026-12-30-2250-a-rebase-runs-mark-never-holds-a-waiting-resume.md)).
+/** @param {{rebase_run?: unknown}} item @param {{state?: string} | null | undefined} pr @param {{name: string, rerun?: unknown}[]} agents */
+export const rebasingOf = (item, pr, agents) => Boolean(item.rebase_run) && pr?.state === 'OPEN' && !agents.some((a) => a.name === 'main' && a.rerun);
 
 // [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
 // The two Todo phases of a sorted card that is not yet staged, and the one it reads: discussing once the owner wrote on

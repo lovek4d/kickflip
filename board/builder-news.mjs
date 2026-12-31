@@ -82,10 +82,12 @@ export async function writeStart(site, file, key, record, { dispatch, resumed, r
 }
 
 // The card's build record news reaches: the running one (openBuild), else its main build handed back, marked to rerun,
-// closed and stopped, or closed with its land unfinished (land-state.mjs openLand). → {agent, file, record} or null
+// closed and stopped, or closed with its land unfinished (land-state.mjs openLand). The card is In Progress, or In
+// Review with a rebase run, which holds it there while its build runs, hands back and lands (lane-of.mjs rebasingOf).
+// → {agent, file, record} or null
 export async function newsBuild(site, key) {
   const { item } = await readItem(site, key);
-  if (item.lane !== 'progress') return null;
+  if (item.lane !== 'progress' && !(item.lane === 'review' && item.rebase_run)) return null;
   const [main, lander] = await buildRecords(site, key);
   if (running(lander) && !running(main)) return lander;
   const { record } = main;

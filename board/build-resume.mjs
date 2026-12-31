@@ -81,16 +81,20 @@ export async function checkFailed(site, key, why, hit) {
   return true;
 }
 
-// The rerun mark waiting on the card's closed build comes off it with the news it would resume with, so its land goes on
-// without the builder (runs.mjs restartLander).
+// The rerun mark waiting on the card's closed build, its resume not yet taken (takeRerun), comes off it with the news it
+// would resume with, and the thread says which words its builder never read, so the build lands as it is (runs.mjs
+// restartLander, and verifyCalls for a build it verifies). Then the card's land settles as its records leave it.
 export async function dropRerun(site, key) {
   const build = await newsBuild(site, key);
-  if (!build?.record.rerun) return;
-  await editRecord(build.file, async (record) => {
-    if (!record.rerun) return;
+  const unread = build?.record.rerun && await editRecord(build.file, async (record) => {
+    if (!record.rerun || !record.done) return null;
     delete record.rerun;
+    const news = await unreadNews(site, record);
     await dropNews(site, record);
+    return news;
   });
+  if (unread?.length) await appendStatus(site, key, 'resume-dropped', { text: unread.map((n) => n.text).join('\n') });
+  await settleLand(site, key);
 }
 
 // [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)

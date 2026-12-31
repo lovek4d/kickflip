@@ -15,6 +15,7 @@ import path from 'node:path';
 import { firstLine } from '../shared/failure.mjs';
 import { fillRefs, isRef } from '../shared/refs.mjs';
 import { deniedCall } from './denied-call.mjs';
+import { resumedWhy } from './resumed-why.mjs';
 
 export const MESSAGE_LIMIT = 2000;
 
@@ -36,14 +37,6 @@ const failed = (head, input = 'error') => ({
   more: (inputs) => !reasonIn(inputs[input]).includes(unpunctuated(inputs.whole ?? inputs[input])),
   text: (inputs) => say(typeof head === 'string' ? head : head(inputs), reasonIn(inputs[input])),
 });
-
-// Why a build resumed, from its rerun mark (build-resume.mjs markRerun): from, who or what sent it back; hit, what its
-// land or check hit, by the refusal's own fields (checks.mjs landRefusal), files by name; text, the mark's words, for one
-// that keeps none.
-const resumedWhy = ({ from, hit, text }, run = from === 'land' ? 'merge' : from) => (from === 'orchestrator' ? 'sent back by the orchestrator'
-  : hit?.files ? `its ${run} conflicts with ${hit.base} in ${hit.files.map((f) => path.basename(f)).join(', ')}`
-    : hit?.tests ? `its ${run} failed on ${hit.tests.length} test${hit.tests.length === 1 ? '' : 's'}: ${hit.tests.join('; ')}`
-      : hit?.error ? `its ${run} failed: ${hit.error}` : text);
 
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
 const REMINDER = 'Reminder';
@@ -310,6 +303,8 @@ export const HUB_LINES = {
   'resume-after-land': told('Goes to a builder once its merge ends: '),
   'resume-after-run': told('Goes to a builder once its last run ends: '),
   'builder-rerun': { tone: 'orange', mark: BUILD, ...led('Resumed: ', 'text'), text: (inputs) => say('Resumed: ', resumedWhy(inputs)) },
+  // A waiting resume dropped so its build lands as it is (build-resume.mjs dropRerun), with the words it was to take.
+  'resume-dropped': { tone: 'orange', mark: BUILD, ...led('Resume dropped, so the builder never read: ', 'text') },
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
   'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },
   // Faults.

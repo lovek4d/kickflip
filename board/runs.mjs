@@ -296,7 +296,7 @@ export async function finish(site, key, { text, ...flags }, { usage = BoardError
 // `board.mjs lander <card>`, the orchestrator's restart of a card's land: hands back a lander's open record
 // (relaunchLander) and drops the card's landers.json entry, so the next tick launches the land as a
 // verification's first, with its relaunch to spend again. It takes any land whose state names it (land-state.mjs
-// LAND_STATES), one being fixed without the resume its builder waited for (dropRerun), and refuses any other card.
+// LAND_STATES), one being fixed without the resume its builder waited for (dropRerun), refusing any other card.
 export async function restartLander(site, key) {
   const open = await hasOpenRecord(site, key);
   const file = fileOf(site, LANDERS);
@@ -308,7 +308,6 @@ export async function restartLander(site, key) {
   await editJSON(file, (sent) => { delete sent[key]; });
   if (open) return relaunchLander(site, key);
   await dropRerun(site, key);
-  await settleLand(site, key);
   if (takes && !await settledLand(site, key)) fail(`${await cardName(site, key)} has no verified build to land: send it back with builder resume`);
 }
 
@@ -1221,7 +1220,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
     if ((now.calls?.length ?? 0) > (record.calls?.length ?? 0)) fail(`${key}'s builder recorded another judgment call as this ran; read it with builder calls ${key}, then verify them`);
     now.verified = { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }), ...(title === undefined ? {} : { title }) };
   });
-  if (site && !dir) await settleLand(site, key);
+  if (site && !dir) await (ownsBuild(agent) ? dropRerun : settleLand)(site, key);
   return file;
 }
 

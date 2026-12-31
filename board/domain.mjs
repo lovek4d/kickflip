@@ -19,7 +19,7 @@ import { ROW_TAPS, conditionTap } from './row-taps.mjs';
 import { checkDueAt, checkWait, conditionWords } from './blocks.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
-import { backInTodo, CONVERSATION, laneOf } from './lane-of.mjs';
+import { backInTodo, CONVERSATION, laneOf, rebasingOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { mainShown } from './main-build.mjs';
 import { HUB, HUB_LINES, WAIT_LINES, hubLineOf, oneLineOf } from './hub-lines.mjs';
@@ -246,7 +246,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const mergeReady = !hasPR(it) && it.merge_ready?.branch ? { branch: it.merge_ready.branch, at: it.merge_ready.at || null, base } : null;
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: the run the server started
   // (rebase_run) until its push, and the push it made (rebased), while that is still the PR's head.
-  const rebasing = Boolean(it.rebase_run) && pr?.state === 'OPEN';
+  const rebasing = rebasingOf(it, pr, agents);
   const lastRebase = (it.rebased || []).at(-1);
   // A build marked to rerun is a run before the board resumes it (resume.mjs goOn).
   const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
