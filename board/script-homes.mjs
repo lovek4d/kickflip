@@ -12,7 +12,7 @@ import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { boardsSharing } from '../hub/repo-scripts.mjs';
 import { BoardError } from './checks.mjs';
-import { checkName, deleteScript, kickflipScripts, listRepoScripts, readRepoScripts, readScriptsHome, scriptsDirOf, scriptsHomeFile, writeScript } from './build-script.mjs';
+import { checkName, deleteScript, kickflipScripts, listRepoScripts, readRepoScripts, readScriptsHome, scriptTimes, scriptsDirOf, scriptsHomeFile, writeScript } from './build-script.mjs';
 import { appendEvents, editJSON, eventId } from './files.mjs';
 import { fileAsk } from './asks.mjs';
 import { askCardOf, loadItemFile, parseKey } from './cards.mjs';
@@ -117,7 +117,7 @@ async function scriptsView(site, repo, folder, ref) {
   const state = readScriptsHome(site);
   if (state.back_on?.length) await editJSON(scriptsHomeFile(site), (s) => { delete s.back_on; });
   const scripts = kickflipScripts(site);
-  const saved_at = Object.fromEntries(scripts.filter(({ text }) => text).map(({ name }) => [name, fs.statSync(path.join(scriptsDirOf(site), name)).mtime.toISOString()]));
+  const saved_at = await scriptTimes(site, scripts.filter(({ text }) => text).map(({ name }) => name));
   return { repo, repo_text: await readRepoScripts(folder, ref, repo), scripts, saved_at, off: state.off || [], back_on: state.back_on || [], to_repo: await openToRepo(site, state.to_repo), shared: othersOn(site).map((board) => board.title) };
 }
 

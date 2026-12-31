@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readRepoScripts, readScript, scriptFileOf, scriptHomeOf, scriptShownOf, writeScript } from './build-script.mjs';
+import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readRepoScripts, readScript, scriptFileOf, scriptHomeOf, scriptShownOf, scriptTimes, writeScript } from './build-script.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
@@ -29,9 +29,28 @@ test('script set writes a kickflip-held script mode 0700, which the build script
   assert.equal(buildScriptError(file), null);
   await writeScript(site, 'build-web', '#!/bin/sh\necho port 2\n');
   assert.equal(readScript(site, 'build-web'), '#!/bin/sh\necho port 2\n');
-  assert.deepEqual(fs.readdirSync(path.join(site, 'scripts')), ['build-web'], 'no history or temp file is left');
+  assert.deepEqual(fs.readdirSync(path.join(site, 'scripts')).sort(), ['build-web', 'saved.json'], 'no history or temp file is left');
   for (const bad of ['serve', '../build', 'build-', 'build-a/b']) await assert.rejects(async () => writeScript(site, bad, 'x'), /a board's scripts are build, build-<target>, release and test/, bad);
   await assert.rejects(async () => writeScript(site, 'release', '  \n'), /needs the script's text/);
+});
+
+// [An export carries each file's time, and the import sets it](../docs/adr/2026-12-30-2200-an-export-carries-each-files-time.md)
+test('a script keeps the time it was saved when its file is written again, one written by hand has its file’s, and a deleted one has none', async () => {
+  const site = tempDir('scripts-site-');
+  const old = new Date('2026-11-01T10:00:00.000Z');
+  const before = new Date().toISOString();
+  const file = await writeScript(site, 'build', '#!/bin/sh\n');
+  fs.utimesSync(file, old, old);
+  const { build } = await scriptTimes(site, ['build']);
+  assert.ok(build >= before && build <= new Date().toISOString());
+  const byHand = path.join(site, 'scripts', 'test');
+  fs.writeFileSync(byHand, '#!/bin/sh\n', { mode: 0o700 });
+  fs.utimesSync(byHand, old, old);
+  assert.deepEqual(await scriptTimes(site, ['build', 'test']), { build, test: old.toISOString() });
+  await deleteScript(site, 'build', ['build']);
+  fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o700 });
+  fs.utimesSync(file, old, old);
+  assert.deepEqual(await scriptTimes(site, ['build']), { build: old.toISOString() });
 });
 
 test('listKickflipTargets lists each executable build-<target> in the scripts folder, sorted, and none with no folder', async () => {

@@ -749,7 +749,7 @@ test('export bundles a board with its portable entry fields and the three hub se
     dropped: ['dir', 'port', 'cmd', 'owner', 'updated', 'restart_at'], settings: ['notifications', 'nightly', 'codexShare'],
   });
   const listed = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n').filter((l) => !l.endsWith('/')).sort();
-  assert.deepEqual(listed, ['README.md', 'export.json', 'site/board.json', 'site/data/agents/M1.json', 'site/data/items.json', 'site/data/threads/moving__M1.jsonl', 'site/public/prototype-x.html'].map((f) => `kickflip-board/${f}`));
+  assert.deepEqual(listed, ['README.md', 'export.json', 'site/board.json', 'site/data/agents/M1.json', 'site/data/items.json', 'site/data/threads/moving__M1.jsonl', 'site/public/prototype-x.html', 'times.json'].map((f) => `kickflip-board/${f}`));
   assert.equal((await cli(['export', 'moving', '--out', file])).status, 2);
 
   const other = path.join(home, 'new-mac');

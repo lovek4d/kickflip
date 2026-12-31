@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { fakeGh } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { nodeBin } from './install.mjs';
 import { zipFiles, unzipFiles } from './zip.mjs';
@@ -106,7 +108,7 @@ test('export --hub zips the manifest, settings, integrations and each board\'s o
   const made = json(await cli(home, ['export', '--hub', '--out', file]));
   assert.deepEqual(made, { file, boards: ['alpha', 'beta'], lean: false });
   const whole = ['alpha', 'beta'].flatMap((r) => zipped(r, [...BOARD_FILES, ...DAY_AND_ARCHIVE, threadOf(r)]));
-  assert.deepEqual(listed(file), [...whole, ...['README.md', 'hub.json', 'integrations.json', 'manifest.json', 'settings.json'].map((f) => `kickflip-hub/${f}`)].sort());
+  assert.deepEqual(listed(file), [...whole, ...['README.md', 'hub.json', 'integrations.json', 'manifest.json', 'settings.json', 'times.json'].map((f) => `kickflip-hub/${f}`)].sort());
 
   const inZip = Object.fromEntries(unzipFiles(fs.readFileSync(file)).map((f) => [f.name, f.data.toString('utf8')]));
   assert.deepEqual(JSON.parse(inZip['kickflip-hub/manifest.json']), {
@@ -199,9 +201,118 @@ test('a moved board shows each reply at its own time, whether it was stored or o
     fs.mkdirSync(path.join(root, to));
     json(await cli(path.join(root, to), ['import', path.join(root, file)]));
     const dir = kf(path.join(root, to), 'sites', 'alpha');
-    assert.ok(fs.statSync(path.join(dir, 'data', 'replies', 'e2.md')).mtime > new Date('2026-12-04'), 'the import wrote the file anew');
     assert.deepEqual(await timesIn(dir), own, to);
   }
+});
+
+// What the board at argv 1 answers, from a server of its own at a fixed clock: its board, its archived tasks, each thread
+// the board has, and when each of its scripts was saved.
+const ANSWERS = `
+  const [dir, skill] = process.argv.slice(1);
+  const { startServer } = await import(skill + '/board/server.mjs');
+  const { kickflipScripts, scriptTimes } = await import(skill + '/board/build-script.mjs');
+  const board = await startServer({ site: dir, now: () => new Date('2026-12-20T12:00:00.000Z'), signedIn: () => true, changeQuiet: 0 });
+  await board.settled();
+  const get = async (p) => (await fetch('http://127.0.0.1:' + board.server.address().port + p)).json();
+  // links is the host's connections, each since the server started.
+  const { version, generatedAt, links, ...shown } = await get('/api/board');
+  const done = await get('/api/done');
+  const keys = [...shown.items, ...done.cards].map((c) => c.key);
+  const threads = {};
+  for (const key of keys) threads[key] = await get('/api/thread?key=' + encodeURIComponent(key));
+  const scripts = await scriptTimes(dir, kickflipScripts(dir).filter((s) => s.text).map((s) => s.name));
+  (await import('node:fs')).writeFileSync('answers.json', JSON.stringify({ shown, done, threads, scripts }));
+  process.exit(0);
+`;
+async function answersOf(home, dir) {
+  await promisify(execFile)(process.execPath, ['--input-type=module', '-e', ANSWERS, dir, SKILL], {
+    cwd: home, env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1', KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', PATH: `${fakeGh(path.join(home, 'gh-fixtures'))}:${process.env.PATH}` },
+  });
+  return read(path.join(home, 'answers.json'));
+}
+
+// [An export carries each file's time, and the import sets it](../docs/adr/2026-12-30-2200-an-export-carries-each-files-time.md)
+test('a board with replies, asks, scripts, runs and archived tasks answers the same once moved, in another time zone too, with every file at its own time', async () => {
+  const home = path.join(root, 'full-mac');
+  const dir = kf(home, 'sites', 'full');
+  const data = (...p) => path.join(dir, 'data', ...p);
+  const at = (day, minute) => `2026-12-${String(day).padStart(2, '0')}T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const lines = (all) => all.map((l) => `${JSON.stringify(l)}\n`).join('');
+  const go_ahead = { by: 'tap', at: at(1, 0) };
+  write(path.join(dir, 'board.json'), { title: 'Full', items: 'data/items.json', slug: 'w' });
+  write(data('items.json'), { items: [
+    { id: 'T-1', title: 'feat: one', lane: 'todo', phase: 'discussing', created: at(1, 0), lane_at: at(1, 0), summary: 'One', plan: 't-1-notes.md' },
+    { id: 'T-2', title: 'fix: two', lane: 'done', created: at(2, 0), lane_at: at(5, 0), closed_at: at(5, 0), go_ahead, from_ask: 'ask2', summary: 'Two', plan: 't-2-notes.md' },
+  ] });
+  write(data('t-1-notes.md'), '# One\n');
+  write(data('t-2-notes.md'), '# Two\n');
+  write(data('owner.json'), { items: [] });
+  write(data('events.jsonl'), lines([
+    { id: 'ask2', ts: at(2, 0), kind: 'ask', data: { text: 'Fix two' } },
+    { id: 'msg1', ts: at(3, 0), kind: 'item-message', data: { key: 'w/T-1', text: 'Is it done?' } },
+    { id: 'msg2', ts: at(4, 0), kind: 'item-message', data: { key: 'w/T-1', text: 'And now?' } },
+    { id: 'msg0', ts: at(1, 5), kind: 'item-message', data: { key: 'w/T-0', text: 'Old question' } },
+  ]));
+  write(data('threads', 'w__T-1.jsonl'), lines([{ ts: at(3, 2), who: 'claude', text: 'Between the replies' }, { ts: at(4, 30), who: 'claude', text: 'Last' }]));
+  write(data('threads', 'w__T-2.jsonl'), lines([{ ts: at(4, 0), who: 'claude', text: 'Built' }]));
+  write(data('threads', 'w__T-0.jsonl'), lines([{ ts: at(1, 7), who: 'claude', text: 'After the old reply' }]));
+  write(data('agents', 'T-2.json'), { label: 'Builder', kind: 'claude', model: 'opus', started: at(4, 0), done: at(4, 40), session: { log: 'full-T-2.log' },
+    runs: [{ log: 'full-T-2.log', role: 'builder', kind: 'claude', model: 'opus', started: at(4, 0), ended: at(4, 41), ms: 60000, cost: 1, tokens: null, end: 'finished' }] });
+  write(data('done-archive.json'), { cards: [{ key: 'w/T-0', file: 'w', archived_at: at(3, 0), closed_at: at(1, 9), item: { id: 'T-0', title: 'feat: old', lane: 'done', created: at(1, 0), closed_at: at(1, 9), go_ahead }, questions: [] }] });
+  // One reply has its time stored, and the others have only their files' dates, between the threads' own lines.
+  write(data('reply-times.json'), { times: { 'msg1.md': at(3, 1) } });
+  const replies = { 'ask2.md': at(2, 1), 'msg1.md': at(6, 0), 'msg1~2.md': at(3, 3), 'msg2.md': at(4, 1), 'msg0.md': at(1, 6) };
+  for (const name of Object.keys(replies)) write(data('replies', name), `Reply ${name}`);
+  // One script's time is stored, and the other was written by hand.
+  write(path.join(dir, 'scripts', 'saved.json'), { saved: { build: at(7, 0) } });
+  for (const name of ['build', 'test']) { write(path.join(dir, 'scripts', name), '#!/bin/sh\n'); fs.chmodSync(path.join(dir, 'scripts', name), 0o700); }
+  write(data('try', 'w__T-1.log'), 'built\n');
+  write(path.join(dir, 'public', 'visuals', 'T-1', 'page.html'), '<p>x</p>');
+  write(kf(home, 'manifest.json'), { sites: { full: { dir, port: 4501, cmd: boardCmd(dir), title: 'Full', created: at(1, 0) } } });
+  // Each file a time of its own, odd seconds and fractions of one included, which a zip's own dates can't hold.
+  const filesOf = (from) => Object.keys(tree(from)).filter((f) => !f.endsWith('.DS_Store'));
+  for (const [i, f] of filesOf(dir).entries()) {
+    const when = Date.parse(replies[path.basename(f)] ?? at(8, 0)) / 1000 + (replies[path.basename(f)] ? 0 : i * 61 + 0.123456);
+    fs.utimesSync(path.join(dir, f), when, when);
+  }
+
+  const before = await answersOf(home, dir);
+  assert.deepEqual(before.threads['w/T-1'].flatMap((m) => [[m.ts, m.text], ...(m.replies || []).map((r) => [r.at, r.md])]), [
+    [at(3, 0), 'Is it done?'], [at(3, 1), 'Reply msg1.md'], [at(3, 3), 'Reply msg1~2.md'], [at(3, 2), 'Between the replies'],
+    [at(4, 0), 'And now?'], [at(4, 1), 'Reply msg2.md'], [at(4, 30), 'Last'],
+  ]);
+  assert.deepEqual(Object.keys(before.threads).sort(), ['w/T-0', 'w/T-1', 'w/T-2']);
+  assert.equal(before.scripts.build, at(7, 0));
+  const written = Object.fromEntries(filesOf(dir).map((f) => [f, fs.statSync(path.join(dir, f)).mtimeMs]));
+
+  // The hub's zip carries no script, and only the reply times are written as it is made.
+  for (const [to, what, file] of [['full-hub', '--hub', 'full.zip'], ['full-board', 'full', 'full.tgz']]) {
+    const other = path.join(root, to);
+    fs.mkdirSync(other);
+    json(await cli(home, ['export', what, '--out', path.join(root, file)], { TZ: 'America/Los_Angeles' }));
+    json(await cli(other, ['import', path.join(root, file)], { TZ: 'Asia/Kolkata' }));
+    const moved = kf(other, 'sites', 'full');
+    const kept = filesOf(moved);
+    assert.deepEqual(kept, Object.keys(written).filter((f) => what === 'full' || !f.startsWith('scripts/')), to);
+    for (const f of kept) assert.ok(Math.abs(fs.statSync(path.join(moved, f)).mtimeMs - written[f]) < 0.01, `${to}: ${f}`);
+    const after = await answersOf(other, moved);
+    assert.deepEqual(after.threads, before.threads, to);
+    assert.deepEqual(after, { ...before, scripts: what === 'full' ? before.scripts : {} }, to);
+  }
+});
+
+test('an export with no file times, as an older kickflip wrote, imports with the import’s own', async () => {
+  const home = path.join(root, 'untimed-mac');
+  fixtureHub(home);
+  const file = path.join(root, 'timed.zip');
+  json(await cli(home, ['export', '--hub', '--out', file]));
+  const older = path.join(root, 'untimed.zip');
+  fs.writeFileSync(older, zipFiles(unzipFiles(fs.readFileSync(file)).filter((f) => f.name !== 'kickflip-hub/times.json')));
+  const other = path.join(root, 'untimed-new');
+  fs.mkdirSync(other);
+  const from = Date.now() - 1000;
+  json(await cli(other, ['import', older]));
+  assert.ok(fs.statSync(kf(other, 'sites', 'alpha', 'data', 't-1-notes.md')).mtimeMs >= from);
 });
 
 // [Landing shows on every board on a Git repo](../docs/adr/2026-12-25-0602-landing-shows-on-every-board-on-a-git-repo.md)

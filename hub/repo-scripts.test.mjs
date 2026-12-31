@@ -118,7 +118,7 @@ test('two boards saving one script at once each save it whole', async () => {
   const texts = ['one', 'two'].map((route) => sh(`${route} `.repeat(5000)));
   const [file] = await Promise.all(['one', 'two'].map((route, i) => writeScript(dirOf(route), 'build-web', texts[i])));
   assert.ok(texts.includes(fs.readFileSync(file, 'utf8')));
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['build-web'], 'no lock or temp file is left');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['build-web', 'saved.json'], 'no lock or temp file is left');
 });
 
 test('a release script saved or deleted from one board keeps Run release script on for each board that had it on', async () => {

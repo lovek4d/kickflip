@@ -434,6 +434,11 @@ export interface ReplyTimesFile {
   times?: Record<string, string>;
 }
 
+// saved.json in the folder of kickflip's scripts (build-script.mjs scriptsDirOf): when each was last saved, by its name.
+export interface ScriptTimesFile {
+  saved?: Record<string, string>;
+}
+
 // data/messages.json (messages.mjs): each message in a thread the orchestrator read, by its event's id, and when the board
 // began to keep them. by is the command that answered it, null on one answered before then. text_read is when the
 // orchestrator was last handed an edited ask's text.

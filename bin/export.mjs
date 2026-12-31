@@ -27,6 +27,7 @@ const EXPORT_SETTINGS = ['notifications', 'nightly', 'digest', 'codexShare'];
 const HOST_SETTINGS = ['tailnet', 'tailscale'];
 const BUNDLE = 'kickflip-board';
 const HUB_BUNDLE = 'kickflip-hub';
+const HUB_SITES = `${HUB_BUNDLE}/sites/`;
 // A watcher's cursor, the next one's start mark (../hub/boards.mjs markStart) and the pid record belong to this host's
 // sessions (./wait-events.mjs).
 const SESSION_FILE = /^(\.watch-cursor-.*\.json|\.watch-start\.json|watcher\.json)$/;
@@ -123,9 +124,15 @@ export async function exportBoard(route, { out }, io) {
   try {
     const root = path.join(stage, BUNDLE);
     const data = path.join(dir, 'data');
-    fs.cpSync(dir, path.join(root, 'site'), { recursive: true, filter: (src) => !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    const site = path.join(root, 'site');
+    fs.cpSync(dir, site, { recursive: true, filter: (src) => !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    // From the board's own files, as a copy's times are cut to the millisecond. One deleted since the copy has none.
+    fs.writeFileSync(path.join(root, FILE_TIMES), fileTimes(filesIn(site).flatMap(({ name }) => {
+      const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
+      return stat ? [[name, stat.mtimeMs]] : [];
+    })));
     const times = await replyTimesOf(dir);
-    if (times) fs.writeFileSync(path.join(root, 'site', REPLY_TIMES), times);
+    if (times) fs.writeFileSync(path.join(site, REPLY_TIMES), times);
     fs.writeFileSync(path.join(root, 'export.json'), JSON.stringify(bundle, null, 2) + '\n');
     fs.writeFileSync(path.join(root, 'README.md'), boardReadme(bundle, path.basename(file)));
     tar(['-czf', file, '-C', stage, BUNDLE], io);
@@ -144,6 +151,26 @@ async function replyTimesOf(dir) {
   return Object.keys(times).length ? Buffer.from(JSON.stringify({ times }, null, 2) + '\n') : null;
 }
 
+// [An export carries each file's time, and the import sets it](../docs/adr/2026-12-30-2200-an-export-carries-each-files-time.md)
+// Beside the boards' files in either export: {times: {<path>: when it was last written, in ms since 1970}}, each path from
+// the board's folder in a .tgz and from the folder of the boards in a .zip, whose own dates are local and in 2 second steps.
+const FILE_TIMES = 'times.json';
+/** @param {[string, number][]} times */
+const fileTimes = (times) => Buffer.from(JSON.stringify({ times: Object.fromEntries(times) }) + '\n');
+// The regular files under dir. → [{name: its path from dir, / between its parts, full}]
+const filesIn = (dir) => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
+  const full = path.join(e.parentPath, e.name);
+  return { name: path.relative(dir, full).split(path.sep).join('/'), full };
+});
+// Gives each file unpacked under dir the time the export has for it.
+/** @param {string} dir @param {Record<string, number> | undefined} times */
+function setFileTimes(dir, times) {
+  for (const { name, full } of filesIn(dir)) {
+    const ms = routeRecord(times, name);
+    if (ms !== undefined) fs.utimesSync(full, ms / 1000, ms / 1000);
+  }
+}
+
 async function refuseOutsideItems(route, dir, io) {
   const { itemSources } = await import('../board/store.mjs');
   const outside = (await itemSources(dir)).find((s) => path.relative(dir, s.file).startsWith('..'));
@@ -151,7 +178,8 @@ async function refuseOutsideItems(route, dir, io) {
 }
 
 // A board folder's files a hub export takes: BOARD_PARTS, regular files only (a link may point anywhere on this
-// host), with no lock, write in flight or watcher record, and with lean none of LEAN_OUT in data/. → [{name, data}]
+// host), with no lock, write in flight or watcher record, and with lean none of LEAN_OUT in data/. → [{name, data,
+// at: when it was last written, in ms}]
 function boardFiles(dir, route, lean) {
   const files = [];
   const walk = (rel) => {
@@ -161,7 +189,7 @@ function boardFiles(dir, route, lean) {
     const name = path.basename(rel);
     if (path.dirname(rel) === 'data' && (SESSION_FILE.test(name) || (lean && LEAN_OUT.test(name)))) return;
     if (stat.isDirectory()) for (const child of fs.readdirSync(full).sort()) walk(path.join(rel, child));
-    else if (stat.isFile()) files.push({ name: `${HUB_BUNDLE}/sites/${route}/${rel.split(path.sep).join('/')}`, data: path.dirname(rel) === 'data' && AUDIT_DAY.test(name) ? withoutScripts(fs.readFileSync(full, 'utf8')) : fs.readFileSync(full) });
+    else if (stat.isFile()) files.push({ name: `${HUB_SITES}${route}/${rel.split(path.sep).join('/')}`, at: stat.mtimeMs, data: path.dirname(rel) === 'data' && AUDIT_DAY.test(name) ? withoutScripts(fs.readFileSync(full, 'utf8')) : fs.readFileSync(full) });
   };
   for (const part of BOARD_PARTS) walk(part);
   return files;
@@ -178,13 +206,16 @@ export async function exportHub({ out, lean }, io) {
   const boards = Object.entries(io.readManifest().sites).filter(([, s]) => isBoardSite(s)).sort(([a], [b]) => a.localeCompare(b));
   const manifest = { sites: {} };
   const files = [];
+  /** @type {[string, number][]} */
+  const written = [];
   for (const [route, site] of boards) {
     const dir = fs.realpathSync(site.dir);
     await refuseOutsideItems(route, dir, io);
     manifest.sites[route] = pick(site, EXPORT_KEYS);
     try {
       const own = await ticketWrite(dir, () => archiveWrite(dir, () => boardFiles(dir, route, lean)));
-      const name = `${HUB_BUNDLE}/sites/${route}/${REPLY_TIMES}`;
+      for (const f of own) written.push([f.name.slice(HUB_SITES.length), f.at]);
+      const name = `${HUB_SITES}${route}/${REPLY_TIMES}`;
       const times = await replyTimesOf(dir);
       files.push(...own.filter((f) => f.name !== name), ...(times ? [{ name, data: times }] : []));
     } catch (e) { if (e.code === 'ELOCKED') io.fail(`/${route}: ${e.message}`); throw e; }
@@ -195,6 +226,7 @@ export async function exportHub({ out, lean }, io) {
     { name: 'hub.json', data: text(meta) },
     { name: 'README.md', data: Buffer.from(hubReadme(meta, path.basename(file))) },
     { name: 'manifest.json', data: text(manifest) },
+    { name: FILE_TIMES, data: fileTimes(written) },
     ...['settings.json', 'integrations.json'].filter((f) => fs.existsSync(path.join(HOME, f))).map((f) => ({ name: f, data: fs.readFileSync(path.join(HOME, f)) })),
   ].map((f) => ({ ...f, name: `${HUB_BUNDLE}/${f.name}` }));
   fs.writeFileSync(file, zipFiles([...hubFiles, ...files]), { flag: 'wx' });
@@ -239,6 +271,9 @@ async function importBoard(file, io) {
     if (bundle?.kickflip_export !== 1 || !validRoute(bundle.route) || !fs.statSync(path.join(stage, BUNDLE, 'site'), { throwIfNoEntry: false })?.isDirectory()) io.fail(`${file} is not a kickflip export`, 2);
     const { route } = bundle;
     const dir = path.join(HOME, 'sites', route);
+    // An older kickflip's export has none.
+    const times = path.join(stage, BUNDLE, FILE_TIMES);
+    if (fs.existsSync(times)) setFileTimes(path.join(stage, BUNDLE, 'site'), JSON.parse(fs.readFileSync(times, 'utf8')).times);
     await landsAsItDid(path.join(stage, BUNDLE, 'site'), bundle.entry);
     const site = await io.withLock(async () => {
       const m = io.readManifest();
@@ -268,13 +303,14 @@ async function importHub(file, io) {
   if (meta?.kickflip_hub_export !== 1 || !sites || !Object.keys(sites).every(validRoute)) io.fail(`${file} is not a kickflip hub export`, 2);
   const stage = fs.mkdtempSync(path.join(HOME, '.import-'));
   try {
-    const prefix = `${HUB_BUNDLE}/sites/`;
     for (const { name, data } of files) {
-      if (!name.startsWith(prefix)) continue;
-      const target = path.join(stage, ...name.slice(prefix.length).split('/'));
+      if (!name.startsWith(HUB_SITES)) continue;
+      const target = path.join(stage, ...name.slice(HUB_SITES.length).split('/'));
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, data);
     }
+    // An older kickflip's export has none.
+    setFileTimes(stage, json(FILE_TIMES)?.times);
     for (const [route, entry] of Object.entries(sites)) await landsAsItDid(path.join(stage, route), entry);
     const placed = await io.withLock(async () => {
       const m = io.readManifest();

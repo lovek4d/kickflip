@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { site, read, write } from './board-fixture.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
-import { savedScriptLines, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
+import { savedScriptLines, scriptFileOf, scriptHomeOf, scriptTimes, writeScript } from './build-script.mjs';
 import { scriptsRequest, toRepoTitle, useKickflipCopy } from './script-homes.mjs';
 import { refileDropped } from './onboarding.mjs';
 import { draftOf, saveDraft } from '../shared/drafts.mjs';
@@ -71,7 +71,7 @@ test('Add to repo files its task once, the scripts view links it while open, and
   const here = site('audit');
   await writeScript(here, 'release', '#!/bin/sh\necho ship\n');
   const ask = (body) => scriptsRequest(here, { folder: d, ref: 'main', board: 'Audit', body });
-  const saved_at = { release: fs.statSync(scriptFileOf(here, 'release', d)).mtime.toISOString() };
+  const saved_at = await scriptTimes(here, ['release']);
   assert.deepEqual(await ask(null), { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '' }], saved_at, off: [], back_on: [], to_repo: {}, shared: [] });
   const view = await ask({ name: 'release', to_repo: true });
   const title = toRepoTitle('release', 'Audit');

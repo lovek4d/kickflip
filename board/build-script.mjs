@@ -8,7 +8,7 @@ import { recordSetting } from '../shared/setting-audit.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { boardsSharing, scriptsDirAt } from '../hub/repo-scripts.mjs';
 import { BoardError } from './checks.mjs';
-import { editText } from './files.mjs';
+import { editJSON, editText, readJSON } from './files.mjs';
 import { boardTimes, savedSettings } from './page-changes.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -68,6 +68,17 @@ export function readScript(site, name) {
   try { return fs.readFileSync(path.join(scriptsDirOf(site), name), 'utf8'); }
   catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip; write one with script set ${name} --file <file>`); throw e; }
 }
+// [An export carries each file's time, and the import sets it](../docs/adr/2026-12-30-2200-an-export-carries-each-files-time.md)
+// saved.json beside kickflip's copies, {saved: {<script>: when it was last saved}} (stored.d.ts ScriptTimesFile), which
+// Board Settings says of a script. One with no stored time, such as one written by hand, has its file's date.
+const scriptTimesFile = (site) => path.join(scriptsDirOf(site), 'saved.json');
+// When kickflip's copy of each script of names was last saved. → {<script>: ISO time}
+/** @param {string} site @param {string[]} names @returns {Promise<Record<string, string>>} */
+export async function scriptTimes(site, names) {
+  const saved = (/** @type {import('./stored.d.ts').ScriptTimesFile} */ (await readJSON(scriptTimesFile(site), {}))).saved ?? {};
+  return Object.fromEntries(names.map((name) => [name, saved[name] ?? fs.statSync(path.join(scriptsDirOf(site), name)).mtime.toISOString()]));
+}
+
 // board.mjs script set: replaces kickflip's copy of script name with text, for every board on the repo, written mode 0700
 // so buildScriptError passes it, which from then on overrides the repo's. A save replaces the file; the earlier text is in
 // the audit of the board that saved it alone, on the change's line (shared/setting-audit.mjs). → the file
@@ -79,6 +90,7 @@ export async function writeScript(site, name, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   let was;
   await editText(file, (now) => { was = now ?? undefined; return text; }, { mode: 0o700 });
+  await editJSON(scriptTimesFile(site), (file) => { file.saved = { ...file.saved, [name]: new Date().toISOString() }; }, { told: false });
   recordSetting(boardAudit(site), `script ${name}`, was, text);
   await scriptSaved(site, name);
   return file;
@@ -122,6 +134,7 @@ export async function deleteScript(site, name, repo) {
     was = now;
     return null;
   });
+  await editJSON(scriptTimesFile(site), (file) => { delete file.saved?.[name]; }, { told: false });
   recordSetting(boardAudit(site), `script ${name}`, was, undefined);
   await scriptSaved(site, name);
 }

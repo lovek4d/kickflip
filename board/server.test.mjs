@@ -2272,7 +2272,7 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
     git('commit', '--quiet', '-m', 'build');
     assert.deepEqual((await read()).repo, ['build']);
     const saved = await (await save({ name: 'build-web', text: '#!/bin/sh\necho web\n' })).json();
-    assert.deepEqual(saved, { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], saved_at: { 'build-web': fs.statSync(path.join(scripts, 'build-web')).mtime.toISOString() }, off: [], back_on: [], to_repo: {}, shared: [] });
+    assert.deepEqual(saved, { repo: ['build'], repo_text: { build: '#!/bin/sh\n' }, scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'test', text: '' }], saved_at: JSON.parse(fs.readFileSync(path.join(scripts, 'saved.json'), 'utf8')).saved, off: [], back_on: [], to_repo: {}, shared: [] });
     assert.equal(fs.statSync(path.join(scripts, 'build-web')).mode & 0o777, 0o700);
     assert.deepEqual(await (await fetch(`${base}/api/build-targets`)).json(), { targets: ['web'] });
     await save({ name: 'build', text: '#!/bin/sh\necho local\n' });
