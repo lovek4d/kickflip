@@ -34,7 +34,7 @@ function reset() {
 }
 const save = (sites, extra = {}) => write(path.join(web, 'manifest.json'), { version: 1, sites, ...extra });
 // The hub's hooks, for a board that runs no server or tries.
-const hooks = { live: () => new Map(), stopTries: async () => {}, whileStopped: async (route, fn) => fn(), serverUp: async () => true };
+const hooks = { live: () => new Map(), whileTriesStopped: async (dir, fn) => fn(), whileStopped: async (route, fn) => fn(), serverUp: async () => true };
 
 // A stand-in session's process: it holds a socket to the test's server on port, and ends as that closes.
 const sessionCode = (port) => `require('node:net').connect(${port}, '127.0.0.1').on('close', () => process.exit()).on('error', () => {}).resume()`;
@@ -75,6 +75,8 @@ test('a rename moves a running board to its new route, stopping its session for 
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'start');
   const tree = path.join(web, 'worktrees', 'shop', 'T-1');
   git(repo, 'worktree', 'add', '--quiet', '-b', 'b1', tree);
+  const mainTree = (route) => path.join(web, 'try', `${route}-main-a`);
+  git(repo, 'worktree', 'add', '--quiet', '--detach', mainTree('shop'));
   const claude = process.env.KICKFLIP_CLAUDE;
   const sockets = new Set();
   const holder = net.createServer((socket) => { sockets.add(socket); socket.on('error', () => {}); });
@@ -121,6 +123,8 @@ test('a rename moves a running board to its new route, stopping its session for 
   const moved = path.join(web, 'worktrees', 'store', 'T-1');
   assert.equal(git(moved, 'rev-parse', '--abbrev-ref', 'HEAD'), 'b1');
   assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${moved}\n`));
+  assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${mainTree('store')}\n`), 'Main’s build worktree moved with it');
+  assert.equal(fs.existsSync(mainTree('shop')), false);
   assert.equal(read(path.join(site('store'), 'data', 'agents', 'T-1.json')).worktree.path, moved);
   assert.deepEqual(read(path.join(site('other'), 'data', 'cards.json')).items[0].deps, ['store:cards/T-1', 'w/x']);
   assert.deepEqual(Object.keys(read(path.join(site('other'), 'data', 'cards.json')).items[0].deps_ended), ['store:cards/T-1']);

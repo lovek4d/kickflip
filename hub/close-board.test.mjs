@@ -271,12 +271,32 @@ test('a delete removes the closed entry, the site folder, the builder worktrees 
   const { dir, tree } = await closedWithWork(clone);
   assert.deepEqual(closedBoards().map((b) => [b.route, b.repo]), [['shop', clone]]);
   const stopped = [];
-  // Builds run in the worktrees and write into the folder, so they end while both are there.
-  const out = await deleteClosedBoard('shop', { stopTries: async (route) => { stopped.push([route, exists(dir), exists(tree)]); } });
+  // Builds run in the worktrees and write into the folder, so they end while both are there, and are held until both go.
+  const out = await deleteClosedBoard('shop', { whileTriesStopped: async (held, work) => {
+    stopped.push([held, exists(dir), exists(tree)]);
+    await work();
+    stopped.push([held, exists(dir), exists(tree)]);
+  } });
   assert.equal(out.route, 'shop');
-  assert.deepEqual(stopped, [['shop', true, true]]);
+  assert.deepEqual(stopped, [[dir, true, true], [dir, false, false]]);
   assert.equal(readManifest().closed, undefined);
   assert.deepEqual([exists(dir), exists(tree), exists(clone)], [false, false, false]);
+});
+
+test('a delete removes the worktrees Main built in, so their repo lists none, and names one that won’t go', async () => {
+  fs.rmSync(web('worktrees'), { recursive: true, force: true });
+  const repo = gitRepo(path.join(home, 'main builds'));
+  const { dir } = await closedWithWork(repo);
+  const trees = ['', '-a', '-b'].map((side) => web('try', `shop-main${side}`));
+  for (const tree of trees) gitOut(repo, 'worktree', 'add', '--quiet', '--detach', tree, 'main');
+  // git removes no locked worktree on --force.
+  gitOut(repo, 'worktree', 'lock', trees[2]);
+  const { kept } = await deleteClosedBoard('shop');
+  assert.deepEqual(trees.map(exists), [false, false, true]);
+  assert.equal(kept.length, 1);
+  assert.ok(kept[0].startsWith(`${trees[2]}: `), kept[0]);
+  assert.deepEqual(gitOut(repo, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ')), [`worktree ${repo}`, `worktree ${trees[2]}`]);
+  assert.equal(exists(dir), false);
 });
 
 // Two boards, Shop with a task worktree and Other, each on its own base worktree of the copy of repo, whose origin has
@@ -389,7 +409,7 @@ test('a delete refuses, changing nothing, while a builder worktree holds uncommi
   const { dir, tree } = await closedWithWork(repo);
   fs.writeFileSync(path.join(tree, 'wip.txt'), 'unsaved');
   const before = readManifest();
-  await assert.rejects(deleteClosedBoard('shop', { stopTries: () => assert.fail('a refused delete stopped a build') }), (e) => e.status === 409 && e.message.includes(tree) && /uncommitted/.test(e.message));
+  await assert.rejects(deleteClosedBoard('shop', { whileTriesStopped: () => assert.fail('a refused delete stopped a build') }), (e) => e.status === 409 && e.message.includes(tree) && /uncommitted/.test(e.message));
   assert.deepEqual(readManifest(), before);
   assert.deepEqual([exists(dir), exists(tree)], [true, true]);
   assert.ok(branches(repo).includes('me/shop/s1'));

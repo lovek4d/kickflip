@@ -9,10 +9,10 @@ import { renameBoard, renameCheck } from './rename-board.mjs';
 const refused = (error) => [409, { error }];
 
 // closing: how many answers each closing route still owes, by route; reconciliation stops a site's server only once they
-// are flushed. busyRoutes: the routes a rename or an exit holds; renaming: those whose folders a rename moves. rename:
-// renameBoard's ways to stop and start the board, whose ways to stop it a delete takes too. changed() redraws the sidebar.
+// are flushed. busyRoutes: the routes a rename or an exit holds. rename: renameBoard's ways to stop and start the board,
+// whose ways to stop it a delete takes too. changed() redraws the sidebar.
 // → handle(req, res, url, sendJSON): answers one of the routes above and returns true, else false.
-export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessionCheck, rename, changed, log }) {
+export function boardRoutes({ readJSONBody, closing, busyRoutes, sessionCheck, rename, changed, log }) {
   // [A server that would wait on a command throws](../docs/adr/2026-12-26-1230-a-server-that-would-wait-on-a-command-throws.md)
   // The taps still running, by their route and body: the same tap again shares the running one's answer.
   /** @type {Map<string, Promise<[number, any]>>} */
@@ -35,11 +35,15 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessi
     });
   }
   const close = async (input) => { await sessionCheck.running; return closeBoard(input.route, input.name); };
+  async function deleted(route) {
+    const result = await deleteClosedBoard(route, { whileTriesStopped: rename.whileTriesStopped, whileStopped: rename.whileStopped });
+    for (const line of result.kept) log(`delete /${route}: left ${line}`);
+    return result;
+  }
 
   async function renamed(input) {
     const { route, to, title } = input;
     busyRoutes.add(route);
-    if (typeof to === 'string' && to !== route) renaming.add(route);
     try {
       await sessionCheck.running;
       const result = await renameBoard(route, to, { title, ...rename });
@@ -49,7 +53,7 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessi
     } catch (e) {
       log(`rename /${route} failed: ${e.message}`);
       throw e;
-    } finally { busyRoutes.delete(route); renaming.delete(route); }
+    } finally { busyRoutes.delete(route); }
   }
 
   const TAPS = {
@@ -60,7 +64,7 @@ export function boardRoutes({ readJSONBody, closing, busyRoutes, renaming, sessi
       return work;
     },
     '/_hub/reopen-board': (input, tap) => once(tap, () => reopenBoard(input.route)),
-    '/_hub/delete-board': (input, tap) => once(tap, () => deleteClosedBoard(input.route, { stopTries: rename.stopTries, whileStopped: rename.whileStopped })),
+    '/_hub/delete-board': (input, tap) => once(tap, () => deleted(input.route)),
     '/_hub/rename-board': (input, tap) => (busyRoutes.has(input.route) && !running.has(tap)
       ? refused('That board is already being renamed, or its orchestrator is exiting.')
       : once(tap, () => renamed(input))),

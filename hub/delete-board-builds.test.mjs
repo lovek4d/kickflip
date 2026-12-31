@@ -26,10 +26,13 @@ test('a board whose Main build is running and printing is closed and deleted: th
   };
   await hub.tick();
   const pid = Number(await written(started));
+  const mainTree = path.join(home, '.claude', 'kickflip', 'try', 'goes-main-a');
+  assert.equal(fs.existsSync(mainTree), true);
 
   assert.equal((await post('close-board', { route: 'goes', name: 'goes' }))[0], 200);
   const [status, deleted] = await post('delete-board', { route: 'goes' });
   assert.deepEqual([status, deleted.error], [200, undefined]);
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, 'the build still runs');
   assert.equal(fs.existsSync(dir), false);
+  assert.equal(fs.existsSync(mainTree), false, 'Main’s build worktree stays on disk');
 });

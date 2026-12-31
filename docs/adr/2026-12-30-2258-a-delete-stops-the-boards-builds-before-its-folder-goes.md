@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2226. Amends [A delete waits for the board's server to end](2026-12-26-1340-a-delete-waits-for-the-boards-server-to-end.md) and [A closed board can be deleted](2026-11-18-2300-a-closed-board-can-be-deleted.md).
 
+Amended by [a delete or rename first ends everything of the board's builds](2026-12-31-1025-a-delete-or-rename-first-ends-everything-of-the-boards-builds.md), which replaces the stop it shared with a rename, and by [a failed write of a build's output is logged, and the build goes on](2026-12-31-1024-a-failed-write-of-a-builds-output-is-logged-and-the-build-goes-on.md), which takes up the dropped write considered below, beside the stop.
+
 A close leaves the board's builds, Main included, for the hub's next check to stop. A delete tapped before then removed the folder while a build was still printing. The hub's next write of that output to the build's log threw, uncaught, and the hub exited, restarting every board's server.
 
 ## Decision

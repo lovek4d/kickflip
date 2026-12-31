@@ -166,7 +166,7 @@ test('a renamed board keeps its base worktree: its task lands there, and a close
   const { base } = siteOf('before');
   await buildTask('before', { done: true });
   const live = () => new Map();
-  const { left } = await renameBoard('before', 'after', { live, stopTries: async () => {}, whileStopped: async (route, fn) => fn(), serverUp: async () => true });
+  const { left } = await renameBoard('before', 'after', { live, whileTriesStopped: async (dir, fn) => fn(), whileStopped: async (route, fn) => fn(), serverUp: async () => true });
   assert.deepEqual([left, siteOf('before'), siteOf('after').base], [[], undefined, base]);
 
   const { worktree } = read(path.join(siteOf('after').dir, 'data', 'agents', 'T1.json'));

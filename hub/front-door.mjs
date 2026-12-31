@@ -109,6 +109,7 @@ ${form ? `<form class="rf-form" method="post" action="/_hub/sign-in"><input type
 // A page load (a request that accepts HTML, navigates, or is the worker's shell refetch) gets the page; anything else gets the JSON body. options: refusalPage's,
 // next defaulting to the request's own path (behind the hub, a board server's gains its prefix); headers: more response
 // headers, such as a sign-in's Set-Cookie.
+/** @param {any} req @param {any} res @param {string} verdict @param {Record<string, any>} [how] */
 export function refuse(req, res, verdict, { headers = {}, ...options } = {}) {
   const { status, json } = REFUSALS[verdict];
   const h = req.headers;

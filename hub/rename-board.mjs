@@ -12,6 +12,7 @@ import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
 import { worktreesDir } from '../board/worktree.mjs';
+import { mainWorktrees } from './try-main.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const webDir = () => path.join(os.homedir(), '.claude', 'kickflip');
@@ -59,7 +60,7 @@ function become(value, next) {
 const foldersOf = (route, to) => [
   [path.join(sitesDir(), route), path.join(sitesDir(), to)],
   [path.join(worktreesDir(), route), path.join(worktreesDir(), to)],
-  ...['', '-a', '-b'].map((side) => [path.join(webDir(), 'try', `${route}-main${side}`), path.join(webDir(), 'try', `${to}-main${side}`)]),
+  ...mainWorktrees(route).map((from, i) => [from, mainWorktrees(to)[i]]),
 ].filter(([from]) => fs.existsSync(from));
 
 function openBoard(route, manifest) {
@@ -210,14 +211,15 @@ async function follow(route, to, title, moves) {
 
 // Renames the board at route to route `to`, titled title (else its title stays); to the route it has is a new title alone.
 // It refuses while a builder of the board is open or a land is queued or landing on the host. Under both routes' session
-// locks it stops the board's try runs (stopTries(route)), session (a start's pending one too, sessions.mjs settlePending) and watcher, then its server (whileStopped(route, fn)
+// locks, with the board's try runs ended and none started (whileTriesStopped(dir, fn), try.mjs whileStopped), it stops its
+// session (a start's pending one too, sessions.mjs settlePending) and watcher, then its server (whileStopped(route, fn)
 // runs fn once it is gone), moves its folders and its manifest entry, and starts its server (serverUp(to)). Its outage
 // record ends under both routes (sessions.mjs clearOutage), and the start flow starts its orchestrator under the new
 // route, or the old one after a refusal, once a wait needs one
 // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md). sites/<route> stays, a link to
 // the new folder: it keeps paths, --site and /<route>/ working (routes.mjs currentRoute).
 // → {route, title, left: what still names the old route}
-export async function renameBoard(route, to, { title: typed, live, stop, stopTries, whileStopped, serverUp } = {}) {
+export async function renameBoard(route, to, { title: typed, live, stop, whileTriesStopped, whileStopped, serverUp } = {}) {
   if (typed !== undefined && typeof typed !== 'string') refuse('A title is text.');
   const title = typed?.trim().replace(/\s+/g, ' ');
   if (to === route) return retitle(route, title);
@@ -228,16 +230,17 @@ export async function renameBoard(route, to, { title: typed, live, stop, stopTri
     const owner = sessionOf(readManifest(), route);
     let left;
     try {
-      await stopTries(route);
-      await stopSession(owner, { live, stop });
-      await stopWatcher(board, owner?.session);
-      left = await whileStopped(route, () => withManifestLock(async () => {
-        // A builder or land may have started until the server stopped.
-        await checkRename(route, to);
-        const folders = moveFolders(route, to, back);
-        await setManifest(route, to, title, folders);
-        return folders;
-      }).then((folders) => follow(route, to, title, folders)));
+      left = await whileTriesStopped(board.dir, async () => {
+        await stopSession(owner, { live, stop });
+        await stopWatcher(board, owner?.session);
+        return whileStopped(route, () => withManifestLock(async () => {
+          // A builder or land may have started until the server stopped.
+          await checkRename(route, to);
+          const folders = moveFolders(route, to, back);
+          await setManifest(route, to, title, folders);
+          return folders;
+        }).then((folders) => follow(route, to, title, folders)));
+      });
     } finally {
       clearOutage(route);
       clearOutage(to);

@@ -10,6 +10,7 @@ import { itemSources, sitesDir } from '../board/files.mjs';
 import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
 import { repoScriptsDir, scriptsUsed } from './repo-scripts.mjs';
+import { mainWorktrees } from './try-main.mjs';
 import { copyOf, localSettings, makeBase, removeBase, unpushedOn } from './base-worktree.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -159,9 +160,20 @@ async function boardWork(entry) {
   return { trees: [...trees.values()], branches: [...branches.values()] };
 }
 
+// Removes the worktrees Main built route's base branch in, through git, so their repo lists them no more. → what stayed,
+// each "<folder>: why"
+async function removeMainWorktrees(route) {
+  const kept = [];
+  for (const tree of mainWorktrees(route).filter((dir) => fs.existsSync(dir))) {
+    const removed = await gitAsync(tree, 'worktree', 'remove', '--force', tree);
+    if (!removed.ok) kept.push(`${tree}: ${removed.err}`);
+  }
+  return kept;
+}
+
 // docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md
 // Deletes the closed board at route for good: its builder worktrees and their local branches,
-// its base worktree (base-worktree.mjs), its site folder, its shared clone under the clone home when no
+// its base worktree (base-worktree.mjs), its Main builds' worktrees, its site folder, its shared clone under the clone home when no
 // other open, closed or starting board records it, the scripts kickflip holds for its repo when no other such board is on
 // that repo (repo-scripts.mjs), and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
@@ -169,10 +181,11 @@ async function boardWork(entry) {
 // own folder (`local`, as a join makes, or a base worktree marked folder) even under the
 // clone home, and GitHub, are never touched.
 // The hub stops a closed board's builds and server on its next pass, so either may still be running. Past the refusals,
-// stopTries(route) ends the builds, Main included, which write into the folder, a task's from its worktree; and
-// whileStopped(route, fn) runs fn, which removes the folder, once that server is gone (both hub.mjs).
-/** @param {string} route @param {{stopTries?: (route: string) => Promise<any>, whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
-export async function deleteClosedBoard(route, { stopTries = async (_route) => {}, whileStopped = async (_route, fn) => fn() } = {}) {
+// whileTriesStopped(dir, fn) runs fn, which removes what the builds write into, with them ended, Main included, and none
+// started (try.mjs whileStopped); and whileStopped(route, fn) runs fn, which removes the folder, once that server is gone
+// (hub.mjs). → {route, worktreesRemoved, cloneRemoved, kept: the Main worktrees that wouldn't go, each with why}
+/** @param {string} route @param {{whileTriesStopped?: (dir: string, fn: () => Promise<any>) => Promise<any>, whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
+export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir, fn) => fn(), whileStopped = async (_route, fn) => fn() } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
     const entry = routeRecord(readManifest().closed, route);
@@ -200,18 +213,22 @@ export async function deleteClosedBoard(route, { stopTries = async (_route) => {
     const run = async (cwd, ...args) => { const r = await gitAsync(cwd, ...args); if (!r.ok) refuse(`git ${args.join(' ')} failed: ${r.err}`, 500); };
     // Found before the folder it may be named by goes.
     const scripts = repoScriptsDir(entry.site);
-    await stopTries(route);
-    // --force takes ignored files (node_modules and the like).
-    for (const t of trees) {
-      await run(t.repo, 'worktree', 'remove', '--force', t.path);
-      await run(t.repo, 'branch', '--quiet', '-D', t.branch);
-    }
-    for (const b of branches) await run(b.repo, 'branch', '--quiet', '-D', b.branch);
-    if (own) await removeBase(own);
-    await whileStopped(route, () => fs.promises.rm(dir, { recursive: true, force: true }));
+    const kept = await whileTriesStopped(entry.site.dir, async () => {
+      // --force takes ignored files (node_modules and the like).
+      for (const t of trees) {
+        await run(t.repo, 'worktree', 'remove', '--force', t.path);
+        await run(t.repo, 'branch', '--quiet', '-D', t.branch);
+      }
+      for (const b of branches) await run(b.repo, 'branch', '--quiet', '-D', b.branch);
+      // While the repos they are worktrees of are all there: the clone goes last.
+      const stayed = await removeMainWorktrees(route);
+      if (own) await removeBase(own);
+      await whileStopped(route, () => fs.promises.rm(dir, { recursive: true, force: true }));
+      return stayed;
+    });
     // The names it had before a rename (rename-board.mjs) are free again.
     for (const name of await fs.promises.readdir(sitesDir())) if (name !== route && currentRoute(name) === route) await fs.promises.unlink(path.join(sitesDir(), name));
-    return { route, worktreesRemoved: trees.length, cloneRemoved: await dropClosed(route, entry.site, scripts) };
+    return { route, worktreesRemoved: trees.length, cloneRemoved: await dropClosed(route, entry.site, scripts), kept };
   });
 }
 

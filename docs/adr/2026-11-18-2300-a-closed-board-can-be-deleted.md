@@ -4,7 +4,7 @@ Superseded in its Retry by [A change sent again runs once and never undoes a new
 
 Superseded in its plain confirm on Delete by [closing a board is a press and hold, and deleting one asks its name](2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md), and in the prototype base worktree, which a board no longer has, by [a prototype is a static page that acts out its logic](2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md).
 
-Amended by [a delete waits for the board's server to end](2026-12-26-1340-a-delete-waits-for-the-boards-server-to-end.md).
+Amended by [a delete waits for the board's server to end](2026-12-26-1340-a-delete-waits-for-the-boards-server-to-end.md), and in what goes by [a delete or rename first ends everything of the board's builds](2026-12-31-1025-a-delete-or-rename-first-ends-everything-of-the-boards-builds.md): the worktrees Main built in go too.
 
 A closed board can now be deleted for good from its detail sheet. The owner asked to "allow permanently deleting closed boards", picked take B of `prototype-delete-closed-board.html` (Delete inside a closed board's detail sheet, with a plain confirm) and added "similar confirmation for reopen as well".
 

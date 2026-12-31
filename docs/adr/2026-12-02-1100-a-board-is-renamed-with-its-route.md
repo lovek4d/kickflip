@@ -2,6 +2,8 @@
 
 Status: accepted (#1332). Amends [init --fork makes a Kickflip Hub board](2026-11-28-2211-init-fork-forks-kickflip-links-it-and-makes-a-kickflip-hub-board.md): the board it joins is titled kickflip.
 
+Amended by [a delete or rename first ends everything of the board's builds](2026-12-31-1025-a-delete-or-rename-first-ends-everything-of-the-boards-builds.md): how the try runs stop, and that none starts meanwhile.
+
 ## Context
 
 A route names a board's manifest entry, its folder, its worktrees and much of the hub's state, so a board kept the route it was joined with. The board on kickflip's own checkout should be titled kickflip, at a matching route, with open tabs, pushes and links still working.

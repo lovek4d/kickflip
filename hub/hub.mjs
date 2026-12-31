@@ -49,8 +49,8 @@
 //   /_hub/close-board POST {route, name} stops the session, closes builder records and keeps the site under `closed`
 //   /_hub/reopen-board POST {route} restores that entry; the start flow starts its orchestrator when a wait needs one
 //                     (close-board.mjs)
-//   /_hub/delete-board POST {route} deletes a closed board for good: its entry, folder, worktrees, branches and a clone
-//                     only it used (close-board.mjs deleteClosedBoard)
+//   /_hub/delete-board POST {route} deletes a closed board for good: its entry, folder, worktrees, Main's included,
+//                     branches and a clone only it used (close-board.mjs deleteClosedBoard)
 //   /_hub/rename-board/<route>?name= GET what a rename to name would be and what stops it now → {title, name, to, problem,
 //                     refused} (rename-board.mjs renameCheck), for Board Settings' Rename sheet
 //   /_hub/rename-board POST {route, to, title?} renames a board with its route, or with to its route, its title alone →
@@ -266,7 +266,7 @@ import { logHostLoad } from './host-load-log.mjs';
 import { hostLoad, machineLoad, boardBuilders, claudeSessions } from './machine-load.mjs';
 import { loadRoutes } from './load-routes.mjs';
 import { readiness, readCodex } from './readiness.mjs';
-import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, pullNow, setTryLog } from './try.mjs';
+import { BuildError, startBuild, killBuild, stopTries, whileTriesStopped, tryTick, initializeTries, pullNow, setTryLog } from './try.mjs';
 import { pollRepos } from './poll-repos.mjs';
 import { boardMover } from './move-boards.mjs';
 import { serveFiles } from './files.mjs';
@@ -546,12 +546,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let hubRestarting = false;
   // Routes whose orchestrator is exiting (exit-orchestrator.mjs) or that are being renamed; the session wake waits them out.
   const busyRoutes = new Set();
-  // Routes being renamed (rename-board.mjs), whose boards no try run starts for meanwhile.
-  const renaming = new Set();
-  const tryManifest = () => {
-    const manifest = loadManifest();
-    return { ...manifest, sites: Object.fromEntries(Object.entries(manifest.sites || {}).filter(([route]) => !renaming.has(route))) };
-  };
   const SERVER_WAIT = 30_000;
   // Whether the route's server, started from its entry as it reads now, answers within SERVER_WAIT. Each check runs a
   // reconcile pass first, so the restart stops, starts and probes the server itself rather than on the hub's timer.
@@ -738,7 +732,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try { result = await checkGitHub({ every: checkEvery({ present: false, remaining: polls.remaining }), manifest: loadManifest() }); }
       catch (e) { result = { at: startedAt.toISOString(), watched: 0, failed: [e.message], checked: [], merged: [], tickets: { moved: [], failed: [] }, rate: null }; }
       polls.remaining = result.rate?.remaining ?? null;
-      await pollRepos({ merged: result.merged, manifest: loadManifest, tryManifest, log });
+      await pollRepos({ merged: result.merged, manifest: loadManifest, log });
       if (result.failed.length && clock() - polls.errorLoggedAt > ERROR_LOG_MS) {
         polls.errorLoggedAt = clock();
         log(`github check: ${result.failed.length} step${result.failed.length === 1 ? '' : 's'} failed, first: ${result.failed[0]} (logged at most hourly)`);
@@ -880,7 +874,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   function tick() {
     const reading = readMachine();
     return track(Promise.allSettled([
-      tryTick({ manifest: tryManifest() }).catch((e) => log('try tick failed:', e.message)),
+      tryTick({ manifest: loadManifest() }).catch((e) => log('try tick failed:', e.message)),
       runRoutes(),
       gates.usage().catch((e) => log('usage gate failed:', e.message)),
       gates.host(reading).then(() => stream.load(() => hostLoad({ reading: () => reading }))).catch((e) => log('machine check failed:', e.message)),
@@ -1158,9 +1152,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const deviceRoute = deviceRoutes({ port: () => PORT, readJSONBody, changed: stream.refresh });
   const loadRoute = loadRoutes({ owners: loadOwners, readJSONBody });
   const linearRoute = linearRoutes({ readJSONBody });
-  const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, renaming, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, serverUp: serverAnswers,
-    // A tick already running may hold the board; the next one stops its runs.
-    stopTries: async () => { await tryTick({ manifest: tryManifest() }); await tryTick({ manifest: tryManifest() }); } } });
+  const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, whileTriesStopped, serverUp: serverAnswers } });
   const presenceRoute = presenceRoutes({ beat: (route) => presenceChanged(owner.beat(route)), readJSONBody });
 
   async function hubRoute(req, res, url) {

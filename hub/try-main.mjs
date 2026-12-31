@@ -1,8 +1,14 @@
-// What a board's builds run, and the newest commit of its base branch, which Main builds (try.mjs).
+// What a board's builds run, the newest commit of its base branch, which Main builds, and the worktrees it builds in
+// (try.mjs).
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { mainRefOf } from './board-repo.mjs';
 import { buildNameOf, scriptFileOf, scriptHomeOf } from '../board/build-script.mjs';
 
+// The worktree Main builds route's base branch in: side -a or -b, or none for the single one a hub from before the pair left.
+export const mainWorktree = (route, side = '') => path.join(os.homedir(), '.claude', 'kickflip', 'try', `${route}-main${side}`);
+export const mainWorktrees = (route) => ['', '-a', '-b'].map((side) => mainWorktree(route, side));
 // The board's build script a run in dir spawns: the board's kickflip-held one, else dir's .kickflip/ one
 // (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 export const buildHomeOf = (board) => scriptHomeOf(board.dir, buildNameOf(board.build_target));
