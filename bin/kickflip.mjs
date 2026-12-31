@@ -37,7 +37,8 @@
 //               with files it watches those (relative to the dir) in place of data/events.jsonl
 //               --icon names a line icon from ../hub/icons.mjs and --color tints it in the
 //               sidebar; without an icon the hub picks one from the route and title, else the
-//               title's first letter, on a color picked from the route
+//               title's first letter. A site with no --color takes, as it is added, the one of the eight icon colors the
+//               fewest sites have, and keeps it
 //               --repo is the folder the session runs in, which the hub resumes it in: by default the session's own
 //               cwd while it runs (../hub/live.mjs), else the recorded folder, else the cwd of this join. The
 //               owner entry records it (../hub/sessions.mjs).
@@ -136,7 +137,8 @@
 //               owning session's watcher answers when it sees it. The board shows a setup checklist
 //               until the watcher answered and the hub's GitHub check reached it. Prints {route, ping}
 //   kickflip set [<route>] [--icon <key>] [--color <hex>]
-//               changes an existing site's icon or color without joining; '' clears one
+//               changes an existing site's icon or color without joining; '' clears one, and a cleared color takes a
+//               free one
 //   kickflip leave [<route>] [--session <id>] [--force]
 //               removes a page's entry and keeps its files; --session (or --force) only for a page a session owns. Exit 2
 //               for a board, which is closed in Board Settings

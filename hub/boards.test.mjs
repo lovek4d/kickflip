@@ -381,7 +381,7 @@ test('closing a board through the hub requires JSON, same-origin access and its 
   write(site(route, 'board.json'), { title: 'Close Me', items: 'data/items.json', slug: route });
   write(site(route, 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'C1', prs: [{ number: 99 }] }] });
   write(site(route, 'data', 'agents', 'C1.json'), { label: 'Builder', started: new Date().toISOString() });
-  const entry = { dir, port: closePort, cmd: boardCmd(route), owner: { session: 's-close', repo: home } };
+  const entry = { dir, port: closePort, cmd: boardCmd(route), color: '#2563eb', owner: { session: 's-close', repo: home } };
   await writeManifestFile({ ...original, sites: { ...original.sites, [route]: entry } });
   const headers = { 'content-type': 'application/json', origin: base, 'sec-fetch-site': 'same-origin' };
   const post = (path, body, h = headers) => fetch(base + path, { method: 'POST', headers: h, body: JSON.stringify(body) });

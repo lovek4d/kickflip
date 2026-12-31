@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { timeNamed } from '../hub/duration.mjs';
+import { ICON_COLORS } from '../hub/icons.mjs';
 import { editJSON, itemSources } from './files.mjs';
 import { BoardError } from './checks.mjs';
 import { storeCloses } from './close-migration.mjs';
@@ -32,6 +33,7 @@ const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 export const MIGRATIONS = [
   { id: 'closes', scope: 'board', run: ({ site }) => storeCloses(site) },
   { id: 'drop-daily-wake', scope: 'hub', run: () => dropDailyWake() },
+  { id: 'icon-colors', scope: 'hub', run: ({ manifest }) => storeIconColors(manifest) },
   { id: 'dated-blocks', scope: 'board', run: ({ site }) => timeBlocks(site) },
   // After dated-blocks, which makes a stored date a time.
   { id: 'one-block', scope: 'board', run: ({ site }) => oneBlock(site) },
@@ -81,6 +83,19 @@ async function dropDailyWake() {
     lines.push('wake-state.json: removed');
   }
   return lines;
+}
+
+// [A site gets its icon color once, as it joins the hub](../docs/adr/2026-12-31-1547-a-site-gets-its-icon-color-once-as-it-joins-the-hub.md)
+// A site with no hex color of its own was drawn in one of ICON_COLORS picked by its route's letters: that one is stored,
+// a closed board's too, so each keeps the color it showed. → a line naming the sites
+async function storeIconColors(manifest) {
+  const sites = [...Object.entries(manifest.sites), ...Object.entries(manifest.closed || {}).map(([route, entry]) => [route, entry.site])];
+  const uncolored = sites.filter(([, site]) => site && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(site.color || ''));
+  for (const [route, site] of uncolored) {
+    const hash = [...route].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0);
+    site.color = ICON_COLORS[hash % ICON_COLORS.length];
+  }
+  return uncolored.length ? [`manifest: stored the icon color of ${uncolored.map(([route]) => `/${route}`).join(', ')}`] : [];
 }
 
 // docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md

@@ -1,5 +1,4 @@
 // Site icons for the hub's rows: flat line icons (docs/adr/2026-10-29-1639-site-icons-are-line-icons-from-a-built-in-set.md).
-const COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
 export const ICONS = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
@@ -52,12 +51,19 @@ function iconKey(route, site = {}) {
 }
 
 // Each is drawn as a line icon on an 18% tint of itself, on a light or a dark panel.
-const ICON_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669', '#0891b2', '#4f46e5', '#b45309'];
+export const ICON_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#ea580c', '#059669', '#0891b2', '#4f46e5', '#b45309'];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// The one of ICON_COLORS the fewest of sites have, at random among equals; a color outside them counts for none.
+/** @param {{ color?: string }[]} sites @param {() => number} [random] */
+export function freeColor(sites, random = Math.random) {
+  const counts = ICON_COLORS.map((color) => sites.filter((s) => s.color?.toLowerCase() === color).length);
+  const free = ICON_COLORS.filter((_, i) => counts[i] === Math.min(...counts));
+  return free[Math.floor(random() * free.length)];
+}
+
 export function siteIcon(route, site = {}) {
-  const hash = [...route].reduce((h, c) => (h * 31 + c.codePointAt(0)) >>> 0, 0);
-  const color = COLOR_RE.test(site.color || '') ? site.color : ICON_COLORS[hash % ICON_COLORS.length];
+  const color = site.color || '';
   const key = iconKey(route, site);
   const glyph = key
     ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[key]}</svg>`

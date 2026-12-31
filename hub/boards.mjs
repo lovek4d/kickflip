@@ -17,6 +17,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { routeRecord } from './routes.mjs';
+import { freeColor } from './icons.mjs';
 import { validBuildTarget } from '../board/build-script.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { SLACK_OFF, slackOn } from './slack.mjs';
@@ -118,7 +119,10 @@ export async function migrateCellarNode({ link, file = hubService().file } = {})
   return { routes, loginItem };
 }
 
-// Call under the manifest lock. Each site's setting it moved gets its audit line (shared/setting-audit.mjs).
+// Call under the manifest lock. A site that is new to sites with no color, or whose color was cleared, takes a free one
+// here, so every way of adding one gets it and two made at once differ
+// (docs/adr/2026-12-31-1547-a-site-gets-its-icon-color-once-as-it-joins-the-hub.md).
+// Each site's setting it moved gets its audit line (shared/setting-audit.mjs).
 export async function writeManifest(m) {
   const sites = [...Object.values(m.sites || {}), ...Object.values(m.closed || {}).map((entry) => entry.site)];
   for (const site of sites.filter(Boolean)) {
@@ -130,6 +134,10 @@ export async function writeManifest(m) {
     if (owner.repo) owner.repo = storedPath(owner.repo);
   }
   const was = readManifest();
+  for (const [route, site] of Object.entries(m.sites || {})) {
+    const before = was.sites?.[route];
+    if (!site.color && (!before || before.color)) site.color = freeColor(Object.values(m.sites));
+  }
   saveJSON(manifestFile(), m);
   recordManifest(was, m, (site) => (isBoardSite(site) ? boardAudit(site.dir) : null));
 }

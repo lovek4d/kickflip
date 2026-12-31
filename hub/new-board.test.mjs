@@ -26,6 +26,7 @@ const { startingBoards, STARTING_WAIT } = await import('./starting-boards.mjs');
 const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 const { routeFromName, ROUTE_RE } = await import('./routes.mjs');
+const { ICON_COLORS } = await import('./icons.mjs');
 const { saveJSON, readManifest, listBoards, prsOf, linksOf, listenState, isBoardSite } = await import('./boards.mjs');
 const { linearClient } = await import('../tickets/linear.mjs');
 const { setOrchestratorModel } = await import('../shared/hub-settings.mjs');
@@ -108,7 +109,8 @@ test('New board clones, then opens its board with no session, and the start flow
   const own = baseOf('bob-s-audit', repo);
   assert.deepEqual(site, { dir: siteDir, port: site.port, cmd: site.cmd, watch: ['data/events.jsonl'], title: "Bob's audit",
     description: 'Review $HOME changes', description_source: 'new-board', description_at: site.created, github: 'owner/new-project', branch: 'release/next',
-    base: own, owner: { repo: own.path }, created: site.created, updated: site.created });
+    base: own, owner: { repo: own.path }, created: site.created, updated: site.created, color: site.color });
+  assert.ok(ICON_COLORS.includes(site.color), 'a new board takes one of the icon colors');
   assert.ok(isBoardSite(site) && site.cmd.at(-1) === siteDir);
   assert.ok(site.created >= pending.asked_at);
   assert.ok(fs.existsSync(path.join(repo, '.git')));

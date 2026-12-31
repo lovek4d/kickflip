@@ -108,7 +108,7 @@ test('join --port puts a server the session runs at /<route> under Pages with no
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.json(), { route: 'notes', url: 'https://mac.tail.ts.net/notes/', serves: 'port', port: pagePort, answering: true, hub: 'running' });
   const entry = manifest().notes;
-  assert.deepEqual(Object.keys(entry).sort(), ['created', 'port', 'title', 'updated']);
+  assert.deepEqual(Object.keys(entry).sort(), ['color', 'created', 'port', 'title', 'updated']);
 
   assert.equal(await (await fetch(`${base}/notes/a/b?x=1`)).text(), 'page saw /a/b?x=1');
   const load = await fetch(`${base}/notes/`, { headers: { 'sec-fetch-dest': 'document' } });

@@ -233,6 +233,20 @@ test('the drop-daily-wake hub migration drops the Daily wake choice and the reco
   assert.deepEqual(read(settings), { pauseAt: 70 }, 'a job is on by default, so nothing is stored');
 });
 
+// [A site gets its icon color once, as it joins the hub](../docs/adr/2026-12-31-1547-a-site-gets-its-icon-color-once-as-it-joins-the-hub.md)
+test('the icon-colors hub migration stores the color each site shows, open or closed, and keeps one set by hand', async () => {
+  write(manifestFile, { sites: {
+    shop: board('shop'), notes: { dir: 'n' }, mine: { dir: 'm', color: '#f97316' }, zz: { dir: 'z', color: 'teal' },
+  }, closed: { old: { site: board('old') } }, migrated: HUB_RETIRED });
+  const list = MIGRATIONS.filter((m) => m.id === 'icon-colors');
+  const out = quiet();
+  assert.deepEqual([await runMigrations('hub', { list, ...out }), out.errors], [['icon-colors'], []]);
+  const { sites: open, closed } = read(manifestFile);
+  assert.deepEqual(Object.fromEntries(Object.entries(open).map(([route, s]) => [route, s.color])), { shop: '#4f46e5', notes: '#7c3aed', mine: '#f97316', zz: '#2563eb' });
+  assert.equal(closed.old.site.color, '#b45309');
+  assert.deepEqual(out.lines, ['manifest: stored the icon color of /shop, /notes, /zz, /old']);
+});
+
 test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {
   write(manifestFile, { sites: { a: board('a') }, migrated: HUB_RETIRED });
   write(ledger('a'), { migrated: BOARD_RETIRED });
