@@ -9,6 +9,7 @@ export const OWNER_WORDS = {
   merge: 'Merge',
   start: 'Start',
   done: 'Done',
+  reviewer: 'Add reviewer',
   merging: 'Merging',
   ciWait: 'Waiting for CI',
   approvedCiWait: 'Approved, waiting for CI',

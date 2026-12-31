@@ -1,7 +1,8 @@
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { outsideOf, respondLabel } from './domain.mjs';
+import { outsideOf } from './domain.mjs';
+import { respondLabel } from './owner-action.mjs';
 import { board, addEvents } from './board-fixture.mjs';
 
 const message = (data) => ({ id: 'e1', kind: 'item-message', data: { key: 'items/T-1', text: 'kickflip, why?', ...data } });

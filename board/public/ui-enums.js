@@ -3,8 +3,8 @@
 // badge shows (docs/adr/2026-11-03-1843-a-merged-card-reopens-and-its-pr-badge-shows-the-prs-state.md). Each value is its name,
 // since cards carry it in the board's JSON. Also the table of what a device keeps, and for which tasks (KEPT). Needs nothing else: board/domain.mjs runs this file in a vm context (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
 (function () {
-  const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage' });
-  const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond' });
+  const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage', addReviewer: 'addReviewer' });
+  const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond', reviewer: 'reviewer' });
   // The actions that are questions on the task.
   const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
   // A card's open questions, a pick among them. A builder's deferred asks give a card no action, only its questions.
@@ -18,11 +18,12 @@
   // ([Open questions on a task being built or reviewed are Action needed](../../docs/adr/2026-12-30-2130-open-questions-on-a-task-being-built-or-reviewed-are-action-needed.md)).
   const needsAction = (it) => (Boolean(it.action) && !ASKING.has(it.action.kind)) || (BLOCKED_BY_QUESTIONS.has(it.lane) && hasOpenQuestions(it));
   // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
-  // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), or a recommended
-  // reply's Open message in the open card's links (app-cards.js). The Questions button is blue instead.
+  // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), a recommended
+  // reply's Open message in the open card's links, or Add reviewer (app-cards.js). The Questions button is blue instead.
   const RESOLVED_BY = Object.freeze({
     [ACTION_KIND.pick]: BUTTON.openQuestions, [ACTION_KIND.questions]: BUTTON.openQuestions, [ACTION_KIND.ready]: BUTTON.github,
     [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run, [ACTION_KIND.respond]: BUTTON.openMessage,
+    [ACTION_KIND.reviewer]: BUTTON.addReviewer,
   });
   const resolvedByOf = (action) => RESOLVED_BY[action?.kind] ?? null;
   const BUILDER_KIND = Object.freeze({ install: 'install' });

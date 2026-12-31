@@ -3,7 +3,8 @@
 // the session for it: the Stop hook (hooks-plugin/hooks/watcher-stop.mjs) holds the turn that left it, and brief lists
 // each one for a fresh session. standingOf says whose any task is, which a bell's push waits on.
 import { beside } from './agent-kinds.mjs';
-import { OWES_IMPLEMENT, needsOrchestrator } from './domain.mjs';
+import { needsOrchestrator } from './domain.mjs';
+import { OWES_IMPLEMENT } from './owner-action.mjs';
 import { ownLine } from './orchestrator-words.mjs';
 
 // When the orchestrator wrote on a card last, or null when the newest to write there was someone else: lines the card's

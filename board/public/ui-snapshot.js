@@ -355,7 +355,9 @@
     const on = flipOn(m);
     const kind = FLIP_OF[m.kind];
     const { at, flips, reminder, ...drawn } = FLIPS[kind](it, on, m);
-    return { ...drawn, trying: { ...it.trying, [at]: { ...globalThis.BoardUI.stateOf(m), words: FLIP_WORDS[kind](on, m.fields), off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
+    // A reviewer added is what an Add reviewer action asked for, so it and its Next go at once.
+    const asked = kind === 'reviewer' && on && it.action?.kind === globalThis.BoardUI.ACTION_KIND.reviewer;
+    return { ...(asked ? countOut(it, { ...drawn, action: null, next: null }) : drawn), trying: { ...it.trying,[at]: { ...globalThis.BoardUI.stateOf(m), words: FLIP_WORDS[kind](on, m.fields), off: !on, ...(flips ? { flips } : {}), ...(reminder ? { reminder } : {}) } } };
   }
 
   // What a send that is no tap on its card's mark is called, by its event.

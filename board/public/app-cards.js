@@ -285,7 +285,8 @@ BoardView.part((B) => {
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', doneTone(it) ? 'resolves' : '') : '';
     // A Todo card's Start is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
-    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${buildButton(it)}${questionsButton(it)}${mergeButton(it, links(it.key))}`)}</div>`;
+    const reviewer = it.action?.kind === BoardUI.ACTION_KIND.reviewer ? `<button type="button"${classes(it, BUTTON.addReviewer)} data-card-reviewers="${key}">Add reviewer</button>` : '';
+    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${buildButton(it)}${questionsButton(it)}${reviewer}${mergeButton(it, links(it.key))}`)}</div>`;
   }
 
   // A card with questions, or a Todo work card, has this button (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md),
@@ -378,7 +379,7 @@ BoardView.part((B) => {
   // A card the owner opens is the URL's selected card.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-card-reviewers], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
@@ -588,9 +589,11 @@ BoardView.part((B) => {
       else B.removeChip(addRow, key, chipRemove, { to, ...tap });
     }
     if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
-    // The "…" menu's Add reviewer opens the card on its Reviewers row's search.
+    // Add reviewer, in the "…" menu, the card's top right or its actions, opens the card on its Reviewers row's search.
     const reviewers = ev.target.closest('button[data-card-reviewers]')?.dataset.cardReviewers;
     if (reviewers) {
+      // One on the card's summary leaves the fold to focusCard.
+      ev.preventDefault();
       B.focusCard(reviewers, { inPlace: true });
       B.saveFragment({ selectedCard: reviewers });
       openSearch('reviewers', reviewers);

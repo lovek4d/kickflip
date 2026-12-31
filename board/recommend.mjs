@@ -9,7 +9,8 @@
 import crypto from 'node:crypto';
 import { appendCommand, appendThreadLine, loadToChange, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { outsideOf, respondLabel } from './domain.mjs';
+import { outsideOf } from './domain.mjs';
+import { respondLabel } from './owner-action.mjs';
 import { takeOffQueue, waitingOn } from './pr-comments.mjs';
 import { editItem } from './edit-item.mjs';
 import { boardConfig, readEvents } from './files.mjs';

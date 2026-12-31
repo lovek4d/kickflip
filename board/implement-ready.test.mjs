@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBoard, HAD_IMPLEMENT, LANES, OWES_IMPLEMENT, PHASES, resolvedByOf } from './domain.mjs';
+import { buildBoard, HAD_IMPLEMENT, LANES, PHASES, resolvedByOf } from './domain.mjs';
+import { OWES_IMPLEMENT } from './owner-action.mjs';
 import { hadImplement } from './questions.mjs';
 import { board, home, site, read, closeTask } from './board-fixture.mjs';
 

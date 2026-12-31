@@ -109,7 +109,8 @@
   // the card's build (app-cards.js confirmTap); else Done's check when the action is close (its owner step or a published
   // release among them, docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), which confirms, then sends card-done
   // (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md,
-  // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md).
+  // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md). An action of reviewer holds a person,
+  // whose tap is the menu's Add reviewer.
   const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
   const START = glyph('<path d="M8 5v14l11-7z"/>');
@@ -118,6 +119,7 @@
     const { action } = it;
     if (action?.kind === ACTION_KIND.implement) return button('implement', 'Start', 'Start', START);
     if (action?.kind === ACTION_KIND.close) return button('finish', 'Done', action.step ? `Done: ${globalThis.BoardUI.refWords(action.step, links)}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
+    if (action?.kind === ACTION_KIND.reviewer) return `<button type="button" class="ghost icon owner-done" data-card-reviewers="${esc(it.key)}" aria-label="Add reviewer" title="Add reviewer">${PERSON}</button>`;
     return '';
   };
 

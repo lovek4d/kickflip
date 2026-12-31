@@ -7370,6 +7370,30 @@ test("a card's menu offers Add reviewer, which opens the card on its Reviewers r
   assert.deepEqual([b.confirms, sentNoIds(b).at(-1)], [[], ['card-reviewer', { key: 'w/T1', reviewer: 'rzoe', name: 'Zoe', on: false }]]);
 });
 
+// [A pull request with no reviewer asks the owner for one](../docs/adr/2026-12-31-0244-a-pull-request-with-no-reviewer-asks-the-owner-for-one.md)
+test("a task asking for a reviewer offers Add reviewer on its summary and before its Merge, each opening its Reviewers row's search, and a pick takes both off at once", async () => {
+  const pr = { url: 'https://github.com/o/r/pull/7', number: 7, state: 'OPEN', status: 'open', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', checks: { state: 'pass' } };
+  const asking = (id) => workCard(id, { lane: 'review', bumpable: false, pr, prs: [pr], reviewers: [], extraReviewers: [], review: {}, mergeWait: 'Waiting for a review',
+    action: { kind: 'reviewer', url: `#selectedCard=w%2F${id}`, label: 'Add reviewer' }, next: 'Add reviewer', ownerNext: 'Add reviewer' });
+  const reviewers = [{ id: 'rbob', name: 'Bob', github: 'bobby', picked: false }];
+  for (const from of ['summary', '.detail .actions']) {
+    // The send never lands, so what the page draws is its own.
+    const b = boardOnDom({ open: from === 'summary' ? [] : ['w/T1'], board: { ...boardOf([asking('T1')]), reviewers }, threads: {}, send: () => new Promise(() => {}) });
+    await b.settle();
+    const card = () => b.root.querySelector('details.item[data-key="w/T1"]');
+    if (from !== 'summary') assert.deepEqual(card().querySelectorAll('.action-row.workflow button').map((x) => x.textContent).slice(-2), ['Add reviewer', 'Merge']);
+    const click = b.page.fire(b.root, 'click', { target: card().querySelector(`${from} button[data-card-reviewers="w/T1"]`) });
+    await b.settle();
+    assert.equal(click.defaultPrevented, true, from);
+    assert.deepEqual([card().open, Boolean(card().querySelector('[data-add-field="reviewers"]'))], [true, true], from);
+    b.page.fire(b.root, 'click', { target: card().querySelector('[data-add-pick="rbob"]') });
+    await b.settle();
+    assert.deepEqual(sentNoIds(b).at(-1), ['card-reviewer', { key: 'w/T1', reviewer: 'rbob', name: 'Bob', on: true }]);
+    assert.equal(card().querySelector('button[data-card-reviewers]'), null, from);
+    b.view.unmount();
+  }
+});
+
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
 test("an open card's + Add link turns into a search field in its Related to row; a hit's tap links the card and closes the field, a link's × unlinks it, Esc or a tap away closes the field with no confirm", async () => {
   const cards = [workCard('T1', { bumpable: false, related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false }), workCard('T3', { bumpable: false, title: 'Third card' }), workCard('D4', { lane: 'done', bumpable: false, title: 'Third done' })];
@@ -8297,13 +8321,15 @@ test("every owner action kind the board derives makes exactly one of the open ca
   const question = (id, url = null) => ({ id: `q${id}`, topic: `item:w/${id}`, question: 'Which?', options: [{ id: 'A', label: 'One' }], url });
   const draft = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {} };
   const approved = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
+  const unasked = { ...approved, reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' };
   const built = buildBoard({
-    fromWaves: false, now: Date.parse('2026-10-30T10:00:00Z'),
-    prs: { 'o/r#1': draft, 'o/r#2': approved, 'o/r#3': approved },
+    fromWaves: false, now: Date.parse('2026-10-30T10:00:00Z'), reviewers: [], hubReviewers: [],
+    prs: { 'o/r#1': draft, 'o/r#2': approved, 'o/r#3': approved, 'o/r#4': unasked },
     owner: { items: [question('P', 'prototype-x.html?q=qP'), question('Q')] },
     files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [
       { id: 'P', title: 'Pick' }, { id: 'Q', title: 'Questions' }, { id: 'R', title: 'Ready', prs: [{ number: 1 }] },
       { id: 'S', title: 'Steps', prs: [{ number: 2 }], manual_steps: ['Run the backfill'] }, { id: 'M', title: 'Merge', prs: [{ number: 3 }] }, { id: 'G', title: 'Grill' },
+      { id: 'V', title: 'Reviewer', prs: [{ number: 4 }] },
       { id: 'X', title: 'Stalled', lane: 'progress', stalled: { reason: 'Crashed twice', at: '2026-10-30T09:00:00Z' } },
       { id: 'I', title: 'Start', phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-10-30T09:00:00Z', phase: 'discussing', lane: 'todo' } },
       { id: 'C', title: 'Close', waits_on_owner: { on: 'close', at: '2026-10-30T09:00:00Z', phase: 'new', lane: 'todo' } },
@@ -8328,7 +8354,8 @@ test("every owner action kind the board derives makes exactly one of the open ca
   const without = await mounted(built.items.map((i) => ({ ...i, questions: undefined, action: i.action?.kind === ACTION_KIND.questions ? null : i.action })));
   for (const i of built.items) {
     const [controls, orange] = shown.counts[i.key];
-    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, (i.action ? 1 : 0) + (i.action?.merge ? 1 : 0)], `${i.key}: ${i.action?.kind}`);
+    // A Merge that waits on something is orange too, so it counts beside another action.
+    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, (i.action ? 1 : 0) + (i.action?.merge ? 1 : 0) + (i.mergeWait ? 1 : 0)], `${i.key}: ${i.action?.kind}`);
     assert.equal(Boolean(i.prototypes?.open), i.action?.kind === ACTION_KIND.pick, i.key);
   }
 
