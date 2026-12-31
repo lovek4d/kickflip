@@ -747,7 +747,7 @@ test('Board Settings has no Tool use row', async () => {
 });
 
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
-test("Board Settings' Description textarea shows the saved text and how it was set, saves on blur and says how, reverts an emptied value, and sends nothing for an unchanged one", async () => {
+test("Board Settings' Description textarea shows the saved text and how it was set, saves on blur and says how, stays empty when emptied, and sends nothing for an unchanged one", async () => {
   const s = settingsPage({ dom: true });
   await s.mount();
   const box = s.root.querySelector('#boardDescription');
@@ -757,12 +757,38 @@ test("Board Settings' Description textarea shows the saved text and how it was s
   assert.deepEqual([box.value, box.disabled, source()], ['Sells shoes', false, 'Set at New board · 11/12']);
   await blur();
   assert.deepEqual(s.descriptionPosts, []);
+  // A window or tab switch says blur with the box still the focused one.
+  box.focus();
+  box.value = 'Sells sh';
+  s.page.fire(box, 'blur');
+  await tick();
+  assert.deepEqual([box.value, s.descriptionPosts], ['Sells sh', []]);
+  box.value = '';
+  box.blur();
+  await blur();
+  const needs = 'A board needs a description · still using the saved one.';
+  assert.deepEqual([box.value, status(), s.descriptionPosts], ['', needs, []]);
+  s.page.fire(box, 'input');
+  assert.equal(status(), '');
+  // The answer to a save still out leaves a box emptied since alone.
+  const fetched = s.page.win.fetch;
+  let release;
+  s.page.win.fetch = async (url, opts) => {
+    if (opts?.method === 'POST') await new Promise((resolve) => { release = resolve; });
+    return fetched(url, opts);
+  };
+  box.value = 'Sells boots';
+  await blur();
   box.value = '';
   await blur();
-  assert.deepEqual([box.value, status(), s.descriptionPosts], ['Sells shoes', 'A board needs a description', []]);
+  release();
+  await tick();
+  assert.deepEqual([box.value, status()], ['', needs]);
+  s.page.win.fetch = fetched;
+  s.page.fire(box, 'input');
   box.value = ' Sells shoes and socks ';
   await blur();
-  assert.deepEqual(s.descriptionPosts, [{ description: 'Sells shoes and socks' }]);
+  assert.deepEqual(s.descriptionPosts, [{ description: 'Sells boots' }, { description: 'Sells shoes and socks' }]);
   assert.deepEqual([box.value, source(), status()], ['Sells shoes and socks', 'Edited here · 11/16', 'Saved. The hub routes by it from the next request.']);
   s.refuse = 'A description is at most 240 characters';
   box.value = 'Too long';
@@ -2028,6 +2054,82 @@ for (const { title, setting, state, drawn, between, bad, range } of NUMBER_BOXES
   });
 }
 
+test('switching away from the window posts no half-typed number', async () => {
+  const p = await numberBox();
+  p.tap();
+  p.type('8');
+  // A browser says focusout as a window or tab is left, with the box still the focused one.
+  p.page.fire(p.at.root.querySelector('.hub-status'), 'focusout', { target: p.box() });
+  await hubSettle();
+  assert.deepEqual([p.sent(), p.box().value], [[], '8']);
+  p.type('80');
+  p.leave();
+  await hubSettle();
+  assert.deepEqual(p.sent(), ['value=80']);
+  p.at.leave();
+});
+
+// [Every number on the hub page can be typed, and the pause line goes down to 1](../docs/adr/2026-12-31-1127-every-number-on-the-hub-page-can-be-typed-and-the-pause-line-goes-down-to-1.md)
+for (const [action, saved] of [['/_hub/settings/nightly', '02:00'], ['/_hub/settings/digest', '09:00']]) {
+  test(`the time at ${action} cleared and left stays empty and says what it needs, over a redraw too, until one is typed or Hub settings closes`, async () => {
+    const hub = stampedHub();
+    const device = hubDevice(hub);
+    const at = await device.open('#nightly');
+    const { page } = device;
+    const Element = at.root.constructor;
+    Element.prototype.checkValidity = () => true;
+    Element.prototype.requestSubmit = function requestSubmit() { page.fire(this.closest('.hub-settings'), 'submit', { target: this }); };
+    const box = () => at.root.querySelector(`form[action="${action}"] input[type="time"]`);
+    const words = () => at.root.querySelector(`form[action="${action}"]`).textContent;
+    const needs = 'Needs a time · still using the saved one.';
+    const leave = () => { const target = box(); target.form = target.closest('form'); page.fire(target.closest('.hub-settings'), 'focusout', { target }); page.runTimers(0); };
+    const sent = () => hub.saves.filter((s) => s.url.endsWith(action)).map((s) => s.body);
+    // A job's switch, saved and answered, draws the rows again.
+    const redraw = async () => {
+      const job = at.root.querySelector('.settings-modal input[type="checkbox"][data-submit]');
+      job.checked = !job.checked;
+      page.fire(job.closest('.hub-settings'), 'submit', { target: job.closest('form') });
+      await hubSettle();
+      hub.saves.at(-1).take({ overnight: job.checked });
+      await hubSettle();
+    };
+    assert.equal(box().value, saved);
+
+    box().focus();
+    box().value = '';
+    // A window switch leaves the box the focused one, and a redraw leaves the box being typed in.
+    const typed = box();
+    leave();
+    await redraw();
+    assert.deepEqual([box() === typed, words().includes(needs)], [true, false]);
+
+    box().blur();
+    leave();
+    assert.deepEqual([box().value, words().includes(needs), sent()], ['', true, []]);
+    await redraw();
+    assert.deepEqual([box().value, words().includes(needs)], ['', true]);
+
+    box().focus();
+    box().value = '03:30';
+    box().blur();
+    leave();
+    await hubSettle();
+    assert.deepEqual([sent(), words().includes(needs)], [['at=03%3A30'], false]);
+
+    box().focus();
+    box().value = '';
+    box().blur();
+    leave();
+    const tap = (sel) => { const target = at.root.querySelector(sel); page.fire(target.closest('.hub-settings'), 'click', { target }); };
+    tap('[data-settings-dismiss]');
+    tap('[data-settings-open="nightly"]');
+    await hubSettle();
+    // Reopened, it shows the time last saved.
+    assert.deepEqual([box().value, words().includes(needs)], ['03:30', false]);
+    at.leave();
+  });
+}
+
 test('the page never redraws the number while it is being typed, and redraws once the owner has left and their tap has landed', async () => {
   const p = await numberBox();
   const { hub, page, at } = p;
@@ -2038,12 +2140,12 @@ test('the page never redraws the number while it is being typed, and redraws onc
   await elsewhere(80);
   assert.deepEqual([p.box() === typed, p.box().value], [true, '7']);
   // Left by pressing on something else: the redraw waits for the press to end, so the click still finds what it aimed at.
-  page.fire(at.root, 'pointerdown', { target: at.root });
+  page.fire(page.win.document, 'pointerdown', { target: at.root });
   p.type('90');
   p.leave();
   page.runTimers(0);
   assert.equal(p.box() === typed, true);
-  page.fire(vm.runInContext('globalThis', page.win), 'pointerup', { target: at.root, pointerId: 1 });
+  page.fire(page.win.document, 'pointerup', { target: at.root, pointerId: 1 });
   page.runTimers(0);
   assert.deepEqual([p.box() === typed, p.drawn(), p.sub(), p.sent()], [false, ['80%', '75', '85'], '20% buffer', []], 'unchanged, so the newer one shows and nothing is sent');
   // A number typed over an older one is still saved.
@@ -6382,6 +6484,71 @@ test("a reply box draws its draft from the board's drafts, and saves what is typ
   b.view.unmount();
 });
 
+// A box typed in and focused, then another device's newer words for its draft, which it doesn't draw. Its blur() says
+// focusout, as a browser's does.
+async function composerBehind(card, id, selector) {
+  const board = { ...boardOf([card]), drafts: {}, holdChoices: [{ value: '1h', label: '1h', ms: 3_600_000 }] };
+  const b = boardOnDom({ open: [card.key], board, threads: { [card.key]: [] } });
+  await b.settle();
+  const box = () => b.root.querySelector(selector);
+  const ta = box();
+  const blur = ta.blur.bind(ta);
+  ta.blur = () => { if (b.page.win.document.activeElement !== ta) return; blur(); b.page.fire(b.root, 'focusout', { target: ta }); };
+  ta.focus();
+  ta.value = 'Phone words';
+  b.page.fire(b.root, 'input', { target: ta });
+  b.page.runTimers(1000);
+  await b.settle();
+  const later = '2099-01-01T00:00:00.000Z';
+  await b.change({ board: { ...board, drafts: { [id]: { text: 'From the Mac', files: [], at: later, times: { text: later } } } } });
+  assert.equal(box().value, 'Phone words', 'the box being typed in is left as it is');
+  return { b, box, ta, sentWords: () => b.sent.map(([, d]) => d.text), emptied: () => draftPosts(b).some((d) => d.id === id && d.text === '') };
+}
+const threadBox = (card) => composerBehind(card, `item:${card.key}`, `form[data-reply="${card.key}"] textarea`);
+const tapInThreadBox = (b, key, sel) => { const form = b.root.querySelector(`form[data-reply="${key}"]`); b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector(sel) }); };
+
+test("Reply takes the words its focused box shows, never another device's undrawn ones, which then show in the emptied box", async () => {
+  const p = await threadBox(workCard('T1'));
+  tapInThreadBox(p.b, 'w/T1', 'button[data-intent="reply"]');
+  await p.b.settle();
+  assert.deepEqual([p.sentWords(), p.box().value, p.emptied()], [['Phone words'], 'From the Mac', false]);
+  p.b.view.unmount();
+});
+
+test("New task takes the words its focused box shows, never another device's undrawn ones, which then show in the emptied box", async () => {
+  const p = await composerBehind(workCard('T1'), 'ask', '#askText');
+  const form = p.b.root.querySelector('#askForm');
+  p.b.page.fire(form, 'submit', { target: form, submitter: form.querySelector('button[type="submit"]') });
+  await p.b.settle();
+  assert.deepEqual([p.sentWords(), p.box().value, p.emptied()], [['Phone words'], 'From the Mac', false]);
+  p.b.view.unmount();
+});
+
+test("a card tap from a focused thread box takes the words it showed at the tap, its confirm taking the focus meanwhile", async () => {
+  const p = await threadBox(workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }));
+  let shown;
+  p.b.page.win.BoardDialogs.confirm = async () => { p.ta.blur(); shown = p.box().value; return true; };
+  tapInThreadBox(p.b, 'w/H1', '[data-confirm="resume"]');
+  await p.b.settle();
+  assert.deepEqual([shown, p.sentWords(), p.box().value, p.emptied()], ['Phone words', ['Phone words'], 'From the Mac', false]);
+  p.b.view.unmount();
+});
+
+test('a Block from a focused thread box takes the words it showed at the tap, its sheet taking the focus meanwhile', async () => {
+  const p = await threadBox(workCard('P1', { lane: 'progress', holdable: true }));
+  const sheet = p.b.root.querySelector('#holdSheet');
+  tapInThreadBox(p.b, 'w/P1', '[data-confirm="hold"]');
+  await p.b.settle();
+  p.b.page.fire(p.b.root, 'focusout', { target: p.ta });
+  await p.b.settle();
+  assert.equal(p.box().value, 'Phone words');
+  p.b.page.fire(sheet, 'click', { target: sheet.querySelector('[data-hold-for][value="1h"]') });
+  p.b.page.runTimers(180);
+  await p.b.settle();
+  assert.deepEqual([p.sentWords(), p.box().value, p.emptied()], [['Phone words'], 'From the Mac', false]);
+  p.b.view.unmount();
+});
+
 // [A draft is kept on the device until its server answers](../docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)
 test("a reply sent with no signal, then a reload: its box is empty over the board's older draft, and the message goes once", async () => {
   const drafts = { 'item:w/T1': { text: 'ship it', files: [], at: draftAt(1), times: { text: draftAt(1) } } };
@@ -8474,6 +8641,14 @@ test('Block opens a sheet of the shared duration picker in place of a confirm, w
   const words = (ms) => (ms === null ? 'until what you type next' : `until ${b.page.win.BoardUI.heldUntilWords(new Date(NOW + ms))}`);
   assert.deepEqual(chips.map((c) => [c.textContent, c.getAttribute('aria-label')]), holdChoices.map((c) => [c.label, `${c.label}, ${words(c.ms)}`]));
   assert.ok(sheet.querySelector('.dur-custom [data-hold-at]'));
+  // A window switch says focusout with the picker still focused.
+  const custom = sheet.querySelector('.dur-custom [data-hold-at]');
+  Object.assign(custom, { value: '2026-11-14T12:00', checkValidity: () => true });
+  custom.focus();
+  b.page.fire(sheet, 'focusout', { target: custom });
+  await b.settle();
+  assert.deepEqual([sheet.open, sentNoIds(b)], [true, []], 'switching away blocks nothing');
+  custom.blur();
   b.page.fire(sheet, 'click', { target: chips[1] });
   await b.settle();
   b.page.runTimers();
@@ -9206,6 +9381,69 @@ function questionsOnDom({ topics, questions, at = null, gate = null, items = [],
     await b.settle();
   };
   return { ...b, server, settle, open, answer, send: send_, questionsShown, toast, sheet, moves, answersSent, footer, unmount: () => b.view.unmount() };
+}
+
+test("a note from another device that lands while the note box has focus is drawn as the box is left, so the next keystroke doesn't write over it", async () => {
+  const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
+  const question = { id: 'q1', topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }], answers: [], state: 'open' };
+  const v = questionsOnDom({ topics: [topic], questions: [question], at: 'q1' });
+  v.server.drafts = {};
+  await v.change({});
+  await v.settle();
+  const note = () => v.sheet().querySelector('section.q[data-q="q1"] textarea.note');
+  const words = () => note().value ?? note().textContent;
+  note().focus();
+  v.server.drafts = { 'q:q1': { text: 'From the phone', files: [], at: draftAt(1) } };
+  await v.change({});
+  assert.equal(words(), '', 'the box being typed in is left as it is');
+  const leave = () => { v.page.fire(v.sheet(), 'focusout', { target: note() }); v.page.runTimers(0); };
+  leave();
+  assert.equal(words(), '', 'a window switch leaves it the focused one');
+  note().blur();
+  leave();
+  assert.equal(words(), 'From the phone');
+  v.unmount();
+});
+
+/** @type {[string, (v: any, sec: any) => void][]} */
+const questionSends = [
+  ['Send and ⌘↵', (v) => v.page.fire(v.sheet(), 'submit', { target: v.sheet().querySelector('form') })],
+  ['↵ in the note', (v, sec) => { v.page.win.matchMedia = (query) => ({ matches: query.includes('pointer: fine'), addEventListener() {}, removeEventListener() {} }); v.page.fire(v.sheet(), 'keydown', { target: sec.querySelector('textarea.note'), key: 'Enter' }); }],
+  ['a request under the note', (v, sec) => v.page.fire(v.sheet(), 'click', { target: sec.querySelector(v.page.win.BoardUI.REQUEST_BUTTON) })],
+];
+for (const [by, act] of questionSends) {
+  test(`${by} takes the words and pick the focused question shows, never another device's undrawn ones, which stay its draft`, async () => {
+    const topic = { id: 'item:w/T1', title: 'INT-1: Topic' };
+    const question = { id: 'q1', topic: topic.id, source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }, { id: 'B', label: 'No' }], answers: [], state: 'open' };
+    const v = questionsOnDom({ topics: [topic], questions: [question], at: 'q1' });
+    v.server.drafts = {};
+    await v.change({});
+    await v.settle();
+    const sec = () => v.sheet().querySelector('section.q[data-q="q1"]');
+    const note = sec().querySelector('textarea.note');
+    note.focus();
+    const pick = sec().querySelector('input[value="A"]');
+    pick.type = 'radio';
+    pick.checked = true;
+    v.page.fire(v.sheet(), 'change', { target: pick });
+    note.value = 'Phone words';
+    v.page.fire(v.sheet(), 'input', { target: note });
+    v.page.runTimers(1000);
+    await v.settle();
+    const later = '2099-01-01T00:00:00.000Z';
+    v.server.drafts = { 'q:q1': { text: 'From the Mac', choice: 'B', files: [], at: later, times: { text: later, choice: later } } };
+    await v.change({});
+    assert.equal(note.value, 'Phone words', 'the box being typed in is left as it is');
+
+    act(v, sec());
+    await v.settle();
+    const [[, sent]] = v.sent.filter(([kind]) => kind === 'owner-answers' || kind === 'prototype-request' || kind === 'grill-more' || kind === 'visual-request');
+    const said = sent.answers?.[0] ?? sent;
+    assert.deepEqual([said.note, said.choice], ['Phone words', 'A']);
+    assert.deepEqual(JSON.parse(JSON.stringify(/** @type {any} */ (v.page.win).BoardUI.getDraft('q1'))), { choice: 'B', note: 'From the Mac' });
+    assert.equal(v.toast(), "Sent what you saw. Another device's newer note or pick is kept as this question's draft.");
+    v.unmount();
+  });
 }
 
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md

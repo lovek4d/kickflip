@@ -401,13 +401,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       // A stepper's box (ui-hub.js editBox, leaveBox). Enter leaves it and Esc puts its number back first. While it is
       // typed in, the page holds its redraw (held); leaving redraws once no press is under way, so the click that press
       // ends in still finds what it aimed at.
-      let held = false, pressed = false;
+      let held = false;
       const boxOf = (e) => (e.target.matches?.('.ub-box') ? e.target : null);
       const settingOf = (box) => box.closest('form').getAttribute('action');
-      const catchUp = () => { if (held && !pressed) B.later(0, paint); };
       const select = (box) => box.setSelectionRange(0, box.value.length);
-      B.on(root, 'pointerdown', () => { pressed = true; }, true);
-      for (const type of ['pointerup', 'pointercancel']) B.on(globalThis, type, () => { pressed = false; catchUp(); }, true);
       B.on(main, 'focusin', (e) => { const box = boxOf(e); if (box) { editBox(box); select(box); } });
       // A click puts a caret where it landed, after the focus selected the number.
       B.on(main, 'click', (e) => { const box = boxOf(e); if (box) select(box); });
@@ -422,10 +419,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       });
       B.on(main, 'focusout', (e) => {
         const box = boxOf(e);
-        if (!box) return;
+        if (!box || !globalThis.BoardDraftBox.left(box)) return;
         const why = leaveBox(box);
         if (why) changes.refuse(settingOf(box), why, box);
-        catchUp();
+        if (held) globalThis.BoardDraftBox.afterPress(() => { if (B.alive()) paint(); });
       });
       const paint = () => {
         if (!last) return;

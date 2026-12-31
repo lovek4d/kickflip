@@ -7,7 +7,8 @@ import { requestsOf } from './todo-phase.mjs';
 
 // The question each request was tapped on stores its event as withdrawn, so it asks nothing more (question-state.mjs)
 // and one made since still waits. A question that reads open again has the request's pick and note back as its draft,
-// unless the owner has one there. Files attached to it since stay with them.
+// unless the owner has one there, or emptied its note or pick since the request. Files attached to it since stay with
+// them.
 /** @param {string} site @param {string} key @param {import('./stored.d.ts').BriefRequest[]} held */
 async function openAgain(site, key, held) {
   const { asked } = await cardQuestions(site, key);
@@ -22,9 +23,9 @@ async function openAgain(site, key, held) {
   });
   const open = new Set((await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id));
   for (const { id, request } of asked.filter((q) => q.state === 'requested' && open.has(q.id))) {
-    const { note, choice } = request;
+    const { note, choice, made, ts } = request;
     const now = new Date().toISOString();
-    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}), times: { text: now, choice: now } }, { unlessTyped: true });
+    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}), times: { text: now, choice: now } }, { unlessTypedSince: made ?? ts });
   }
 }
 

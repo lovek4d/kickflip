@@ -12,8 +12,11 @@
 //   B.drafts.take(drafts, cards)   a site answer's drafts, and the keys of the cards it shows
 //   B.drafts.text(id)              the text a box drawn anew starts with
 //   B.drafts.put(id, text)         puts text in the box, drawn or not, and saves it (an unsent message back in it)
+//   B.drafts.keepShown(id)         a tap is taking the box's words: it shows them, whatever its draft gets, until the
+//                                  function this returns is called
 //   B.drafts.send(id, ta, current, run)  Send: blurs ta, runs run(), then empties the box (current(), as drawn now)
-//                                  and its draft; a failed run keeps both. Input is dropped meanwhile and for a moment
+//                                  and its draft; a failed run keeps both. Words the draft got that the box never showed
+//                                  stay in it, and show in the emptied box. Input is dropped meanwhile and for a moment
 //                                  after, since iOS commits a pending predictive-text word after Send empties the box.
 // Load this after draft-sends.js and attach.js, and before app.js.
 globalThis.BoardDrafts = (function () {
@@ -39,6 +42,8 @@ globalThis.BoardDrafts = (function () {
       if (B.state.landed) fromCopy.delete(id); else fromCopy.add(id);
     };
     const quiet = new Map();
+    // The boxes keepShown holds as they are, one entry a call.
+    const taking = new Set();
     // The box fill is putting a draft's files in, whose attach changes save nothing.
     let restoring = null;
     let moved = false;
@@ -82,8 +87,9 @@ globalThis.BoardDrafts = (function () {
       }
     }
 
-    // The draft into its box and files, unless the box is being typed in or holds what no draft has.
+    // The draft into its box and files, unless the box is being typed in or sent from, or holds what no draft has.
     function fill(id) {
+      if ([...taking].some((t) => t.id === id)) return;
       if (!known.has(id) && !draftSends.of(site, id)) return;
       const d = draftOf(id);
       const mine = held(id);
@@ -113,7 +119,7 @@ globalThis.BoardDrafts = (function () {
     function take(drafts, cards = []) {
       if (!drafts) return;
       moveLocal(drafts, cards);
-      for (const [id, d] of Object.entries(drafts)) if (hear(id, d)) fill(id);
+      for (const [id, d] of Object.entries(drafts)) if (KEPT.test(id) && hear(id, d)) fill(id);
     }
 
     function text(id) {
@@ -129,21 +135,33 @@ globalThis.BoardDrafts = (function () {
       save(id, { text: value, now: true });
     }
 
+    function keepShown(id) {
+      const tap = { id };
+      taking.add(tap);
+      return () => { taking.delete(tap); fill(id); };
+    }
+
     async function send(id, ta, current, run) {
+      const release = keepShown(id);
       quiet.set(id, Infinity);
       ta.blur();
-      try { await run(); } catch (e) { quiet.delete(id); save(id, { now: true }); throw e; }
-      const now = current();
-      if (now) now.value = '';
-      save(id, { text: '', now: true });
-      quiet.set(id, Date.now() + QUIET_MS);
+      try {
+        await run();
+        const now = current();
+        if (now) now.value = '';
+        // Words the box never showed aren't the ones sent, so they don't empty with it.
+        const was = synced.get(id);
+        if (was && draftOf(id).text !== BoardDraftBox.fit(was.text)) synced.set(id, { ...was, text: '' });
+        save(id, { text: '', now: true });
+        quiet.set(id, Date.now() + QUIET_MS);
+      } catch (e) { quiet.delete(id); save(id, { now: true }); throw e; } finally { release(); }
     }
 
     B.on(B.root, 'input', (ev) => {
       const id = idOf(ev.target);
       if (!id) return;
       if (quieted(id)) {
-        if (quiet.get(id) !== Infinity) ev.target.value = '';
+        if (quiet.get(id) !== Infinity) ev.target.value = synced.get(id)?.text ?? '';
         return;
       }
       // Typed in, so no longer a box that has yet to take its first draft.
@@ -165,7 +183,7 @@ globalThis.BoardDrafts = (function () {
     // What an earlier page left unsent, before any answer of the server's.
     for (const { draft } of draftSends.all(site)) if (KEPT.test(draft.id)) fill(draft.id);
 
-    return { take, text, put, send };
+    return { take, text, put, keepShown, send };
   }
 
   return { create };

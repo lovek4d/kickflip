@@ -586,14 +586,16 @@
     const reloadPermissions = () => answers.again(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) { drawPermissions(body); changes.draw(); } });
     const scripts = globalThis.BoardScripts.mount(B, { answers, edits, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
 
-    // Description saves on blur, with no Save or Cancel; an empty one is refused and the saved text comes back. The
-    // source line says how it was last set (store.mjs readBoardDescription).
+    // Description saves as it is left, with no Save or Cancel. An emptied one stays empty and says what it needs, the saved
+    // text still in use: data-emptied marks it, which no answer writes over. The source line says how it was last set
+    // (store.mjs readBoardDescription).
     const descriptionBox = $('#boardDescription');
+    const emptied = () => descriptionBox.dataset.emptied !== undefined;
     let savedDescription = '';
     const SOURCES = { 'new-board': 'Set at New board', triage: 'From triage, approved', settings: 'Edited here' };
     const showDescription = ({ description, source, at }) => {
       // Words being typed stay, and save as the box is left.
-      if (document.activeElement !== descriptionBox || descriptionBox.value === savedDescription) descriptionBox.value = description;
+      if (!emptied() && (document.activeElement !== descriptionBox || descriptionBox.value === savedDescription)) descriptionBox.value = description;
       savedDescription = description;
       descriptionBox.disabled = false;
       const day = at ? new Date(at) : null;
@@ -601,17 +603,20 @@
     };
     const descriptionURL = site.url('api/description');
     answers.load(descriptionURL, showDescription).catch(() => {});
+    B.on(descriptionBox, 'input', () => { delete descriptionBox.dataset.emptied; $('#boardDescriptionStatus').textContent = ''; });
     B.on(descriptionBox, 'blur', () => {
+      if (!globalThis.BoardDraftBox.left(descriptionBox)) return;
       const status = $('#boardDescriptionStatus');
       const want = descriptionBox.value.trim();
       const shown = changes.of(descriptionURL)?.value ?? savedDescription;
+      delete descriptionBox.dataset.emptied;
       if (want === shown) { descriptionBox.value = want; return; }
-      if (!want) { descriptionBox.value = shown; status.textContent = 'A board needs a description'; return; }
+      if (!want) { descriptionBox.value = ''; descriptionBox.dataset.emptied = ''; status.textContent = 'A board needs a description · still using the saved one.'; return; }
       status.textContent = '';
       answers.save(descriptionURL, { description: want }, { at: descriptionBox, value: want, paint(answer) {
-        if (!answer) { descriptionBox.value = savedDescription; return; }
+        if (!answer) { if (!emptied()) descriptionBox.value = savedDescription; return; }
         showDescription(answer);
-        status.textContent = 'Saved. The hub routes by it from the next request.';
+        if (!emptied()) status.textContent = 'Saved. The hub routes by it from the next request.';
       } });
     });
     // A Landing tap saves at once, in one POST. A refusal keeps the saved choice pressed.

@@ -329,6 +329,10 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
   assert.equal(posts.length, beforeSuggested, 'tabbing through the suggested time does not pause');
   for (const l of listeners.filter((l) => l.target === root && l.type === 'click')) l.fn({ target: suggestedInput });
+  // A window switch says focusout with the picker still focused.
+  suggestedInput.focus();
+  for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
+  assert.equal(posts.length, beforeSuggested, 'switching away from an opened picker does not pause');
   document.activeElement = null;
   for (const l of listeners.filter((l) => l.target === root && l.type === 'focusout')) l.fn({ target: suggestedInput });
   for (const l of listeners.filter((l) => l.target === root && l.type === 'change')) l.fn({ target: suggestedInput });

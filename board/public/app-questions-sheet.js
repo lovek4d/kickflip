@@ -31,7 +31,7 @@
 // the board's own keys, which hold the answer outbox; changed(entry, {sent, gone, why}) after an answer outbox entry changes, sent
 // once the board has it, gone once its X took it out, with why when it stays; fetchResolved(topic) the topic's resolved questions, as GET api/questions answers; on, atUnmount and alive, the view's own.
 globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unreachable, clock, heldUrl, takeBack, shown, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved, waits, keepQueued, tryNow }) => {
-  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, sendNth, REQUEST_BUTTON } = BoardUI;
+  const { esc, time, ago, questionCard, getDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, sendNth, REQUEST_BUTTON } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
   // The view's timer: a close still playing when the view goes is dropped with it.
@@ -91,7 +91,23 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   const attachedOf = (q) => BoardAttach.list('q:' + q.id, siteRoot);
   const boxOf = (m, id) => answerBox(m.sendId, id);
   const boxesOf = (m) => Object.keys(m.uploads || {});
-  const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf);
+  // The questions whose draft changed elsewhere while their note box was being typed in, so their card isn't drawn yet.
+  const behind = new Set();
+  // A question's draft as its card shows it, which a send takes: one behind still shows the words and pick it had.
+  const shownDraft = (q) => {
+    const d = getDraft(q.id);
+    if (!behind.has(q.id)) return d;
+    const sec = body.querySelector(`section.q[data-q="${CSS.escape(q.id)}"]`);
+    const choice = [...sec.querySelectorAll('input[type="radio"]')].find((r) => r.checked)?.value ?? null;
+    return { ...d, note: sec.querySelector('textarea.note').value, ...(choice === choiceOf(q, d) ? {} : { choice }) };
+  };
+  // Says so where a send left another device's note or pick behind: the answered card shows only what went.
+  const leftBehind = (q, { note, choice }) => {
+    const d = getDraft(q.id);
+    return behind.has(q.id) && (Boolean(d.note && d.note.trim() !== note) || (d.choice !== undefined && d.choice !== choice));
+  };
+  const LEFT_BEHIND = "Sent what you saw. Another device's newer note or pick is kept as this question's draft.";
+  const pending = () => BoardUI.pendingAnswers(openOf().filter((q) => q.options && !entryOf(q.id)), attachedOf, shownDraft);
   const numberOf = (q) => (board().ownerTopics.find((t) => t.id === q.topic)?.questions.indexOf(q.id) ?? -1) + 1;
   const status = (text) => { sheet.querySelector('#qstatus').textContent = text; };
   // A question's entry in the outbox as its card draws it: a set's with that question's answer and files.
@@ -182,6 +198,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const html = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">${resolvedSection(links)}
       ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${linkText(g.line.text, links)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => listedCard(q, links)).join('')}`).join('')}
     </div>`;
+    behind.clear();
     holdingFocus(() => { body.innerHTML = html; });
     noteRings();
     BoardAttach.paintAll();
@@ -192,6 +209,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const sec = body.querySelector(`section.q[data-q="${CSS.escape(id)}"]`);
     const q = kept.has(id) ? drawnOf(id) : questionsOf(topic).find((x) => x.id === id);
     if (!sec || !q) return;
+    behind.delete(id);
     holdingFocus(() => { sec.outerHTML = kept.has(id) ? listedCard(q, linksOf()) : card(q, linksOf()); });
     BoardAttach.paintAll();
     updateBar();
@@ -343,6 +361,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     BoardUI.closeSheet(sheet, later, () => { topic = null; fetched = null; });
   }
 
+  // What m took of its questions' picks and notes is emptied.
+  const emptyTaken = (m) => { for (const id of idsOf(m)) globalThis.BoardUI.questionDrafts.taken(id, m.request ? m.request.data : m.answers.find((a) => a.id === id)); };
   // [A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)
   // The answer outbox sends in order (app-sends.js outboxSends). An entry leaves it once the board has it, its
   // questions' drafts cleared. A sent request takes its question out of the open ones
@@ -355,11 +375,11 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     takeBack: (m, signal) => takeBack(m, m.request && { kind: m.request.kind, ...m.request.data }, signal),
     sent(m) {
       if (m.request) kept.delete(m.id);
-      for (const id of idsOf(m)) setDraft(id, {});
+      emptyTaken(m);
       changed(m, { sent: true });
     },
     gone(m, why) {
-      if (why) for (const id of idsOf(m)) setDraft(id, {});
+      if (why) emptyTaken(m);
       else {
         for (const a of m.answers || []) {
           if (m.uploads?.[a.id]) BoardAttach.move(boxOf(m, a.id), 'q:' + a.id, siteRoot);
@@ -403,7 +423,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     status('');
     const sendId = newSendId();
     const key = keyOf(topic);
-    const answers = list.map((q) => ({ ...BoardUI.answerOf(q, []), sendId }));
+    const answers = list.map((q) => ({ ...BoardUI.answerOf(q, [], shownDraft(q)), sendId }));
+    if (list.some((q, n) => leftBehind(q, answers[n]))) toast(LEFT_BEHIND);
     const entry = { sendId, topic, ...(key ? { key } : {}), ts: globalThis.BoardUI.madeNow(), answers,
       text: list.map((q, n) => `Question ${numberOf(q)} · ${q.question}\n→ ${[answers[n].label || answers[n].choice, answers[n].note].filter(Boolean).join(' · ')}`).join('\n\n') };
     const filed = list.filter((q) => attachedOf(q).length);
@@ -466,10 +487,11 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   function ask(q, flag) {
     const { event, words } = BoardUI.requestBy('flag', flag);
     const key = keyOf(q.topic);
-    const d = getDraft(q.id);
+    const d = shownDraft(q);
     const sendId = newSendId();
     const note = noteOf(q, d).trim();
     const choice = choiceOf(q, d);
+    if (leftBehind(q, { note, choice })) toast(LEFT_BEHIND);
     const entry = { sendId, id: q.id, topic: q.topic, ...(key ? { key } : {}), ts: globalThis.BoardUI.madeNow(),
       text: BoardUI.requestWords({ number: numberOf(q), question: q.question, options: q.options, choice, note }),
       request: { kind: event, said: `${words}.`, data: { ...(key ? { key } : {}), question: q.id, note, choice, sendId } } };
@@ -496,11 +518,18 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   const lifted = () => { const box = pressedFrom; setTimeout(() => box?.classList.remove('pressed-from'), 0); };
   on(sheet, 'pointerup', lifted);
   on(sheet, 'pointercancel', lifted);
-  // A pick or note saved on another device, or made in a prototype's pill, draws its card here, except the one whose note box is being typed in.
+  // A pick or note saved on another device, or made in a prototype's pill, draws its card here. The one whose note box is
+  // being typed in draws as that box is left: left undrawn, a later keystroke would write its old words over the newer
+  // note.
   atUnmount(BoardUI.questionDrafts.onTake((ids) => {
     if (!sheet.open) return;
-    for (const id of ids) if (!sheet.querySelector(`section.q[data-q="${CSS.escape(id)}"] textarea:focus`)) drawOne(id);
+    for (const id of ids) if (sheet.querySelector(`section.q[data-q="${CSS.escape(id)}"] textarea:focus`)) behind.add(id); else drawOne(id);
   }));
+  on(sheet, 'focusout', (ev) => {
+    if (!ev.target.matches?.('textarea.note') || !globalThis.BoardDraftBox.left(ev.target)) return;
+    const id = ev.target.closest('section.q').dataset.q;
+    if (behind.has(id)) globalThis.BoardDraftBox.afterPress(() => { if (sheet.open) drawOne(id); });
+  });
   on(sheet, 'attach-change', () => { updateBar(); keepTyping(); });
   // An answer's box changing, an upload's progress, its end or an X on a failed file, draws its card again and keeps the
   // box for a reload. A set refused for a file that can never go up sends again once that file is off it.

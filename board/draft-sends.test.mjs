@@ -67,6 +67,9 @@ function page(site, { clock = START, kept = new Map(), boxes = [REPLY, 'ask'], d
     ui, settle, leaveQuestions,
     box: (id) => drawn.get(id).value,
     type(id, text) { drawn.get(id).value = text; fire('input', drawn.get(id)); },
+    // Focus into the box, and out of it to elsewhere.
+    focus(id) { document.activeElement = drawn.get(id); },
+    async leaveBox(id) { document.activeElement = null; fire('focusout', drawn.get(id)); await settle(); },
     files: (id) => plain(attached.get(id) ?? []),
     uploading(id) { running.add(id); for (const fn of attachHeard) fn(id); },
     // Send, its message taken by the outbox.
@@ -172,19 +175,61 @@ test("another device's newer words win over what this one kept, once it is back,
   assert.equal((await readDrafts(site))[REPLY].text, 'from the Mac');
 });
 
-test('a box emptied with no signal is a change like any other: it stays empty over an older answer and a failed save', async () => {
+test('a box emptied with no signal and left is a change like any other: it stays empty over an older answer, a failed save and a late one', async () => {
   const site = tempDir('draft-sends-');
   const phone = page(site);
+  phone.focus(REPLY);
   phone.type(REPLY, 'never mind');
   await phone.pass(1000);
   phone.down = true;
   phone.type(REPLY, '');
+  await phone.leaveBox(REPLY);
   await phone.pass(2000);
   await phone.load();
   assert.equal(phone.box(REPLY), '');
   await phone.online();
   await phone.load();
   assert.deepEqual([phone.box(REPLY), (await readDrafts(site))[REPLY].text], ['', '']);
+});
+
+test("a box typed in and emptied within the pause stays empty as it is left, though another device's draft arrived meanwhile", async () => {
+  const site = tempDir('draft-sends-');
+  const phone = page(site);
+  phone.focus(REPLY);
+  phone.type(REPLY, 'x');
+  const mac = page(site, { clock: START - 1000 });
+  mac.type(REPLY, 'from the Mac');
+  await mac.pass(1000);
+  await phone.load();
+  phone.type(REPLY, '');
+  await phone.leaveBox(REPLY);
+  await phone.pass(2000);
+  assert.deepEqual([phone.box(REPLY), (await readDrafts(site))[REPLY].text], ['', '']);
+});
+
+test("what a send took of a question's pick and note is emptied as of when it was picked or typed, so another device's newer words stay", async () => {
+  const site = tempDir('draft-sends-');
+  const phone = page(site);
+  phone.ui.setDraft('q1', { choice: 'A', note: 'sent words ' });
+  await phone.pass(1000);
+  const typed = (await readDrafts(site))['q:q1'].times;
+  phone.ui.questionDrafts.taken('q1', { choice: 'A', note: 'sent words' });
+  await phone.pass(1000);
+  const kept = (await readDrafts(site))['q:q1'];
+  assert.deepEqual([kept.text, kept.choice, plain(phone.ui.getDraft('q1'))], ['', undefined, {}]);
+  assert.deepEqual([Date.parse(kept.times.text), Date.parse(kept.times.choice)], [Date.parse(typed.text) + 1, Date.parse(typed.choice) + 1]);
+
+  phone.ui.setDraft('q1', { choice: 'B', note: 'sent' });
+  await phone.pass(1000);
+  const mac = page(site, { clock: START + 60_000 });
+  await mac.load();
+  mac.ui.setDraft('q1', { choice: 'B', note: 'newer, on the Mac' });
+  await mac.pass(1000);
+  await phone.load();
+  phone.ui.questionDrafts.taken('q1', { choice: 'B', note: 'sent' });
+  await phone.pass(1000);
+  assert.deepEqual(plain(phone.ui.getDraft('q1')), { note: 'newer, on the Mac' });
+  assert.equal((await readDrafts(site))['q:q1'].text, 'newer, on the Mac');
 });
 
 test('a save that gets no answer gives up at the time limit of any send, and goes again with what was typed since', async () => {

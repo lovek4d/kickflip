@@ -1,5 +1,7 @@
 # Composer drafts live on the server
 
+Amended by [a send takes what its box shows](2026-12-31-0748-a-send-takes-what-its-box-shows.md): a box a send is taking from keeps its words as focus leaves it.
+
 Amended by [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md): a form's fields are a draft too, the hub keeps its own forms', a question's draft has files, and the store is `shared/drafts.mjs`.
 
 Amended by [a draft is kept on the device until its server answers](2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md): each change is kept in the browser and retried until the server has it, and an unanswered one holds back only its own field.

@@ -66,7 +66,8 @@
     if (step) globalThis.HubUI.stepTo(step, Number(value));
     else if (el.getAttribute('type') === 'checkbox') el.checked = value;
     else if (el.hasAttribute('aria-pressed')) for (const b of el.parentElement.querySelectorAll('[aria-pressed]')) b.setAttribute('aria-pressed', String(b === el));
-    else if (el.tagName !== 'BUTTON' && el !== document.activeElement) el.value = value;
+    // A box being typed in keeps its words, and one the owner emptied and left (data-emptied) stays empty.
+    else if (el.tagName !== 'BUTTON' && el !== document.activeElement && el.getAttribute('data-emptied') === null) el.value = value;
   }
   const marked = new Map();
   const notes = new Map();

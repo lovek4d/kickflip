@@ -85,14 +85,18 @@ globalThis.BoardNewTask = (function () {
     async function sendAsk(button, flag = null) {
       const skill = flag ? null : await boxSkill(button, $('#askText').value, B.skills, toast);
       if (skill === undefined || !B.alive()) return;
-      $('#askText').blur();
-      const text = skill ? skill.text : $('#askText').value.trim();
-      const quick = !flag && button.dataset.intent === 'quick';
-      const attached = BoardAttach.list('ask', B.site.root).length > 0;
-      if (!text && !attached && !skill) return;
-      const fields = flag ? { request: requestBy('flag', flag).brief } : skill ? { skill: skill.skill } : quick ? { quick: true } : null;
-      await B.drafts.send('ask', $('#askText'), () => $('#askText'), async () => B.enqueue(undefined, { kind: 'ask', text, ...(attached ? { attached: 'ask' } : {}), ...(fields ? { fields } : {}) }));
-      closeSheet();
+      // Leaving the box would draw it another device's words before these are read.
+      const release = B.drafts.keepShown('ask');
+      try {
+        $('#askText').blur();
+        const text = skill ? skill.text : $('#askText').value.trim();
+        const quick = !flag && button.dataset.intent === 'quick';
+        const attached = BoardAttach.list('ask', B.site.root).length > 0;
+        if (!text && !attached && !skill) return;
+        const fields = flag ? { request: requestBy('flag', flag).brief } : skill ? { skill: skill.skill } : quick ? { quick: true } : null;
+        await B.drafts.send('ask', $('#askText'), () => $('#askText'), async () => B.enqueue(undefined, { kind: 'ask', text, ...(attached ? { attached: 'ask' } : {}), ...(fields ? { fields } : {}) }));
+        closeSheet();
+      } finally { release(); }
     }
     B.on($('#askForm'), 'submit', (ev) => {
       ev.preventDefault();

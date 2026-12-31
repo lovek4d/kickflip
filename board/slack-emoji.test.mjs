@@ -37,7 +37,7 @@ function page({ picks: start = {}, offline = false } = {}) {
       return { ok: true, json: async () => view };
     },
   });
-  for (const file of ['ui-hub.js', 'standard-emoji.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['draft-box.js', 'ui-hub.js', 'standard-emoji.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const settle = () => new Promise((r) => setImmediate(r));
   let prevented = 0;
   const fire = async (target, type, extra = {}) => {
@@ -56,8 +56,22 @@ function page({ picks: start = {}, offline = false } = {}) {
   const error = () => root.querySelector('.flash.error')?.textContent ?? null;
   const saved = [];
   const mount = () => context.SlackEmoji.mount(root, { view: viewOf(start), saved: (v) => saved.push(v) });
-  return { root, calls, listeners, mount, row, field, see, type, leave, key, posts, hold, error, saved, viewOf, prevented: () => prevented };
+  return { root, document, calls, listeners, mount, row, field, see, type, leave, key, posts, hold, error, saved, viewOf, prevented: () => prevented };
 }
+
+test('switching away from the window saves no half-typed name', async () => {
+  const p = page();
+  await p.mount();
+  await p.type('approved', 'tad');
+  // A browser says focusout as a window or tab is left, with the field still the focused one.
+  p.field('approved').focus();
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), []);
+  await p.type('approved', 'tada');
+  p.field('approved').blur();
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), ['state=approved&emoji=tada']);
+});
 
 const KINDS = ['approved', 'merged', 'closed', 'received', 'thinking', 'waiting', 'done', 'signature'];
 
@@ -180,7 +194,7 @@ test('with the host asleep the rows still show, and destroy takes the listeners 
   assert.equal(off.field('approved').value, ':rocket:');
   assert.equal(off.error(), null);
   mounted.destroy();
-  assert.equal(off.listeners.length, 0);
+  assert.equal(off.listeners.filter((l) => l.target === off.root).length, 0);
 });
 
 test('a save hands on the rows it answered with, even after the rows are gone', async () => {

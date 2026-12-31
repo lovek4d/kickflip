@@ -81,10 +81,8 @@
     const typed = (key) => formOf(key).fields().text;
     const keyOf = (el) => el.closest('.rule').dataset.key;
     const inputOf = (key) => listEl.querySelector(`.rule[data-key="${key}"] .rule-input`);
-    // The element focus is on its way to while a box's focusout runs, which has no focus yet.
-    let heading = null;
     const focusedInput = () => {
-      const at = heading ?? document.activeElement;
+      const at = document.activeElement;
       return listEl.contains(at) && at.matches('.rule-input') ? /** @type {HTMLTextAreaElement} */ (at) : null;
     };
     function focus(key, from, to = from) {
@@ -176,15 +174,11 @@
       formOf(key).set('text', input.value);
       return save(list.map((r) => (r === row ? { ...r, text } : r)), key, key);
     }
-    // Whether a box's focusout is the owner leaving it: not a window or tab switch, which leaves the box the focused one,
-    // nor its dialog closing, nor a redraw taking it away.
-    const left = (box) => !drawing && document.activeElement !== box && el.closest('dialog')?.open !== false;
-    // Runs save() for a box the owner left, keeping the box they are on their way to.
-    function leaving(ev, save) {
-      if (!left(ev.target)) return;
-      heading = ev.relatedTarget;
-      save();
-      heading = null;
+    // Runs save() for a box the owner left, once their tap has landed: neither its dialog closing nor a redraw taking it
+    // away is leaving it.
+    function leaving(box, save) {
+      const { left, afterPress } = globalThis.BoardDraftBox;
+      if (!drawing && left(box) && el.closest('dialog')?.open !== false) afterPress(save);
     }
     listEl.addEventListener('input', (ev) => {
       if (!ev.target.matches('.rule-input')) return;
@@ -203,7 +197,11 @@
         draw();
       } else if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); leaveEdit(ev.target); }
     });
-    listEl.addEventListener('focusout', (ev) => { if (ev.target.matches('.rule-input')) leaving(ev, () => leaveEdit(ev.target)); });
+    listEl.addEventListener('focusout', (ev) => {
+      const box = ev.target;
+      // Its row may have gone by then, removed by the tap that left it.
+      if (box.matches('.rule-input')) leaving(box, () => { if (list.some((r) => r.key === box.closest('.rule').dataset.key)) leaveEdit(box); });
+    });
     listEl.addEventListener('click', (ev) => {
       const btn = ev.target.closest('button[data-act]');
       const row = btn && list.find((r) => r.key === keyOf(btn));
@@ -225,7 +223,7 @@
     el.querySelector('.rule-add').addEventListener('submit', (ev) => { ev.preventDefault(); add(); });
     // A rule is one line, so Enter adds it; leaving the box adds it too.
     addBox.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); add(); } });
-    addBox.addEventListener('focusout', (ev) => leaving(ev, add));
+    addBox.addEventListener('focusout', () => leaving(addBox, add));
     addBox.addEventListener('input', () => formOf('').set('text', addBox.value.trim() ? addBox.value : null));
     return {
       // Newer rules, left while a save is on its way, whose answer brings them.

@@ -86,7 +86,7 @@
 
     const kindOf = (e) => e.target.dataset?.se;
     const onInput = (e) => { if (kindOf(e)) { e.target.removeAttribute('aria-invalid'); draw(kindOf(e)); } };
-    const onLeave = (e) => { if (kindOf(e)) commit(kindOf(e)); };
+    const onLeave = (e) => { if (kindOf(e) && globalThis.BoardDraftBox.left(e.target)) commit(kindOf(e)); };
     const onKey = (e) => {
       const kind = kindOf(e);
       if (!kind) return;

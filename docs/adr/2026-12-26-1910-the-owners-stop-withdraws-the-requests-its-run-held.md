@@ -6,7 +6,7 @@ lovek4d/kickflip#2143. The owner taps Prototype or Grill deeper on a question, t
 
 - **The owner's stop withdraws each request on a question that the run held** (`todo-phase.mjs` `requestsOf`). The question stores the event of each in `withdrawn`, and `question-state.mjs` `ownerQuestion` passes over them.
 - **A request made again since stays.** It is another event, which the run didn't hold.
-- **A question that reads open again has the request's pick and note back as its draft**, as the page cleared the draft when it sent the request. A draft the owner has words or a pick in stays as it is.
+- **A question that reads open again has the request's pick and note back as its draft**, as the page cleared the draft when it sent the request. A draft the owner has words or a pick in, or has emptied since, stays as it is ([A box you emptied stays empty when you leave it](2026-12-31-0739-a-box-you-emptied-stays-empty-when-you-leave-it.md)).
 - **The orchestrator's stop is as before:** the request goes back to it, and the question waits.
 
 Amends [the owner stops any running agent, and it stays stopped](2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md).

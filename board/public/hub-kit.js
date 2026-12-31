@@ -167,7 +167,7 @@
     });
     B.on(B.root, 'focusout', (e) => {
       const el = e.target;
-      if (el.matches?.('input[data-autosave]') && accepts(el.form?.getAttribute('action') || '', el.form)) save(el);
+      if (el.matches?.('input[data-autosave]') && globalThis.BoardDraftBox.left(el) && accepts(el.form?.getAttribute('action') || '', el.form)) save(el);
     });
   }
 
@@ -312,7 +312,7 @@
       if (e.target.matches?.('[data-dur-at]') && document.activeElement !== e.target) saveCustom(e.target);
     });
     B.on(B.root, 'focusout', (e) => {
-      if (e.target.matches?.('[data-dur-at]')) saveCustom(e.target);
+      if (e.target.matches?.('[data-dur-at]') && globalThis.BoardDraftBox.left(e.target)) saveCustom(e.target);
     });
     return { painted: () => { for (const input of B.root.querySelectorAll('[data-dur-at]')) customBounds(input, true); } };
   }

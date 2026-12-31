@@ -31,6 +31,6 @@ export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents =
   const state = resolved ? 'resolved' : req ? 'requested' : !last ? 'open' : last.reply ? 'replied' : 'answered';
   const key = q.topic?.startsWith('item:') ? q.topic.slice(5) : undefined;
   const by = (actor) => (actor ? actorWord(actor, key) : undefined);
-  return { ...q, askedBy: by(q.asked_by), resolvedBy: by(q.resolved_by), state, request: req ? { id: req.id, kind: req.kind, ts: req.ts, note: req.data.note || '', choice: req.data.choice || null } : null, reask: reask ? { id: reask.id, ts: reask.ts } : null,
+  return { ...q, askedBy: by(q.asked_by), resolvedBy: by(q.resolved_by), state, request: req ? { id: req.id, kind: req.kind, ts: req.ts, ...(req.made ? { made: req.made } : {}), note: req.data.note || '', choice: req.data.choice || null } : null, reask: reask ? { id: reask.id, ts: reask.ts } : null,
     answers: answers.map((e) => ({ ts: e.ts, choice: e.data.choice || null, note: e.data.note || '', files: e.data.files || [], reply: e.reply, replies: e.replies, acted: resolvedSince(q, e.ts) })) };
 }

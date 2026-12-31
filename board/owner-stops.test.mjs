@@ -195,9 +195,34 @@ test('what the owner has typed on the question since the request stays', async (
 test('a file attached to the question since the request stays, beside the pick and note that come back', async (t) => {
   const { started } = await planning(t, 'prototype');
   const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
-  await saveDraft(orch(), { id: 'q:q1', text: '', files: [shot] });
+  await saveDraft(orch(), { id: 'q:q1', text: '', files: [shot], times: { files: new Date().toISOString() } });
   await tap(started);
   assert.deepEqual([await draftOf(), (await readDrafts(orch()))['q:q1'].files], [{ text: 'Bigger', choice: 'B' }, [shot]]);
+});
+
+for (const field of ['text', 'choice']) {
+  test(`a draft whose ${field === 'text' ? 'note' : 'pick'} the owner emptied since the request stays empty`, async (t) => {
+    const { started } = await planning(t, 'prototype');
+    await saveDraft(orch(), { id: 'q:q1', text: '', files: [], times: { [field]: ago(1) } });
+    await tap(started);
+    assert.deepEqual(await draftOf(), { text: '', choice: undefined });
+  });
+}
+
+// The page empties what a send took as of when it was typed (ui-questions.js questionDrafts.taken), before the request.
+test("the pick and note a request's send emptied come back", async (t) => {
+  const { started } = await planning(t, 'prototype');
+  await saveDraft(orch(), { id: 'q:q1', text: '', files: [], times: { text: ago(10), choice: ago(10) } });
+  await tap(started);
+  assert.deepEqual(await draftOf(), { text: 'Bigger', choice: 'B' });
+});
+
+// A request keeps when the page made it, by the device's clock, which a draft's times are by.
+test('an emptying is since the request by when the page made it, not when it arrived', async (t) => {
+  const { started } = await planning(t, 'prototype', { events: [{ ...tapped('prototype', 'r1', 'q1'), made: ago(20) }] });
+  await saveDraft(orch(), { id: 'q:q1', text: '', files: [], times: { text: ago(15) } });
+  await tap(started);
+  assert.deepEqual(await draftOf(), { text: '', choice: undefined });
 });
 
 test('a request with a note and no pick preselects none', async (t) => {

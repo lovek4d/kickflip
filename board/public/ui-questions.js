@@ -36,6 +36,7 @@
   //                                    fields changed here the server hasn't answered for → the questions changed
   //   questionDrafts.onTake(fn)        fn(ids) after the server's draft replaced those ids' copies, or told(id) → off
   //   questionDrafts.told(id)          id's copy was set outside the questions sheet, which draws it again
+  //   questionDrafts.taken(id, {choice, note})  a send took these: each still held is emptied
   //   questionDrafts.shown(page), show(page, option)  the design a prototype page last showed, undefined for none, and one
   //                                    the owner now looks at
   //   questionDrafts.kept()            as JSON, the designs last shown
@@ -90,6 +91,20 @@
       };
       put(key, d);
       if (Object.keys(times).length) keep(key, times);
+    }
+    // Each is emptied 1ms after it was picked or typed, so one changed since, here or elsewhere, is the newer and stays,
+    // and the emptying never reads as made after the send (dropped-requests.mjs).
+    function taken(id, sent) {
+      const key = 'q:' + id;
+      const over = draftOf(key);
+      const d = { ...copies.get(key) };
+      const times = {};
+      const empty = (name, field) => { delete d[name]; times[field] = new Date(new Date(over.times?.[field] ?? over.at ?? 0).getTime() + 1).toISOString(); };
+      if (d.choice !== undefined && d.choice === sent.choice) empty('choice', 'choice');
+      if (d.note && d.note.trim() === sent.note) empty('note', 'text');
+      if (!Object.keys(times).length) return;
+      put(key, d);
+      keep(key, times);
     }
     // This browser's own copies from before they lived on the server move once, each where the server has none. When one
     // was made isn't known, so any other change is newer.
@@ -158,6 +173,7 @@
       },
       get: (id) => copies.get('q:' + id) ?? {},
       set: (id, d) => set('q:' + id, d),
+      taken,
       take(drafts) {
         if (!drafts) return [];
         moveLocal(drafts);
@@ -194,9 +210,9 @@
   // docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md
   // The open questions among qs the owner has changed since their last answer, with files attached,
   // or with a suggested option pre-checked and never answered: the ones a Send sends. A sent one is read-only.
-  function pendingAnswers(qs, filesOf) {
+  function pendingAnswers(qs, filesOf, draftFor = (q) => getDraft(q.id)) {
     return qs.filter((q) => q.state === 'open').filter((q) => {
-      const d = getDraft(q.id);
+      const d = draftFor(q);
       if (filesOf(q).length) return true;
       const last = q.answers[q.answers.length - 1];
       // A cleared pick sends only with a note.
@@ -207,9 +223,9 @@
     });
   }
   // A question's answer as an owner-answers event sends it.
-  function answerOf(q, files) {
-    const choice = choiceOf(q, getDraft(q.id));
-    return { id: q.id, question: q.question, choice, label: choiceLabel(q, choice), note: noteOf(q, getDraft(q.id)).trim(), ...(files.length ? { files } : {}) };
+  function answerOf(q, files, d = getDraft(q.id)) {
+    const choice = choiceOf(q, d);
+    return { id: q.id, question: q.question, choice, label: choiceLabel(q, choice), note: noteOf(q, d).trim(), ...(files.length ? { files } : {}) };
   }
   // The handlers that write a question's draft as the owner picks and types in root's forms, the questions
   // sheet's (on is a view's B.on); changed runs after each write. Enter is the sheet's own (app-questions-sheet.js). A

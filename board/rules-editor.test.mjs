@@ -37,13 +37,20 @@ function page(sites = stores(), { clock = START } = {}) {
   };
   const context = vm.createContext({ Date: PageDate, document, AbortController, location: { hostname: 'h', host: 'h' }, navigator: { onLine: true }, matchMedia: () => ({ matches: false }),
     fetch: (...args) => { const call = answer(...args); calls.add(call); call.catch(() => {}).finally(() => calls.delete(call)); return call; },
-    setTimeout: (fn) => { const timer = { fn }; timers.push(timer); return timer; },
+    setTimeout: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); } });
   for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
   // The editor and its drafts await only promises and the store's writes.
   const settle = async () => { do { await Promise.allSettled([...calls]); await new Promise(setImmediate); } while (calls.size); };
   // The pause in typing after which a draft saves.
   const pause = async () => { for (const { fn } of timers.splice(0)) fn(); await settle(); };
+  // The tasks the page has queued for right after the one running.
+  const tick = async () => {
+    const due = timers.filter((t) => !t.ms);
+    timers = timers.filter((t) => t.ms);
+    for (const { fn } of due) fn();
+    await settle();
+  };
   const forms = context.BoardUI.formDrafts;
 
   function mount(rules, save, root = '/shop') {
@@ -64,7 +71,7 @@ function page(sites = stores(), { clock = START } = {}) {
       add: () => $('.rule-add textarea'),
       type: (box, text) => { box.value = text; return fire(box, 'input'); },
       // Focus moving off a box, as a tap elsewhere does.
-      leave: (box) => { box.blur(); return fire(box, 'focusout'); },
+      leave: async (box) => { box.blur(); await fire(box, 'focusout'); await tick(); },
       edit: (id) => fire(rule(id).querySelector('[data-act="edit"]'), 'click'),
       // Settings closing: the editor lets its drafts go, and the box loses focus as its dialog shuts.
       async close() {
@@ -77,7 +84,7 @@ function page(sites = stores(), { clock = START } = {}) {
       },
     };
   }
-  return { mount, settle, pause, forms, document };
+  return { mount, settle, pause, tick, forms, document };
 }
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -227,13 +234,15 @@ test('a rule emptied and left stays empty and says it needs words, with the save
 // A browser says focusout as a window or tab is left, with the box still the focused one.
 test('switching away from the window saves nothing, and keeps the rule half typed', async () => {
   const h = host();
-  const p = page().mount(h.rules, h.save);
+  const mac = page();
+  const p = mac.mount(h.rules, h.save);
   p.add().focus();
   await p.type(p.add(), 'Run the t');
   await p.fire(p.add(), 'focusout');
   await p.edit('r1');
   await p.type(p.box(), 'Ask before ma');
   await p.fire(p.box(), 'focusout');
+  await mac.tick();
   assert.deepEqual(h.saved, []);
   assert.equal(p.add().value, 'Run the t');
   assert.equal(p.box().value, 'Ask before ma');
@@ -242,17 +251,48 @@ test('switching away from the window saves nothing, and keeps the rule half type
 // A browser redraws nothing for the tap: the box it is on its way to has to be there, and focused, afterwards.
 test('a tap from the add box into a rule half typed stays in it as the rule added is drawn', async () => {
   const h = host();
-  const p = page().mount(h.rules, h.save);
+  const mac = page();
+  const p = mac.mount(h.rules, h.save);
   await p.edit('r1');
   await p.type(p.box(), 'Ask before ma');
   await p.type(p.add(), 'Run the tests');
   p.add().focus();
-  p.add().blur();
+  p.box().focus();
   await p.fire(p.add(), 'focusout', { relatedTarget: p.box() });
+  await mac.tick();
   assert.equal(h.rules.at(-1).text, 'Run the tests');
   assert.equal(p.box().focused, true);
   assert.equal(p.box().value, 'Ask before ma');
 });
+
+// A browser moves the focus while a tap is under way, a mouse's during the press and a finger's after the pointer lifts:
+// a redraw before the click would take away the button it is on.
+for (const [pointer, lifted] of [['a mouse', false], ['a finger', true]]) {
+  for (const act of ['edit', 'remove']) {
+    test(`one tap with ${pointer} on ${act === 'edit' ? 'Edit' : '✕'} lands when the add box is left with words in it`, async () => {
+      const h = host();
+      const mac = page();
+      const p = mac.mount(h.rules, h.save);
+      await p.type(p.add(), 'Run the tests');
+      p.add().focus();
+      const button = p.rule('r1').querySelector(`[data-act="${act}"]`);
+      await p.fire(mac.document, 'pointerdown');
+      if (lifted) await p.fire(mac.document, 'pointerup');
+      p.add().blur();
+      await p.fire(p.add(), 'focusout');
+      if (!lifted) {
+        await mac.tick();
+        assert.deepEqual(h.saved, [], 'nothing while the press is on');
+        await p.fire(mac.document, 'pointerup');
+      }
+      assert.equal(button.isConnected, true, 'the click still finds its button');
+      await p.fire(button, 'click');
+      await mac.tick();
+      assert.deepEqual(Array.from(h.rules, (r) => r.text), act === 'edit' ? ['Ask first', 'Screenshots', 'Run the tests'] : ['Screenshots', 'Run the tests']);
+      if (act === 'edit') assert.equal(p.box('r1').focused, true);
+    });
+  }
+}
 
 // docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md: only confirming empties it, and a refused one stays.
 test('the draft goes once the server takes the rule, keeps what was typed since, and stays when it is refused', async () => {

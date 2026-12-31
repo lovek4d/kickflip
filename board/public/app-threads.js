@@ -620,17 +620,21 @@ BoardView.part((B) => {
     const ta = f.querySelector('textarea');
     const skill = flag ? null : await boxSkill(button, ta.value, B.skills, B.toast);
     if (skill === undefined || !B.alive()) return;
-    ta.blur();
-    const text = skill ? skill.text : ta.value.trim();
     const id = f.dataset.composer;
-    const attached = hasFiles(id);
-    // An empty box still sends Start, the card's build action: the board server stages the card for the
-    // orchestrator's review (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md).
-    const intent = flag || skill ? null : button.dataset.intent || null;
-    if (!flag && !skill && !text && !attached && intent !== 'build') return;
-    const key = f.dataset.reply;
-    await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
-      async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : skill ? { kind: 'skill-run', fields: { skill: skill.skill } } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+    // Leaving the box would draw it another device's words before these are read.
+    const release = B.drafts.keepShown(id);
+    try {
+      ta.blur();
+      const text = skill ? skill.text : ta.value.trim();
+      const attached = hasFiles(id);
+      // An empty box still sends Start, the card's build action: the board server stages the card for the
+      // orchestrator's review (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md).
+      const intent = flag || skill ? null : button.dataset.intent || null;
+      if (!flag && !skill && !text && !attached && intent !== 'build') return;
+      const key = f.dataset.reply;
+      await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
+        async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : skill ? { kind: 'skill-run', fields: { skill: skill.skill } } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+    } finally { release(); }
   }
   // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
   // A card tap from the thread box, a Block, Unblock, Done, Reopen or Cancel: what the box holds goes with it in one

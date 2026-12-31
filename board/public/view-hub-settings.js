@@ -51,11 +51,15 @@
   // Overnight work ([One nightly time replaces quiet hours, and pushes go only unseen](../../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md),
   // docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): the nightly time and the
   // review digest time, each saved once its picker closes, the muted cadence hint, then a row per job with its last
-  // run and a toggle posting to /_hub/settings/overnight. An off row greys.
+  // run and a toggle posting to /_hub/settings/overnight. An off row greys. A time whose form's action is in cleared, one
+  // emptied and left, draws empty and says what it needs.
   const RUN_COLOURS = { ok: 'var(--color-success)', failed: 'var(--color-danger)', never: 'var(--color-quiet)', off: 'var(--color-quiet)' };
-  function nightlyRows(n) {
+  function nightlyRows(n, cleared) {
     const { tile } = HubUI;
-    const timeRow = (t, action, icon) => `<form class="row field" method="post" action="${action}">${tile(icon, 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(t.title)}</span><span class="sub">${esc(t.sub)}</span></span><input type="time" name="at" value="${esc(t.at)}" required data-autosave></label></form>`;
+    const timeRow = (t, action, icon) => {
+      const empty = cleared.has(action);
+      return `<form class="row field" method="post" action="${action}">${tile(icon, 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(t.title)}</span><span class="sub">${esc(t.sub)}</span>${empty ? '<span class="sub">Needs a time · still using the saved one.</span>' : ''}</span><input type="time" name="at" value="${empty ? '' : esc(t.at)}"${empty ? ' data-emptied' : ''} required data-autosave></label></form>`;
+    };
     const time = timeRow(n, '/_hub/settings/nightly', 'moon') + timeRow(n.digest, '/_hub/settings/digest', 'slack');
     const run = (last) => `<span class="sub run ${last.tone}">${last.href ? `<a href="${esc(last.href)}">${esc(last.text)}</a>` : esc(last.text)}</span>`;
     const job = (j) => `<form class="row field${j.on ? '' : ' off'}" method="post" action="/_hub/settings/overnight"><input type="hidden" name="job" value="${esc(j.id)}">${tile(j.icon, RUN_COLOURS[j.last.tone])}<label class="body"><span class="text"><span class="title">${esc(j.title)}</span><span class="sub">${esc(j.sub)}</span>${run(j.last)}</span><input type="checkbox" name="value" value="on" class="toggle" aria-label="${esc(j.title)}" data-submit${j.on ? ' checked' : ''}></label></form>`;
@@ -180,7 +184,9 @@
       let tokenSlot = null;
       let emojiSlot = null;
       let reviewersSlot = null;
-      const { HubReviewers } = /** @type {any} */ (globalThis);
+      // The times emptied and left, by their form's action, until one is typed or the modal closes.
+      const cleared = new Set();
+      const { HubReviewers, BoardDraftBox } = /** @type {any} */ (globalThis);
       const { changes } = globalThis.BoardUI;
       const pickers = HubKit.durationPickers(B);
       const answers = HubKit.answers(B, {
@@ -207,7 +213,8 @@
         if (active === 'pause') {
           content.innerHTML = `<div class="group">${pauseRow(last.pause)}</div><p class="note">Running steps finish. No new builders, planners or pulls start on any board until then, as when usage reaches the pause line.</p>`;
         } else if (active === 'nightly') {
-          content.innerHTML = nightlyRows(last.nightly);
+          // A time being typed keeps its box: a redraw would drop what isn't saved yet.
+          if (!document.activeElement?.matches?.('input[data-autosave]')) content.innerHTML = nightlyRows(last.nightly, cleared);
         } else if (active === 'linear') {
           if (tokenSlot) tokenSlot.set(last.linear);
           else {
@@ -314,6 +321,7 @@
         confirming = null;
         tested = '';
         active = null;
+        cleared.clear();
         if (restore && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
       }
       // Also used by shell.js for legacy links and pushes.
@@ -501,6 +509,15 @@
         else on.checked = true;
       });
       HubKit.forms(B, { answers, answered() { flash = null; ctx.sidebarChanged?.(); } });
+      // A time left, or changed from elsewhere in the page. hub-kit.js saves it, and nothing for an emptied one.
+      function timeLeft({ target }) {
+        if (!target.matches?.('input[data-autosave]') || !BoardDraftBox.left(target)) return;
+        const action = target.closest('form').getAttribute('action');
+        if (target.value) cleared.delete(action); else cleared.add(action);
+        BoardDraftBox.afterPress(() => { if (B.alive()) paint(); });
+      }
+      B.on(root, 'focusout', timeLeft);
+      B.on(root, 'change', timeLeft);
       // An open modal holds the refreshes, but Slack's while it reads checking, which waits only to be told the answer.
       const held = () => (active === 'slack' && last?.slack.state === 'checking' ? 'input:focus, textarea:focus' : 'dialog[open], input:focus, textarea:focus');
       B.refreshSettings = HubKit.live(B, {

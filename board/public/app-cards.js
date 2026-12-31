@@ -66,6 +66,8 @@ BoardView.part((B) => {
   let holding = null;
   // The open card's words not yet sent, which open the field filled (form-drafts.js).
   let holdDraft = null;
+  // Lets the thread box the sheet was opened from draw again (drafts.js keepShown).
+  let holdShown = null;
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -101,6 +103,8 @@ BoardView.part((B) => {
   function openHold(it, fromBox, { words, spent = false } = /** @type {{words?: string, spent?: boolean}} */ ({})) {
     // A timed block of the orchestrator's (blockedUntilAt) is no words to edit.
     holding = { key: it.key, fromBox, was: it.blockedUntilAt ? '' : it.condition || '', spent };
+    holdShown?.();
+    holdShown = fromBox ? B.drafts.keepShown('item:' + it.key) : null;
     holdDraft?.close();
     const { formDrafts } = globalThis.BoardUI;
     holdDraft = formDrafts.open(B.site.root, formDrafts.taskForm('blocked-until', it.key), () => openHoldWords(holdDraft.fields().until ?? ''));
@@ -124,7 +128,7 @@ BoardView.part((B) => {
     const it = cardOf(key);
     if (it?.holdable && !it.ownerBlock) openHold(it, fromBox, { words, spent });
   });
-  B.on(holdSheet, 'close', () => { if (!holdSheet.open) { holdDraft?.close(); holdDraft = null; } });
+  B.on(holdSheet, 'close', () => { if (!holdSheet.open) { holdDraft?.close(); holdDraft = null; holdShown?.(); holdShown = null; } });
   B.atUnmount(() => holdDraft?.close());
   // A Block, from the reply box or the action row, shows its line in the thread at once
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
@@ -181,7 +185,7 @@ BoardView.part((B) => {
     hold(at.toISOString(), at);
   }
   B.on(holdSheet, 'change', (ev) => { if (ev.target.matches?.('[data-hold-at]') && document.activeElement !== ev.target) holdCustom(ev.target); });
-  B.on(holdSheet, 'focusout', (ev) => { if (ev.target.matches?.('[data-hold-at]')) holdCustom(ev.target); });
+  B.on(holdSheet, 'focusout', (ev) => { if (ev.target.matches?.('[data-hold-at]') && globalThis.BoardDraftBox.left(ev.target)) holdCustom(ev.target); });
 
   function detail(card) {
     // held: the chips removed from its rows that a tap still brings back.
@@ -676,12 +680,17 @@ BoardView.part((B) => {
     // box's text with its tap, once the confirm or the Block sheet's pick is through; a No leaves the text in the box.
     const fromBox = Boolean(b.closest('form[data-reply]'));
     if (it && act === 'hold') { openHold(it, fromBox); return; }
-    if (!it || (!['cancel', 'ready'].includes(act) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key)))))) return;
-    // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
-    // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
-    const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
-    const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, ready: { kind: 'card-ready' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
-    if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
+    if (!it) return;
+    // The confirm takes the focus, and the box would draw another device's words behind it.
+    const release = fromBox ? B.drafts.keepShown('item:' + key) : null;
+    try {
+      if (!['cancel', 'ready'].includes(act) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key))))) return;
+      // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
+      // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
+      const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
+      const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, ready: { kind: 'card-ready' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
+      if (fromBox) await B.tapFromBox(key, tap); else B.enqueue(key, tap);
+    } finally { release?.(); }
   }
 
   function cardOf(key) { return drawnItems().find((i) => i.key === key); }
