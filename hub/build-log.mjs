@@ -32,6 +32,6 @@ export async function buildFailure(logFile, { code, signal, error }) {
   return { reason, logged: tail.at(-1) === reason, why: known, whole: said && !log.includes(said) ? `${log}\n${said}` : log };
 }
 
-// Whether a serve's log names worktree, as a dev server does when it refuses to run beside the one serving there (next
-// dev prints the other server's Dir).
-export const namesWorktree = (log, worktree) => log.includes(worktree);
+// Whether the log in logFile names old's worktree, as a dev server does when it refuses to run beside the one serving
+// there (next dev prints the other server's Dir). A serve that exits for its own reasons names none, so old serves on.
+export const refusedByOld = (old, logFile) => Boolean(old) && fs.readFileSync(logFile, 'utf8').includes(old.worktree);

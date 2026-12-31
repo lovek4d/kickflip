@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, oneServer, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, oneServer, prober, read, relayOf, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 import { written } from '../shared/test-helpers.mjs';
 
 const mainDir = (side) => path.join(home, '.claude/kickflip/try', `orch-main-${side}`);
@@ -191,6 +191,72 @@ setInterval(() => {
   fs.writeFileSync(path.join(process.env.HOME, 'poke'), '');
   await written(poked);
   assert.equal(log(), own);
+});
+
+// The board's branch becomes trunk, at the commit sha names.
+function moveToTrunk(sha = 'main') {
+  git(repo, 'update-ref', 'refs/remotes/origin/trunk', sha);
+  manifest.sites.orch.branch = 'trunk';
+}
+
+for (const [how, body, wanted] of [
+  ['is up', "console.log('port 32123'); setInterval(() => {}, 1000);", 'ready'],
+  ['failed', 'process.exit(3);', 'failed'],
+  ['is still building', 'setInterval(() => {}, 1000);', 'running'],
+]) {
+  test(`a change of the board's branch under the same commit renames main's entry and starts no build, for one that ${how}`, async () => {
+    const lines = [];
+    setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => lines.push(line) }));
+    setScript(body, repo);
+    mainCommit('first');
+    await tick();
+    if (wanted !== 'running') await manager.settled();
+    const before = state().main;
+    assert.deepEqual([before.state, before.branch], [wanted, 'main']);
+    moveToTrunk();
+    advance(1000);
+    await tick();
+    assert.deepEqual(state().main, { ...before, branch: 'trunk' });
+    assert.equal(lines.filter((line) => line.includes('started; log')).length, 1);
+  });
+}
+
+test("a change of the board's branch to another commit builds it as a new commit, and a retry after its failure keeps the new name", async () => {
+  setScript('process.exit(0);', repo);
+  mainCommit('first');
+  await tick();
+  await manager.settled();
+  setScript('process.exit(3);', repo);
+  const other = commit(repo, 'trunk');
+  moveToTrunk(other);
+  await tick();
+  await manager.settled();
+  assert.deepEqual([state().main.state, state().main.sha, state().main.branch], ['failed', other, 'trunk']);
+  await start({ key: 'main' });
+  await manager.settled();
+  assert.deepEqual([state().main.state, state().main.branch], ['failed', 'trunk']);
+});
+
+test("a branch renamed while a new main serve is under way stays renamed when the old serve's refusal builds it again", async () => {
+  const said = await signals();
+  const go = path.join(site, 'go');
+  setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
+  oneServerScript(32123);
+  mainCommit('first');
+  await tick();
+  await manager.settled();
+  setScript(`${signal(said, 'next')}
+const wait = setInterval(() => { if (require('node:fs').existsSync(${JSON.stringify(go)})) { clearInterval(wait); serve(); } }, 10);
+function serve() { ${oneServer(32124)} }`, repo);
+  const second = mainCommit('second');
+  await tick();
+  await said.next();
+  moveToTrunk();
+  await tick();
+  assert.deepEqual([state().main.state, state().main.branch], ['running', 'trunk']);
+  write(go, '');
+  await manager.settled();
+  assert.deepEqual([state().main.state, state().main.sha, state().main.branch, state().main.serving], ['ready', second, 'trunk', undefined]);
 });
 
 test("a local board's main builds the tip of its recorded branch in its folder, not a branch called main", async () => {

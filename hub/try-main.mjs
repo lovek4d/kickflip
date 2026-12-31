@@ -27,6 +27,13 @@ export async function newestMain(git, board, source) {
   return { sha, at, branch: source.branch || 'main', script: true, ...(board.build_target ? { target: board.build_target } : {}), ...(saved ? { saved } : {}) };
 }
 
+// The board's branch can change under a run of Main, which starts again from its own source and metadata (try.mjs
+// giveWay, handOverFailed): it takes the source of now, and branch where it builds that branch's tip.
+export function followBranch(run, source, branch) {
+  run.source = source;
+  if (branch) run.metadata = { ...run.metadata, branch };
+}
+
 // Whether entry, Main's in try.json, builds or built tip: the same commit by the same script.
 /** @param {any} entry @param {Tip} tip */
 export const buildsTip = (entry, tip) => entry?.sha === tip.sha && (entry.target || null) === (tip.target || null) && (entry.saved || null) === (tip.saved || null);

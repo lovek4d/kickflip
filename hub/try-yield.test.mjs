@@ -62,6 +62,33 @@ test('other work that joins stops an automatic build, which waits behind it with
   assert.deepEqual([main().state, main().sha, main().waits, main().serving], ['ready', third, undefined, undefined]);
 });
 
+// The board's branch can change under a build, which still names what it then builds again by the new one.
+for (const same of [true, false]) {
+  test(`an automatic build that gives way after the board's branch changed to ${same ? 'the same' : 'another'} commit builds the new branch`, async (t) => {
+    const said = await signals();
+    fresh();
+    const first = tip(endless(said, 'main'));
+    await tick();
+    const building = await said.next();
+    let trunk = first;
+    if (!same) {
+      setScript(server(32123), repo);
+      trunk = commit(repo, 'trunk');
+    }
+    git(repo, 'update-ref', 'refs/remotes/origin/trunk', trunk);
+    manifest.sites.orch.branch = 'trunk';
+    await tick();
+    assert.deepEqual([main().sha, main().branch], [first, same ? 'trunk' : 'main'], 'another commit keeps the name of what builds');
+    const land = work('T-8');
+    // A held turn would hang the tests after a failure here.
+    t.after(land.release);
+    await land.has;
+    await building.closed;
+    await waiting();
+    assert.deepEqual([main().sha, main().branch], [trunk, 'trunk']);
+  });
+}
+
 test('an automatic build waits behind work asked after it, a blocked task’s too', async () => {
   fresh();
   const first = work('T-1');

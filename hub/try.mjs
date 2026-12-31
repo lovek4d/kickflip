@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateFile } from './boards.mjs';
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { originGitBy, pullSource } from './pull-main.mjs';
-import { buildFailure, namesWorktree } from './build-log.mjs';
+import { buildFailure, refusedByOld } from './build-log.mjs';
 import { readiness } from './readiness.mjs';
 import { tailnetOn, anyUrl, adapter } from '../shared/tailnet.mjs';
 import { buildScriptError, scriptsDirOf } from '../board/build-script.mjs';
@@ -23,7 +23,7 @@ import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
 import { stillRuns } from './try-group.mjs';
-import { buildHomeOf, buildsTip, newestMain, scriptAt } from './try-main.mjs';
+import { buildHomeOf, buildsTip, followBranch, newestMain, scriptAt } from './try-main.mjs';
 import { IDENTITY_HEADERS, appHeaders, listenOn } from './try-relay.mjs';
 import { execFileAsync, gitBy, installWorktree } from './try-worktree.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
@@ -510,7 +510,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           update(board, key, { serving: undefined });
           return;
         }
-        if (key === 'main' && !run.ready && refusedByOld(board, run) && !stopping) {
+        if (key === 'main' && !run.ready && refusedByOld(serving.get(board.dir), run.logFile) && !stopping) {
           await handOverFailed(run);
           return;
         }
@@ -552,12 +552,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     serving.delete(board.dir);
     update(board, 'main', { serving: undefined });
     await halt(old);
-  }
-  // A Main serve's log names the old run's worktree when the tool refused to run beside it; a serve that
-  // exits for its own reasons leaves the old run serving.
-  function refusedByOld(board, run) {
-    const old = serving.get(board.dir);
-    return Boolean(old) && namesWorktree(fs.readFileSync(run.logFile, 'utf8'), old.worktree);
   }
   // A Main serve that exits before answering after naming the old run's worktree was refused by it: the old run
   // stops and the serve runs once more in the same worktree, both once its next turn comes
@@ -808,7 +802,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           }
           const entry = state.main;
           const newest = buildsTip(entry, tip);
-          update(board, 'main', { newest });
+          const run = runs.get(runKey(board, 'main'));
+          if (run) followBranch(run, source, newest && tip.branch);
+          update(board, 'main', { newest, ...(newest && { branch: tip.branch }) });
           if ((entry?.state === 'running' && (!entry.waits || newest)) || (newest && (entry.state === 'failed' || (entry.state === 'ready' && (state.kind !== 'web' || lookup(board.route, 'main', { manifest })))))) continue;
           const waits = mainWaits(board);
           if (waits) { log(`try /${board.route} main: ${waits}`); continue; }
