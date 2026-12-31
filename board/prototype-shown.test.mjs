@@ -121,13 +121,17 @@ test('several options ask: a question on ?q= is a round, and an open one is the 
   assert.equal(card.action?.kind, 'pick');
 });
 
-test("the planner draws one design by default and shows it, several only for a real choice; a visual draws no product screens", () => {
+// docs/adr/2026-12-30-2350-a-prototype-is-one-design-unless-the-owner-asks-for-several.md
+test("the planner draws one design and shows it, several only where the orchestrator's brief asks; a visual draws no product screens", () => {
   const card = { route: 'orch', tools: false, key: 'w/A1', ref: '#1', title: 'feat: one', notes: 'n.md', repo: '/r', base: 'main', text: '', thread: '', brief: { heading: 'Brief for prototype round 1', text: 'Draw the menu.' } };
   const prototype = plannerBrief({ ...card, kind: 'prototype' });
   assert.match(prototype, /prototype show w\/A1 --topic <topic>/);
-  assert.match(prototype, /one design by default/);
-  assert.match(prototype, /several options only where/);
+  // In the words a sub-agent is briefed with too.
+  assert.match(prototype, /Each prototype, whoever draws it, is one design/);
+  assert.match(prototype, /several options only where the orchestrator's brief asks for them, whatever the prototype skill says/);
   assert.match(prototype, /the whole design with only the open part differing/);
+  assert.match(prototype, /Draw your pick of a choice left open, and name it in what you hand back/);
+  assert.doesNotMatch(prototype, /real choice|by default|brief or the code/);
   // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
   assert.match(prototype, /The question names the choice, such as "Where should the Scripts button sit\?", with no "lean", and never asks which should be built/);
   assert.match(prototype, /pick one, mix parts of several or only write a note; each option's detail says what its page showed/);

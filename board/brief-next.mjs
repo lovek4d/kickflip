@@ -4,7 +4,7 @@ import { READER } from './agent-kinds.mjs';
 import { READER_JOB } from './reader-waits.mjs';
 
 const COVERS = { grill: 'questions', prototype: 'design', [READER]: 'report' };
-const EACH_PROTOTYPE = '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing';
+const EACH_PROTOTYPE = '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design, so ask for several only when the owner asked for variants or a comparison, or it is a plain A or B, and for a tap on a question say which of its options to draw';
 const MORE = { prototype: EACH_PROTOTYPE,[READER]: READER_JOB };
 
 // [A new brief can resume an earlier agent of its kind](../docs/adr/2026-12-30-1845-a-new-brief-can-resume-an-earlier-agent-of-its-kind.md)

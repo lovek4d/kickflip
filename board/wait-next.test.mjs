@@ -65,9 +65,9 @@ test("a refused build's wait says to fix it and start it, or say why it waits", 
   assert.equal(wait('refused', { items: [card({ phase: 'ready' })], threads: refused }), "Couldn't start: no repo: fix what refused the build and start it, or say on the task why it waits");
 });
 
-test('a prototype brief wait says each prototype, and each owner request, is one of its own, and only a real choice gets a round of options', () => {
+test('a prototype brief wait says each prototype, and each owner request, is one of its own and one design, unless the owner asked for several', () => {
   const next = wait('brief', { items: [card({ phase: 'discussing', briefs: [{ kind: 'prototype', at: at(5), ask: { text: 'Show me' } }] })] });
-  assert.match(next, /; name each prototype to draw on its own, and each owner request the task owes \(a Prototype tap\) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing$/);
+  assert.match(next, /; name each prototype to draw on its own, and each owner request the task owes \(a Prototype tap\) as one of its own; each is one design, so ask for several only when the owner asked for variants or a comparison, or it is a plain A or B, and for a tap on a question say which of its options to draw$/);
 });
 
 // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md: the words only SKILL.md held
