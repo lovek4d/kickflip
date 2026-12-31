@@ -104,7 +104,7 @@ export const LAND_COMMANDS = {
     says: "Answers tests past their repo's time limit, which their wait names. normal: they are only slow, so once the run ends the limit becomes its length plus 25%. leave: this run goes on and the limit stays. stop: the run ends now, and its land or hand-back refuses. Look for a bad pattern in what grew first, and file a task for one.",
     more: "The nightly suite's is answered by its run id. The run waits for an answer until the orchestrator has been idle 15 minutes, then stops.",
     args: [
-      { ...value('the task, <file>/<id>, or the run id the wait names'), name: 'run', label: 'file/id|run-id' },
+      { ...value('the task, <file>/<id>, or the run id the wait names'), name: 'run', label: 'file/id|run-id', task: true },
       { ...oneOf(['normal', 'leave', 'stop'], 'your answer'), name: 'choice', label: 'normal|leave|stop' },
     ],
     flags: {

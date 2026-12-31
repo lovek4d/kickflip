@@ -72,8 +72,9 @@ import { routeRecord } from '../hub/routes.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher, withTasks } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { replace } from '../board/files.mjs';
-import { ackPing, markDelivered, readDelivered, readStagingWaits } from '../board/store.mjs';
+import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
+import { handEvents, handStagingWaits } from '../board/unseen-acts.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logMark, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -146,8 +147,8 @@ async function tell(route, dir, session, waits, log) {
   const before = readTold(dir, session);
   const { lines, told } = waitLines(route, waits, before);
   for (const line of lines) log(line);
-  // A staging wait printed hands the orchestrator the owner's Start (../board/staged-start.mjs).
-  try { await readStagingWaits(dir, waits); } catch (e) { log(`the Starts these waits name stay unread (${e.message})`); }
+  // A staging wait printed hands the orchestrator the owner's Start.
+  try { await handStagingWaits(dir, waits); } catch (e) { log(`the Starts these waits name stay unread (${e.message})`); }
   let { standing } = before;
   try {
     const words = await standingWords(dir);
@@ -314,6 +315,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if ((goneBy = await sessionGone())) return 0;
       const held = Object.create(null);
       const delivered = [];
+      const taps = [];
       const heard = new Set(Object.values(base.$quietHeld || {}).flat());
       const pings = [];
       const board = boardOf(s);
@@ -341,7 +343,9 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
           if (!board || !saysItAll(line)) log(`event ${f} ${line}`);
           const plain = await plainLine(s.dir, line, waits);
           if (plain) log(plain);
-          if (!recordOnly(line) && typeof e?.id === 'string') delivered.push(e.id);
+          if (typeof e?.id !== 'string') continue;
+          if (recordOnly(line)) taps.push(e);
+          else delivered.push(e.id);
         }
       }
       // The wake starts the session's turn: woke_at, written before the delivery stamps below, bounds it
@@ -349,8 +353,9 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       try { writeAtomic(watcherFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(watcherFile, 'utf8')), woke_at: new Date().toISOString() })); } catch {}
       // Each event printed in full is stamped delivered, so its waits read picked up from now; a
       // record-only line asks nothing of the session, so it isn't
-      // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
-      if (board) await handOver(s.dir, delivered).catch((e) => log(`delivery stamps not written (${e.message})`));
+      // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md), but
+      // the tap it tells of is seen.
+      if (board) await handOver(s.dir, delivered).then(() => handEvents(s.dir, taps)).catch((e) => log(`delivery stamps not written (${e.message})`));
       if (board) await ackPings(s.dir, pings, log);
       if (board) await tell(route, s.dir, session, waits, log);
       if (gate.state === 'paused') log(pausedLine(gate));

@@ -2,7 +2,7 @@
 // adds to the line the command prints; one that only shapes another, such as --text, has none.
 import { UsageError, refsWith, titleWith } from './command-flags.mjs';
 import { KEY, REF, on, value, words } from './command-record.mjs';
-import { card, onCard, store } from './command-store.mjs';
+import { card, store } from './command-store.mjs';
 import { LINE_WORDS } from './line-length.mjs';
 import { blockPrinted } from './blocks.mjs';
 
@@ -43,7 +43,7 @@ const FLAGS = {
   phase: value("a Todo task's phase: ready, discussing (which reads backlog until the owner writes on it); never staging", {
     value: 'ready|discussing',
     said: (f) => f.phase,
-    more: 'It is what the task does next. Refused on an ask edited after you read it, as reply is, and as --title, --ticket and --new-ticket are; and on a task in another lane, whose phase the board sets (an answered one leaves In Review for Todo); a New task is refused until item triage sorts it. discussing is a conversation in its thread. Staging is the board\'s, set by the owner\'s Start; their message moves no staged or ready task, while their Grill, Prototype or Visual, or a question you add, takes it out, its Start owed again. Until their Start\'s staging wait was printed to you, your phase or question that would take it out is refused once, naming the Start. ready is also refused on a Quick build ask\'s task, which item triage stages; it resolves the task\'s answered questions. No phase says which agent a task is with: for a grill, prototype or reader write its brief (item_brief), a staging or ready task going to discussing first. A ready task whose block ended waits on your re-check: ready again with --text "<what you re-checked>", which goes into its notes, releases it to the pull.',
+    more: 'It is what the task does next. Refused on a task in another lane, whose phase the board sets (an answered one leaves In Review for Todo); a New task is refused until item triage sorts it. discussing is a conversation in its thread. Staging is the board\'s, set by the owner\'s Start; their message moves no staged or ready task, while their Grill, Prototype or Visual, or a question you add, takes it out, its Start owed again. ready is also refused on a Quick build ask\'s task, which item triage stages; it resolves the task\'s answered questions. No phase says which agent a task is with: for a grill, prototype or reader write its brief (item_brief), a staging or ready task going to discussing first. A ready task whose block ended waits on your re-check: ready again with --text "<what you re-checked>", which goes into its notes, releases it to the pull.',
   }),
   title: words('renames the task', { said: () => 'renamed' }),
   done: on('mark it Done while the Close switch is on: takes text, and nothing else but ref', {
@@ -132,7 +132,7 @@ export const itemChanges = (f) => Object.entries(FLAGS).filter(([flag, { said }]
 
 // docs/adr/2026-12-30-2250-a-set-that-only-links-takes-no-task-up.md
 const LINK_FLAGS = ['related', 'relate', 'unrelate'];
-const actsOn = (site, args, f) => (Object.keys(f).every((flag) => LINK_FLAGS.includes(flag)) ? [] : onCard(site, args));
+const onlyLinks = (f) => Object.keys(f).every((flag) => LINK_FLAGS.includes(flag));
 
 /** @type {import('./command-record.mjs').Command} */
 export const ITEM_SET = {
@@ -149,14 +149,13 @@ export const ITEM_SET = {
   flags: FLAGS,
   // The Quick pair also sorts a New card: item notes, then item set --phase ready --from-ask <id>.
   writes: (site, [key], f) => (f.phase === 'ready' && f['from-ask'] !== undefined ? [] : [key]),
-  acts: actsOn,
+  passes: onlyLinks,
+  acts: (site, [key], f) => (onlyLinks(f) ? [] : [key]),
   said: async (site, [key], f) => `${await card(site, key)}: ${[f['blocked-until'] || f.look !== undefined ? await blockLeft(site, key) : '', itemChanges(f)].filter(Boolean).join(', ')}`,
   run: async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);
     await store.refuseUnborn(site, f.text);
     const refs = refsWith(f, [f.text, f.title]);
-    if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
-    if (site && f.phase === 'discussing') await store.refuseUnreadStart(site, key);
     if (f.done) return (await import('./switch-close.mjs')).closeOnSwitch(site, key, f, options);
     const { CHIP_FLAGS, setChips } = await import('./item-set-chips.mjs');
     const changed = await setChips(site, key, f);

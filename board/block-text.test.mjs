@@ -9,6 +9,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { recordOwnerTap } from './cards.mjs';
 import { endOutsideDep } from './outside-deps.mjs';
 import { timeWords } from './hub-lines.mjs';
+import { handActs } from './unseen-acts.mjs';
 
 // In the past, so a lock's file, which carries the real time, never reads as an old one to take over (hub/locks.mjs).
 const START = Date.parse('2026-12-07T10:00:00.000Z');
@@ -47,6 +48,8 @@ async function board(t, a1 = {}) {
     unblocked: () => eventLog(audit()).filter((e) => e.kind === 'card-unblocked' && e.data.key === KEY).length,
   };
 }
+// The owner's tap on A1, which the orchestrator has seen before its next command (unseen-acts.mjs).
+const tap = async (kind, data) => { await recordOwnerTap(audit(), kind, { key: KEY, ...data }); await handActs(audit(), KEY, () => true); };
 const ok = async (run) => { const r = await run; assert.equal(r.code, 0, r.err); return r.out; };
 const lands = () => ok(closeTask('audit', 'audit/B1', { closing: ['handed-closed', {}], landed: 'abc1234' }));
 const isBlocked = () => ['blocked_until', 'block_time', 'held'].some((field) => field in item());
@@ -112,7 +115,7 @@ test('a block by a task and a time ends once both have, asking only with text', 
 
 test('text with neither a task nor a time is checked 4 hours on, whoever wrote it', async (t) => {
   const b = await board(t);
-  for (const write of [() => ok(set('--blocked-until', 'the API ships')), () => recordOwnerTap(audit(),'card-block', { key: KEY, until: 'the API ships', on: true })]) {
+  for (const write of [() => ok(set('--blocked-until', 'the API ships')), () => tap('card-block', { until: 'the API ships', on: true })]) {
     await write();
     assert.equal(item().block_time, new Date(Date.now() + 4 * HOUR).toISOString());
     await b.minute();
@@ -199,7 +202,7 @@ test('the same block set by the owner and by the orchestrator is stored alike an
   await ok(set('--blocked-until', 'the API ships'));
   const words = { ...record(item()), time: undefined };
   await ok(set('--blocked-until', ''));
-  await recordOwnerTap(audit(),'card-block', { key: KEY, until: 'the API ships', on: true });
+  await tap('card-block', { until: 'the API ships', on: true });
   assert.deepEqual({ ...record(item()), time: undefined }, words, 'text');
 
   // The owner's Block over text to check: the later time stands, and the text is checked once it comes.

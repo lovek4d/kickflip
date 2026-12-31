@@ -5,13 +5,11 @@ import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, store } from './command-store.mjs';
 import { renderCheck } from './page-check.mjs';
 
+const listed = (names = '') => names.split(',').filter(Boolean);
 const plural = (list, word) => `${word}${list.length === 1 ? '' : 's'} ${list.join(', ')}`;
 export const askedAfter = (asked) => `${plural(asked.map((q) => q.id), 'question')} asked after it`;
 // The tasks the questions are on, an ask's own topic left out.
-const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
-
-// A question on a staged task takes it out of staging, so it is refused while the owner's Start there is unread.
-const refuseUnreadStarts = async (site, questions) => { for (const key of itemTopics(questions)) await store.refuseUnreadStart(site, key); };
+export const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q?.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
 
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: input, the --questions file as read
 // (questionsWithRefs), is checked, post() writes the message, and input's questions go after it. A reply's task is
@@ -30,7 +28,6 @@ export async function withQuestions(site, f, input, post, task = undefined) {
     }
   }
   await store.checkQuestions(site, input, renderCheck());
-  await refuseUnreadStarts(site, [input].flat());
   const posted = await post();
   const added = await store.addQuestions(site, input, renderCheck());
   return { ...posted, lines: [...(posted?.lines || []), ...(added.lines || [])], asked: [input].flat(), staged: added.staged };
@@ -61,7 +58,8 @@ export const QUESTION_COMMANDS = {
       "ask names a builder ask the session deferred on the item (builder defer): the question puts it to the owner, and while a task's only open questions are such, it stays in its lane, and reads Action needed only In Progress or In Review, as any open question does.",
     ].join(' '),
     flags: { file: path('the JSON file: one question or an array of them', { required: true, value: '<json>' }), ref: REF },
-    acts: (site, _, f, { asked }) => itemTopics(asked),
+    writes: (site, _, f) => itemTopics(readJSONInput(f.file)),
+    acts: (site, _, f) => itemTopics(readJSONInput(f.file)),
     said: async (site, _, f, { asked }) => {
       const topics = [...new Set(asked.map((q) => q.topic))];
       const where = topics.length !== 1 ? '' : ` on ${await card(site, topics[0].slice(5))}`;
@@ -70,8 +68,6 @@ export const QUESTION_COMMANDS = {
     run: async (site, _, f) => {
       const read = readJSONInput(f.file);
       const input = questionsWithRefs(read, refsWith(f, questionWords(read)));
-      await store.refuseInIntake(site, itemTopics(input));
-      await refuseUnreadStarts(site, input);
       return { ...(await store.addQuestions(site, input, renderCheck())), asked: [input].flat() };
     },
   },
@@ -111,8 +107,9 @@ export const QUESTION_COMMANDS = {
       to: value('the task they move to, <file>/<id>', { required: true, value: '<file>/<id>' }),
       block: value('tasks to chain after to, "<file>/<id>,…"', { value: '<file>/<id>,…' }),
     },
+    names: async (site, [ids], f) => [...await store.questionCards(site, listed(ids)), f.to, ...listed(f.block)],
     said: (site, [ids], f) => `questions ${ids} merged onto ${f.to}`,
-    run: (site, [ids], f) => store.moveQuestions(site, ids.split(',').filter(Boolean), f.to, (f.block || '').split(',').filter(Boolean)),
+    run: (site, [ids], f) => store.moveQuestions(site, listed(ids), f.to, listed(f.block)),
   },
   'prototype add': {
     says: 'Records a prototype the board serves as prototype-<topic>.html: a title, its options in order, and the task it is for. Prints each option file to write, public/prototypes/<topic>/<K>.js, exporting render(stage, kit).',
@@ -124,6 +121,7 @@ export const QUESTION_COMMANDS = {
       card: value('its task, <file>/<id>', { value: '<file>/<id>', more: 'It starts that task, which leaves Todo.' }),
       'board-scripts': on("the options call the board page's own scripts, BoardUI and HubUI, so the stage loads them: for a prototype of kickflip itself"),
     },
+    names: (site, _, f) => (f.card === undefined ? [] : [f.card]),
     said: async (site, [topic], f) => `prototype ${topic} recorded${f.card ? ` for ${await card(site, f.card)}` : ''}`,
     run: (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, options: f.option, boardScripts: f['board-scripts'] }),
   },

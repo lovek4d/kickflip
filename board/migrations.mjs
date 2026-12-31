@@ -34,6 +34,7 @@ import { builderFiles } from './runs.mjs';
 import { fillInRuns } from './run-figures.mjs';
 import { tell } from './run-notes.mjs';
 import { oneBlock } from './one-block-migration.mjs';
+import { storeOwnerActs } from './owner-acts-migration.mjs';
 import { storeReplyTimes } from './reply-times-migration.mjs';
 import { scriptsToRepo } from './scripts-to-repo.mjs';
 import { pauseStopped } from './stopped-planners-migration.mjs';
@@ -118,6 +119,7 @@ export const MIGRATIONS = [
   // After skill-to-reader, which stores the phase reading, and before reply-times.
   { id: 'agent-phases', scope: 'board', run: ({ site }) => dropAgentPhases(site) },
   { id: 'fixes-by-head', scope: 'board', run: ({ site }) => fixesByHead(site) },
+  { id: 'owner-acts', scope: 'board', run: ({ site }) => storeOwnerActs(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];

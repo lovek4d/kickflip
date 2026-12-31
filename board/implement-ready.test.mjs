@@ -67,7 +67,8 @@ test('reply --implement and --close post the message and store the mark; the own
   await board('reply', 'audit/T-1', '--text', 'Tap Start.', '--implement', '--site', 'audit');
   await s.stageImplement(audit(), 'audit/T-1', {}, 'tap');
   assert.equal(t1().waits_on_owner, undefined);
-  // The card is staged now, so it is a work card: thread --close marks it.
+  // The card is staged now, so it is a work card: thread --close marks it, once the orchestrator has seen the Start.
+  await board('item', 'thread', 'audit/T-1', '--site', 'audit');
   const t = await board('thread', 'audit/T-1', '--text', 'Only Done is left.', '--close', '--site', 'audit');
   assert.deepEqual([t.code, t.err], [0, '']);
   assert.equal(t1().waits_on_owner.on, 'close');

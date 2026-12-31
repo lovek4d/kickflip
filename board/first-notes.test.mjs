@@ -55,7 +55,6 @@ test('an ask edited while its task is New has its Original task and title rewrit
   addEvents({ id: 'x1', ts: '2026-12-22T07:01:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the footer\nIt costs $& and $1' } });
   assert.equal(await s.retitleAskCard(audit(), 'a1'), key);
   assert.equal(notesOf(key), `# Fix the footer\n\n## Original task\nAsked by the owner, ${at}:\n\n> Fix the footer\n> It costs $& and $1\n\n## Orchestrator triage\n\n## Working notes\n`);
-  assert.match((await triage(key)).err, /was edited at .* after you read it/, 'the refusal shows the edit, so the next run goes through');
   const sorted = await triage(key);
   assert.deepEqual([sorted.code, sorted.err], [0, '']);
   addEvents({ id: 'x2', ts: '2026-12-22T07:02:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the nav' } });

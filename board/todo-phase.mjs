@@ -10,6 +10,7 @@ import { requestVisual, takeRequests } from './visual-requests.mjs';
 import { sortedPhase } from './ask-from.mjs';
 import { letStart, refuseNoStart } from './go-ahead.mjs';
 import { conversation, talk } from './lane-of.mjs';
+import { noteAct } from './unseen-acts.mjs';
 
 // Each stored phase, New being none: time, the field that holds since when the task is in it, which the two phases that
 // take its go-ahead have; owes, whose briefs with no words yet stay on a task that moves there, anyone's or only the
@@ -44,8 +45,9 @@ export function moveTodo(item, to, { at = new Date().toISOString(), dropAsked = 
   const phase = to === 'discussing' ? conversation(item) : to;
   const row = TODO_PHASES[phase];
   if (by) letStart(item, by, at);
+  if (by === 'tap') noteAct(item, 'start', at);
   if (row.time) refuseNoStart(item.id ?? 'the new task', item);
-  else { delete item.go_ahead; delete item.start_unread; }
+  else delete item.go_ahead;
   const entered = item.phase !== phase;
   const left = sortedPhase(phase) && leaveNew(item, at);
   item.phase = phase;

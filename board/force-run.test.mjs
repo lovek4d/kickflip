@@ -161,6 +161,8 @@ test("Force run moves the task's waiting land at once, on and off, a bump of a f
   const [rank, forced] = await queued();
   assert.equal(rank, RANK.forced);
   assert.match(forced, /^1\. .*F1 \(Force run\)$/);
+  // The orchestrator sees the owner's tap first (refuse-unseen.mjs).
+  await board('item', 'thread', KEY, '--site', 'audit');
   await board('item', 'bump', KEY, '--site', 'audit');
   assert.deepEqual(await queued(), [RANK.forced, forced]);
   await tap(false);

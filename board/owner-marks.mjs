@@ -8,6 +8,7 @@ import { forceStands } from './forced.mjs';
 import { moveQueuedLand, waitingOf } from './land-queue.mjs';
 import { rankOf } from './page-enums.mjs';
 import { builtCards } from './snapshot.mjs';
+import { noteAct } from './unseen-acts.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { gateFor, readUsageGate } from '../shared/usage-gate.mjs';
 
@@ -45,6 +46,7 @@ export async function forceItem(site, key, on, { who = 'love', sendId } = {}) {
   const changed = await editItem(site, key, (item) => {
     if (on === Boolean(forceStands(item)) || (on && item.lane === 'done')) return false;
     if (on) item.force_run = new Date().toISOString(); else delete item.force_run;
+    if (who === 'love') noteAct(item, on ? 'forced' : 'unforced');
     return true;
   });
   if (!changed) return null;

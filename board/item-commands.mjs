@@ -30,7 +30,7 @@ const TICKET = value("links a ticket in the board's source", { value: '<id>' });
 const PARENT = value('the task it came from, <file>/<id>', { value: '<file>/<id>' });
 const RELATE = value('tasks it touches, "<id>,<file>/<id>"', { value: IDS });
 /** @type {import('./command-record.mjs').Arg} */
-const EVENT = { ...value("the ask's event id"), name: 'event', label: 'eventId' };
+const EVENT = { ...value("the ask's event id"), name: 'event', label: 'eventId', task: true };
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
 export const ITEM_COMMANDS = {
@@ -127,6 +127,7 @@ export const ITEM_COMMANDS = {
     args: [KEY],
     flags: { with: value('the other task, <file>/<id>', { value: '<file>/<id>', required: true }) },
     needsSite: true,
+    passes: () => true,
     writes: onCard,
     said: async (site, [key], f) => `${await card(site, key)}: kept beside ${await card(site, f.with)}`,
     run: async (site, [key], f) => (await import('./replace.mjs')).keepBoth(site, key, f.with),
@@ -188,7 +189,7 @@ export const ITEM_COMMANDS = {
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
   'item triage': {
     says: 'The first move on a task still New or Triaging, reading no code: one call sets its Conventional title, its phase and links, ending its intake wait; it posts nothing in the thread. A Quick build ask takes no phase and lands staging. fold-into, in place of the rest, merges a duplicate into another task.',
-    more: "Go by what you know of the board. The owner's message reads thinking until your first reply. Investigate after: notes, questions, a reply, ready. A Quick build ask is the owner's Start, from New task or on its New card: it takes no --phase but staging, gets a Marked as staged line and keeps the tap, and you judge it as any staged task. Refuses a task already sorted, and an ask edited after you read it, as reply does.",
+    more: "Go by what you know of the board. The owner's message reads thinking until your first reply. Investigate after: notes, questions, a reply, ready. A Quick build ask is the owner's Start, from New task or on its New card: it takes no --phase but staging, gets a Marked as staged line and keeps the tap, and you judge it as any staged task. Refuses a task already sorted.",
     args: [KEY],
     flags: {
       title: words('its title, Conventional'),
@@ -210,23 +211,19 @@ export const ITEM_COMMANDS = {
     acts: (site, [key], f) => (f['fold-into'] !== undefined ? [f['fold-into']] : [key]),
     said: async (site, [key], f) => (f['fold-into'] !== undefined ? `${key} folded into ${await card(site, f['fold-into'])}` : `${await card(site, key)}: triaged ${f.phase ?? 'staging'}`),
     run: async (site, [key], f, options) => {
-      await store.refuseUnreadEdit(site, key);
       await store.refuseUnborn(site, f.text);
       const refs = refsWith(f, [f.text, f.summary, f.title]);
       return store.triageItem(site, key, { title: titleWith(f.title, refs), phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs, noTicket: noTicketOf(f) }, options);
     },
   },
   'item relate-ask': {
-    says: "Folds an ask about an existing task into it: the New task the ask became goes, its messages show in the task's thread, then the summary line. Refuses an ask whose task is sorted, or one edited since you read it.",
+    says: "Folds an ask about an existing task into it: the New task the ask became goes, its messages show in the task's thread, then the summary line. Refuses an ask whose task is sorted.",
     more: "The messages are marked Moved, and the owner's banner names the task it merged into. Again with another task moves it there.",
     args: [EVENT, KEY],
     flags: { summary: words('the line after the moved messages', { required: true }) },
     acts: (site, [, key]) => [key],
     said: async (site, [id, key]) => `ask ${id} folded into ${await card(site, key)}`,
-    run: async (site, [id, key], f) => {
-      await store.refuseUnreadEdit(site, id);
-      return store.relateAsk(site, id, key, f.summary);
-    },
+    run: (site, [id, key], f) => store.relateAsk(site, id, key, f.summary),
   },
   'ask unfold': {
     says: 'Moves a folded ask back out to a task of its own.',
@@ -251,7 +248,7 @@ export const ITEM_COMMANDS = {
   handoff: {
     says: 'Hands work to another board: a New ask moves as ask move does; any other task becomes a Triaging task there linking back, and stays here as a pointer. One a Slack request became goes as that request, New there, and its thread goes with it. Prints "handed to <link>".',
     more: 'A task still New from an ask moves as the ask. Any other opens there with its title and a link to its notes here, "From /<this board> · <ref>" linking back, its thread opening "Handed from". Here it gets a grey "Handed to /<route> · <ref>" line linking that task and stays open.',
-    args: [{ ...value("the task, <file>/<id>, or an ask's event id"), name: 'key', label: 'file/id|eventId' }],
+    args: [{ ...value("the task, <file>/<id>, or an ask's event id"), name: 'key', label: 'file/id|eventId', task: true }],
     flags: { to: value("the board's route", { required: true, value: '<route>' }), note: words('words quoted under it there') },
     run: (site, [ref], f) => store.handoff(site, ref, { to: f.to, note: f.note }),
   },

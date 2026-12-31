@@ -21,9 +21,10 @@
  * @property {string|number} [toolDefault] what a tool call that leaves it out passes
  */
 /**
- * @typedef {Field & {name: string, label?: string, optional?: boolean, rest?: boolean, tool?: boolean}} Arg a positional:
+ * @typedef {Field & {name: string, label?: string, optional?: boolean, rest?: boolean, tool?: boolean, task?: boolean}} Arg a positional:
  *   name is the tool's field, label what the CLI calls it. optional, list and rest are the last one's alone; rest is one
- *   text, which the CLI takes as every word left. tool false leaves it to the CLI.
+ *   text, which the CLI takes as every word left. tool false leaves it to the CLI. task: it names a task, by its key or
+ *   the id of an event on one, and what the owner did there unseen refuses the command (refuse-unseen.mjs).
  */
 /**
  * @typedef {object} Command
@@ -34,6 +35,10 @@
  * @property {Arg[]} [args]
  * @property {Record<string, Field>} [flags]
  * @property {boolean} [read] it only reads (a tool's readOnlyHint)
+ * @property {(site: string, args: string[], flags: any) => any} [names] gives the tasks it changes that neither its
+ *   arguments (Arg task), acts nor writes name, such as those a file asks on, for refuse-unseen.mjs to check
+ * @property {(flags: any) => boolean} [passes] whether it changes nothing the owner's news could bear on, such as a link,
+ *   so it runs while there is some unseen; one that only reads (read) always does
  * @property {boolean} [needsSite] it is refused without --site
  * @property {boolean} [noStore] it reads no card, so it runs without loading the store
  * @property {boolean} [refusesCopy] it builds, lands or calls the hub, which a board copied under another HOME refuses
@@ -63,7 +68,7 @@ export const on = (says, more) => ({ kind: 'switch', says, ...more });
 export const oneOf = (values, says, more) => ({ kind: 'text', oneOf: values, value: values.join('|'), says, ...more });
 
 /** @type {Arg} */
-export const KEY = { ...value('the task, <file>/<id> (hub/T-12)'), name: 'key', label: 'file/id' };
+export const KEY = { ...value('the task, <file>/<id> (hub/T-12)'), name: 'key', label: 'file/id', task: true };
 /** @type {Field} */
 export const AGENT = value("the agent the record is for: main (the default) or a helper's name", { value: '<name>' });
 // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md

@@ -9,7 +9,6 @@ import { addEvents, at, boardTurn, home, itemOf, onHome, question, read, site, w
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { ANSWERS, ENDS, TAKES, effectOf, recordOf } from './message-state.mjs';
-import { refuseUnreadEdit } from './cards.mjs';
 import { handOver, unansweredOn } from './messages.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { builtBoard } from './snapshot.mjs';
@@ -243,26 +242,22 @@ test("the fill leaves each thread's drawn states as they were, answers nothing a
   assert.deepEqual(await runs('drop-working'), []);
 });
 
-// docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
-test("an edited ask's old mark becomes when its text was read, so a read edit sorts and an unread one is still refused", async (t) => {
+test("an edited ask's old mark becomes when its text was read", async (t) => {
   start(t);
   const ts = (minute) => new Date(Date.parse('2026-12-20T10:00:00.000Z') + minute * 60000).toISOString();
-  for (const id of ['seen', 'missed', 'plain']) addEvents({ id, ts: ts(0), kind: 'ask', data: { text: id } });
-  for (const id of ['seen', 'missed']) addEvents({ id: `${id}-edit`, ts: ts(5), kind: 'ask-edited', data: { id, text: `${id}, edited` } });
-  write(orch('delivered.json'), { since: ts(-1), events: { seen: ts(1), missed: ts(1), plain: ts(1) } });
-  write(orch('working.json'), { events: { seen: ts(6), missed: ts(1), plain: ts(1) } });
+  for (const id of ['seen', 'plain']) addEvents({ id, ts: ts(0), kind: 'ask', data: { text: id } });
+  addEvents({ id: 'seen-edit', ts: ts(5), kind: 'ask-edited', data: { id: 'seen', text: 'seen, edited' } });
+  write(orch('delivered.json'), { since: ts(-1), events: { seen: ts(1), plain: ts(1) } });
+  write(orch('working.json'), { events: { seen: ts(6), plain: ts(1) } });
   await MIGRATIONS.find((m) => m.id === 'drop-working').run({ site: site('orch') });
   assert.deepEqual([stored('seen'), stored('plain')], [{ read: ts(1), taken: null, answered: { at: ts(1), by: null }, text_read: ts(6) }, undefined]);
-  await refuseUnreadEdit(site('orch'), 'seen');
-  await assert.rejects(refuseUnreadEdit(site('orch'), 'missed'), /missed, edited/);
-  await refuseUnreadEdit(site('orch'), 'missed');
 });
 
-test('an unread ask whose edit a refusal printed is still unread, and its read keeps when the text was', async (t) => {
+test('an unread ask whose edit was handed over is still unread, and its read keeps when the text was', async (t) => {
   start(t);
   addEvents({ id: 'a7', ts: new Date().toISOString(), kind: 'ask', data: { text: 'Seven' } });
   addEvents({ id: 'x7', ts: new Date().toISOString(), kind: 'ask-edited', data: { id: 'a7', text: 'Seven, edited' } });
-  await assert.rejects(refuseUnreadEdit(site('orch'), 'a7'), /Seven, edited/);
+  await handOver(site('orch'), ['x7']);
   const { text_read: printed, ...state } = stored('a7');
   assert.ok(printed);
   assert.deepEqual(state, { read: null, taken: null, answered: null });

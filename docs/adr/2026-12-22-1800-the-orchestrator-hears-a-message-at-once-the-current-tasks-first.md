@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1889. Amends [requests arrive as a signal, and inbox read hands over the words](2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md), [the owner's words reach the orchestrator after its next tool call](2026-11-10-1056-the-owners-words-reach-the-orchestrator-after-its-next-tool-call.md) and [the watcher runs in process on an injected sleep](2026-11-13-2215-the-watcher-runs-in-process-on-an-injected-sleep.md).
 
+Amended by [one check stops the orchestrator acting over what the owner did unseen](2026-12-31-1035-one-check-stops-the-orchestrator-acting-over-what-the-owner-did-unseen.md): `refuseUnread` is gone, an unread message refuses every command that changes the task, and the refusal prints it, which reads it.
+
 ## Context
 
 A message to an idle orchestrator read "waiting" for 7 to 49 seconds, median 13. The watcher took about 3 of them: it looked every 2 s, then waited 2 s more in case something else came. The rest was the orchestrator's first step, and what it did before it opened the message. The mid-turn hook also said that every new message came before the work in hand, whichever task it was on, against the rule that a task taken up is answered first.

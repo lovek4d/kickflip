@@ -184,6 +184,7 @@ export const BUILDER_COMMANDS = {
     says: 'Prints who builds the task and, for claude, which model: "codex: <reason>" or "claude sonnet: <reason>". Pass that kind to builder start and launch that model.',
     more: "It reads the hub's Codex share and the pause line, and for claude the hub's Claude model and the task's --size and --model.",
     args: [KEY],
+    passes: () => true,
     run: (site, [key]) => store.pickBuilder(site, key),
   },
   'builder resume': {

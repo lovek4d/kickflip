@@ -209,8 +209,6 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     left = moveTodo(item, phase, { dropAsked: !triaged, dropped: offBriefs });
     if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
-  // The orchestrator sorted or readied it, so it knows of the owner's Start (staged-start.mjs).
-  if (triaged || readied) delete item.start_unread;
   // The thread line this phase change leaves, if any: a Start taken off is never taken off in silence. Its staged line
   // and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
   const phaseLine = phase === 'staging' ? { command: 'staged', ts: item.staged_at }

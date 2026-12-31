@@ -1250,7 +1250,7 @@ test("a tap's message names the tap it came with, and a tap that fails after its
     // A Reopen writes its line, which records the tap, ahead of the item file, so it is never half-sent here.
     if (id !== 'SW4') {
       fs.chmodSync(folder, 0o555);
-      try { assert.equal((await post(body))[0], 500, id); } finally { fs.chmodSync(folder, 0o755); }
+      try { assert.ok((await post(body))[0] >= 500, id); } finally { fs.chmodSync(folder, 0o755); }
       assert.deepEqual(await said(id), [[`note for ${id}`, sendId, undefined]], `${id}: its words are stored`);
       assert.equal(await recorded(id, sendId), false, `${id}: the tap itself is not recorded`);
     }

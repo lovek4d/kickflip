@@ -18,6 +18,7 @@ import { ownerTalk } from './talked.mjs';
 import { REQUEST_BRIEFS, requestAsk } from './thread-words.mjs';
 import { asksOf, withAsks } from './todo-phase.mjs';
 import { undoDone } from './undo-done.mjs';
+import { handEvents } from './unseen-acts.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 
 export const TAKE_BACK = 'take-back';
@@ -111,13 +112,15 @@ async function undoTap(site, tap, apply) {
 
 // Leaves send out of the log and key's thread. → false, with nothing written, when the orchestrator read its words meanwhile
 async function leaveOut(site, send, key) {
+  let mine = [];
   const left = await editMessages(site, async (messages) => {
-    const mine = (await readEvents(site)).filter((e) => [e.data?.sendId, e.data?.saidWith].includes(send) && e.kind !== 'ask');
+    mine = (await readEvents(site)).filter((e) => [e.data?.sendId, e.data?.saidWith].includes(send) && e.kind !== 'ask');
     if (anyRead(mine, messages, await readDelivered(site))) return false;
     for (const { id } of mine) delete messages[id];
     await appendEvents(site, [['send-withdrawn', { send, ...(key ? { key } : {}), events: mine.map((e) => e.id) }]]);
     return true;
   });
+  if (left) await handEvents(site, mine);
   if (left && key) await appendThreadLine(site, key, { ts: new Date().toISOString(), kind: TAKEN_BACK, of: send });
   return left;
 }

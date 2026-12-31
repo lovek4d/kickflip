@@ -1,10 +1,9 @@
 // [Each message keeps one stored state until it is answered](../docs/adr/2026-12-23-2345-each-message-keeps-one-stored-state-until-it-is-answered.md)
 // data/messages.json {since, messages: {<event id>: {read, taken, answered: {at, by} | null, text_read?}}}: the stored
 // state of each message a thread draws (message-state.mjs endsOn), whose recordOf and pendingState read it. handOver,
-// takeUp and answer write it, as the orchestrator is handed it, takes it up and answers, endAsked, as a run starts, and
-// readText, as it is handed an ask's edited text. A no-reply mark, a
-// fold and a close end a message too, and are read from its card. since is when the board began to keep it
-// (migrations.mjs storeMessages); a board without it reads its messages from the older stamps.
+// takeUp and answer write it, as the orchestrator is handed it, takes it up and answers, and endAsked, as a run starts.
+// A no-reply mark, a fold and a close end a message too, and are read from its card. since is when the board began to
+// keep it (migrations.mjs storeMessages); a board without it reads its messages from the older stamps.
 import path from 'node:path';
 import { routeRecord } from '../hub/routes.mjs';
 import { OUTSIDE, outsideOf } from './ask-from.mjs';
@@ -14,6 +13,7 @@ import { closeBound } from './domain.mjs';
 import { markDelivered, readDelivered } from './marks.mjs';
 import { ACT, BUILD_RUN, REPLY, WORDS, askedRun, endsOn, handedAt, recordOf } from './message-state.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
+import { handEvents } from './unseen-acts.mjs';
 
 const messagesFile = (site) => path.join(site, 'data', 'messages.json');
 export const readMessages = (site) => readJSON(messagesFile(site), {});
@@ -40,22 +40,11 @@ export async function eventCards(site) {
   return { items, cardOf, folded: (e) => e.kind === 'ask' && items.get(cardOf(e))?.from_ask !== e.id && Object.hasOwn(links, e.id) };
 }
 
-// Ask id's latest text was read at `at`: kept in its record, beside whatever state it is in.
-function markTextRead(messages, delivered, ask, at) {
-  messages[ask.id] = { ...recordOf(messages, delivered, ask.id, endsOn(ask)), text_read: at };
-}
-// The orchestrator was handed ask id's edited text now, by a refusal that printed it.
-export async function readText(site, id) {
-  const ask = (await readEvents(site)).find((e) => e.id === id);
-  if (!ask) return;
-  const delivered = await readDelivered(site);
-  await editMessages(site, (messages) => markTextRead(messages, delivered, ask, new Date().toISOString()));
-}
-
-// The events ids handed to the orchestrator now, by its read or its watcher's print: each message among them is read, as
-// is the text of each ask an edit among them changed, and every one is stamped in data/delivered.json. The records of messages whose event or card left the board go. The records
-// are written first: a message stamped with none reads answered. → those of ids the board's log holds, which leaves out one
-// the owner took back first
+// The events ids handed to the orchestrator now, by its read, its watcher's print or a refusal: each message among them is
+// read, as is the text of each ask an edit among them changed, every one is stamped in data/delivered.json, and the ones
+// the owner did on a task are unseen there no more (unseen-acts.mjs). The records of messages whose event or card left the
+// board go. The records are written first: a message stamped with none reads answered. → those of ids the board's log
+// holds, which leaves out one the owner took back first
 export async function handOver(site, ids) {
   if (!ids.length) return [];
   const at = new Date().toISOString();
@@ -71,12 +60,13 @@ export async function handOver(site, ids) {
     for (const id of mine) if (!recordOf(messages, delivered, id).read) messages[id] = { ...messages[id], read: at, taken: null, answered: null };
     for (const id of ids) {
       const ask = events.get(id)?.kind === 'ask-edited' && events.get(events.get(id).data?.id);
-      if (ask) markTextRead(messages, delivered, ask, at);
+      if (ask) messages[ask.id] = { ...recordOf(messages, delivered, ask.id, endsOn(ask)), text_read: at };
     }
-    return ids.filter((id) => events.has(id));
+    return ids.filter((id) => events.has(id)).map((id) => events.get(id));
   });
   await markDelivered(site, ids);
-  return held;
+  await handEvents(site, held);
+  return held.map(({ id }) => id);
 }
 
 // The messages read and not answered, on a card of the board, oldest first: [{id, key, rule, read, taken}], rule what ends

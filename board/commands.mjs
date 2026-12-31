@@ -84,7 +84,7 @@ async function runNamed(name, args, flags, { route, site: dir, options = {} }) {
   if (began) await store.refuseCites(site, wordsTo('outside'));
   if (began && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   if (began) await store.refuseLeaving(site, name, args, opts, acts);
-  if (began) await store.refuseUnread(site, name, args, opts);
+  if (began) await store.refuseUnseen(site, command, args, opts);
   if (began) await store.refuseUnrepliedAnswer(site, name, args, opts);
   /** @type {{key: string, on: string}[]} */
   const ended = [];

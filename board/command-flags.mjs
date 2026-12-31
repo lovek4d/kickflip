@@ -58,8 +58,9 @@ export function checkInputs(fields, opts) {
   }
 }
 
-// A --file's contents; - is stdin.
-export const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+// A --file's contents; - is stdin, which gives them once, so they are kept for the checks and the run to read alike.
+let stdin;
+export const readInput = (file) => (file === '-' ? (stdin ??= fs.readFileSync(0, 'utf8')) : fs.readFileSync(file, 'utf8'));
 export function readJSONInput(file) {
   if (!file) throw new UsageError('--file <path> is required');
   try { return JSON.parse(readInput(file)); } catch (e) { throw new BoardError(`${file}: ${e.message}`); }

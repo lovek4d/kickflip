@@ -74,6 +74,7 @@ test('reply on a triaged card is a message in its thread, the card in Backlog un
   assert.deepEqual([again.code, again.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).filter((m) => !m.kind).map((m) => m.text), ['The footer could fold into the sidebar.', 'Or stay as it is on desktop.']);
   await s.stageImplement(audit(), 'audit/T-1', { text: '' }, 'tap');
+  await board('item', 'thread', 'audit/T-1', '--site', 'audit');
   assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted \(staging\)/);
 });
 

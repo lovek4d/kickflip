@@ -2,6 +2,8 @@
 
 Amends [A message never moves a staged or ready task](2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md) (the orchestrator's question can be refused once) and [A phase change within Todo writes no thread line; only requests do](2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md) (a move out of staged or ready writes one).
 
+Amended by [one check stops the orchestrator acting over what the owner did unseen](2026-12-31-1035-one-check-stops-the-orchestrator-acting-over-what-the-owner-did-unseen.md): an unseen Start is one of the task's `owner_acts`, not `start_unread`, and refuses every command that changes the task.
+
 lovek4d/kickflip#2196. The owner tapped Start while the orchestrator was reading a task's code, and its next `item set --phase discussing`, decided before the tap, took the task out of staging six seconds later, with no line. Only the owner could put it back.
 
 ## Decision

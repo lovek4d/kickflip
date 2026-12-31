@@ -6,10 +6,12 @@ import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { readImages } from './message-images.mjs';
 import { visualCheck } from './page-check.mjs';
-import { askedAfter, withQuestions } from './question-commands.mjs';
+import { askedAfter, itemTopics, withQuestions } from './question-commands.mjs';
 
 const posts = () => import('./thread-posts.mjs');
 const ownWords = (f) => (f.who ?? 'claude') === 'claude';
+// The tasks the --questions file asks on.
+const askedOn = (site, _, f) => (f.questions === undefined ? [] : itemTopics(readJSONInput(f.questions)));
 
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
 const SUMMARY = words("on a task whose bell is on, the owner's one notification once this leaves it to them or done: what they need to do, then what happened since the last one, one to three short sentences", {
@@ -56,17 +58,18 @@ export const THREAD_COMMANDS = {
     more: 'With a task it takes that task as your topic, so it reads thinking… until your line on it; with none it takes the first task it prints, unless you hold a topic already, and your answer there passes to the next one read. The watcher and the PostToolUse hook only signal the words ("new reply on <task>: inbox read <key>").',
     args: [{ ...KEY, optional: true }],
     needsSite: true,
+    passes: () => true,
     run: async (site, [key]) => (await import('../bin/event-lines.mjs')).readInbox(site, key ?? null),
   },
   reply: {
-    says: "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Start or Done is refused without implement or close.",
+    says: "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New. Text asking the owner to tap Start or Done is refused without implement or close.",
     helpHas: 'every rule',
     more: [
       'Takes --text or --file. A reply to an event is data/replies/<eventId>.md, markdown the board draws. A reply to an ask answers the task it became, as reply <file>/<id> does, and resolves that task\'s answered questions, noting "Acted on: replied". A reply to overnight-triage ends that triage.',
       "On a task, the answer goes in its thread and the task stays in its Todo conversation. It refuses a task sorted another way or that isn't one an ask became; a New task is refused until item triage sorts it. While a Slack message on the task is unanswered, it is refused and lists each unanswered message's id and source: answer one with reply <eventId>.",
-      'reply, item set --phase, --title, --ticket and --new-ticket, and item relate-ask refuse an ask (or the task it became) the owner edited after its Working-on-it mark, or edited and never handed over: they print the new text and move the mark to now, so a rerun goes through.',
+      'As every command that changes a task, it is refused once while the owner did something there you haven\'t seen, such as a message, an edit of the ask, an answer, a tap or a block: the refusal says what and hands it to you, so a rerun goes through.',
     ].join(' '),
-    args: [{ ...value("the ask's event id, or the task, <file>/<id>"), name: 'event', label: 'eventId|file/id' }],
+    args: [{ ...value("the ask's event id, or the task, <file>/<id>"), name: 'event', label: 'eventId|file/id', task: true }],
     flags: {
       text: words('the reply, markdown', { to: 'owner' }),
       file: path('the reply, markdown, in place of text'),
@@ -95,6 +98,7 @@ export const THREAD_COMMANDS = {
       ref: REF,
     },
     writes: (site, [id]) => [id],
+    names: askedOn,
     acts: (site, [id]) => (id.includes('/') ? [id] : []),
     said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : `${id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`}${await bellSaid(site, id, f)}`),
     run: async (site, [id], f) => {
@@ -122,7 +126,6 @@ export const THREAD_COMMANDS = {
       const all = [md, ...notes.map((n) => n.answer)].join('\n\n');
       store.refuseUnflaggedTap(all, f);
       await store.refuseUnborn(site, all);
-      await store.refuseUnreadEdit(site, id);
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
       const refs = refsWith(f, [md, f.title, f.summary, ...notes.map((n) => n.answer), ...questionWords(asked)]);
       const title = titleWith(f.title, refs);
@@ -162,7 +165,9 @@ export const THREAD_COMMANDS = {
       ref: REF,
     },
     ownWords,
+    passes: (f) => !ownWords(f),
     writes: (site, [key], f) => (ownWords(f) ? [key] : []),
+    names: askedOn,
     acts: (site, [key], f) => (ownWords(f) ? [key] : []),
     said: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}${ownWords(f) ? await bellSaid(site, key, f) : ''}`,
     run: async (site, [key], f) => {

@@ -40,6 +40,7 @@ test("the owner's words on a New ask, written before it is sorted, sort it into 
   const id = await asked(ask('a1'));
   await say(`audit/${id}`);
   assert.equal(item(id).phase, undefined, 'the orchestrator still sorts it');
+  await run('inbox', 'read', `audit/${id}`);
   await triage(id);
   assert.equal(item(id).phase, 'discussing');
 });

@@ -256,8 +256,8 @@ export interface Item {
   staged_at?: string;
   /** who or what let it start, one of CAUSES, and when; none while it owes its Start (go-ahead.mjs) */
   go_ahead?: { by: string; at: string };
-  /** when the owner gave a Start the orchestrator hasn't been handed (staged-start.mjs) */
-  start_unread?: string;
+  /** what the owner did there that the orchestrator hasn't been handed, oldest first (unseen-acts.mjs) */
+  owner_acts?: { did: string; at: string }[];
   /** when the owner last cancelled its Start, until their next one (go-ahead.mjs) */
   start_cancelled?: string;
   ready_at?: string;

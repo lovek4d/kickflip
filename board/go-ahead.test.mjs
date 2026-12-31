@@ -187,8 +187,8 @@ test("Cancel, or a return to the conversation, takes the go-ahead off; the owner
     assert.match((await onOrch('item', 'implement', 'w/A1')).err, /cancelled/);
     await stageImplement(orch(), 'w/A1', { text: '' }, 'tap');
     assert.deepEqual([itemOf().phase, itemOf().go_ahead.by, itemOf().start_cancelled], ['staging', 'tap', undefined]);
-    // Refused once while the orchestrator hasn't seen that Start (staged-start.mjs), then its own call.
-    assert.match((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).err, /got the owner's Start/);
+    // Refused once while the orchestrator hasn't seen that Start (refuse-unseen.mjs), then its own call.
+    assert.match((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).err, /the owner tapped Start/);
     assert.equal((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).code, 0);
     assert.equal(itemOf().go_ahead, undefined);
   }

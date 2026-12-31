@@ -37,9 +37,8 @@ import { bellItem, forceItem } from './owner-marks.mjs';
 import { inProgress } from './land-records.mjs';
 import { readScriptOffer, scriptOf, waitingScript } from './script-offers.mjs';
 export { readScriptOffer };
-import { readDelivered } from './marks.mjs';
-import { answer, handOver, readMessages, readText } from './messages.mjs';
-import { textReadAt } from './message-state.mjs';
+import { answer, handOver } from './messages.mjs';
+import { handActs, noteAct } from './unseen-acts.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
 import { HUB, WAIT_OVER, AUDIT, TAKEN_BACK, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { changeBlock, conditionStands, conditionWords, setHold, waitsOnDeps } from './blocks.mjs';
@@ -188,24 +187,6 @@ export { commitRefs } from './task-ticket.mjs';
 export async function questionCards(site, ids) {
   const owner = await readOwner(site, { items: [] });
   return (owner.items || []).filter((q) => ids.includes(q.id)).map((q) => cardOfTopic(q.topic)).filter(Boolean);
-}
-
-// docs/adr/2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md
-// Refuses a command that sorts the ask ref is or became (an ask's event id, or the card key it became) when the owner
-// edited the ask after the orchestrator last read its text (message-state.mjs textReadAt), or it has an edit and was never
-// read. The refusal prints the new text, which reads it, so a rerun goes through. Any other event or card passes.
-export async function refuseUnreadEdit(site, ref) {
-  needSite(site);
-  const id = ref.includes('/') ? (await readItem(site, ref)).item.from_ask : ref;
-  if (!id) return;
-  const edit = (await readEvents(site))
-    .filter((e) => e.kind === 'ask-edited' && e.data?.id === id && typeof e.data?.text === 'string')
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  if (!edit) return;
-  const read = textReadAt((await readMessages(site)).messages, await readDelivered(site), id);
-  if (read && Date.parse(read) >= Date.parse(edit.ts)) return;
-  await readText(site, id);
-  fail(`task ${id} was edited at ${edit.ts}, after you read it. Its text now:\n${edit.data.text}\nRead it, then run this again, or change the command if the edit changes the plan.`);
 }
 
 const KICKFLIP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'kickflip.mjs');
@@ -445,10 +426,14 @@ async function cardThread(site, key) {
 }
 // The card's thread as item thread prints it (ask-from.mjs threadLines).
 export async function readThread(site, key) {
+  const from = new Date().toISOString();
   const thread = await cardThread(site, key);
-  // The orchestrator's read here hands the owner's words over, as inbox read does: a line written after it answers them.
-  // Any other agent's hands nothing over.
-  if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
+  // The orchestrator's read here hands over the owner's words, as inbox read does, and all else they did there: a line
+  // written after it answers them. Any other agent's hands nothing over.
+  if (actorNow().role === 'orchestrator') {
+    await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
+    await handActs(site, key, ({ at }) => at < from);
+  }
   return threadLines(thread);
 }
 // The card's thread in order (ask-from.mjs entriesOf), handing nothing over.
@@ -1062,7 +1047,11 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
   if (kind === 'card-bell') return bellItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-force') return forceItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-relate') return relateItem(site, key, String(data.other ?? ''), Boolean(data.on), { sendId: data.sendId });
-  if (kind === 'card-block') return blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });
+  if (kind === 'card-block') {
+    const changed = await blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });
+    if (changed) await editItem(site, key, (item) => noteAct(item, 'blockers'));
+    return changed;
+  }
   const { file: slug, id } = parseKey(key);
   const { source, itemFile } = await loadItemFile(site, slug);
   // The owner's line, so it answers none of their messages waiting on Claude.

@@ -30,6 +30,9 @@ const hear = async (...replies) => {
   assert.deepEqual(out.failed, []);
   return out.copied;
 };
+// The board's orchestrator reads the messages copied, which its next command there would else be refused over
+// (refuse-unseen.mjs).
+const readWords = (route) => run('inbox', 'read', '--site', route);
 // A Slack request sorted on orch as w/A1, and audit with somewhere to file a task.
 const sorted = () => {
   // orch keeps its items in the waves under HOME, which the calls made in this process read too.
@@ -70,6 +73,7 @@ test('only the new board follows the thread and replies into it', async () => {
   const refused = await board('reply', 'k1', '--text', 'Fixed.', '--site', 'orch');
   assert.notEqual(refused.code, 0);
   assert.match(refused.err, /\/audit/);
+  await readWords('audit');
   await sortThere(key);
   await run('reply', ask.id, '--text', 'Fixed.', '--site', 'audit');
   assert.deepEqual((await slackOutbox(site('audit'))).map((t) => [t.key, t.thread_ts, t.replies.map((r) => r.text)]), [[key, '100.000000', ['Fixed.']]]);
@@ -80,10 +84,12 @@ test('a message the first board has not answered is owed on the new board, not t
   sorted();
   await hear(FIRST);
   const [first] = messages('orch');
+  await readWords('orch');
   await run('reply', 'k1', '--text', 'Looking.', '--site', 'orch');
   await run('reply', first.id, '--text', 'Soon.', '--site', 'orch');
   await hear(FIRST, SECOND);
   const second = messages('orch')[1];
+  await readWords('orch');
   const { key } = await handOver();
   // The first board's card owes nothing more, and its replies written before the handoff still post.
   assert.deepEqual(noReply(), [second.id]);
@@ -96,6 +102,7 @@ test('a message the first board has not answered is owed on the new board, not t
 test('the new board starts where the first had read when nothing is owed', async () => {
   sorted();
   await hear(FIRST);
+  await readWords('orch');
   await run('reply', 'k1', '--text', 'Looking.', '--site', 'orch');
   await run('reply', messages('orch')[0].id, '--text', 'Soon.', '--site', 'orch');
   await handOver();
