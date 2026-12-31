@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#1989). Supersedes [on a phone the prototype viewer's bar is a full-width footer](2026-11-10-1000-phone-prototype-bar-is-a-footer.md) and [the prototype viewer's Picked button sends a note for the pick](2026-12-04-1423-the-prototype-viewers-picked-button-sends-a-note-for-the-pick.md). Supersedes in part [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md) (what a tap on the heart does), [prototypes have their own button and a full-bleed viewer](2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md) (the pager) and [a prototype shows the product, and picking is a layer on top](2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md) (what one take shows).
 
+Amended by [only the pill changes which prototype you see](2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md): only a tap on a letter switches; ←/→ and a swipe are the design's own.
+
 The selector was a solid dark strip across the bottom in both themes. It showed one name at a time between ‹ and ›, said nothing of how many takes there were, held an always-open note box and took the bottom of the page from the design. A tap on the heart left the design. The owner asked for "something more modern and sleek" and settled the design over three prototype rounds.
 
 ## Decision

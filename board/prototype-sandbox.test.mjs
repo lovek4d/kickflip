@@ -1,6 +1,6 @@
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md
 // Loads a prototype's viewer in headless Chrome, with its stage served as the board serves it, and follows a
-// switch from the viewer's pill into the sandboxed stage and a key in the stage back out to the viewer.
+// switch from the viewer's pill into the sandboxed stage, where a key is the design's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,17 +16,22 @@ const board = path.dirname(fileURLToPath(import.meta.url));
 const roots = [path.join(board, 'public'), path.join(board, '..', 'starter', 'public'), path.join(board, '..', 'shared')];
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
 
-// A draws; B, once its letter on the viewer's pill has switched to it, notes what it can reach and presses → in the stage; C, which that
-// key switches to, sends B's notes to the viewer, which writes them into <pre id="probe">.
+// A draws; B, once its letter on the viewer's pill has switched to it, notes what it can reach and presses → in the
+// stage, then sends the viewer its notes and the key it got, which the viewer writes into <pre id="probe">. The notes
+// come after anything the stage sent for that key, so the viewer's option then is the one it leaves it on.
 const OPTIONS = {
   A: 'export function render(stage) { stage.innerHTML = "<p>A</p>"; }',
-  B: `export function render(stage) {
+  B: `export function render(stage, kit) {
   stage.innerHTML = '<p>B</p>';
   const tries = (fn) => { try { return fn(); } catch { return 'refused'; } };
-  globalThis.fromB = { origin: self.origin, viewer: tries(() => typeof top.document.body), stored: tries(() => localStorage.length), cookie: tries(() => document.cookie) };
-  queueMicrotask(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+  const keys = [];
+  kit.on(document, 'keydown', (e) => keys.push(e.key));
+  queueMicrotask(() => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    top.postMessage(JSON.stringify({ origin: self.origin, viewer: tries(() => typeof top.document.body), stored: tries(() => localStorage.length), cookie: tries(() => document.cookie), keys }), '*');
+  });
 }`,
-  C: 'export function render(stage) { stage.innerHTML = "<p>C</p>"; top.postMessage(JSON.stringify({ ...globalThis.fromB, now: "C" }), "*"); }',
+  C: 'export function render(stage) { stage.innerHTML = "<p>C</p>"; }',
 };
 const PROBE = `<script>
 addEventListener('message', (e) => { if (typeof e.data !== 'string') return; const d = document.createElement('pre'); d.id = 'probe';
@@ -35,7 +40,7 @@ addEventListener('message', (e) => { if (typeof e.data !== 'string') return; con
 addEventListener('load', () => document.querySelector('[data-ps="go"][data-option="B"]').click());
 </script>`;
 
-test('an option runs in an opaque origin framed by the viewer: the pill switches it by message, a key in it switches the pill, and it reaches nothing of the board', { skip: !chromeInstalled }, async () => {
+test('an option runs in an opaque origin framed by the viewer: the pill switches it by message, an arrow key in it is its own and switches nothing, and it reaches nothing of the board',{ skip: !chromeInstalled }, async () => {
   const site = tempDir('sandbox-site-');
   const proto = { topic: 't', title: 'T', options: Object.keys(OPTIONS).map((key) => ({ key, label: `Option ${key}` })) };
   for (const [key, src] of Object.entries(OPTIONS)) {
@@ -56,7 +61,7 @@ test('an option runs in an opaque origin framed by the viewer: the pill switches
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   try {
     const got = await chrome.probe(`http://127.0.0.1:${server.address().port}/prototype-t.html`, 1280);
-    assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', now: 'C', option: 'C', sandbox: 'allow-scripts', stageRead: 'undefined' });
+    assert.deepEqual(got, { origin: 'null', viewer: 'refused', stored: 'refused', cookie: 'refused', keys: ['ArrowRight'], option: 'B', sandbox: 'allow-scripts', stageRead: 'undefined' });
   } finally {
     server.close();
     fs.rmSync(site, { recursive: true, force: true });

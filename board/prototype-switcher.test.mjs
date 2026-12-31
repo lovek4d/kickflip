@@ -21,14 +21,6 @@ const question = {
 const OPTIONS = { A: 'Named chips', B: 'One stepper' };
 const answered = (choice, note = '') => ({ ...question, state: 'answered', answers: [{ ts: '2026-10-23T10:00:00Z', choice, note, reply: null }] });
 
-test('options cycle in order and wrap at both ends', () => {
-  const keys = ['now', 'A', 'B', 'C'];
-  assert.equal(sw.optionAt(keys, 'A', 1), 'B');
-  assert.equal(sw.optionAt(keys, 'C', 1), 'now');
-  assert.equal(sw.optionAt(keys, 'now', -1), 'C');
-  assert.equal(sw.optionAt(keys, 'gone', 1), 'A');
-});
-
 test('the page opens on the option in ?variant=, else its initial option, else the first', () => {
   assert.equal(sw.startOption(['now', 'A', 'B'], 'B', 'A'), 'B');
   assert.equal(sw.startOption(['now', 'A', 'B'], 'Z', 'A'), 'A');
@@ -515,12 +507,25 @@ test("shown versions join the list in time order, each reached from the newest, 
   ]);
 });
 
-test('a mostly sideways swipe of 50px or more switches options, a swipe left to the next one, and one from the left edge or mostly down is left alone', () => {
-  assert.equal(sw.swipeStep({ x: 300, y: 400 }, { x: 200, y: 420 }), 1);
-  assert.equal(sw.swipeStep({ x: 100, y: 400 }, { x: 200, y: 380 }), -1);
-  assert.equal(sw.swipeStep({ x: 300, y: 400 }, { x: 260, y: 400 }), 0);
-  assert.equal(sw.swipeStep({ x: 300, y: 400 }, { x: 200, y: 480 }), 0);
-  assert.equal(sw.swipeStep({ x: 10, y: 400 }, { x: 200, y: 400 }), 0);
+// A sideways swipe on the page, and ← and →, fired as a browser would.
+async function swipeAndArrow(page) {
+  const target = { closest: () => null, scrollWidth: 0, clientWidth: 0 };
+  for (const [from, to] of [[300, 100], [100, 300]]) {
+    await page.fire('document', 'touchstart', { touches: [{ clientX: from, clientY: 400 }], target });
+    await page.fire('document', 'touchend', { changedTouches: [{ clientX: to, clientY: 400 }], target });
+  }
+  for (const key of ['ArrowRight', 'ArrowLeft']) await page.fire('document', 'keydown', { key, target });
+}
+
+// docs/adr/2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md
+test('a swipe and ←/→ leave the design on screen, and the pill’s letters still switch', async () => {
+  const page = prototypePage(PAGE_URL, { owner: [onCard(question)] });
+  await page.settle();
+  await swipeAndArrow(page);
+  assert.deepEqual(page.rendered, ['A']);
+  await page.tap('go', 'B');
+  await swipeAndArrow(page);
+  assert.deepEqual(page.rendered, ['A', 'B']);
 });
 
 test("the viewer is full bleed: its header hides, ✕ goes back the way the header's back arrow does, and a round in the sheet replaces the page", async () => {
@@ -540,7 +545,7 @@ test("the viewer is full bleed: its header hides, ✕ goes back the way the head
 });
 
 // docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
-test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one option has no pill, arrow keys or swipe", async () => {
+test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one option has no pill", async () => {
   const versions = [
     { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
     { url: 'prototype-menu-2.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
@@ -549,9 +554,4 @@ test("a shown version's page, with no question, finds its card by its page for t
   await page.settle();
   assert.match(page.controls[1].innerHTML, /Shown version · earlier/);
   assert.equal(page.pill(), '');
-  const before = page.rendered.length;
-  await page.fire('document', 'keydown', { key: 'ArrowRight', target: {} });
-  await page.fire('document', 'touchstart', { touches: [{ clientX: 300, clientY: 400 }], target: { closest: () => null, scrollWidth: 0, clientWidth: 0 } });
-  await page.fire('document', 'touchend', { changedTouches: [{ clientX: 100, clientY: 400 }] });
-  assert.equal(page.rendered.length, before);
 });

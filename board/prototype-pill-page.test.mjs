@@ -29,8 +29,9 @@ const pageOf = (template, options, stageKind = 'framed') => {
   return fs.readFileSync(new URL(`./public/${template}`, import.meta.url), 'utf8').replace('{{appStyles}}', app.appStyles).replace('{{appScripts}}', app.appScripts).replace('{{stageKind}}', stageKind)
     .replace('{{prototypeTitle}}', 'Pill').replace('{{prototypeHeader}}', '<header class="top"><a class="back" href="./">Back</a></header>').replace('{{prototypeData}}', JSON.stringify(data));
 };
-// A dark design, B light: a long page of buttons, each counting its taps in the stage's title.
-const optionSource = (key) => `export const render = (stage) => {
+// A dark design, B light: a long page of buttons. Each tells the viewer of the touches and keys that reach it.
+const optionSource = (key) => `export const render = (stage, kit) => {
+  for (const type of ['touchend', 'keydown']) kit.on(document, type, (e) => parent.postMessage({ heard: e.key || e.type }, '*'));
   stage.innerHTML = '<div style="padding:16px;background:${key === 'A' ? '#0d1420;color:#eaf0fa' : '#f4f5f2;color:#1c211d'}">' + Array.from({ length: 40 }, (_, i) => '<p><button type="button">Walk ' + i + '</button> along the river and back</p>').join('') + '</div>';
 };`;
 // Runs in every page before its own scripts. In the viewer, window.first says how the design's frame joined it: frames, how
@@ -537,7 +538,7 @@ for (const phone of [true, false]) {
   });
 }
 
-test('the keyboard reaches every control: Space and Enter press it and keep it in focus, arrows switch, Escape closes the note onto the pencil', { skip: !chromeInstalled }, async () => {
+test('the keyboard reaches every control: Space and Enter press it and keep it in focus, Escape closes the note onto the pencil, and arrows switch nothing',{ skip: !chromeInstalled }, async () => {
   await withViewer({ phone: false, options: 'AB' }, async (v) => {
     const focused = () => v.at('doc.activeElement.dataset.ps || doc.activeElement.className');
     await v.at(`$('${letter('B')}').focus()`);
@@ -558,19 +559,35 @@ test('the keyboard reaches every control: Space and Enter press it and keep it i
     await v.key('Escape', 27);
     assert.deepEqual([await v.noteOpen(), await focused()], [false, 'note']);
     await v.key('ArrowRight', 39);
-    assert.equal(await v.option(), 'B');
+    assert.equal(await v.option(), 'A');
   });
 });
 
-test("the design's own taps and scrolls outside the pill still work, a swipe on it switches, and a tap on it closes the note", { skip: !chromeInstalled }, async () => {
+// What the design has told the viewer of, from this call on.
+const listen = (v) => v.at(`(view.heard = [], view.addEventListener('message', (e) => { if (e.data?.heard) view.heard.push(e.data.heard); }), 0)`);
+
+// [Only the pill changes which prototype you see](../docs/adr/2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md)
+test("the design's own taps, swipes and arrow keys reach it and switch nothing, the pill still switches, and a tap on the design closes the note", { skip: !chromeInstalled }, async () => {
   await withViewer({ phone: false, options: 'AB' }, async (v) => {
+    await listen(v);
     await v.tap(NOTE);
     await v.press({ x: 640, y: 300 });
     await v.seen(`$('.ps-note').hidden`, 'the note closed');
+    for (const [name, code] of /** @type {[string, number][]} */ ([['ArrowRight', 39], ['ArrowLeft', 37]])) {
+      await v.key(name, code);
+      await v.seen(`view.heard.includes('${name}')`, `${name} reached the design`);
+      assert.equal(await v.option(), 'A', name);
+    }
+    await v.tap(letter('B'));
+    assert.equal(await v.option(), 'B');
   });
   await withViewer({ phone: true, options: 'AB' }, async (v) => {
+    await listen(v);
     await v.press({ x: 300, y: 300 }, { x: 150, y: 300 });
-    await v.seen(`new URL(view.location.href).searchParams.get('variant') === 'B'`, 'the swipe switched');
+    await v.seen(`view.heard.includes('touchend')`, 'the swipe reached the design');
+    assert.equal(await v.option(), 'A');
+    await v.tap(letter('B'));
+    assert.equal(await v.option(), 'B');
     // The pill is in the way of nothing around it.
     const pill = await v.at(`box('.ps-pill')`);
     assert.equal(await v.at(`doc.elementFromPoint(20, ${Math.round(pill.y)} - down.top - 40).className`), 'kit-frame');

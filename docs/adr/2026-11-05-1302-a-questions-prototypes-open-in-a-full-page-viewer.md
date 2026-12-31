@@ -6,6 +6,8 @@ status: accepted
 
 Supersedes in part [a question's takes show inline, and back goes one step](2026-10-29-1639-a-questions-takes-show-inline.md): its two layouts, the frame measuring, `?take=`, and a pick on a prototype page sending at once. Its diagrams, its back rules and its shared header stand.
 
+Amended by [only the pill changes which prototype you see](2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md): ←/→ no longer switch.
+
 A question whose `url` is a prototype page shows plain options and one **View prototypes** button, which opens the prototype page: the full-page viewer, one take at a time. Nothing is framed in the question, so a take is no longer squeezed into a frame on Waiting on you, and a prototype can be as big as the page it is a rough pass of.
 
 - **Waiting on you frames no take.** The question shows its options as radios, as any question does, with View prototypes above them, the same button the phone's deck already shows (`app-needs.js`). An option with `diagram` still draws its boxes and `practice` in the question. A confirm round shows the same button, which opens the viewer on its one take with `?variant=`; its own Open the prototype link is gone. `view-questions.js` drops the frame measuring, the grid and full-width layouts and the in-place switch; `prototype-switcher.js` drops `?take=`, the take shown alone for a frame, and `PrototypeSwitcher.current`.

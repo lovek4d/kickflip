@@ -1,5 +1,7 @@
 # Prototypes come only when obviously helpful or on request
 
+Amended by [only the pill changes which prototype you see](2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md): ←/→ no longer switch.
+
 A card's question links to prototypes (its `url`) only when seeing options side by side obviously helps the owner decide. Otherwise Claude builds none.
 
 The owner can ask for them. Each item thread's reply form has an eye button beside the attach button. After a confirmation it sends a `prototype-request {key}` event. While a request has no answer, the eye reads "…" on that item, across reloads. A tap sends nothing new: it shows "Prototypes are being made" with a bump, which sends `ask-bump {id}` with the request's event id, unless that request is already the latest bump. Once the request has a later thread line, the eye can ask again. The grill form of the request is gone ([hub changes come as asks, not Improvements rounds](2026-10-29-1639-hub-changes-come-as-asks-not-improvement-rounds.md)).

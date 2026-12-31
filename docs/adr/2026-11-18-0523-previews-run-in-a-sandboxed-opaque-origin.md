@@ -1,5 +1,7 @@
 # Previews run in a sandboxed opaque origin
 
+Amended by [only the pill changes which prototype you see](2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md): the stage sends back no ←/→ and no swipe.
+
 A prototype's takes and every page an agent writes into a board's own
 `public/` (a visual, a hand-written prototype page) are code the owner didn't
 write, and they ran on the board's origin: a take could call the owner's APIs

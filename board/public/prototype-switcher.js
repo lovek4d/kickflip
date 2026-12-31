@@ -2,15 +2,17 @@
 // docs/adr/2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md,
 // docs/adr/2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md,
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md,
-// docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md).
+// docs/adr/2026-12-24-1205-the-prototype-selector-is-a-pill-you-can-drag.md,
+// docs/adr/2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md).
 // Load it with a relative src after claude.js, on a page whose header leads with the back arrow, then call
 //   const sw = PrototypeSwitcher.mount({ prototypeOptions: { A: 'Name', … }, initial: 'A', render(key) {…}, demo: page?, above: el? })
 // render runs at mount and on each switch; sw.prototypeOption is the current key. A prototypeOption is one of the page's
 // designs, and an option of the question it may be opened for is always question.options'. The page's header is hidden: a ✕ at the top
 // right goes back as its back arrow does. Framed in the board's reader sheet, the sheet's header takes the ✕'s and the
 // Round pill's place. The selector is a pill floating over the design, which drags anywhere on the page by any part of
-// it, whole in the part of the page the owner can see: the current option's name over a letter per option. ←/→ and a sideways swipe switch too, unless a field has focus,
-// and the option stays in ?variant=. The page opens on the option its address names, else the one it last showed on any
+// it, whole in the part of the page the owner can see: the current option's name over a letter per option. Only a letter
+// switches, so the design's own swipes and arrow keys are its own, and the option stays in ?variant=. The page opens on
+// the option its address names, else the one it last showed on any
 // device (docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md), else initial. With ?q=<owner question id> the pill also holds two tools for that question:
 //   the pencil   opens the note, and is filled while the note has words
 //   the check    picks the design and goes back to the question, whose Send sends the pick and note. The pick is the
@@ -27,10 +29,6 @@
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-  const optionAt = (keys, current, step) => {
-    const n = keys.length;
-    return keys[((Math.max(0, keys.indexOf(current)) + step) % n + n) % n];
-  };
   const startOption = (keys, wanted, initial) => (keys.includes(wanted) ? wanted : keys.includes(initial) ? initial : keys[0]);
 
   // The owner's last sent pick is the latest answer that chose an option; a note-only answer keeps the earlier pick.
@@ -123,13 +121,6 @@
     if (buttons.length) parts.push(`<div class="ps-tools">${buttons.join('')}</div>`);
     return `${several ? `<div class="ps-name">${esc(label)}</div>` : ''}${message ? `<div class="ps-name ps-message">${esc(message)}</div>` : ''}${parts.length ? `<div class="ps-row">${parts.join('')}</div>` : ''}`;
   }
-
-  // A touch from start to end: 1 for a swipe left (the next option), -1 for a swipe right, 0 for anything else: under
-  // 50px sideways, more down than across, or starting at the left edge, where the drawer's and the browser's swipes are.
-  const swipeStep = (start, end) => {
-    const dx = end.x - start.x;
-    return start.x < 24 || Math.abs(dx) < 50 || Math.abs(end.y - start.y) * 2 > Math.abs(dx) ? 0 : dx < 0 ? 1 : -1;
-  };
 
   // Where the pill sits: at, its centre as a share of the page's width (across) and its bottom edge's distance from the
   // nearer of the page's top and bottom, so it keeps its place through a turn or a resize, and a longer name grows it
@@ -286,15 +277,6 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 @media (prefers-reduced-motion: reduce) { .ps-glide { transition:none; } }
 .ps-in-sheet main.proto-main { padding-top:0; }
 .ps-in-sheet .ps-top { display:none; }`;
-
-  const typing = (el) => Boolean(el?.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])'));
-  // A touchstart's {x, y}, where a swipe can start: one finger, not in a field, the pill or the sheet of pages, nor in a
-  // box that scrolls sideways, whose swipe is its own scroll; else null.
-  function swipeStart(e) {
-    const t = e.touches[0];
-    const scrolls = (el) => el && el !== document.body && (el.scrollWidth > el.clientWidth && /auto|scroll/.test(getComputedStyle(el).overflowX) ? true : scrolls(el.parentElement));
-    return e.touches.length === 1 && !typing(e.target) && !e.target.closest?.('.ps-sheet, .ps-switch') && !scrolls(e.target) ? { x: t.clientX, y: t.clientY } : null;
-  }
 
   // Lets the pill be dragged by any part of it, past a few pixels, so a tap never moves it. move(dx, dy) runs with how far
   // it is from where the finger or mouse went down, and drop() once it is let go. → {click(e)}, true for the click a drag
@@ -586,20 +568,10 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
       else if (act === 'pages') { sheet = !sheet; paintTop(); }
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !note.hidden) { openNote(false); pill.querySelector('[data-ps="note"]')?.focus({ preventScroll: true }); return; }
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'ArrowLeft' && !single) switchTo(optionAt(keys, prototypeOption,-1));
-      else if (e.key === 'ArrowRight' && !single) switchTo(optionAt(keys, prototypeOption,1));
-      else if (e.key === 'Escape' && sheet) { sheet = false; paintTop(); }
+      if (e.key !== 'Escape') return;
+      if (!note.hidden) { openNote(false); pill.querySelector('[data-ps="note"]')?.focus({ preventScroll: true }); }
+      else if (sheet) { sheet = false; paintTop(); }
     });
-    let touch = null;
-    document.addEventListener('touchstart', (e) => { touch = swipeStart(e); }, { passive: true });
-    document.addEventListener('touchend', (e) => {
-      const t = e.changedTouches[0];
-      const step = touch && t ? swipeStep(touch, { x: t.clientX, y: t.clientY }) : 0;
-      touch = null;
-      if (step && !single) switchTo(optionAt(keys, prototypeOption,step));
-    }, { passive: true });
     document.addEventListener('visibilitychange', () => { if (document.hidden) around.save(); else around.load?.(); });
     window.addEventListener('pagehide', () => around.save());
 
@@ -607,8 +579,8 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
     paintTop();
     go(prototypeOption);
     around.load?.();
-    return { prototypeOptions: keys, get prototypeOption() { return prototypeOption; }, go: switchTo };
+    return { get prototypeOption() { return prototypeOption; } };
   }
 
-  globalThis.PrototypeSwitcher = { optionAt, startOption, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, swipeStep, swipeStart, typing, keptPage, mount };
+  globalThis.PrototypeSwitcher = { startOption, pickedChoice, heldOf, pillHtml, restOf, cornerOf, noteCorner, keptPage, mount };
 })();

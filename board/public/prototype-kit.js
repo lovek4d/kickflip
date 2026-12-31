@@ -123,10 +123,9 @@
   const afterPaint = (fn) => requestAnimationFrame(() => wait(fn));
 
   // The viewer (prototype.html): the switcher's pill over the stage's frame, which joins the page once the pill has
-  // painted, loads at the option shown by then and is sent each switch after, {kickflip: 'prototype', option}. The stage sends back the ←/→ keys and
-  // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do, and a pull down at its top,
-  // {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing it. The page's dark-mode pick
-  // goes in the frame's URL, since the stage can't read the board's localStorage.
+  // painted, loads at the option shown by then and is sent each switch after, {kickflip: 'prototype', option}. The stage
+  // sends back a pull down at its top, {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing
+  // it. The page's dark-mode pick goes in the frame's URL, since the stage can't read the board's localStorage.
   function start(data) {
     const stage = document.getElementById('stage');
     const frame = document.createElement('iframe');
@@ -137,14 +136,11 @@
     let at = null;
     const post = () => frame.contentWindow?.postMessage({ kickflip: 'prototype', option: at }, '*');
     nativeAdd.call(frame, 'load', post);
-    let sw = null;
     nativeAdd.call(window, 'message', (e) => {
-      if (e.source === frame.contentWindow && e.data?.kickflip === 'pull' && parent !== window) { parent.postMessage(e.data, '*'); return; }
-      if (e.source !== frame.contentWindow || e.data?.kickflip !== 'prototype-step' || ![1, -1].includes(e.data.step)) return;
-      sw?.go(PrototypeSwitcher.optionAt(sw.prototypeOptions, sw.prototypeOption, e.data.step));
+      if (e.source === frame.contentWindow && e.data?.kickflip === 'pull' && parent !== window) parent.postMessage(e.data, '*');
     });
     const prototypeOptions = Object.fromEntries(data.options.map((o) => [o.key, o.label]));
-    sw = PrototypeSwitcher.mount({ prototypeOptions, initial: data.options[0].key, demo: `prototype-${data.topic}.demo`, render(key) {
+    PrototypeSwitcher.mount({ prototypeOptions, initial: data.options[0].key, demo: `prototype-${data.topic}.demo`, render(key) {
       at = key;
       document.documentElement.dataset.option = key;
       if (frame.isConnected) post();
@@ -159,7 +155,6 @@
       }
       stage.replaceChildren(frame);
     });
-    return sw;
   }
 
   // The stage (prototype-stage.html): draws the option data names, a kept prototype's (ui-prototype.js), or the URL's, then
@@ -241,22 +236,7 @@
       if (e.source !== parent || e.data?.kickflip !== 'prototype' || !keys.includes(e.data.option) || e.data.option === current) return;
       render(e.data.option);
     });
-    // ←/→ and a sideways swipe in the stage switch the viewer's option, as they do outside it.
-    const step = (n) => { if (parent !== window) parent.postMessage({ kickflip: 'prototype-step', step: n }, '*'); };
-    nativeAdd.call(document, 'keydown', (e) => {
-      if (PrototypeSwitcher.typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'ArrowLeft') step(-1);
-      else if (e.key === 'ArrowRight') step(1);
-    });
     if (parent !== window) pullRelay(document, (message) => parent.postMessage(message, '*'));
-    let touch = null;
-    nativeAdd.call(document, 'touchstart', (e) => { touch = PrototypeSwitcher.swipeStart(e); }, { passive: true });
-    nativeAdd.call(document, 'touchend', (e) => {
-      const t = e.changedTouches[0];
-      const n = touch && t ? PrototypeSwitcher.swipeStep(touch, { x: t.clientX, y: t.clientY }) : 0;
-      touch = null;
-      if (n) step(n);
-    }, { passive: true });
     render(PrototypeSwitcher.startOption(keys, data.option ?? new URLSearchParams(location.search).get('variant'), keys[0]));
     return { render };
   }

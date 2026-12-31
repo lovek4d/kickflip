@@ -6,6 +6,8 @@ status: accepted
 
 Amends [a question's prototypes open in a full-page viewer](2026-11-05-1302-a-questions-prototypes-open-in-a-full-page-viewer.md): the viewer loses its header and gains a ✕, a Round pill and swipe. Extends [a card's buttons run quiet first](2026-11-06-0035-a-cards-buttons-run-quiet-first.md) with the Prototypes slot it reserved.
 
+Amended by [only the pill changes which prototype you see](2026-12-31-1531-only-the-pill-changes-which-prototype-you-see.md): neither ←/→ nor a swipe switches.
+
 A question holds the choice; its prototypes are seen in their own viewer. A card reaches its prototypes from a button of their own, beside its questions.
 
 - **Questions and Prototypes.** The card's Open questions button now reads **Questions**. A card with any question on a prototype page also shows **Prototypes** right after it, whatever its lane, Done included, so old rounds stay one tap away. The row reads Hold, Notes, Serve, Questions (or Mark as done), Prototypes, Merge. Both read the same in every state; only the colour changes: solid orange while unresolved, plain otherwise. Prototypes is unresolved while one of the card's prototype questions is open, which is when its pick is the card's action, so on such a card Questions and Prototypes are both orange.
