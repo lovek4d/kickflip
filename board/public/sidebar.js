@@ -154,8 +154,10 @@
       paintJoined();
       paintLogos();
     }
+    // One the hub stamped lower than the one drawn is older, such as a slow fetch's that lands after a pushed one
+    // ([The hub page shows the newest answer by the hub's stamp](../../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
     function setData(next) {
-      if (!next) return;
+      if (!next || next.stamp < data?.stamp) return;
       const starting = new Set(startsRunning().map((s) => s.route));
       for (const s of next.sites || []) if (starting.has(s.route)) joined.set(s.route, Date.now());
       bootVersion ??= next.version ?? null;

@@ -6,7 +6,8 @@
 //   read()      → a promise of the saved copy having been taken up, which may never settle (ui-snapshot.js copyStore)
 //   sync()      asks for the samples since the newest one here, all of them with none, once at a time
 //   beat(data)  takes the stream's `load` (hub/stream.mjs), or syncs when samples between it and the newest here are missing
-//   take(data)  takes an answer holding every sample since the newest one here, dropping those past 24 hours
+//   take(data)  takes an answer holding every sample since the newest one here, dropping those past 24 hours; its
+//               reading only when stamped no lower than the one here
 (function () {
   const URL_AT = '/_hub/load.json';
   const KEPT_MS = 24 * 3600_000;
@@ -24,13 +25,15 @@
     });
   }
   /** @param {any} answer */
-  function take({ at, load: value, cores, busy, memory, samples }) {
-    const have = newest();
-    const all = [...(load?.samples ?? []), ...samples.filter((s) => s.at > have)];
+  function take({ stamp, at, load: value, cores, busy, memory, samples }) {
+    // An answer the hub stamped lower than the one here was read before it, and still brings its samples.
+    const top = load?.stamp > stamp ? load : { stamp, at, load: value, cores, busy, memory };
+    // A sample dated after the newest reading was taken before the host's clock was set back, so it goes.
+    const held = (load?.samples ?? []).filter((s) => s.at <= top.at);
+    const have = held.at(-1)?.at ?? '';
+    const all = [...held, ...samples.filter((s) => s.at > have && s.at <= top.at)];
     const from = Date.parse(all.at(-1)?.at) - KEPT_MS;
-    // An answer read before the one here still brings its samples.
-    const top = load?.at > at ? load : { at, load: value, cores, busy, memory };
-    load = { ...top, samples: all.filter((s) => Date.parse(s.at) > from), stamp: Date.parse(top.at) };
+    load = { ...top, samples: all.filter((s) => Date.parse(s.at) > from) };
     globalThis.BoardUI.pageCopy.saveAnswer(URL_AT, shape, load);
   }
   async function ask() {

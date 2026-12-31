@@ -4,6 +4,8 @@ lovek4d/kickflip#1737. A setting changed on the hub page could read its old valu
 
 Amended by [A save never waits for its copy's write](2026-12-22-1052-a-save-never-waits-for-its-copys-write.md): the control rests once the answer is drawn.
 
+Amended by [A page draws none numbered lower than what it shows](2026-12-31-0717-a-page-draws-none-numbered-lower-than-what-it-shows.md): the hub saves its stamp, and the sidebar and the boards are ordered by a number too.
+
 ## Decision
 
 **The hub stamps each answer.** `/_hub/api/hub`, `/_hub/api/settings` and every save that answers with their data carry `stamp`, one rising number the hub takes before it reads any state (`hub/views.mjs` `nextStamp`). A save takes its stamp after its write, so its answer is newer than any read that missed the write. The number is the clock's milliseconds, or one more than the last stamp when that is higher, so it keeps rising across a hub restart.

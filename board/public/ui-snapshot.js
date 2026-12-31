@@ -81,7 +81,7 @@
     read: (url) => copyStore('pages', 'readonly', (store) => store.get(url)).then((c) => (typeof c?.savedAt === 'string' ? c : null), () => null),
     // A copy of one answer, {shape, data}: what the hub page, its settings (HubKit.live) and Board settings
     // (settings-answers.js) read and save. An answer the hub stamped lower than the copy of this shape is older
-    // (hub/views.mjs nextStamp) and leaves it; read and written in one transaction, so two saves can't cross.
+    // (hub/stamp.mjs nextStamp) and leaves it; read and written in one transaction, so two saves can't cross.
     saveAnswer: (url, shape, data) => copyStore('pages', 'readwrite', (store) => {
       const was = store.get(url);
       was.onsuccess = () => {

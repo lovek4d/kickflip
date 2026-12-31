@@ -4,7 +4,7 @@
 (function () {
   const age = (ms) => { const m = Math.round(ms / 60000); return m < 1 ? 'now' : m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
-  // One view's answers from url, each stamped by the hub in the order it read them (hub/views.mjs nextStamp): whichever
+  // One view's answers from url, each stamped by the hub in the order it read them (hub/stamp.mjs nextStamp): whichever
   // way one arrives, a load or a save, the page draws it and its copy in BoardUI.pageCopy keeps it only when none newer
   // shows ([The hub page shows the newest answer by the hub's stamp](../../docs/adr/2026-12-18-1810-the-hub-page-shows-the-newest-answer-by-the-hubs-stamp.md)).
   // shown() → the answer the view holds; paint(data) takes one into it, and draws it unless the view is gone, with the

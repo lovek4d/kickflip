@@ -2925,3 +2925,16 @@ test('a board refuses an event meant for another board, takes its own and one th
   assert.equal((await send({}, 'unnamed')).status, 200);
   assert.deepEqual(kinds().filter((k) => ['own', 'via-link', 'unicode', 'unnamed', 'foreign'].includes(k)), ['own', 'via-link', 'unicode', 'unnamed']);
 });
+
+test("a change made after the host's clock stepped back is on the next board", async () => {
+  const title = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/CL1').title;
+  await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Before' }] }));
+  assert.equal(await title(), 'Before');
+  clockSkewMs = -3_600_000;
+  try {
+    await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'After' }] }));
+    assert.equal(await title(), 'After');
+  } finally {
+    clockSkewMs = 0;
+  }
+});

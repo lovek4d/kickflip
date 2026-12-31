@@ -626,6 +626,14 @@ test("sidebar and Hub page serve usage, the shell keeps it inside Hub, and Codex
   }
 });
 
+test("the sidebar's data carries a stamp, higher at each read and saved before it is sent", async () => {
+  const stampOf = async () => (await (await fetch(`${base}/_hub/sidebar.json`)).json()).stamp;
+  const first = await stampOf();
+  const second = await stampOf();
+  assert.ok(second > first, `${second} is above ${first}`);
+  assert.ok(read(claude('kickflip', 'stamp.json')).stamp >= second);
+});
+
 test('while the hub runs older code than its files, it reads healthy and the Restart hub button is the only sign', async () => {
   const running = read(hubCodeFile());
   assert.equal(running.hash, hubCode().hash);

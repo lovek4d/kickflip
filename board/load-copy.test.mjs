@@ -10,7 +10,8 @@ const START = Date.parse('2026-12-30T10:00:00.000Z');
 const at = (minute) => new Date(START + minute * 60_000).toISOString();
 const sample = (minute) => ({ at: at(minute), load: minute, used: minute });
 const minutes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => sample(from + i));
-const reading = (minute, samples) => ({ at: at(minute), load: minute, cores: 10, busy: null, memory: { used: minute, total: 16, pressure: 'normal', stall: null, reason: null }, samples });
+// The hub stamps each reading as it takes it, its number rising with the clock until that is set back.
+const reading = (minute, samples, stamp = START + minute * 60_000) => ({ stamp, at: at(minute), load: minute, cores: 10, busy: null, memory: { used: minute, total: 16, pressure: 'normal', stall: null, reason: null }, samples });
 const beat = (minute) => ({ ...reading(minute, [sample(minute)]), after: at(minute - 1) });
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -75,6 +76,21 @@ test('samples past 24 hours before the newest are dropped', async () => {
   assert.equal(held().length, day);
   await copy.beat(beat(day));
   assert.deepEqual([held().length, held()[0], held().at(-1)], [day, 1, day]);
+});
+
+test("after the host's clock is set back, its new readings are taken and the samples dated after them go", async () => {
+  const { copy, held, asked } = device({ hub: answering(10) });
+  await copy.sync();
+  // The clock went back five minutes: each reading is dated earlier than the last one here and stamped above it.
+  const set = (minute, above) => ({ ...reading(minute, [sample(minute)], START + 10 * 60_000 + above), after: at(minute - 1) });
+  await copy.beat(set(5.5, 1));
+  assert.deepEqual([copy.now().load, copy.now().at, held()], [5.5, at(5.5), [0, 1, 2, 3, 4, 5, 5.5]]);
+  await copy.beat(set(6.5, 2));
+  assert.deepEqual([copy.now().load, held()], [6.5, [0, 1, 2, 3, 4, 5, 5.5, 6.5]]);
+  // An answer read before the clock was set back, landing late, brings none of them back.
+  copy.take(reading(10, minutes(0, 10)));
+  assert.deepEqual([copy.now().load, held()], [6.5, [0, 1, 2, 3, 4, 5, 5.5, 6.5]]);
+  assert.deepEqual(asked, ['']);
 });
 
 test("the sheet's answer is kept without its processes, and an older one leaves the newer reading", async () => {

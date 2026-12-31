@@ -13,7 +13,7 @@
 //                     the hub page, a view of the shell (the last, the old Polling page, opens Overnight work)
 //   /_hub/api/hub, /_hub/api/settings
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
-//   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {code, version, total, start,
+//   /_hub/sidebar.json what the sidebar shows (board/public/ui-sidebar.js): {stamp (stamp.mjs), code, version, total, start,
 //                     sites: [{route, title, board, state, since, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: home.mjs hubHealth's,
 //                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the owner session's {window, percent, at, tone} or null, pause the usage gate; each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
@@ -217,7 +217,9 @@ import { readCodexShare, setCodexShare, readModels, readBuildersNormalPriority, 
 import { ownerTracker } from './presence.mjs';
 import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
-import { hubView, nextStamp, settingsView } from './views.mjs';
+import { hubView, settingsView } from './views.mjs';
+import { nextStamp } from './stamp.mjs';
+import { iconUrl, manifestJson } from './app-manifest.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -992,6 +994,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // What /_hub/sidebar.json serves, with the hub's code hashes and the status rows behind it for the hub's page.
   async function sidebarState({ fresh = false, look = false } = {}) {
+    const stamp = await nextStamp();
     const now = new Date();
     const rows = status();
     const waiting = await waitingCounts(rows, { fresh, look });
@@ -1012,6 +1015,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, heardSince);
     const data = {
+      stamp,
       code: code.running ?? null,
       version: VERSION,
       total: badgeTotal(waiting), start: startRoute(sites), sites, hub: hubHealth(sites, links),
@@ -1095,18 +1099,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     log,
   });
 
-  // iOS caches a Home Screen icon by its URL, so each URL carries the file's mtime: a replaced icon gets a new address.
-  function iconUrl(size) {
-    let v = '0';
-    try { v = Math.floor(fs.statSync(path.join(HUB_DIR, `icon-${size}.png`)).mtimeMs).toString(36); } catch {}
-    return `/_hub/icon-${size}.png?v=${v}`;
-  }
-  const manifestJson = () => JSON.stringify({
-    name: 'Claude sites', short_name: 'Claude', start_url: '/', scope: '/', display: 'standalone',
-    background_color: '#121514', theme_color: '#121514',
-    icons: [{ src: iconUrl(192), sizes: '192x192', type: 'image/png' }, { src: iconUrl(512), sizes: '512x512', type: 'image/png' }],
-  });
-
   const readBody = (req, limit = 16 * 1024) => readText(req, limit);
   async function readJSONBody(req, limit) {
     if (!isJSON(req.headers)) throw Object.assign(new Error('Send the body as application/json.'), { status: 403 });
@@ -1123,11 +1115,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const wantsJSON = (req) => /\bapplication\/json\b/.test(req.headers.accept || '');
 
   async function hubData(req) {
-    const stamp = nextStamp();
     const now = new Date();
     const { data, rows, code } = await sidebarState();
+    // The sidebar's stamp, taken before it read anything, so before all this answer reads too.
     return {
-      stamp,
+      stamp: data.stamp,
       ...hubView({
         st: queueStatus(now), sidebar: data, rows, rules: readHubRules(), integrations: await readiness.rows(),
         code, version: VERSION, update: { latest: upgrade.available(), pull: upgrade.pull(), auto: readAutoUpdate(), clone: upgrade.clone }, host: req.headers['x-forwarded-host'] || req.headers.host || '', codexShare: readCodexShare(readCodex()), ...readModels(), boardDefaults: readBoardDefaults(), buildersNormalPriority: readBuildersNormalPriority(), testsNormalPriority: readTestsNormalPriority(), capacity: readCapacity(), codex: readCodex(), awake: { on: awakeOn(), unsupported: awakeUnsupported() },
@@ -1140,7 +1132,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual ? endOf(gate.resets_at, now) : null;
-    return { stamp: nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(undefined, now), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
+    return { stamp: await nextStamp(), ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(undefined, now), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };

@@ -346,3 +346,33 @@ test("a watcher file written or removed in a board's data folder sends the sideb
   }
 });
 
+test('the stream sends a sidebar only when more than its stamp differs, and a page that opens later gets the newest stamp', async (t) => {
+  mockTimers(t);
+  let stamp = 0;
+  let waiting = 0;
+  const relay = hubStream({ targets: () => [], sidebar: async () => ({ stamp: ++stamp, waiting }), settleMs: 10 });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  const port = /** @type {import('node:net').AddressInfo} */ (hub.address()).port;
+  const sidebars = (events) => events.filter((e) => e.type === 'sidebar').map((e) => e.data);
+  const page = listen(port);
+  let later = null;
+  try {
+    await page.waitFor((events) => sidebars(events).length === 1);
+    await relay.refresh();
+    waiting = 1;
+    await relay.refresh();
+    await page.waitFor((events) => sidebars(events).some((s) => s.waiting === 1));
+    assert.deepEqual(sidebars(page.events), [{ stamp: 1, waiting: 0 }, { stamp: 3, waiting: 1 }]);
+    await relay.refresh();
+    later = listen(port);
+    await later.waitFor((events) => sidebars(events).length === 1);
+    assert.deepEqual(sidebars(later.events), [{ stamp: 4, waiting: 1 }]);
+  } finally {
+    page.close();
+    later?.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+

@@ -110,18 +110,28 @@ test('Stop ends an orphan and its children, and refuses any process that no long
 // docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
 test('what a device keeps of the load is its time, the load, the memory, the hold and the samples after the newest it has, with no process', async () => {
   const samples = [{ at: '2026-11-12T01:00:00.000Z', load: 40, used: 1 }, { at: '2026-11-12T01:01:00.000Z', load: 50, used: 2 }];
-  const deps = { samples: () => samples, reading: () => ({ load: 50, cores: 10, pressure: 'normal', stall: null, used: 2, total: 16 }), hold: () => ({ busy: 'load', reason: 'load high' }), now: () => Date.parse('2026-11-12T01:01:15.000Z') };
+  const deps = { samples: () => samples, reading: () => ({ load: 50, cores: 10, pressure: 'normal', stall: null, used: 2, total: 16 }), hold: () => ({ busy: 'load', reason: 'load high' }), now: () => Date.parse('2026-11-12T01:01:15.000Z'), stamp: async () => 7 };
   assert.deepEqual(await hostLoad(deps), {
-    at: '2026-11-12T01:01:15.000Z', load: 50, cores: 10, busy: 'load', memory: { used: 2, total: 16, pressure: 'normal', stall: null, reason: null }, samples,
+    stamp: 7, at: '2026-11-12T01:01:15.000Z', load: 50, cores: 10, busy: 'load', memory: { used: 2, total: 16, pressure: 'normal', stall: null, reason: null }, samples,
   });
   assert.deepEqual((await hostLoad({ ...deps, since: samples[0].at })).samples, [samples[1]]);
+});
+
+// The hub's 15 second check shares one ps answer with what asks within it (one-check.mjs).
+test('the processes are asked for as the load is, without waiting on its stamp or its reading', async () => {
+  let asked = 0;
+  const reading = /** @type {PromiseWithResolvers<any>} */ (Promise.withResolvers());
+  const load = machineLoad({ ...context, ps: () => { asked++; return PS; }, samples: () => [], reading: () => reading.promise, hold: () => ({ busy: null, reason: null }), stamp: () => 1 });
+  assert.equal(asked, 1);
+  reading.resolve({ load: 1, cores: 10, used: null });
+  await load;
 });
 
 test('the sheet’s data carries the load now and the kept samples, which the page averages over its window, the cores, and the groups, or null groups when ps gave no answer', async () => {
   const samples = [{ at: '2026-11-12T01:00:00Z', load: 40 }, { at: '2026-11-12T01:01:00Z', load: 50 }];
   const GB = 1024 ** 3;
   const reading = { load: 58.04, cores: 10, pressure: 'warn', stall: null, used: 12 * GB, total: 16 * GB };
-  const base = { ...context, home: '/Users/me', ps: () => PS, samples: () => samples, reading: () => reading, hold: () => ({ busy: null, reason: null }) };
+  const base = { ...context, home: '/Users/me', ps: () => PS, samples: () => samples, reading: () => reading, hold: () => ({ busy: null, reason: null }), stamp: () => 1 };
   const data = await machineLoad(base);
   assert.equal(data.load, 58.04);
   assert.equal(data.cores, 10);

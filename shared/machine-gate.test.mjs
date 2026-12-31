@@ -261,6 +261,18 @@ test('the hub tick keeps one load sample a minute for the last 24 hours', async 
   assert.deepEqual(readMachineSamples(fixture(t)), [], 'no file has no samples');
 });
 
+test('a clock set back drops the samples dated after it, so the kept ones stay in time order', async (t) => {
+  const home = fixture(t);
+  const at = (minute) => new Date(Date.parse('2026-11-06T01:00:00Z') + minute * 60_000);
+  const tick = (minute, load) => checkMachine({ home, reading: reading(load), now: at(minute) });
+  for (let m = 0; m <= 5; m++) await tick(m, m);
+  // Set back into minute 2, which has its sample: the ones after it go, and minute 3 gets a new one.
+  await tick(2.5, 20);
+  assert.deepEqual(readMachineSamples(home).map((s) => s.load), [0, 1, 2]);
+  await tick(3.5, 21);
+  assert.deepEqual(readMachineSamples(home).map((s) => s.load), [0, 1, 2, 21]);
+});
+
 test('each sample keeps the memory used beside the load, null when it was not read', async (t) => {
   const home = fixture(t);
   const at = (minutes) => new Date(Date.parse('2026-12-04T01:00:00Z') + minutes * 60_000);

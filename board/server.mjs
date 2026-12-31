@@ -597,7 +597,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return { self, join, listen: hub.listen, built: withHub(await sharedBoard(), { ...hub, now: now().getTime() }) };
   }
 
-  // generatedAt is when the board began reading, so of two boards the later one holds every change the earlier one does.
   async function board() {
     const generatedAt = now().toISOString();
     const cfg = await config();
@@ -632,15 +631,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md: the change numbers (sync.mjs), kept in data/sync.json,
-  // and latest, the newest page board stamped with them, with latestKept, stamped beside it. A board built before latest
-  // changes none of them. No answer names a number before data/sync.json holds it, so a restart never counts one twice.
-  // Writing it signals no change.
+  // and latest, the newest page board stamped with them, with latestKept, stamped beside it. A board asked for before
+  // latest's changes none of them, by builds' count, as a clock can step back. No answer names a number before
+  // data/sync.json holds it, so a restart never counts one twice. Writing it signals no change.
   const syncFile = path.join(data, 'sync.json');
   let sync = await readSync(syncFile);
   let syncSaved = sync.n;
   let syncWrites = Promise.resolve();
   let latest = null;
   let latestKept = null;
+  let builds = 0;
+  let latestBuild = 0;
   function saveSync() {
     syncWrites = syncWrites.then(async () => {
       const s = sync;
@@ -653,8 +654,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   // → {sync, board, kept}: latest, what is kept beside it and the state that stamped them, taken together.
   async function pageBoard(req) {
+    const build = ++builds;
     const { board: b, kept } = await buildPageBoard(req);
-    if (!latest || b.generatedAt >= latest.generatedAt) {
+    if (build > latestBuild) {
+      latestBuild = build;
       ({ sync, board: latest } = stamp(sync, b, kept));
       latestKept = kept;
     }

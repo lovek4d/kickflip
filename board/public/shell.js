@@ -115,7 +115,9 @@ window.AppShell = (function () {
     }
     // A stored sidebar's code says nothing about the shell that booted, so it adopts the next live hash.
     bootCode = data?.code || null;
-    data ||= read(DATA_KEY);
+    // A shell the service worker saved has an older sidebar written into it than the copy this device kept.
+    const kept = read(DATA_KEY);
+    if (!data || kept?.stamp > data.stamp) data = kept;
     sidebar = Sidebar.mount({ data, poll: false, reload, open: (href) => { if (!open(href)) location.assign(href); } });
     const boards = () => new Set((data?.sites || []).filter((s) => s.board).map((s) => s.route));
     const viewAt = (href) => AppRouter.viewOf(href, { boards: boards() });
@@ -129,6 +131,14 @@ window.AppShell = (function () {
       return () => listeners.get(route)?.delete(fn);
     };
     let current = null;
+    // A sidebar from the stream or a fetch, unless the hub stamped it lower than the one here.
+    function takeSidebar(next) {
+      if (next.stamp < data?.stamp) return;
+      data = next;
+      codeSeen(data.code);
+      sidebar.setData(data);
+      current?.v?.B?.renderStatus?.();
+    }
     function changed(route) {
       for (const fn of listeners.get(route) || []) fn();
     }
@@ -203,10 +213,9 @@ window.AppShell = (function () {
       // The hub page's signal (hub/stream.mjs); its views are the ones with no route.
       hub() { changed(undefined); },
       sidebar(e) {
-        try { data = JSON.parse(e.data); } catch { return; }
-        codeSeen(data.code);
-        sidebar.setData(data);
-        current?.v?.B?.renderStatus?.();
+        let next = null;
+        try { next = JSON.parse(e.data); } catch { return; }
+        takeSidebar(next);
       },
       // An EventSource retries a dropped stream by itself, but gives up on an answer that isn't a stream, such as while
       // the hub restarts, so a closed one reopens here with a growing backoff.
@@ -273,7 +282,7 @@ window.AppShell = (function () {
       sidebar.checkDevice();
       try {
         const r = await fetch('/_hub/sidebar.json', { cache: 'no-store' });
-        if (r.ok) { data = await r.json(); codeSeen(data.code); sidebar.setData(data); current?.v?.B?.renderStatus?.(); }
+        if (r.ok) takeSidebar(await r.json());
       } catch { /* the stream brings the next copy */ }
     }
 

@@ -637,13 +637,13 @@ window.BoardView = (function () {
     });
     B.every(5000, () => { if (state.down?.retries && !document.hidden) loadBoard(); }); // poll: down-retry
 
-    // A board from the server, a load's or an events POST's, or a patch from the board on screen (ui-patch.js). One built
-    // before the board on screen leaves it as it is, so a slow load can't undo a newer one; a newer patch from a board
+    // A board from the server, a load's or an events POST's, or a patch from the board on screen (ui-patch.js). One numbered
+    // lower than the board on screen (sync.mjs) leaves it as it is, so a slow load can't undo a newer one; a newer patch from a board
     // no longer on screen, which another answer replaced meanwhile, reloads instead. A patch's threads and notes go into
     // their caches before the board draws; a whole board, which carries neither, is followed by the answers that do
     // (app-snapshot.js fillBoard). → whether it landed
     function land(answer, load) {
-      if (state.view === 'fresh' && state.board && answer.generatedAt < state.board.generatedAt) return false;
+      if (state.view === 'fresh' && state.board && answer.version < state.board.version) return false;
       const board = answer.since === undefined ? answer : BoardUI.applyPatch(state.view === 'fresh' ? state.board : null, answer);
       if (!board) { signalled(); return false; }
       const first = state.view !== 'fresh';
@@ -687,14 +687,14 @@ window.BoardView = (function () {
       if (!B.alive()) return out;
       answered?.();
       B.landed();
-      if (!land(out.board, B.boardLoad = (B.boardLoad || 0) + 1)) await boardAfter(out.board.generatedAt);
+      if (!land(out.board, B.boardLoad = (B.boardLoad || 0) + 1)) await boardAfter(out.board.version);
       return out;
     }
 
     // A board that reload raced the POST left the tap's own board unlanded (land): the tap is not drawn until a board
-    // made after it is, so send waits for one, and a tap's spinner with it (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
-    async function boardAfter(generatedAt) {
-      for (let tries = 0; tries < 3 && B.alive() && !(state.view === 'fresh' && state.board.generatedAt >= generatedAt); tries++) await (reloading || loadBoard({ via: 'signal' }));
+    // numbered at least as high is, so send waits for one, and a tap's spinner with it (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
+    async function boardAfter(version) {
+      for (let tries = 0; tries < 3 && B.alive() && !(state.view === 'fresh' && state.board.version >= version); tries++) await (reloading || loadBoard({ via: 'signal' }));
     }
 
     // The server signals each change to what the board reads, through the shell, and the board reloads at once

@@ -236,7 +236,8 @@ export async function checkMachine({ home = os.homedir(), reading: read = readMa
   }
   const since = state === 'busy' ? (was === 'busy' && previous.since) || now.toISOString() : null;
   const minute = (at) => Math.floor(Date.parse(at) / 60_000);
-  const kept = (previous?.samples ?? []).filter((s) => now.getTime() - Date.parse(s.at) < SAMPLES_FOR);
+  // One dated after now was taken before the clock was set back, and goes, so the kept ones stay in time order.
+  const kept = (previous?.samples ?? []).filter((s) => { const age = now.getTime() - Date.parse(s.at); return age >= 0 && age < SAMPLES_FOR; });
   const samples = kept.at(-1) && minute(kept.at(-1).at) === minute(now.toISOString()) ? kept : [...kept, { at: now.toISOString(), load: current.load, used: current.used ?? null }];
   const next = { state, cause, load_high: loadHigh, reason, since, at: now.toISOString(), reading: current, swaps, holder: held, logged_at: changed || due ? now.toISOString() : previous.logged_at, samples };
   const file = machineFile(home);

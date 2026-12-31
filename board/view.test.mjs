@@ -2182,14 +2182,6 @@ test("another device's later change wins over a save, whichever answer lands fir
   }
 });
 
-test("after the hub restarts, its next answer beats the copy's stamp", async () => {
-  const { nextStamp } = await import('../hub/views.mjs');
-  const before = nextStamp(5000);
-  assert.deepEqual([nextStamp(5000), nextStamp(4000), nextStamp(9000)], [before + 1, before + 2, 9000], 'always rising, a clock set back included');
-  const restarted = await import(new URL('../hub/views.mjs?restarted', import.meta.url).href);
-  assert.ok(restarted.nextStamp(9500) > 9000, 'a new process starts from the clock');
-});
-
 test("two hub pages open on one hub: a change on one shows on the other from the hub's signal alone, and a signal during a save leaves the new value", async () => {
   const [awake, auto] = HUB_SAVES;
   const hub = stampedHub();
@@ -14862,4 +14854,49 @@ test("a task link always lands: a ticketed card in any lane or past Done's Show 
   await follow('#selectedCard=w%2Fa2');
   assert.deepEqual([b.confirms.at(-1), scrolled], ['This task is not currently visible, reset filters?', ['new:a2']]);
   b.view.unmount();
+});
+
+test("a board numbered higher draws though the host's clock stepped back, and one numbered lower never does", async () => {
+  const numbered = (version, generatedAt, title) => ({ ...boardOf([workCard('A1', { title })]), version, generatedAt });
+  const b = boardOnDom({ board: numbered(7, '2026-10-30T10:00:00.000Z', 'First'), threads: {} });
+  await b.settle();
+  const shows = () => b.root.querySelector('#lanes').textContent;
+  await b.change({ board: numbered(8, '2026-10-30T09:00:00.000Z', 'Second') });
+  assert.match(shows(), /Second/);
+  await b.change({ board: numbered(6, '2026-10-30T11:00:00.000Z', 'Older') });
+  assert.match(shows(), /Second/);
+  b.view.unmount();
+});
+
+// A sidebar as /_hub/sidebar.json and the stream's `sidebar` carry it, its one board titled title.
+const stampedSidebar = (stamp, title) => ({ stamp, sites: [{ route: 'shop', title, board: true, icon: '' }] });
+
+test("a sidebar fetch that answers after a newer one was pushed changes nothing: the sidebar, the shell and this device's copy keep the pushed one", async () => {
+  let answer;
+  let ctx;
+  const sources = [];
+  class EventSource extends HandSource { constructor() { super(); sources.push(this); } }
+  const storage = memoryStorage();
+  const { win, doc } = /** @type {any} */ (await shellPage('/shop/', { sidebarData: stampedSidebar(1, 'First'), storage, EventSource,
+    fetch: (url) => (url === '/_hub/sidebar.json' ? new Promise((resolve) => { answer = (body) => resolve({ ok: true, json: async () => body }); }) : new Promise(() => {})) }));
+  win.AppViews.hub.create = (_root, _siteRoot, given) => { ctx = given; return { B: {}, mount() {}, unmount() {} }; };
+  win.AppShell.open('/_hub/');
+  await hubSettle();
+  ctx.sidebarChanged();
+  sources[0].emit('sidebar', stampedSidebar(3, 'Pushed'));
+  answer(stampedSidebar(2, 'Slow'));
+  await hubSettle();
+  assert.equal(JSON.parse(storage.storage.get('hub:sidebar')).stamp, 3);
+  assert.match(doc.getElementById('sidebar').textContent, /Pushed/);
+  assert.doesNotMatch(doc.getElementById('sidebar').textContent, /Slow/);
+  win.AppShell.open('/shop/');
+  await hubSettle();
+  assert.equal(doc.title, 'Pushed');
+});
+
+test("a shell saved with an older sidebar written into it draws this device's newer copy", async () => {
+  const storage = memoryStorage([['hub:sidebar', JSON.stringify(stampedSidebar(5, 'Kept'))]]);
+  const { doc } = /** @type {any} */ (await shellPage('/shop/', { sidebarData: stampedSidebar(2, 'Saved shell'), storage, fetch: () => new Promise(() => {}) }));
+  assert.equal(doc.title, 'Kept');
+  assert.match(doc.getElementById('sidebar').textContent, /Kept/);
 });

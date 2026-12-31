@@ -1,6 +1,6 @@
 # Host load comes with each minute's reading, and opens from the device's copy
 
-Status: accepted (owner, 12/30, lovek4d/kickflip#2215). Amends [the browser's polls ride the change stream](2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md) and [one press-and-hold module, a held Stop on the Host load sheet, and a 1hr to 24hr load window](2026-12-02-0436-one-press-and-hold-module.md).
+Status: accepted (owner, 12/30, lovek4d/kickflip#2215). Amends [the browser's polls ride the change stream](2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md) and [one press-and-hold module, a held Stop on the Host load sheet, and a 1hr to 24hr load window](2026-12-02-0436-one-press-and-hold-module.md). Amended by [a page draws none numbered lower than what it shows](2026-12-31-0717-a-page-draws-none-numbered-lower-than-what-it-shows.md): each reading carries the hub's stamp, and samples dated after the newest reading are dropped.
 
 Host load read the hub only as it opened, and nothing kept the answer, so offline it was an error. The owner: "host load should also sync over on heartbeat, another case of offline first gap". And of its processes: "process list can wait".
 

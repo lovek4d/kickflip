@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ps as runPs, sessionRecords } from './live.mjs';
 import { listBoards } from './boards.mjs';
+import { nextStamp } from './stamp.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { readMachine, readMachineSamples, readMachineHold } from '../shared/machine-gate.mjs';
 import { audit as writeAudit, hubAudit } from '../shared/audit.mjs';
@@ -134,26 +135,33 @@ async function groupsNow({ ps = runPs, builders, sessions, keep = new Set([proce
 
 const startedAtRows = (groups, now) => groups && groups.map((g) => ({ ...g, rows: g.rows.map(({ age, ...row }) => ({ ...row, startedAt: new Date(now - age * 1000).toISOString() })) }));
 
-// The host's load without its processes, which a device keeps (board/public/load-copy.js): {at (when it was read), load,
-// cores, busy (which rows hold the host busy as the hub's tick kept it: load | memory | both, or null), memory: {used,
-// total (bytes), pressure, stall, reason (the hub's busy reason while memory holds it, else null)} or null when used
-// memory was not read, samples: [{at, load, used}], those after since}.
-/** @param {{since?: string, reading?: () => any, samples?: () => any[], hold?: () => any, now?: () => number}} [options] */
-export async function hostLoad({ since = '', reading = readMachine, samples = readMachineSamples, hold = readMachineHold, now: clock = Date.now } = {}) {
+// The host's load without its processes, which a device keeps (board/public/load-copy.js): {stamp (stamp.mjs), which
+// orders two of them, at (when it was read), load, cores, busy (which rows hold the host busy as the hub's tick kept
+// it: load | memory | both, or null), memory: {used, total (bytes), pressure, stall, reason (the hub's busy reason
+// while memory holds it, else null)} or null when used memory was not read, samples: [{at, load, used}], those after
+// since}.
+/** @param {{since?: string, reading?: () => any, samples?: () => any[], hold?: () => any, now?: () => number, stamp?: () => any}} [options] */
+export async function hostLoad({ since = '', reading = readMachine, samples = readMachineSamples, hold = readMachineHold, now: clock = Date.now, stamp = nextStamp } = {}) {
+  const number = await stamp();
   const now = await reading();
   const { busy, reason } = hold();
   return {
-    at: new Date(clock()).toISOString(), load: now.load, cores: now.cores, busy,
+    stamp: number, at: new Date(clock()).toISOString(), load: now.load, cores: now.cores, busy,
     memory: now.used == null ? null : { used: now.used, total: now.total, pressure: now.pressure, stall: now.stall, reason: busy === 'memory' || busy === 'both' ? reason : null },
     samples: samples().filter((s) => s.at > since),
   };
 }
 
 // What /_hub/machine.json serves: hostLoad's with groups (loadGroups', or null when ps gave no answer), each row with
-// startedAt (an ISO time, in place of its age, which the page words and counts on).
+// startedAt (an ISO time, in place of its age, which the page words and counts on). ps is asked as this is called, so
+// the hub's check that calls it shares the answer (one-check.mjs).
 /** @param {any} deps */
-export async function machineLoad({ reading, samples, hold, now = Date.now, ...deps }) {
-  return { ...await hostLoad({ reading, samples, hold, now }), groups: startedAtRows(await groupsNow(deps), now()) };
+export async function machineLoad({ reading, samples, hold, stamp, now = Date.now, ...deps }) {
+  const [load, groups] = await Promise.all([
+    hostLoad({ reading, samples, hold, stamp, now }),
+    groupsNow(deps).then((found) => startedAtRows(found, now())),
+  ]);
+  return { ...load, groups };
 }
 
 const refused = (status, message) => Object.assign(new Error(message), { status });

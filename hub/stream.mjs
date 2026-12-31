@@ -3,7 +3,7 @@
 // api/stream (docs/adr/2026-10-29-1639-the-board-reloads-on-a-change-signal.md) and passes each change on as
 // `event: change` with data {route}. A board whose stream comes back, such as after a restart, gets one change too,
 // since it may have changed while its stream was down. `event: sidebar` carries what /_hub/sidebar.json would answer
-// whenever that differs from the last one sent: after a board's change; as each of the hub's own passes ends, such as the
+// whenever that differs from the last one sent in more than its stamp: after a board's change; as each of the hub's own passes ends, such as the
 // machine check or a reconcile (docs/adr/2026-12-25-1130-every-change-the-sidebar-draws-is-sent-as-it-is-made.md); when a
 // board's data/watcher.json is written or removed, since a session's watcher starting or exiting is what the sidebar's
 // listening word follows (boards.mjs listenState), a write that only moves its checks counter waking nothing; and on the
@@ -29,7 +29,8 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
   const watchers = new Map(); // dir → fs.FSWatcher on dir/data
   const watcherSeen = new Map(); // dir → data/watcher.json without its checks counter, as last seen
   const opened = new Set(); // routes whose stream has opened since the first page started listening
-  let lastSidebar = null;
+  let lastSidebar = null; // the newest read, as its event's data
+  let lastDrawn = null; // the same without its stamp, which says whether a read differs
   let lastSample = null; // the time of the newest load sample sent
   let timers = [];
   // What the next read does: the routes to ask afresh, whether it is a look, and whether a difference sends the hub signal too.
@@ -53,9 +54,14 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
     forget();
     let data;
     try { data = await sidebar({ fresh, look }); } catch (e) { log(`sidebar for the stream failed: ${e.message}`); return; }
+    if (!clients.size) return;
     const json = JSON.stringify(data);
-    if (json === lastSidebar || !clients.size) return;
+    const drawn = JSON.stringify({ ...data, stamp: undefined });
+    const same = drawn === lastDrawn;
+    // A page that opens later gets the newest stamp, so it takes this one over an older answer it holds.
     lastSidebar = json;
+    lastDrawn = drawn;
+    if (same) return;
     for (const res of clients) sidebarTo(res, json);
     if (hub) write(event('hub', {}));
   }
@@ -158,6 +164,7 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
     watcherSeen.clear();
     opened.clear();
     lastSidebar = null;
+    lastDrawn = null;
   }
 
   // Written straight to the socket, unbuffered and never gzipped, like each board's own stream.
