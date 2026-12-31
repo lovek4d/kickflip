@@ -58,6 +58,8 @@ function scenario() {
     }
     if (u.pathname.endsWith('/api/log')) return json({ text: Array.from({ length: 200 }, (_, i) => `row ${i}`).join('\n') });
     if (u.pathname.endsWith('/api/drafts')) {
+      // stub:unanswered leaves a draft save without an answer, as with no signal, so its change stays on the device.
+      if (stub('unanswered', false)) await new Promise(() => {});
       const { id, ...draft } = JSON.parse(opts.body);
       const at = new Date().toISOString();
       localStorage.setItem('stub:drafts', JSON.stringify({ ...stub('drafts', {}), [id]: { ...draft, at } }));
@@ -169,6 +171,8 @@ function scenario() {
       await drawn(() => view.B.state.landed);
       await reached(async () => (await view.B.readCopy())?.savedAt === view.B.state.board.generatedAt, 'copied');
     },
+    // The New task draft as this device's copy of the board has it.
+    copiedDraft: async () => (await view.B.readCopy()).board.drafts.ask.text,
     // Lets the held board through, and resolves once it lands.
     async release() { if (view.B.state.landed) throw new Error('landed before its release'); release(); await drawn(() => view.B.state.landed); },
     async ready(id = 't29') { await drawn(() => el(id)); },
@@ -484,15 +488,17 @@ test('earlier Activity steps load above the line being read without moving it, a
   await unmoved();
 }));
 
-test('the sheets come back over the saved copy too, New task with the draft the copy lacks', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
+test('the sheets come back over the saved copy too, New task with the device\'s newer words over the copy\'s draft', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
   await tab.ev(`T.newTask('Half')`);
   await tab.reload();
   await tab.ev(`T.copied()`);
+  await tab.ev(`T.stub('unanswered', true)`);
   await tab.ev(`T.newTask('Half a thought')`);
   await tab.ev(`T.stub('held', true)`);
   await tab.reload();
   assert.deepEqual(await tab.ev(`T.sheets()`), ['new task']);
-  assert.equal(await tab.ev(`T.asking()`), 'Half', 'as the copy has it');
+  assert.equal(await tab.ev(`T.copiedDraft()`), 'Half', 'the copy has the older words');
+  assert.equal(await tab.ev(`T.asking()`), 'Half a thought', 'the device\'s own newer words show over the saved copy');
   await tab.ev(`T.release()`);
   assert.equal(await tab.ev(`T.asking()`), 'Half a thought');
 }));
