@@ -120,6 +120,7 @@ export function miniDom(Target, document) {
     get children() { return this.childNodes.filter((c) => c.nodeType === 1); }
     get firstElementChild() { return this.children[0] ?? null; }
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; }
+    get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; }
     get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === document.body; }
     get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
     set textContent(v) { this.replaceChildren(); if (v != null && v !== '') this.appendChild(new Text(String(v))); }

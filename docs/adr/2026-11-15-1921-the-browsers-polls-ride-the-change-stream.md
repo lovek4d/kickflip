@@ -1,5 +1,7 @@
 # The browser's polls ride the change stream
 
+Amended by [Host load comes with each minute's reading](2026-12-30-2240-host-load-comes-with-each-minutes-reading.md): the stream also carries the host's load each minute, which the device keeps. The open sheet's own 15-second read stays, since its processes ride no stream.
+
 The owner, on T-385's Prototypes list poll: "Would like to audit this polling later" (T-422). Every board server already signals a change to anything it reads under its `data/` and item folders ([the board reloads on a change signal](2026-10-29-1639-the-board-reloads-on-a-change-signal.md)), and its minute pass signals any write the watch dropped and any clock-driven change, such as a GitHub check giving up ([the minute pass signals a write the file watch dropped](2026-11-15-0010-the-minute-pass-signals-a-write-the-file-watch-dropped.md)). The app shell holds the hub's one stream that passes those on as `change {route}` ([one app for the whole hub](2026-10-29-2005-one-app-for-the-whole-hub.md)). A browser poll of state that already rides that stream only repeats it.
 
 So a view reads on its board's change signal instead of on a timer, and the shell hands each view `signal(fn)` and `streaming()`, true while the stream is open. A fallback check that stays runs only while the stream is down, so it is still the offline check when the host can't be reached. A process state with no write behind it keeps its poll.

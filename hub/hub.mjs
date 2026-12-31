@@ -7,8 +7,8 @@
 //   /_hub/app/bundle.js, bundle-late.js, bundle.css
 //                     the shell's scripts and CSS (bundle.mjs); ?v=<version> caches for a year
 //   /_hub/app/<file>  one of them, read from ../board/public then ../starter/public
-//   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal and `sidebar` with
-//                     /_hub/sidebar.json's data when it changes (stream.mjs)
+//   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal, `sidebar` with
+//                     /_hub/sidebar.json's data when it changes and `load` each minute (stream.mjs)
 //   /_hub/, /_hub/settings, /_hub/settings/polling
 //                     the hub page, a view of the shell (the last, the old Polling page, opens Overnight work)
 //   /_hub/api/hub, /_hub/api/settings
@@ -63,10 +63,8 @@
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
 //   /_hub/restart-hub POST answers {restarting, command} (the hub service's restart command, for a restart by hand), then
 //                     restarts the hub through close() (restartSelf); 409 while one is out
-//   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's word opens: {load, cores, busy,
-//                     memory, samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
-//                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
-//                     503 {error} when ps gave no answer (stopOrphan)
+//   /_hub/load.json, /_hub/machine.json and /_hub/machine/stop are load-routes.mjs's: what is loading this Mac, for the
+//                     sheet the Hub row's word opens
 //   /_hub/status.json the manifest's sites and their process state, as JSON
 //   /_hub/seen.json   ?route=<route> → {seen}: the owner sees that board (presence.mjs ownerTracker), for push.mjs
 //   /_hub/needs.json  {total, sites: {<route>: {count, working, summary, lanes, building} | null}}: total is the
@@ -265,7 +263,8 @@ import { gateChecks } from './gate-checks.mjs';
 import { readUsageGate, setPauseAt, setKeepGoing, setHubPause } from '../shared/usage-gate.mjs';
 import { readMachine as readMac } from '../shared/machine-gate.mjs';
 import { logHostLoad } from './host-load-log.mjs';
-import { machineLoad, stopOrphan, boardBuilders, claudeSessions } from './machine-load.mjs';
+import { hostLoad, machineLoad, boardBuilders, claudeSessions } from './machine-load.mjs';
+import { loadRoutes } from './load-routes.mjs';
 import { readiness, readCodex } from './readiness.mjs';
 import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, pullNow, setTryLog } from './try.mjs';
 import { pollRepos } from './poll-repos.mjs';
@@ -884,7 +883,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       tryTick({ manifest: tryManifest() }).catch((e) => log('try tick failed:', e.message)),
       runRoutes(),
       gates.usage().catch((e) => log('usage gate failed:', e.message)),
-      gates.host(reading).catch((e) => log('machine check failed:', e.message)),
+      gates.host(reading).then(() => stream.load(() => hostLoad({ reading: () => reading }))).catch((e) => log('machine check failed:', e.message)),
       readLoad(reading),
       checkPresence().then(presenceChanged, (e) => log('presence check failed:', e.message)).finally(() => {
         if (ticks && !polls.running && clock() >= nextPollAt().getTime()) runPoll().catch((e) => log('poll failed:', e.message));
@@ -1160,6 +1159,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const reviewerRoute = reviewerRoutes({ readJSONBody, log });
   const draftRoute = draftRoutes({ readJSONBody });
   const deviceRoute = deviceRoutes({ port: () => PORT, readJSONBody, changed: stream.refresh });
+  const loadRoute = loadRoutes({ owners: loadOwners, readJSONBody });
   const linearRoute = linearRoutes({ readJSONBody });
   const boardRoute = boardRoutes({ readJSONBody, closing: closingResponses, busyRoutes, renaming, sessionCheck, changed: stream.refresh, log, rename: { whileStopped, serverUp: serverAnswers,
     // A tick already running may hold the board; the next one stops its runs.
@@ -1184,6 +1184,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const p = url.pathname;
     stream.afterSave(req, res, p);
     if (await deviceRoute(req, res, p, sendJSON)) return;
+    if (await loadRoute(req, res, url, sendJSON)) return;
     if (p === '/_hub/exit-orchestrator'&& req.method === 'POST') {
       return sendJSON(...await answerExit(() => readJSONBody(req), { busyRoutes, sessionCheck, stream, log }));
     }
@@ -1310,12 +1311,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       catch { res.writeHead(404).end(); return; }
     }
     if (p === '/_hub/hub.css') return send(200, 'text/css; charset=utf-8', fs.readFileSync(path.join(BOARD_PUBLIC, 'hub.css')));
-    // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
-    if (p === '/_hub/machine.json' && req.method === 'GET') return sendJSON(200, await machineLoad(loadOwners()));
-    if (p === '/_hub/machine/stop' && req.method === 'POST') {
-      try { return sendJSON(200, await stopOrphan(Number((await readJSONBody(req)).pid), loadOwners())); }
-      catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
-    }
     if (p === '/_hub/sidebar.json') {
       const { data } = await sidebarState({ fresh: url.searchParams.get('fresh') === '1' });
       return sendJSON(200, data);

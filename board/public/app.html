@@ -14,7 +14,7 @@
 window.HubStream = (function () {
   if (window !== window.top || !('EventSource' in window)) return null;
   const stream = { source: new EventSource('/_hub/stream'), held: [], unheard: false, hold: (e) => stream.held.push(e) };
-  for (const type of ['open', 'error', 'change', 'hub', 'sidebar']) stream.source.addEventListener(type, stream.hold);
+  for (const type of ['open', 'error', 'change', 'hub', 'sidebar', 'load']) stream.source.addEventListener(type, stream.hold);
   return stream;
 })();
 // The board this URL opens, or `/`'s last board, starts loading here, beside the scripts below; app.js loadBoard takes
@@ -92,6 +92,7 @@ window.BoardBoot = (function () {
 <script src="/_hub/app/ui-card-reviewers.js"></script>
 <script src="/_hub/app/ui-header.js"></script>
 <script src="/_hub/app/ui-snapshot.js"></script>
+<script src="/_hub/app/load-copy.js"></script>
 <script src="/_hub/app/ui-page-header.js"></script>
 <script src="/_hub/app/ui-waits.js"></script>
 <script src="/_hub/app/ui-sidebar.js"></script>

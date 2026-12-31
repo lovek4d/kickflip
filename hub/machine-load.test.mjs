@@ -1,7 +1,7 @@
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { etimeSeconds, parsePs, loadGroups, shortCommand, stopOrphan, machineLoad } from './machine-load.mjs';
+import { etimeSeconds, parsePs, loadGroups, shortCommand, stopOrphan, machineLoad, hostLoad } from './machine-load.mjs';
 
 const UID = 501;
 const DAY = 86400;
@@ -105,6 +105,16 @@ test('Stop ends an orphan and its children, and refuses any process that no long
   }
   assert.equal(signals.length, 3, 'nothing else was signalled');
   await assert.rejects(stopOrphan(4127, { ...deps, ps: () => null }), (e) => e.status === 503 && /ps gave no answer/.test(e.message));
+});
+
+// docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
+test('what a device keeps of the load is its time, the load, the memory, the hold and the samples after the newest it has, with no process', async () => {
+  const samples = [{ at: '2026-11-12T01:00:00.000Z', load: 40, used: 1 }, { at: '2026-11-12T01:01:00.000Z', load: 50, used: 2 }];
+  const deps = { samples: () => samples, reading: () => ({ load: 50, cores: 10, pressure: 'normal', stall: null, used: 2, total: 16 }), hold: () => ({ busy: 'load', reason: 'load high' }), now: () => Date.parse('2026-11-12T01:01:15.000Z') };
+  assert.deepEqual(await hostLoad(deps), {
+    at: '2026-11-12T01:01:15.000Z', load: 50, cores: 10, busy: 'load', memory: { used: 2, total: 16, pressure: 'normal', stall: null, reason: null }, samples,
+  });
+  assert.deepEqual((await hostLoad({ ...deps, since: samples[0].at })).samples, [samples[1]]);
 });
 
 test('the sheet’s data carries the load now and the kept samples, which the page averages over its window, the cores, and the groups, or null groups when ps gave no answer', async () => {

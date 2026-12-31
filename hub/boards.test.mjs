@@ -438,6 +438,8 @@ test("the hub serves what's loading this Mac, and its Stop takes JSON and refuse
   assert.equal(typeof data.load, 'number');
   assert.ok(Array.isArray(data.samples));
   assert.ok(data.groups === null || Array.isArray(data.groups));
+  const { groups, ...kept } = data;
+  assert.deepEqual(Object.keys(await (await fetch(`${base}/_hub/load.json`)).json()), Object.keys(kept), 'what a device keeps has no process');
   const stop = (body, headers = { 'content-type': 'application/json' }) => fetch(`${base}/_hub/machine/stop`, { method: 'POST', headers, body: JSON.stringify(body) });
   const child = sleeper();
   try {

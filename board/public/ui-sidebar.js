@@ -5,7 +5,7 @@
 // Its links are root-absolute, since every site and hub page sits beside this one on the hub. sidebar.css styles it.
 (function () {
   // ui.js replaces the BoardUI global when it loads after this, so the header renderer is held here.
-  const { header, progressBar, iconText, counted } = globalThis.BoardUI || {};
+  const { header, progressBar, iconText, counted, withCount } = globalThis.BoardUI || {};
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const ICONS = {
@@ -194,11 +194,15 @@
 
   // Host load (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
   // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub row's
-  // status words open, from /_hub/machine.json (hub/machine-load.mjs machineLoad), or null while it loads: the load now
-  // and its average and line over the window (docs/adr/2026-12-02-0436-one-press-and-hold-module.md) against the cores,
-  // then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run (dialogs.js hold).
+  // status words open, in the shape of /_hub/machine.json (hub/machine-load.mjs machineLoad), or null with no reading yet:
+  // the load now and its average and line over the window (docs/adr/2026-12-02-0436-one-press-and-hold-module.md) against
+  // the cores, then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run
+  // (dialogs.js hold). groups is undefined until the processes are read, since a kept reading (load-copy.js) has none.
   // open: the keys of the groups shown open, none as the sheet opens. hours: the window the owner tapped to, one of
-  // LOAD_WINDOWS, drawn as the longest the samples reach when they reach less.
+  // LOAD_WINDOWS, drawn as the longest the samples reach when they reach less. past: the reading isn't of now, so the
+  // sheet says its time, the lines end there and nothing counts on
+  // ([Host load comes with each minute's reading](../../docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md)).
+  // offline: the host is out of reach, so the processes wait. error: why the hub's answer held none.
   const tenth = (n) => Math.round(n * 10) / 10;
   const HOUR = 3600_000;
   const LOAD_WINDOWS = [1, 3, 6, 12, 24];
@@ -231,11 +235,11 @@
       + `<polyline fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="${points.map(([i, value]) => `${x(i)},${y(value)}`).join(' ')}"/></svg>`;
   }
   // A row's values over the window: their average, their line, and the axis whose left label is the window, a tap to the next.
-  function loadWindow(values, { what, mark, shown, next, now }) {
+  function loadWindow(values, { what, mark, shown, next, now, past }) {
     if (!values.length) return '<div><span>No samples yet</span></div>';
     const average = values.reduce((n, v) => n + v.value, 0) / values.length;
     return `<div><b class="ls-avg">${tenth(average)}</b><span> average</span></div><div class="ls-sparkbox">${loadLine(values, { mark, hours: shown, now })}`
-      + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="${what} over the last ${shown}hr; tap for the next window">${shown}hr ago</button><i>now</i></span></div>`;
+      + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="${what} over the last ${shown}hr; tap for the next window">${shown}hr ${past ? 'before' : 'ago'}</button><i>${past ? esc(usageClock(new Date(now).toISOString())) : 'now'}</i></span></div>`;
   }
   const GB = 1024 ** 3;
   // The words under the memory graph: why memory holds the host busy, else its pressure (macOS) or its stalls (Linux).
@@ -243,20 +247,23 @@
   // The sheet's top, which the open sheet redraws alone on its tick and on a window tap (sidebar.js): the CPU row, then
   // memory used of total when the hub read it (docs/adr/2026-12-04-1200-host-load-shows-memory-used-of-total-under-cpu.md),
   // both over the window CPU's samples reach, each orange only for its own cause (data.busy load | memory | both).
-  const loadTop = (data, { hours = 1, now = Date.now() } = {}) => {
+  /** @param {any} data @param {{hours?: number, now?: number, past?: boolean}} [options] */
+  const loadTop = (data, { hours = 1, now: clock = Date.now(), past = false } = {}) => {
+    if (!data) return '<div class="ls-top"></div>';
+    const now = past ? Date.parse(data.at) : clock;
     const reach = loadWindows(data.samples, now);
     const shown = Math.min(hours, reach.at(-1));
-    const over = { shown, next: reach[(reach.indexOf(shown) + 1) % reach.length], now };
+    const over = { shown, next: reach[(reach.indexOf(shown) + 1) % reach.length], now, past };
     const samples = data.samples.filter((s) => now - Date.parse(s.at) < shown * HOUR);
     const held = (cause) => (data.busy === cause || data.busy === 'both' ? ' ls-busy' : '');
-    const cpu = `<div class="ls-load${held('load')}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
+    const cpu = `<div class="ls-load${held('load')}"><div><b>${tenth(data.load)}</b><span> ${past ? 'on' : 'now,'} ${data.cores} cores</span></div>`
       + `${loadWindow(samples.map((s) => ({ at: s.at, value: s.load })), { ...over, what: 'Load', mark: data.cores })}</div>`;
     const m = data.memory;
     const why = m && memoryWhy(m);
     const memory = !m ? '' : `<div class="ls-load${held('memory')} ls-mem"><div><b>${tenth(m.used / GB)}</b><span> GB of ${Math.round(m.total / GB)} GB</span></div>`
       + loadWindow(samples.filter((s) => s.used != null).map((s) => ({ at: s.at, value: s.used / GB })), { ...over, what: 'Memory used', mark: m.total / GB })
       + `${why ? `<p class="ls-why">${esc(why)}</p>` : ''}</div>`;
-    return `<div class="ls-top">${cpu}${memory}</div>`;
+    return `<div class="ls-top">${past ? `<p class="ls-asof">As of ${esc(usageClock(data.at))}</p>` : ''}${cpu}${memory}</div>`;
   };
   // What holds of the host, in the order the Hub row reads it
   // ([The Hub row is one word, and Host load says the rest](../../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)):
@@ -275,20 +282,21 @@
     ].filter(Boolean);
   }
   // The lines under Host load's title that say what the Hub row's one word leaves out, one for each state that holds and
-  // none while healthy. They draw from the sidebar's data, so they show before the load is read.
-  const loadStatus = (data, now) => hostStates(data)
-    .map((s) => `<p>${counted(`it it-${HUB_COLOURS[s.tone]}`, s.words, s.since, iconText('dot', 'current', ''), now)}</p>`).join('');
-  /** @param {any} data @param {{sidebarData?: any, open?: Set<string>, now?: number, hours?: number}} [options] */
-  function loadSheet(data, { sidebarData, open = new Set(), now = Date.now(), hours = 1 } = {}) {
-    const head = globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' })
-      + `<div class="ls-status">${loadStatus(sidebarData, now)}</div>`;
-    if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
-    const load = loadTop(data, { hours, now });
+  // none while healthy. They draw from the sidebar's data, so they show before the load is read. Of a past reading, whose
+  // time now is, they keep the count they had then.
+  const loadStatus = (data, now = Date.now(), past = false) => hostStates(data)
+    .map((s) => `<p>${counted(`it it-${HUB_COLOURS[s.tone]}`, past ? withCount(s.words, s.since, now) : s.words, past ? null : s.since, iconText('dot', 'current', ''), now)}</p>`).join('');
+  // The sheet's processes, in a place of their own below the top, so the top stays put as they come.
+  /** @param {any} data @param {{open?: Set<string>, now?: number, offline?: boolean, error?: string | null}} [options] */
+  function loadList(data, { open = new Set(), now = Date.now(), offline = false, error = null } = {}) {
+    if (offline) return `<p class="ls-note" role="status">${data ? 'The process list' : 'Host load'} will show once you’re back online.</p>`;
+    if (error) return `<p class="ls-note" role="status">Couldn't read the host: ${esc(error)}</p>`;
+    if (data?.groups === undefined) return '<p class="ls-note" role="status">Reading the host…</p>';
     const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${counted('', [r.owner, orphan && `pid ${r.pid}`].filter(Boolean).join(' · '), r.startedAt, '', now)}</span></span>`
       + `<span class="ls-cpu${r.cpu >= 100 ? ' hot' : ''}">${Math.round(r.cpu)}%</span>`
       + (orphan ? `<button type="button" class="ls-stop" data-stop="${r.pid}" aria-label="Hold to stop ${esc(r.cmd)} (pid ${r.pid})"><span class="hold-fill" aria-hidden="true"></span><span>Stop</span></button></div><p class="ls-refused" role="alert" hidden></p>` : '</div>')
       + '</div>';
-    const groups = data.groups === null ? '<p class="ls-note">ps gave no answer in time, as happens on a busy host. Try again in a moment.</p>'
+    return data.groups === null ? '<p class="ls-note">ps gave no answer in time, as happens on a busy host. Try again in a moment.</p>'
       : !data.groups.length ? '<p class="ls-note">Nothing is loading the host.</p>'
       : `<div class="ls-groups">${data.groups.map((g) => {
         const shown = open.has(g.key);
@@ -296,7 +304,12 @@
         return `<div class="ls-group"><button type="button" class="ls-fold" data-fold="${esc(g.key)}" aria-expanded="${shown}"><span class="ls-chev" aria-hidden="true">›</span><span class="ls-name">${esc(g.title)}</span><span class="ls-sum">${g.rows.length} · ${total}%</span></button>`
           + `<div class="ls-inner"${shown ? '' : ' hidden'}>${g.rows.map((r) => row(r, g.key === 'orphan')).join('')}</div></div>`;
       }).join('')}</div>`;
-    return `<div class="sheet-body">${head}${load}${groups}</div>`;
+  }
+  /** @param {any} data @param {{sidebarData?: any, open?: Set<string>, now?: number, hours?: number, past?: boolean, offline?: boolean}} [options] */
+  function loadSheet(data, { sidebarData, open, now = Date.now(), hours = 1, past = false, offline = false } = {}) {
+    return `<div class="sheet-body">${globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' })}`
+      + `<div class="ls-status">${loadStatus(sidebarData, past ? Date.parse(data.at) : now, past)}</div>${loadTop(data, { hours, now, past })}`
+      + `<div class="ls-list">${loadList(data, { open, now, offline })}</div></div>`;
   }
 
   // A New board is its clone (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): its
@@ -411,5 +424,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadList,loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
 })();

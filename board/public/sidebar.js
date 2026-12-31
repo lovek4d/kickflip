@@ -263,50 +263,77 @@
       if (failed) openFailed(failed.dataset.failedStart);
     });
     // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
-    // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it reads /_hub/machine.json as it opens, every group shut,
-    // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again,
-    // redraws its top alone (ui-sidebar.js loadTop) and counts the rows' ages on, so a hold or a refusal in the rows stays put. A fold opens or
-    // shuts its group; the window's label redraws the top at the window it names. Stop is held (dialogs.js hold): held, it waits
-    // (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the re-read drops the stopped row; let go
-    // sooner, it toasts "Hold to stop". The lines under the title come from the sidebar's data, which setData redraws.
+    // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it opens on the reading this device keeps (load-copy.js), and
+    // reads /_hub/machine.json as it opens, every group shut, and again after a Stop, keeping the groups open that were.
+    // Every TOP_MS, the page timer's beat, it reads again, redraws its top alone (ui-sidebar.js loadTop) and counts the
+    // rows' ages on, so a hold or a refusal in the rows stays put. While the host is out of reach it shows the kept
+    // reading as of its time, with nothing counting on, and a line in the list's place until an answer brings the list
+    // back. A fold opens or shuts its group; the window's label redraws the top at the window it names. Stop is held
+    // (dialogs.js hold): held, it waits (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the
+    // re-read drops the stopped row; let go sooner, it toasts "Hold to stop". The lines under the title come from the
+    // sidebar's data, which setData redraws.
     function openLoad() {
       if (document.getElementById('loadSheet')) return;
       const TOP_MS = 15000;
-      const el = BoardUI.makeSheet({
-        id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(null, { sidebarData: data }), centred: true,
-        closed: () => { offHold(); toasts?.destroy(); clearInterval(topTicker); },
-      });
-      let machine = null;
+      // As long as a board's load gets (app.js), since a sleeping host leaves a request hanging.
+      const READ_MS = 20000;
+      // A page in reach hears a reading a minute, so an older one says its time until the hub answers.
+      const FRESH_MS = 2 * 60_000;
+      const { loadCopy, loadTop, loadList } = globalThis.BoardUI;
+      // How the last read ended: null before the first has, then ok, offline, or error with why.
+      let ended = null;
+      let why = null;
+      let groups;
       let hours = 1;
       let reading = false;
+      const openGroups = new Set();
+      const isOffline = () => (ended ? ended === 'offline' : html.classList.contains('link-offline'));
+      const isPast = () => Boolean(loadCopy.now()) && ended !== 'ok' && (ended !== null || isOffline() || Date.now() - Date.parse(loadCopy.now().at) > FRESH_MS);
+      const shown = () => loadCopy.now() && { ...loadCopy.now(), groups };
+      const el = BoardUI.makeSheet({
+        id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(shown(), { sidebarData: data, past: isPast(), offline: isOffline() }), centred: true,
+        closed: () => { offHold(); toasts?.destroy(); clearInterval(topTicker); },
+      });
       // The toasts sit in the sheet: a page's own would show under the modal.
       let toasts = null;
       const toast = (text) => { (toasts ||= BoardToasts.create(el)).toast(text); };
       const drawTop = () => {
         // Focus stays on the window label it was on, CPU's or memory's.
         const focused = [...el.querySelectorAll('.ls-window')].indexOf(document.activeElement);
-        el.querySelector('.ls-top').outerHTML = BoardUI.loadTop(machine, { hours });
+        const past = isPast();
+        el.querySelector('.ls-top').outerHTML = loadTop(shown(), { hours, past });
+        el.querySelector('.ls-status').innerHTML = loadStatus(data, past ? Date.parse(loadCopy.now().at) : undefined, past);
         if (focused >= 0) el.querySelectorAll('.ls-window')[focused]?.focus();
+      };
+      const drawList = () => {
+        el.querySelector('.ls-list').innerHTML = loadList(shown(), { open: openGroups, offline: isOffline(), error: why });
+        BoardUI.focusIn(el);
       };
       // A tick's read skips while another read is out; a full read never does.
       async function read({ top = false } = {}) {
         if (top && reading) return;
         reading = true;
+        const request = new AbortController();
+        const limit = setTimeout(() => request.abort(), READ_MS);
+        const listed = Array.isArray(groups);
+        why = null;
         try {
-          const response = await fetch('/_hub/machine.json', { headers: { accept: 'application/json' } });
-          if (!response.ok) throw new Error(`The hub answered ${response.status}.`);
-          machine = await response.json();
-          if (top && el.querySelector('.ls-top')) drawTop();
-          else {
-            el.innerHTML = loadSheet(machine, { sidebarData: data, hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
-            BoardUI.focusIn(el);
-          }
-        } catch (e) {
-          const note = el.querySelector('.ls-note');
-          if (note) note.textContent = `Couldn't read the host: ${e.message}`;
-        } finally {
-          reading = false;
-        }
+          const response = await fetch('/_hub/machine.json', { headers: { accept: 'application/json' }, signal: request.signal });
+          if (response.ok) {
+            const answer = await response.json();
+            loadCopy.take(answer);
+            ended = 'ok';
+            groups = answer.groups;
+          // Tailscale answers a 5xx of its own while the hub is down.
+          } else if (response.status >= 502) ended = 'offline';
+          else { ended = 'error'; why = `The hub answered ${response.status}.`; }
+        } catch { ended = 'offline'; }
+        clearTimeout(limit);
+        reading = false;
+        if (ended === 'offline') groups = undefined;
+        drawTop();
+        // Rows on screen stay through a tick, and through an answer that holds none.
+        if (!listed || ended === 'offline' || (ended === 'ok' && !top)) drawList();
       }
       async function stop(button) {
         const refused = button.closest('.ls-item').querySelector('.ls-refused');
@@ -334,6 +361,7 @@
           const inner = fold.nextElementSibling;
           inner.hidden = !inner.hidden;
           fold.setAttribute('aria-expanded', String(!inner.hidden));
+          if (inner.hidden) openGroups.delete(fold.dataset.fold); else openGroups.add(fold.dataset.fold);
           return;
         }
         const next = e.target.closest('[data-window]');
@@ -342,7 +370,9 @@
           drawTop();
         }
       });
-      const topTicker = setInterval(() => { recount(el); read({ top: true }); }, TOP_MS); // poll: load-sheet-top
+      const topTicker = setInterval(() => { if (!isPast()) recount(el); read({ top: true }); }, TOP_MS); // poll: load-sheet-top
+      // A sheet opened before the page took up its copy.
+      if (!loadCopy.now()) loadCopy.read().then(() => { if (!ended && loadCopy.now()) { drawTop(); drawList(); } });
       read();
     }
     // A failed start's sheet (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). Dismiss deletes its Starting

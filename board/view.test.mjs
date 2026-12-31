@@ -5015,6 +5015,59 @@ test("an open Host load's lines change with the sidebar's data, the sheet stayin
   assert.equal(lines(), '');
 });
 
+// docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
+test('Host load opens on the kept reading with its list below on its way; out of reach it says its time with no list or Stop, and back in reach the list returns with its open groups', async () => {
+  const page = repoPage();
+  const { win, doc } = /** @type {any} */ (page);
+  const reading = { at: new Date(NOW).toISOString(), load: 4, cores: 10, busy: null, memory: null, samples: [{ at: new Date(NOW).toISOString(), load: 4, used: null }] };
+  const groups = [{ key: 'orphan', title: 'Looks orphaned', rows: [{ pid: 4127, cmd: 'yes', startedAt: new Date(NOW - 3600_000).toISOString(), cpu: 99, owner: 'no board or session' }] }];
+  let hub = async () => ({ ok: true, status: 200, json: async () => ({ ...reading, load: 6, groups }) });
+  win.fetch = () => hub();
+  win.BoardUI.loadCopy.take(reading);
+  win.Sidebar.mount({ data: { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } }, poll: false });
+  const aside = doc.getElementById('sidebar');
+  const openSheet = () => page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
+  const part = (cls) => doc.getElementById('loadSheet').querySelector(cls);
+  const beat = async () => { page.runIntervals(15000); await tick(); };
+
+  openSheet();
+  assert.match(part('.ls-top').textContent, /4 now, 10 cores/, 'the top is there before any answer');
+  assert.equal(part('.ls-list').textContent, 'Reading the host…');
+  await tick();
+  assert.match(part('.ls-top').textContent, /6 now, 10 cores/);
+  const fold = part('[data-fold="orphan"]');
+  page.fire(doc.getElementById('loadSheet'), 'click', { target: fold });
+  await beat();
+  assert.equal(part('[data-fold="orphan"]'), fold, "a tick leaves the rows, and a held Stop, as they are");
+
+  hub = async () => { throw new Error('offline'); };
+  await beat();
+  assert.match(part('.ls-top').textContent, /^As of .*6 on 10 cores/);
+  assert.equal(part('.ls-list').textContent, 'The process list will show once you’re back online.');
+  assert.equal(part('[data-stop]'), null);
+
+  hub = async () => ({ ok: true, status: 200, json: async () => ({ ...reading, load: 7, groups }) });
+  await beat();
+  assert.match(part('.ls-top').textContent, /7 now, 10 cores/);
+  assert.equal(part('[data-fold="orphan"]').getAttribute('aria-expanded'), 'true');
+  assert.ok(part('[data-stop="4127"]'));
+});
+
+test('Host load opened offline shows the last reading and its time at once, before any read has failed', () => {
+  const page = repoPage();
+  const { win, doc } = /** @type {any} */ (page);
+  win.fetch = () => new Promise(() => {});
+  const at = new Date(NOW - 60_000).toISOString();
+  win.BoardUI.loadCopy.take({ at, load: 4, cores: 10, busy: null, memory: null, samples: [{ at, load: 4, used: null }] });
+  doc.documentElement.classList.add('link-offline');
+  win.Sidebar.mount({ data: { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } }, poll: false });
+  const aside = doc.getElementById('sidebar');
+  page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
+  const sheet = doc.getElementById('loadSheet');
+  assert.match(sheet.querySelector('.ls-top').textContent, new RegExp(`^As of ${win.BoardUI.usageClock(at)}`));
+  assert.equal(sheet.querySelector('.ls-list').textContent, 'The process list will show once you’re back online.');
+});
+
 // docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md
 // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
 test("a starting board's duration counts on in place each half-minute without a repaint, and at join its row turns into the board's row, which fades in", () => {

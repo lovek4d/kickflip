@@ -1,5 +1,7 @@
 # One press-and-hold module, a held Stop on the Host load sheet, and a 1hr to 24hr load window
 
+Amended by [Host load comes with each minute's reading](2026-12-30-2240-host-load-comes-with-each-minutes-reading.md): the sheet opens from the device's copy, and out of reach shows it as of its time.
+
 Superseded in part by [confirmations are the page's own](2026-12-08-0030-confirmations-are-the-pages-own.md): the module is `BoardDialogs.hold` in `board/public/dialogs.js`, confirm's second mode, and `hold.js` is gone. Stop's assistive-tech confirm is the page's own card, not the browser's.
 
 The Host load sheet's Stop on an orphan opened a confirm row in its row: the command, its pid, "It ends the process and anything it's doing.", then Keep and Stop it. Its load line showed one fixed hour: "<n> hour average" and a line from "60 min ago" to "now". The owner (#1324) asked for a cleaner stop and a window they can change, and picked a press and hold for Stop and the window's axis label as the control.

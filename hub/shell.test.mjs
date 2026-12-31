@@ -224,6 +224,36 @@ test("the ends of the hub's passes share one read, which sends the sidebar and t
   }
 });
 
+// docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
+test("each new minute's load sample is sent once, naming the sample before it, and nothing is read with no page open", async (t) => {
+  mockTimers(t);
+  const samples = [{ at: '2026-12-30T10:00:00.000Z', load: 1 }];
+  let reads = 0;
+  const read = async () => { reads++; return { at: samples.at(-1).at, load: samples.at(-1).load, samples: [...samples] }; };
+  const relay = hubStream({ targets: () => [], sidebar: async () => ({}) });
+  const hub = http.createServer((req, res) => relay.handle(req, res));
+  await new Promise((resolve, reject) => hub.once('error', reject).listen(0, '127.0.0.1', () => resolve(undefined)));
+  await relay.load(read);
+  assert.equal(reads, 0);
+  const page = listen(/** @type {import('node:net').AddressInfo} */ (hub.address()).port);
+  try {
+    await page.waitFor((events) => events.length === 1);
+    await relay.load(read);
+    await relay.load(read);
+    samples.push({ at: '2026-12-30T10:01:00.000Z', load: 2 });
+    await relay.load(read);
+    await page.waitFor((events) => events.filter((e) => e.type === 'load').length === 2);
+    assert.deepEqual(page.events.filter((e) => e.type === 'load').map((e) => e.data), [
+      { at: samples[0].at, load: 1, after: null, samples: [samples[0]] },
+      { at: samples[1].at, load: 2, after: samples[0].at, samples: [samples[1]] },
+    ]);
+  } finally {
+    page.close();
+    relay.close();
+    await new Promise((r) => hub.close(r));
+  }
+});
+
 test("the look waits for its tick's checks, and three seconds at most for one that runs on", async (t) => {
   mockTimers(t);
   let drawn = 'before';

@@ -4324,6 +4324,22 @@ test("the Hub row's status opens host load at any load: the load now and over it
   assert.equal(el.textContent, 'T-171 build (17m)', 'a later page tick words it again');
 });
 
+// docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
+test("a past reading says its time: the lines end there, the host's lines keep their count, and offline the list's place says it will show", () => {
+  const at = new Date(NOW - 3 * 3600_000).toISOString();
+  const samples = Array.from({ length: 60 }, (_, i) => ({ at: new Date(Date.parse(at) - (59 - i) * 60_000).toISOString(), load: 4 }));
+  const data = { at, load: 4, cores: 10, busy: null, memory: null, samples };
+  const time = ui.usageClock(at);
+  const host = hostData('down', 'degraded', 'paused');
+  host.pause.machine.since = new Date(Date.parse(at) - 42 * 60_000).toISOString();
+  const sheet = ui.loadSheet(data, { sidebarData: host, now: NOW, past: true, offline: true });
+  assert.equal(text(sheet), `Host load ✕ busy: swapping 420 MB/min (42m) As of ${time} 4 on 10 cores 4 average 1hr before ${time} The process list will show once you’re back online.`);
+  assert.match(sheet, /<polyline [^>]*points="0,[^"]* 120,[\d.]+"/, 'the line fills the hour before the reading');
+  assert.doesNotMatch(sheet, /data-since|data-stop/, 'nothing counts on and there is no Stop');
+  assert.match(text(ui.loadSheet(null, { offline: true })), /^Host load ✕ Host load will show once you’re back online\.$/);
+  assert.match(text(ui.loadSheet(data, { now: NOW - 3 * 3600_000 })), /4 now, 10 cores .* Reading the host…$/, 'a fresh copy reads as now, its list on its way');
+});
+
 test('the load window is its axis label: a tap goes 1hr, 3hr, 6hr, 12hr, 24hr ago and back, stopping at the first window the samples do not fill', () => {
   // One sample a minute, oldest first, over the last `hours`.
   const minutes = (hours, load = (i) => i % 7) => {

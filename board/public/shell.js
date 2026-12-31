@@ -6,7 +6,7 @@
 // view in place through router.js; a link to anything that isn't a page loads it. Leaving a view whose root holds
 // [data-dirty], an unsaved edit, asks first. The shell holds the hub's one stream, /_hub/stream
 // (hub/stream.mjs): `change {route}` signals the open board and catches up the saved copy of any other (keepFresh),
-// and `sidebar` repaints the sidebar. A board the shell
+// `sidebar` repaints the sidebar and `load` keeps the host's load current (load-copy.js). A board the shell
 // leaves is unmounted, and paints live from its saved copy when it comes back
 // (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md).
 // A push tap reaches it from hub/sw.js as {open: url}, and a page framed inside it hands it a view's URL through
@@ -143,6 +143,7 @@ window.AppShell = (function () {
     // (BoardUI.pageCopy.refill).
     const ui = BoardUI;
     const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings'];
+    ui.loadCopy.read();
     const syncedAt = new Map();
     let othersTurn = false;
     const getJSON = (url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${url} ${r.status}`))));
@@ -158,7 +159,7 @@ window.AppShell = (function () {
     }
     // What readies the device to lose signal, out of the first draw's way: once the first view shows, the service worker,
     // which saves the shell and its files, and the late scripts; once its board has synced (app.js B.painted, B.synced,
-    // which no other view has), the hub page's answers and the other boards.
+    // which no other view has), the host's load, the hub page's answers and the other boards.
     async function background() {
       const { B } = current.v;
       await B.painted;
@@ -167,6 +168,7 @@ window.AppShell = (function () {
       loadLate().catch(() => {});
       await B.synced;
       othersTurn = true;
+      ui.loadCopy.sync();
       if (data?.sites?.length) ui.dropGone(new Set([...data.sites, ...(data.starting || [])].map((s) => s.route)));
       if (current.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
       for (const route of boards()) await keepFresh(route);
@@ -186,9 +188,13 @@ window.AppShell = (function () {
     const heard = {
       open() {
         tries = 0;
-        if (stream.unheard) changed(current.route);
+        if (stream.unheard) {
+          changed(current.route);
+          if (othersTurn) ui.loadCopy.sync();
+        }
         stream.unheard = false;
       },
+      load(e) { ui.loadCopy.beat(JSON.parse(e.data)); },
       change(e) {
         let d = null;
         try { d = JSON.parse(e.data); } catch { return; }

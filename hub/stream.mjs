@@ -11,13 +11,17 @@
 // `event: hub`, with no data, tells a shown hub page to read /_hub/api/hub and /_hub/api/settings again: at once after a
 // write that changes what they answer or a pass that changed the sidebar, and on the 15 s clock for what neither reports
 // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md). Every other page ignores it.
+// `event: load` carries each new minute's reading of the host's load
+// ([Host load comes with each minute's reading](../docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md)):
+// machine-load.mjs hostLoad's data with that one sample, and after, the time of the sample before it or null, by which a
+// page knows whether it holds every sample up to it.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 
 // targets() → [{route, port}], the boards to hold; sidebar({fresh, look}) → the sidebar data, fresh naming the routes whose
 // waiting counts to refetch and look marking the 15-second look, which asks every board; watched() → [{route, dir}], the boards whose data/watcher.json to watch; watch is fs.watch, which a test replaces.
-// → {handle(req, res), close(), refresh(), check(), look(ticked), afterSave(req, res, p), reconcile()}; the hub's 15 s clock runs look() and reconcile()
+// → {handle(req, res), close(), refresh(), check(), look(ticked), load(read), afterSave(req, res, p), reconcile()}; the hub's 15 s clock runs look() and reconcile()
 // (shared/polls.mjs), and the stream's own timer is the ping
 export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_000, settleMs = 300, lookWaitMs = 3000, watch = fs.watch, log = () => {} }) {
   const clients = new Set(); // open responses
@@ -26,6 +30,7 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
   const watcherSeen = new Map(); // dir → data/watcher.json without its checks counter, as last seen
   const opened = new Set(); // routes whose stream has opened since the first page started listening
   let lastSidebar = null;
+  let lastSample = null; // the time of the newest load sample sent
   let timers = [];
   // What the next read does: the routes to ask afresh, whether it is a look, and whether a difference sends the hub signal too.
   const nothing = () => ({ fresh: new Set(), look: false, hub: false });
@@ -178,6 +183,15 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
   // → a promise of the sidebar having been read and sent, or undefined with no page open.
   const refresh = () => { if (clients.size) { write(event('hub', {})); pending.hub = false; return refreshSidebar(); } };
   const look = () => { pending.look = clients.size > 0; return refresh(); };
+  // The end of a machine check: read() → hostLoad's data, asked for only with a page open, and sent once for each sample.
+  async function load(read) {
+    if (!clients.size) return;
+    const { samples, ...now } = await read();
+    const sample = samples.at(-1);
+    if (!sample || sample.at === lastSample) return;
+    lastSample = sample.at;
+    write(event('load', { ...now, after: samples.at(-2)?.at ?? null, samples: [sample] }));
+  }
 
   // refresh() sends the hub signal, and the sidebar when it differs. check() sends both only when the sidebar differs: a
   // pass of the hub's calls it as it ends, whatever it found, and passes ending together share one read. look(ticked) is the
@@ -185,7 +199,7 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
   // running, whose own check() sends what it finds. reconcile() reconnects a board stream that dropped and watches each
   // board's watcher file.
   return {
-    handle, close,
+    handle, close, load,
     reconcile: () => { if (clients.size) { reconcile(); watchWatchers(); } },
     refresh,
     check: () => { if (clients.size) { pending.hub = true; sidebarSoon(); } },
