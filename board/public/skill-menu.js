@@ -52,7 +52,7 @@ globalThis.BoardSkillMenu = (function () {
       el.style.width = `${Math.min(over.offsetWidth, WIDEST)}px`;
       const row = el.querySelector('.add-hit');
       const least = row ? 2 * parseFloat(getComputedStyle(row).minHeight) : el.scrollHeight;
-      globalThis.Popup.open(el, over, { over: true, least, most: MOST, onClose: () => { closed = true; hide(); } });
+      globalThis.Popup.open(el, over, { opener: box, over: true, least, most: MOST, onClose: () => { closed = true; hide(); } });
     }
     // A sheet sliding in, a keyboard's padding or a scroll moves the box with nothing popup.js hears, so while the menu
     // is open each frame looks where the box stands.

@@ -1,10 +1,11 @@
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
 // The board search: the bar under the header that the header's magnifier, f pressed twice or / opens. As the owner types,
 // the New strip and every lane keep only the tasks holding every word (ui-cards.js searchWords and
-// cardMatches; app-lanes.js, app-asks.js), and Done also fetches the archive's matches (app-lanes.js findArchived). Enter opens the top match on a desktop; on a phone the keyboard's Search key,
-// or a drag on the page, hides the keyboard and keeps the filter. Esc or the × clears the search and closes the bar. The
-// words live in memory only, so a reload ends the search and a switch to another board and back keeps it. The card chain filter, a card menu's Linked, lives here too
-// (below). Needs app-core.js, and app.js's render and focusCard.
+// cardMatches; app-lanes.js, app-asks.js), and Done also fetches the archive's matches (app-lanes.js findArchived). Enter
+// opens the top match on a desktop; on a phone the keyboard's Search key hides the keyboard and keeps the filter, and a
+// scroll leaves the field focused. Esc or the × clears the search and closes the bar. The words live in memory only, so a
+// reload ends the search and a switch to another board and back keeps it. The card chain filter, a card menu's Linked,
+// lives here too (below). Needs app-core.js, and app.js's render and focusCard.
 BoardView.part((B) => {
   const { $, state } = B;
   const bar = $('#searchBar');
@@ -130,10 +131,11 @@ BoardView.part((B) => {
     modal.addEventListener('close', search, { once: true });
     modal.dispatchEvent(new Event('cancel', { cancelable: true }));
   });
-  // iOS keeps the fixed bar on the layout viewport, so while the field has focus --kb, measured as ui-sheet.js measures a
-  // sheet's, lifts the bar above the keyboard (base.css .search-bar).
+  // iOS keeps the fixed bar on the layout viewport, so while the field has focus --kb, the part of that viewport below the
+  // view, lifts the bar above the keyboard (base.css .search-bar). An iPhone's Home Screen app reads innerHeight as short
+  // as the view while the view moves, so the height is BoardUI.pageHeight's.
   const vv = window.visualViewport;
-  const fitKeyboard = () => bar.style.setProperty('--kb', (vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0) + 'px');
+  const fitKeyboard = () => bar.style.setProperty('--kb', (vv ? Math.max(0, Math.round(globalThis.BoardUI.pageHeight(window) - vv.height - vv.offsetTop)) : 0) + 'px');
   B.on(field, 'focus', () => {
     fitKeyboard();
     vv?.addEventListener('resize', fitKeyboard);
@@ -144,10 +146,6 @@ BoardView.part((B) => {
     vv?.removeEventListener('scroll', fitKeyboard);
     bar.style.removeProperty('--kb');
   });
-  // A drag on the page while the search has the keyboard hides it, keeping the filter.
-  B.on(document, 'touchmove', (ev) => {
-    if (document.activeElement === field && !bar.contains(ev.target)) field.blur();
-  }, { passive: true });
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
   // A card's Linked (its "…" menu, app-cards.js) narrows the lanes to the card's chain

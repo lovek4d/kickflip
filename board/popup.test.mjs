@@ -27,12 +27,14 @@ ${script}; window.ready = true;
 </script></body></html>`);
   const tab = await openTab(chrome.port);
   await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  // A frame takes the focus from a window only while the window has it.
+  await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   // The page's script runs before its load event, so the popup is open once the tab reports the load.
   await tab.cdp('Page.enable');
   const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); });
   await tab.cdp('Page.navigate', { url: `file://${file}` });
   await loaded;
-  const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true })).result.value;
+  const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
   assert.equal(await run('window.ready'), true, 'the page opened its popup');
   return {
     run,
@@ -43,6 +45,9 @@ ${script}; window.ready = true;
     tap: async (x, y) => {
       for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     },
+    // A press with no release yet, and the release.
+    press: (x, y) => tab.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 }),
+    release: (x, y) => tab.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }),
     close: () => tab.close(),
   };
 }
@@ -123,6 +128,69 @@ test('a tap outside the popup closes it and goes on; a tap inside keeps it; its 
     // The seam's MutationObserver hears the removal in a microtask, which has run by the time this evaluation returns.
     await p.run(`${OPEN()}; document.getElementById('anchor').remove()`);
     assert.deepEqual([(await p.report()).open, (await p.report()).closed], [false, 2], 'the popup closed once its anchor left');
+  } finally { await p.close(); }
+});
+
+const state = async (p) => { const got = await p.report(); return [got.open, got.closed]; };
+const MENU = `<div id="pop" class="board-menu">${ROWS(3)}</div>`;
+const OTHER = '<button id="other" style="position:fixed;left:280px;top:580px;width:60px;height:40px" onclick="window.acted = (window.acted || 0) + 1">Go</button>';
+
+test('a press outside closes it as it lands, on a button too, which still acts', { skip: !chromeInstalled }, async () => {
+  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button>${MENU}${OTHER}`, OPEN());
+  try {
+    await p.press(300, 600);
+    assert.deepEqual(await state(p), [false, 1], 'closed before the release, so at the start of a scroll too');
+    await p.release(300, 600);
+    assert.equal(await p.run('window.acted'), 1);
+  } finally { await p.close(); }
+});
+
+test("a press from the keyboard or a script outside closes it, having no pointer to press with", { skip: !chromeInstalled }, async () => {
+  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button>${MENU}${OTHER}`, OPEN());
+  try {
+    await p.run(`document.getElementById('other').click()`);
+    assert.deepEqual(await state(p), [false, 1]);
+  } finally { await p.close(); }
+});
+
+test('with an opener, only it and the popup leave the popup open, the rest of the anchor closing it', { skip: !chromeInstalled }, async () => {
+  const p = await load(`<div id="anchor" style="position:fixed;left:20px;top:20px;display:flex"><button id="logo" style="width:40px;height:30px">K</button><button id="opener" style="width:80px;height:30px">Board</button></div>${MENU}`,
+    `Popup.open(document.getElementById('pop'), document.getElementById('anchor'), { opener: document.getElementById('opener'), onClose: () => { window.shut++; } })`);
+  try {
+    await p.tap(100, 35);
+    assert.deepEqual(await state(p), [true, 0], "its owner's click on the opener does what it does");
+    await p.tap(40, 35);
+    assert.deepEqual(await state(p), [false, 1]);
+  } finally { await p.close(); }
+});
+
+test('a scroll by the page leaves it open, following its anchor', { skip: !chromeInstalled }, async () => {
+  const p = await load(`<div style="height:2000px"></div><button id="anchor" style="position:absolute;left:20px;top:500px">Menu</button>${MENU}`, OPEN());
+  try {
+    await p.run(`scrollTo(0, 200)`);
+    await p.run(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))`);
+    const [pop, anchor] = [await p.report(), await p.run(`document.getElementById('anchor').getBoundingClientRect().bottom`)];
+    assert.deepEqual([pop.open, pop.closed], [true, 0]);
+    assert.ok(Math.abs(pop.top - anchor - 4) <= 1, `the popup's top ${pop.top} is still under the anchor's foot ${anchor}`);
+  } finally { await p.close(); }
+});
+
+test('the body moving under it, as a sliding rail does, places it again', { skip: !chromeInstalled }, async () => {
+  const p = await load(`<button id="anchor" style="margin-left:20px">Menu</button>${MENU}`, OPEN());
+  try {
+    // Short of where the screen's right edge would hold the menu back.
+    await p.run(`document.body.style.paddingLeft = '40px'; new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))`);
+    const [pop, anchor] = [await p.report(), await p.run(`document.getElementById('anchor').getBoundingClientRect().left`)];
+    assert.deepEqual([pop.open, pop.closed, Math.round(pop.left)], [true, 0, Math.round(anchor)]);
+  } finally { await p.close(); }
+});
+
+test('a press in a frame closes it, the focus moving into the frame being all the page hears of it', { skip: !chromeInstalled }, async () => {
+  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button>${MENU}<iframe srcdoc="A page" style="position:fixed;left:200px;top:500px;width:150px;height:150px"></iframe>`, OPEN());
+  try {
+    await p.tap(270, 570);
+    await p.run(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))`);
+    assert.deepEqual(await state(p), [false, 1]);
   } finally { await p.close(); }
 });
 

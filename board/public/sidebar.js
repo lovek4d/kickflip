@@ -5,9 +5,9 @@
 // width, with what waits on the other sites in its accessible label. Below 900px the sidebar is a drawer: the logo or a swipe in from the
 // left edge opens it, and the scrim, Escape, ✕, the drawer's own logo or a swipe back closes it. From 900px it is a
 // rail, which its own logo or a drag past its minimum (col-resize.js) collapses and the page's logo brings back. A
-// sidebar starting to show over the page closes the open popup (popup.js cover); a rail beside the page leaves it
-// open, to follow its anchor (popup.js keep). This device remembers a collapsed rail, and <html> carries
-// sb-collapsed meanwhile (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
+// sidebar starting to show over the page closes the open popup (popup.js cover). This device remembers a collapsed
+// rail, and <html> carries sb-collapsed meanwhile
+// (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
 // The drawer and the rail open at their top, and a repaint keeps the place
 // (docs/adr/2026-12-26-0200-a-banner-lives-on-the-board-or-in-the-sidebar.md).
 // Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
@@ -75,10 +75,6 @@
 
     // The sidebar's head is a page header too, so the page's own logo is the one outside it.
     const pageLogo = (el) => (el && !el.closest('.sidebar') ? el : null);
-    // From 900px the rail's controls move the page beside it and cover nothing, so a tap on one leaves a popup of the
-    // page open (popup.js keep).
-    globalThis.Popup.keep((target, anchor) => rail.matches && !aside.contains(anchor)
-      && Boolean(pageLogo(target.closest?.('.top a.hub')) || target.closest?.('[data-sidebar-close], .col-handle[data-col="sidebar"]')));
     // Both logos' states (ui-sidebar.js logoState), the page header's of the board it is on and the sidebar's of the whole
     // host, as attributes on <html> that sidebar.css colours their arrows by, so neither header is redrawn, and in each
     // logo's label and hover words. A board page toggles link-offline on <html> and calls BoardUI.repaintLogos.

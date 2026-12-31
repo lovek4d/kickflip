@@ -1,6 +1,7 @@
-// The sidebar starting to show closes the open popup, which the browser draws above it ([Every popup opens through one
-// seam](../docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md)). A real Chrome, with the shared sidebar.js
-// and popup.js, and a board menu anchored on the header's brand, which holds the logo as app.html's does.
+// The sidebar starting to show closes the open popup, which the browser draws above it, and so does a press on any of
+// its controls ([Every popup opens through one seam](../docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md)).
+// A real Chrome, with the shared sidebar.js and popup.js, and a board menu anchored on the header's brand, which holds
+// the logo as app.html's does, and opened by the board's name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +18,7 @@ const SCRIPTS = ['ui-progress-bar.js', 'ui-icon-text.js', 'ui.js', 'ui-page-head
 const FIXTURE = (collapsed) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><link rel="stylesheet" href="${pub}page.css"></head>
 <body class="has-sidebar">
-<header class="top"><span class="brand" id="brand"><a class="hub" href="#" style="display:inline-block;width:32px;height:32px">K</a><button type="button">Board</button></span></header>
+<header class="top"><span class="brand" id="brand"><a class="hub" href="#" style="display:inline-block;width:32px;height:32px">K</a><button type="button" id="name">Board</button></span></header>
 <div id="menu" class="board-menu"><button type="button" class="board-menu-item">Settings</button></div>
 <div class="col-handle" data-col="sidebar" tabindex="0"></div>
 <aside id="sidebar" class="sidebar"><a href="#" id="railLogo" data-sidebar-close style="display:block;width:32px;height:32px">K</a><button type="button" id="inside">More</button><div id="insideMenu" class="board-menu" style="display:none"><button type="button" class="board-menu-item">Row</button></div></aside>
@@ -28,7 +29,7 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 window.shut = 0;
 BoardUI.focusLeftPane = () => {}; // ui.js's, which the app shell loads besides
 window.side = Sidebar.mount({});
-window.openMenu = () => Popup.open(document.getElementById('menu'), document.getElementById('brand'), { onClose: () => { window.shut++; } });
+window.openMenu = () => Popup.open(document.getElementById('menu'), document.getElementById('brand'), { opener: document.getElementById('name'), onClose: () => { window.shut++; } });
 window.state = () => ({ menu: document.getElementById('menu').matches(':popover-open'), shut: window.shut,
   drawer: document.getElementById('sidebar').classList.contains('open'), seen: getComputedStyle(document.getElementById('sidebar')).visibility === 'visible' });
 openMenu(); window.ready = true;
@@ -75,13 +76,11 @@ test("at 390px the sidebar opened by the header's logo closes the board menu, te
   });
 });
 
-test('at 390px a swipe from the left edge closes the board menu as it starts to show the sidebar', skip, async () => {
+test('at 390px a swipe from the left edge closes the board menu as the finger lands', skip, async () => {
   await withPage({}, async ({ swipe, state }) => {
     // Past a tap's slop, so no click follows, and short of the 40px that opens.
     await swipe(8, 36);
-    assert.equal((await state()).menu, true, 'a drag that shows no sidebar yet leaves the menu');
-    await swipe(8, 30, 120);
-    assert.deepEqual(await state(), { menu: false, shut: 1, drawer: true, seen: true });
+    assert.deepEqual(await state(), { menu: false, shut: 1, drawer: false, seen: false });
   });
 });
 
@@ -105,59 +104,16 @@ test('at 390px a popup in the open sidebar opens over it', skip, async () => {
   });
 });
 
-// The page's padding, and how far the menu's left edge is from where its anchor puts it, 8px in from the screen at least.
-const PLACE = `(() => { const m = document.getElementById('menu').getBoundingClientRect(); const b = document.getElementById('brand').getBoundingClientRect();
-  return { pad: parseFloat(getComputedStyle(document.body).paddingLeft), off: Math.round(m.left - Math.max(8, b.left)) }; })()`;
-const FRAMES = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`;
-// Holds every slide as it starts, so its middle and its end are set and not timed.
-const HOLD = `document.addEventListener('transitionrun', () => { for (const a of document.getAnimations()) a.pause(); }, true)`;
-const HALF = `(() => { for (const a of document.getAnimations()) a.currentTime = 100; })()`;
-const FINISH = `(() => { for (const a of document.getAnimations()) a.finish(); })()`;
-
-async function follows({ ev, tap, state }, selector, from, to) {
-  assert.deepEqual(await ev(PLACE), { pad: from, off: 0 });
-  await ev(HOLD);
-  await tap(selector);
-  await ev(FRAMES);
-  await ev(HALF);
-  await ev(FRAMES);
-  const mid = await ev(PLACE);
-  assert.ok(mid.pad > Math.min(from, to) && mid.pad < Math.max(from, to), `the slide is part way, at ${mid.pad}px`);
-  assert.equal(mid.off, 0, 'the menu is on the brand part way through');
-  await ev(FINISH);
-  await ev(FRAMES);
-  assert.deepEqual(await ev(PLACE), { pad: to, off: 0 });
-  const got = await state();
-  assert.deepEqual([got.menu, got.shut], [true, 0]);
+for (const { what, collapsed, selector } of [{ what: "the page's logo, which brings the rail back", collapsed: true, selector: '.top a.hub' },
+  { what: "the rail's own logo", collapsed: false, selector: '#railLogo' }, { what: "the rail's drag edge", collapsed: false, selector: '.col-handle' }]) {
+  test(`at 1280px a press on ${what}, closes the board menu`, skip, async () => {
+    await withPage({ width: 1280, collapsed }, async ({ tap, state }) => {
+      await tap(selector);
+      const got = await state();
+      assert.deepEqual([got.menu, got.shut], [false, 1]);
+    });
+  });
 }
-
-test('at 1280px the board menu stays open and follows the brand as the logo brings the rail back', skip, async () => {
-  await withPage({ width: 1280, collapsed: true }, async (page) => follows(page, '.top a.hub', 0, 272));
-});
-
-test("at 1280px the board menu stays open and follows the brand as the rail's own logo collapses it", skip, async () => {
-  await withPage({ width: 1280 }, async (page) => follows(page, '#railLogo', 272, 0));
-});
-
-test('at 1280px with reduced motion the menu is placed again as the rail comes back at once', skip, async () => {
-  await withPage({ width: 1280, collapsed: true, reducedMotion: true }, async ({ ev, tap, state }) => {
-    await tap('.top a.hub');
-    await ev(FRAMES);
-    assert.deepEqual(await ev(PLACE), { pad: 272, off: 0 });
-    assert.equal((await state()).menu, true);
-  });
-});
-
-test("at 1280px the menu follows the brand as the rail's edge is dragged, and stays open when it is let go", skip, async () => {
-  await withPage({ width: 1280 }, async ({ ev, mouse, state }) => {
-    await mouse('mousePressed', 272, 400);
-    await mouse('mouseMoved', 360, 400);
-    await ev(FRAMES);
-    assert.deepEqual(await ev(PLACE), { pad: 360, off: 0 });
-    await mouse('mouseReleased', 360, 400);
-    assert.equal((await state()).menu, true);
-  });
-});
 
 test('at 1280px switch mode showing a collapsed rail over the page closes the board menu', skip, async () => {
   await withPage({ width: 1280, collapsed: true }, async ({ ev, key, state }) => {

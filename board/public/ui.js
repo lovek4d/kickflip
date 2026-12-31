@@ -680,7 +680,7 @@
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI. ui-sheet.js adds the sheet stack.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, escText, viewCorner, keyboardUp, typingIn, viewHeight,
+    LINK_ARROW, escText, viewCorner, pageHeight, keyboardUp, typingIn, viewHeight,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, SEND_ALL_KEYS, SEND_ALL_HINT, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
   };

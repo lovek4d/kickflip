@@ -500,7 +500,7 @@ BoardView.part((B) => {
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
   // A card's "…" opens its menu (ui-card-actions.js cardMenu), a popup (popup.js) under the "…" or above it when there is no
-  // room below; the "…" again, a tap anywhere else, Esc or a scroll outside it closes it, and so does picking an item.
+  // room below; the "…" again, a press anywhere else or Esc closes it, and so does picking an item.
   // The open menu's card (menuKey) is kept in memory: a repaint redraws the menu from the card as the outbox has it, and
   // closes it once the card's "…" is gone.
   let menuKey = null;
@@ -696,7 +696,6 @@ BoardView.part((B) => {
       if (hot) pickHit(hot.dataset.addPick);
     }
   });
-  B.on(document, 'scroll', (ev) => { if (!$('#cardMenu').contains(ev.target)) closeCardMenu(); }, { capture: true, passive: true });
 
   // A card's Bump bumps it, and its Unbump or its chevron unbumps it, with no confirm
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md). It goes through the card's outbox, so its line shows

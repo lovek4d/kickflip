@@ -188,13 +188,14 @@ BoardView.part((B) => {
   B.atUnmount(() => panelToasts?.destroy());
   const say = (text) => (joinSheet.open ? (panelToasts ||= globalThis.BoardToasts.create(joinSheet)).toast(text) : toast(text));
   // The menu is a popup (popup.js) anchored on the header's brand, the logo and the name, so it drops from the header's
-  // edge: a tap outside it and the brand, or Escape, closes it, Escape focusing the name again.
+  // edge, and opened by the name: a press outside it and the name, the logo included, or Escape, closes it, Escape
+  // focusing the name again.
   function showMenu(open) {
     level = 'rows';
     menu.hidden = !open;
     menuOpen.setAttribute('aria-expanded', String(open));
     renderJoin();
-    if (open) Popup.open(menu, menuOpen.closest('.brand'), { onClose: menuClosed });
+    if (open) Popup.open(menu, menuOpen.closest('.brand'), { opener: menuOpen, onClose: menuClosed });
     else Popup.close(menu);
   }
   function menuClosed(escaped) {

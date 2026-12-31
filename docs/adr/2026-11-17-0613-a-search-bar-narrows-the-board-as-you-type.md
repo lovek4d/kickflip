@@ -15,8 +15,10 @@ keyboard shortcut "to stay on theme". The grill and the prototype (take C) settl
 - **A folded lane holding a match opens while the search lasts**, and folds back after. The search's opening and
   folding is never stored as the lane's own state.
 - **Enter opens the top match on a desktop**: the New strip's first match, else the first card down the lanes, Auto
-  Review leading them. On a phone the keyboard's Search key, or a drag on the page, hides the keyboard and keeps the
-  filter; a tap on a card opens it as usual.
+  Review leading them. On a phone the keyboard's Search key hides the keyboard and keeps the filter; a scroll leaves
+  the field focused
+  ([any press closes a menu, and a scroll keeps the search box](2026-12-30-1826-any-press-closes-a-menu-and-a-scroll-keeps-the-search-box.md));
+  a tap on a card opens it as usual.
 - **Esc or the × clears the search and closes the bar.** The words live in memory only: a reload ends the search, and
   nothing goes in the URL.
 - **A link to a card the search hides** asks "This task is not currently visible, reset filters?", as one the Todo

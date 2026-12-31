@@ -158,6 +158,12 @@ async function openPage(width, height) {
     } else for (const kind of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type: kind, ...at, button: 'left', clickCount: 1 });
     await settle();
   };
+  // A finger put down on the middle of selector and left there.
+  const press = async (selector) => {
+    const at = await ev(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await tab.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await settle();
+  };
   // One finger from (x, y) moving by dy and held still before it lifts, so nothing coasts.
   const drag = async ({ x, y }, dy) => {
     const start = Date.now() / 1000;
@@ -177,7 +183,7 @@ async function openPage(width, height) {
     fs.writeFileSync(path.join(shots, `${width}x${height}-${name}.png`), Buffer.from(data, 'base64'));
   };
   const resize = async (to) => { await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: to, deviceScaleFactor: shots ? 2 : 1, mobile: phone }); await settle(); };
-  return { ev, settle, key, type, tap, drag, clear, shot, phone, resize, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
+  return { ev, settle, key, type, tap, press, drag, clear, shot, phone, resize, see: (selector) => ev(`(${look})(${JSON.stringify(selector)})`), close: () => tab.close() };
 }
 
 const REPLY = 'form[data-reply="shop/B1"] textarea';
@@ -370,6 +376,20 @@ test('with a phone’s keyboard up the menu fits above the box, and its list scr
       assert.deepEqual([after.menu?.names.length > 0, after.focused, after.zone], [true, true, zone], `${box}: the menu and its box stay`);
     } finally { await p.close(); }
   }
+});
+
+test('a press in its own box leaves the menu, and a press on the attach button beside it closes it as it lands', async () => {
+  const p = await openPage(390, 844);
+  try {
+    await OPEN[REPLY](p);
+    await p.clear(REPLY);
+    await p.type('/e');
+    await p.tap(REPLY);
+    assert.notEqual((await p.see(REPLY)).menu, null, 'the box is where the typing is');
+    // The finger down and not lifted, so no click follows.
+    await p.press('form[data-reply="shop/B1"] .dz > .attach');
+    assert.equal((await p.see(REPLY)).menu, null);
+  } finally { await p.close(); }
 });
 
 test('Enter sends as before once a skill is picked, a modified Enter and a no-match Enter included, and a list that can’t be read opens no menu', async () => {

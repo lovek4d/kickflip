@@ -1,7 +1,7 @@
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
 // On a 390x844 phone the open search bar sits fixed above the bottom bar; the + and the toast stack sit above the bar and
-// the last card, scrolled to, clears the bar. With the keyboard up, app-search.js measures it from visualViewport (as
-// ui-sheet.js does for a sheet) and lifts the bar above it; the bar drops back on blur.
+// the last card, scrolled to, clears the bar. With the keyboard up, app-search.js measures it from visualViewport and the
+// page's height and lifts the bar above it; the bar drops back on blur.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,10 +20,11 @@ const fixture = (kb) => `<!doctype html><html><head><link rel="stylesheet" href=
 <main>${Array.from({ length: 40 }, (_, i) => `<div class="card" style="height:80px">card ${i}</div>`).join('')}<div id="last" style="height:80px">last</div></main>
 <div class="search-bar" id="searchBar"><input type="search" id="searchField"><button class="search-clear">×</button></div>
 <button class="fab">+</button><div class="toast-stack"><div class="toast-row" id="toast"></div></div>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script>
 <script>
   const vv = new EventTarget(); vv.height = innerHeight; vv.offsetTop = 0;
   Object.defineProperty(window, 'visualViewport', { value: vv });
-  window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
+  BoardUI.searchWords = (v) => v.split(' ').filter(Boolean);
   window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
 </script><script src="${pub}app-search.js"></script>
 <script>{
@@ -99,9 +100,10 @@ for (const width of [390, 700]) {
 }
 
 // At the very end of the page an iPhone slides its view up by the whole keyboard, so --kb reads 0 and the layout's foot is
-// the keyboard's top: the bottom bar goes and the search bar takes its place there.
-for (const slid of [0, 300]) {
-  test(`while its own field has focus the search bar sits on the keyboard, the bottom bar gone, the view slid ${slid}`, { skip: !chromeInstalled }, async () => {
+// the keyboard's top: the bottom bar goes and the search bar takes its place there. Back up the page, an iPhone's Home
+// Screen app reads innerHeight as short as the view while the view moves, and the bar stays on the keyboard.
+for (const { slid, short } of [{ slid: 0, short: false }, { slid: 300, short: false }, { slid: 0, short: true }]) {
+  test(`while its own field has focus the search bar sits on the keyboard, the bottom bar gone, the view slid ${slid}${short ? ', innerHeight read short' : ''}`, { skip: !chromeInstalled }, async () => {
     const file = path.join(tempDir('search-bar-field-'), 'page.html');
     fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
@@ -109,10 +111,12 @@ for (const slid of [0, 300]) {
 <main>${Array.from({ length: 40 }, (_, i) => `<div class="card" style="height:80px">card ${i}</div>`).join('')}</main>
 <div class="search-bar" id="searchBar"><input type="search" id="searchField"><button class="search-clear">×</button></div>
 <button class="fab">+</button>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script>
 <script>
+  window.screenHeight = innerHeight;
   const vv = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0 });
   Object.defineProperty(window, 'visualViewport', { value: vv });
-  window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
+  BoardUI.searchWords = (v) => v.split(' ').filter(Boolean);
   window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: { found: {} }, keep() {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
 </script><script src="${pub}app-search.js"></script></body></html>`);
     const tab = await openTab(chrome.port);
@@ -124,13 +128,14 @@ for (const slid of [0, 300]) {
       await tab.cdp('Page.navigate', { url: `file://${file}` });
       await loaded;
       const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
-      const seen = () => run(`(() => { const b = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: b('#searchBar').bottom, barTop: b('#searchBar').top, fab: b('.fab').bottom, nav: b('.top').height, navTop: b('.top').top, vh: innerHeight }; })()`);
-      await run(`document.querySelector('#searchField').focus({ preventScroll: true }); vv.height = innerHeight - 300; vv.offsetTop = ${slid}; vv.dispatchEvent(new Event('resize'))`);
+      const seen = () => run(`(() => { const b = (s) => document.querySelector(s).getBoundingClientRect(); return { bar: b('#searchBar').bottom, barTop: b('#searchBar').top, fab: b('.fab').bottom, nav: b('.top').height, navTop: b('.top').top, vh: screenHeight }; })()`);
+      if (short) await run(`Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => vv.height }); 1`);
+      await run(`document.querySelector('#searchField').focus({ preventScroll: true }); vv.height = screenHeight - 300; vv.offsetTop = ${slid}; vv.dispatchEvent(new Event('resize'))`);
       const up = await seen();
       assert.equal(up.nav, 0, 'the bottom bar is gone');
       if (slid) assert.ok(up.fab <= up.barTop && up.barTop - up.fab < 40, `the + came down with the bar: ${up.fab}, ${up.barTop}`);
       assert.ok(Math.abs(up.bar - (up.vh - 300 + slid)) <= 1, `the bar's foot ${up.bar} is on the keyboard's top, ${up.vh - 300 + slid}`);
-      await run(`document.querySelector('#searchField').blur(); vv.height = innerHeight; vv.offsetTop = 0; vv.dispatchEvent(new Event('resize'))`);
+      await run(`document.querySelector('#searchField').blur(); vv.height = screenHeight; vv.offsetTop = 0; vv.dispatchEvent(new Event('resize'))`);
       const down = await seen();
       assert.ok(down.nav > 0 && Math.abs(down.bar - down.navTop) <= 1, `left, the bar is back on the bottom bar: ${down.bar}, ${down.navTop}`);
     } finally { await tab.close(); }

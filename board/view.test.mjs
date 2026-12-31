@@ -13225,7 +13225,7 @@ test('f f over the shortcuts help closes it as Esc does, then opens the search',
   b.view.unmount();
 });
 
-test('Enter in the search opens the top match on a desktop, the New strip first, keeping the filter; on a phone Enter or a drag on the page hides the keyboard and keeps the filter', async () => {
+test('Enter in the search opens the top match on a desktop, the New strip first, keeping the filter; on a phone Enter hides the keyboard, and a scroll leaves the field focused', async () => {
   const desk = searchOnDom({ width: 1280 });
   await desk.settle();
   await desk.press('/');
@@ -13246,8 +13246,12 @@ test('Enter in the search opens the top match on a desktop, the New strip first,
   assert.equal(phone.root.querySelector('details.item[data-key="w/T-330"]').open, false);
   assert.deepEqual([phone.bar().hidden, phone.shown()], [false, ['w/T-330', 'w/T-12']]);
   phone.field().focus();
-  phone.page.fire(phone.doc, 'touchmove', { target: phone.root.querySelector('details.item') });
-  assert.equal(phone.doc.activeElement, null);
+  const card = phone.root.querySelector('details.item');
+  const win = vm.runInContext('window', phone.page.win);
+  for (const type of ['pointerdown', 'touchmove', 'wheel', 'scroll']) {
+    for (const target of [phone.doc, win]) phone.page.fire(target, type, { target: card });
+  }
+  assert.equal(phone.doc.activeElement, phone.field(), 'the keyboard stays up');
   assert.deepEqual(phone.shown(), ['w/T-330', 'w/T-12']);
   phone.view.unmount();
 });
@@ -13300,7 +13304,7 @@ function linkedOnDom(opts = {}) {
   return { ...b, menu, more, items, open, choose, banner };
 }
 
-test('a card\'s "…" opens its menu: Bump or Unbump, and Force run, when it can be bumped, Notify me on one not Done, Linked when it has links; a tap elsewhere or Esc closes it', async () => {
+test('a card\'s "…" opens its menu: Bump or Unbump, and Force run, when it can be bumped, Notify me on one not Done, Linked when it has links; a press elsewhere or Esc closes it, a scroll doesn\'t', async () => {
   const b = linkedOnDom();
   await b.settle();
   assert.equal(b.items(), null);
@@ -13314,9 +13318,13 @@ test('a card\'s "…" opens its menu: Bump or Unbump, and Force run, when it can
   assert.deepEqual(b.items(), ['Linked'], 'Done: not bumpable');
   await b.open('T-33');
   assert.deepEqual(b.items(), ['Notify me'], 'neither bumpable nor linked: Notify me');
-  b.page.fire(b.doc, 'click', { target: b.root.querySelector('#lanes') });
+  const lanes = b.root.querySelector('#lanes');
+  for (const target of [b.doc, vm.runInContext('window', b.page.win)]) b.page.fire(target, 'scroll', { target: lanes });
   await b.settle();
-  assert.equal(b.items(), null);
+  assert.deepEqual(b.items(), ['Notify me'], 'a scroll the page makes leaves it open');
+  b.page.fire(b.doc, 'pointerdown', { target: lanes });
+  await b.settle();
+  assert.equal(b.items(), null, 'a press on plain space closes it, before any click');
   await b.open('T-598');
   const esc = await b.press('Escape');
   assert.deepEqual([b.items(), esc.defaultPrevented, b.banner()], [null, true, null]);

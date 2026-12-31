@@ -9,7 +9,9 @@ Implement.
   "…" or above it when there is no room below: **Bump** (or **Unbump**) when the card can be bumped, then
   **Linked** when it has links, with no rule above it. A card with neither has no "…" (since
   [tags](2026-11-22-0200-a-card-carries-board-only-tags.md), every card has one, holding Tag…). A card waiting on its
-  owner step keeps its Done check, before the "…". The "…" again, a tap elsewhere, Esc or a scroll closes the menu.
+  owner step keeps its Done check, before the "…". The "…" again, a press elsewhere or Esc closes the menu, and a
+  scroll leaves it on its "…"
+  ([any press closes a menu](2026-12-30-1826-any-press-closes-a-menu-and-a-scroll-keeps-the-search-box.md)).
 - **A bumped card's "…" is filled orange**, as the bump arrow was, so the bump still shows on the card. The "…" follows
   the arrow's hover rule: always on a touch screen, and with a mouse only while the card's header is hovered, unless
   bumped or open.
