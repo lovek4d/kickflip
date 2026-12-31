@@ -13,14 +13,15 @@ BoardView.part((B) => {
   // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
   // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
   // Every card's reply box sends with Reply (intent: 'reply'), the second button of its pair beside it on ⌥↵: a Todo
-  // card's Start (intent: 'build'), its build action, while the card owes it, a quiet Cancel once it is staged or ready (it takes the card back to discussing); an In
+  // card's Start (intent: 'build'), its build action, while the card owes it, a quiet Cancel once it is staged or ready,
+  // blocked or not (it takes the card back to discussing); an In
   // Progress card's Block, quiet, which opens the Block sheet, or Unblock, orange while the owner's block is on, quiet on a condition; an In Review
   // card's Done (ui-threads.js doneButton), in its tone; a Done card's Reopen, quiet. A card with no second button (one
   // not yet read from the board) has Reply alone. A pair wraps onto its own line under the row. Reply is orange while
   // a message clears the card's Action needed, as on a card the orchestrator stalled
   // (docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md).
   const replyTone = (item) => (BoardUI.resolvedByOf(item?.action) === BUTTON.reply ? 'resolves' : undefined);
-  const laneSends = (item) => (item?.lane === 'todo' ? (item.ready ? 'todo-ready' : item.staging ? 'todo-staged' : 'todo')
+  const laneSends = (item) => (item?.lane === 'todo' ? (BoardUI.startedOn(item) ? 'todo-started' : 'todo')
     : item?.lane === 'review' ? ['review', doneTone(item)].filter(Boolean).join(' ')
     : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : item.condition ? 'progress-until' : 'progress')
     : item?.lane === 'done' ? 'done' : 'one');

@@ -28,7 +28,7 @@ function scenario() {
   let items = [
     card('reviewed', 'review', { prs: [pr(3)], pr: pr(3) }), card('done', 'review'),
     card('merge', 'review', { prs: [pr(1), pr(2)], pr: pr(1), action: { kind: 'merge', url: '#selectedCard=w%2Fmerge', label: 'Merge' }, next: 'Merge' }), card('reopen', 'done', { bumpable: false, finishable: false, holdable: false }),
-    card('start', 'todo', { action: { kind: 'implement', url: '#selectedCard=w%2Fstart', label: 'Start' }, next: 'Start' }), card('cancel', 'todo', { staging: true }), card('block', 'todo'),
+    card('start', 'todo', { action: { kind: 'implement', url: '#selectedCard=w%2Fstart', label: 'Start' }, next: 'Start' }), card('cancel', 'todo', { staging: true, storedPhase: 'staging' }), card('block', 'todo'),
     card('unblock', 'todo', { ownerBlock: { until: null }, blocked: true, footer: [{ kind: 'owner-block', until: null }] }),
     card('person', 'todo'), card('bump', 'todo'), card('unbump', 'todo', { bumpedAt: '2026-10-02T00:00:00.000Z' }), card('bell', 'todo'), card('unbell', 'todo', { remindWhen: 'done' }),
     card('tag', 'todo'), card('untag', 'todo', { tags: ['ui'] }),
@@ -49,7 +49,7 @@ function scenario() {
   const TAKES = {
     'card-done': () => ({ lane: 'done', phase: 'closed', action: null, next: null }),
     'card-reopen': () => ({ lane: 'review', phase: null }),
-    'card-cancel': () => ({ staging: false }),
+    'card-cancel': () => ({ staging: false, storedPhase: 'discussing' }),
     // The board moves t30 to another lane as it takes its Block, which the page can't know at the tap.
     'card-hold': (d) => ({ ...(d.hold ? { ownerBlock: { until: null }, blocked: true, footer: [{ kind: 'owner-block', until: null }] } : { ownerBlock: null, blocked: false, footer: [] }), ...(d.key === 'w/t30' ? { lane: 'review' } : {}) }),
     'card-bump': () => ({ bumpedAt: new Date().toISOString() }),
@@ -58,7 +58,7 @@ function scenario() {
     'card-tag': (d) => ({ tags: d.on ? [d.tag] : [] }),
     'card-reviewer': (d) => (d.on ? { reviewers: ['Zoe'], extraReviewers: [{ id: 'rz', name: 'Zoe' }] } : { reviewers: [], extraReviewers: [] }),
     'card-merge': () => ({ merging: true, action: null, next: null }),
-    'item-message': (d) => (d.intent === 'build' ? { staging: true, action: null, next: null } : {}),
+    'item-message': (d) => (d.intent === 'build' ? { staging: true, storedPhase: 'staging', action: null, next: null } : {}),
   };
   /** @type {{kind: string, data: any, ok: Function, no: Function, open: boolean}[]} */
   const posts = [];

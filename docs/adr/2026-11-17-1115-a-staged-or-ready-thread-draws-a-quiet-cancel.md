@@ -5,7 +5,8 @@ Supersedes docs/adr/2026-11-15-0900-a-staged-or-ready-thread-draws-implement-dis
 Superseded in part by [A message never moves a staged or ready task](2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md): the request row stays live on a staged or ready task.
 
 Once Implement is tapped and the card is staged or ready, the thread's second button is no longer a disabled
-Implement but a quiet "Cancel", drawn like Block (`app-threads.js` `sends`, `todo-staged` and `todo-ready`). It acts at
+Implement but a quiet "Cancel", drawn like Block (`app-threads.js` `sends`, `todo-started`). The page picks it from the
+card's stored phase, as the server's `card-cancel` does, so a blocked card, or one waiting on the owner, has it too. It acts at
 once with no confirm and sends `card-cancel {key}`. The server applies it as it does a Reopen
 (`store.mjs` `recordOwnerTap`): the card goes back to Todo, discussing, with its staging and ready marks cleared, its
 Implement owed again (the card's waits_on_owner mark is set to Implement afresh, since the phase change drops the old

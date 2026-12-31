@@ -5298,6 +5298,8 @@ const askCard = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: 
 const boardOf = (items) => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
 const workCard = (id, extra) => {
   const it = { key: `w/${id}`, id, kind: 'work', lane: 'todo', title: `Work ${id}`, ref: id, internal: true, wave: { slug: 'w1', title: 'W' }, deps: [], manualSteps: [], othersAt: [], ...extra };
+  // The server sends a staged or ready card with that stored phase (domain.mjs).
+  if (it.staging || it.ready) it.storedPhase = it.staging ? 'staging' : 'ready';
   return { footer: footerOf({ blockedBy: [], ...it }), ...it };
 };
 

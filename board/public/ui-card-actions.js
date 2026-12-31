@@ -237,5 +237,5 @@
     return { button: `<button type="button" class="ghost icon ask-start${on ? ' owner-done' : ''}"${tap} aria-label="${label}" title="${label}">${ASK_START}</button>`, line };
   }
 
-  Object.assign(globalThis.BoardUI, { tapBusy, laneIcon, prName, prChips, tagMark, tagChips, REVIEW, reviewAge, reviewerMark, reviewChips, linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, askStart });
+  Object.assign(globalThis.BoardUI, { tapBusy, laneIcon, prName, prChips, tagMark, tagChips, REVIEW, reviewAge, reviewerMark, reviewChips, linkedKeys, hasLinks, takesReviewers, cardMenu, cardActions, cardBumpItem, LINK, startedOn, askStart });
 })();
