@@ -318,10 +318,6 @@ window.BoardView = (function () {
         B.renderWaits(d);
         B.paintMain();
         B.renderMainLog(d.main, load);
-        // setHTML reopens a card whose toggle hasn't fired yet, so a moved card is closed at once.
-        for (const el of $$('details.item[open]')) {
-          if (moved.has(el.dataset.key)) BoardUI.closeDetails(el); else state.openItems.add(el.dataset.key);
-        }
         B.takeMarks(d.items);
         B.drafts.take(d.drafts, d.items.map((i) => i.key));
         BoardUI.questionDrafts.take(d.drafts);
@@ -330,7 +326,7 @@ window.BoardView = (function () {
         // An open card's thread is renderThread's (app-threads.js), so a lane repaint leaves it as it is.
         const strips = B.captureStrips();
         setHTML($('#lanes'), B.lanesHtml(d, items), { keep: '[data-thread]' });
-        for (const key of state.openItems) if (state.threadCache.has(key)) B.renderThread(key, state.threadCache.get(key));
+        for (const el of $$('details.item[open]')) B.drawThread(el.dataset.key);
         B.moveStrips(items, strips);
         B.renderPane(d, items);
         B.renderLinked();
@@ -347,6 +343,8 @@ window.BoardView = (function () {
       B.flashChanged();
       B.signCards(load);
       checkShown();
+      // What follows a card closing can send its taps, which repaints, so it waits for this paint's own caller to end.
+      if (moved.size) queueMicrotask(() => { if (B.alive()) for (const key of moved) if (!state.openItems.has(key)) B.cardClosed(key); });
     }
 
     // A tap entering or leaving the outbox, its first failed try or its refusal redraws the lanes at once.
@@ -454,10 +452,7 @@ window.BoardView = (function () {
         return;
       }
       const shut = row().closest('details:not([open])');
-      if (shut) {
-        store.set('lanes', { ...store.get('lanes', {}), new: true });
-        shut.open = true;
-      }
+      if (shut) globalThis.BoardUI.setFold(shut, true);
       landOn(row(), row);
       B.highlight(row());
     }

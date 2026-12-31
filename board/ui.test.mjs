@@ -1276,14 +1276,13 @@ test("collapsing the card the URL selects drops its selectedCard; collapsing any
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }), location: { hash: '' } });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   const saved = [];
-  const handlers = {};
-  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on: (_, type, fn) => { (handlers[type] ||= []).push(fn); }, later() {}, root: {},
-    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {},
+  const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, keepSheet() {}, on() {}, later() {}, root: { contains: () => true },
+    store: { set() {} }, state: { board: { items: [] }, openItems: new Set(['w/A', 'w/B']) }, seen: {}, thread: () => '', heldChip: () => null, sendChips() {}, forgetThread() {},
     links: (key) => app.BoardUI.linkContext([], key), saveFragment: (changes) => saved.push(changes) };
   app.BoardView = { part: (fn) => fn(B) };
   app.AppRouter = { fragmentOf: () => ({ selectedCard: 'w/A' }) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
-  const collapse = (key) => handlers.toggle.forEach((fn) => fn({ target: { matches: () => true, open: false, dataset: { key } } }));
+  const collapse = (key) => app.BoardUI.setFold({ matches: () => true, open: true, dataset: { key } }, false);
   collapse('w/B');
   assert.deepEqual(saved, []);
   collapse('w/A');

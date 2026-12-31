@@ -17,7 +17,7 @@ of view state comes with a test that leaves the board and returns.
 - **Open cards** come back open ([Open cards live only in the page](2026-12-21-0123-open-cards-live-only-in-the-page.md)).
 - **Done** keeps its Show more taps and the archive pages loaded, and an open card stays shown past the cap. The right
   pane's Done today rows and the open Auto Review PRs are kept too.
-- **Folds** are remembered page-wide (ui.js `openDetails`), now by board, so one board's fold never opens another's. A lane
+- **Folds** are remembered page-wide (ui.js `openFolds`, [A fold opens and closes in one step](2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md)), now by board, so one board's fold never opens another's. A lane
   is left out: its open state is the board's stored `lanes`, and a repaint reads it from the markup.
 - **Every sheet** of the board's own markup reopens, in stack order, as in
   [A board keeps its open sheets while another shows](2026-11-19-1100-a-board-keeps-its-open-sheets-while-another-shows.md).

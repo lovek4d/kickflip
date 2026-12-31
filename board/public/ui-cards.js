@@ -1,9 +1,12 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, withdrawButton, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, counted, countedText, linkText, refText, refWords, searchText, PAUSED, badge, cardActions, prChips, tagChips, reviewChips, tapBusy, dismissSend, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, LINK_ARROW, progressBar, iconText } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // Deletes an ask in the New strip; app-asks.js handles [data-withdraw].
+  const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+  const withdrawButton = (id) => `<button class="ghost icon" data-withdraw="${esc(id)}" aria-label="Delete" title="Delete">${TRASH}</button>`;
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges,
   // orange as Claude's work; the waits sheet lists each.
   const commentsChip = (it) => (it.queuedComments ? badge('notice', plural(it.queuedComments, 'comment'), { title: `${plural(it.queuedComments, 'PR comment')} waiting for a reply` }) : '');

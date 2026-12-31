@@ -156,9 +156,6 @@ BoardView.part((B) => {
     fetchOlder().then((added) => { if (added && B.alive()) B.render(); }, () => {});
   }
 
-  // A fold's open state lives in storage, not in setHTML's summary-text match, because its row's count changes.
-  const FOLDS = new Proxy({}, { get: (_, id) => ({ store: `foldOpen:${String(id)}` }) });
-
   B.keep(() => ({ done: { open: doneOpen, moreTaps: [...moreTaps] } }));
   // Opens lane id if shut and scrolls the board to it, for the pane glance's lane lines.
   function openLane(id) {
@@ -257,17 +254,21 @@ BoardView.part((B) => {
     }).join('');
   }
 
-  // A lane or fold the search or a chain opened or shut keeps its own state: their toggles store nothing.
-  B.on(B.root, 'toggle', (ev) => {
-    const el = ev.target;
-    if ((B.searchWords().length || B.linkedTo() || B.taggedName() !== null) && el.matches?.('details.lane, details.fold')) return;
-    if (el.matches?.('details.lane')) {
-      setLaneOpen(el.dataset.lane, el.open);
-      // Done's tasks with a refused tap move in or out of it with its fold.
-      if (el.dataset.lane === 'done' && store.get('outbox', []).length) B.render();
-    }
-    else if (el.matches?.('details.fold')) store.set(FOLDS[el.dataset.fold].store, el.open);
-  }, true);
+  // docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
+  // The lanes, and New above them (ui-cards.js newStrip). While the search, a chain or a tag opens lanes, one opened or
+  // shut stores nothing, so each goes back to its own state after. Only the search opens New.
+  const NEW = { id: 'new', open: true };
+  const openedFor = (id) => B.searchWords().length > 0 || (id !== NEW.id && (Boolean(B.linkedTo()) || B.taggedName() !== null));
+  B.atUnmount(globalThis.BoardUI.foldKind({
+    has: (d) => d.matches('details.lane') && B.root.contains(d),
+    isOpen: (d) => (openedFor(d.dataset.lane) ? d.open : isLaneOpen([...LANES, NEW].find((lane) => lane.id === d.dataset.lane))),
+    save(d, open) {
+      if (openedFor(d.dataset.lane)) return;
+      setLaneOpen(d.dataset.lane, open);
+      // Done's tasks with a refused tap move in or out of it with its fold, drawn once the repaint this may be in ends.
+      if (d.dataset.lane === 'done' && store.get('outbox', []).length) queueMicrotask(() => { if (B.alive()) B.render(); });
+    },
+  }));
 
   B.on(B.root, 'click', async (ev) => {
     const more = ev.target.closest('[data-lane-more]');
@@ -281,5 +282,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });

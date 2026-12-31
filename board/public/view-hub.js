@@ -329,10 +329,11 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       B.atUnmount(BoardUI.swipeToDismiss(pinModal));
       B.atUnmount(() => { if (pinModal.open) pinModal.close(); stopPin(); });
       // New remembers its open state as a board's lanes do (app-lanes.js).
-      B.on(main, 'toggle', (e) => {
-        if (!e.target.matches?.('details.lane')) return;
-        B.store.set('lanes', { ...B.store.get('lanes', {}), [e.target.dataset.lane]: e.target.open });
-      }, true);
+      B.atUnmount(globalThis.BoardUI.foldKind({
+        has: (d) => d.matches('details.lane') && main.contains(d),
+        isOpen: (d) => B.store.get('lanes', {})[d.dataset.lane] ?? true,
+        save: (d, open) => B.store.set('lanes', { ...B.store.get('lanes', {}), [d.dataset.lane]: open }),
+      }));
       B.on(main, 'click', (e) => {
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener);

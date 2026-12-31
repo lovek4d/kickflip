@@ -27,7 +27,7 @@ BoardView.part((B) => {
     paint();
     const el = find?.();
     if (!el) return;
-    for (let d = el.closest('details:not([open])'); d; d = d.closest('details:not([open])')) d.open = true;
+    for (let d = el.closest('details:not([open])'); d; d = d.closest('details:not([open])')) globalThis.BoardUI.setFold(d, true);
     if (document.activeElement === el) return;
     el.focus({ preventScroll: true });
     if (sel[0] != null) el.setSelectionRange(...sel);
@@ -320,7 +320,7 @@ BoardView.part((B) => {
   const mouseAt = (ev) => point(ev.pointerType === 'mouse' ? { x: ev.clientX, y: ev.clientY } : null);
   for (const type of ['pointermove', 'pointerdown']) B.on(window, type, mouseAt, { capture: true, passive: true });
   B.on(window, 'pointerout', (ev) => { if (ev.pointerType === 'mouse' && !ev.relatedTarget) point(null); }, { capture: true, passive: true });
-  // A tapped card's, lane's or Done fold's title is held until the owner scrolls, as is a thread's fold's
+  // A tapped card's or lane's title is held until the owner scrolls, as is a thread's fold's
   // (app-threads.js), so opening a lane above the topmost card leaves the title where it was tapped. It anchors its own
   // tap's change whatever the mouse is over, since a key opens it too. Show more holds the reply form instead (holdBelow).
   function holdTitle(title) {
@@ -331,7 +331,7 @@ BoardView.part((B) => {
     take(opened);
   }
   B.on(B.root, 'click', (ev) => {
-    const title = ev.target.closest?.('details.item > summary, details.lane > summary, details.fold > summary');
+    const title = ev.target.closest?.('details.item > summary, details.lane > summary');
     if (title) holdTitle(title);
   }, true);
   // Runs change, Show more's, which grows a thread above its reply form, and scrolls the page by the form's move so the

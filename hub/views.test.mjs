@@ -24,7 +24,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const SHARED = vm.createContext({ BoardUI: {} });
 for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
 const { sheetHead, counted, withCount, iconText } = SHARED.BoardUI;
-const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', pageCopy: { saveAnswer: async () => {} } };
+const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {}, pageCopy: { saveAnswer: async () => {} } };
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
 const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, own() {}, alive: () => true, toast() {} });
 // hub-kit.js's surface with no save or load of its own; live(B, opts) gives a test the view's paint through heard(opts).

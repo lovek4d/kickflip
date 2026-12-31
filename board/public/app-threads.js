@@ -68,14 +68,12 @@ BoardView.part((B) => {
   const seenAt = (key) => (B.seenBefore.has(key) ? B.seenBefore.get(key) : B.seen[key] || null);
   const newestTs = (msgs) => msgs.reduce((top, m) => [String(m.ts), m.reply?.at ? String(m.reply.at) : ''].reduce((a, b) => (b > a ? b : a), top), '');
   const viewOf = (key) => ({ seenAt: seenAt(key), more: moreTaps.get(key) || 0, upto: firstDrawn.get(key) || null, from: topEdge.get(key) || null });
-  B.on(B.root, 'toggle', (ev) => {
-    const el = ev.target;
-    if (!el.matches?.('details.item') || el.open) return;
-    B.seenBefore.delete(el.dataset.key);
-    moreTaps.delete(el.dataset.key);
-    firstDrawn.delete(el.dataset.key);
-    topEdge.delete(el.dataset.key);
-  }, true);
+  // Card key closed (app-cards.js cardClosed): its thread draws anew when it next opens.
+  function forgetThread(key) {
+    for (const byKey of [B.seenBefore, moreTaps, firstDrawn, topEdge]) byKey.delete(key);
+    watching.get(key)?.observer.disconnect();
+    watching.delete(key);
+  }
   B.on(B.root, 'click', (ev) => {
     const key = ev.target.closest('[data-thread-more]')?.closest('[data-thread]')?.dataset.thread;
     if (key == null) return;
@@ -85,12 +83,8 @@ BoardView.part((B) => {
   // A fold in a thread, a run of status lines or a long output, opens and closes downward, whether tapped or keyed: its
   // summary, the toggle that closes it, stays where it was tapped.
   B.on(B.root, 'click', (ev) => {
-    const fold = ev.target.closest('[data-thread] .msgs summary')?.parentElement;
-    if (!fold || ev.target.closest('a')) return;
-    ev.preventDefault();
-    const summary = fold.querySelector(':scope > summary');
-    B.holdTitle(summary);
-    fold.open = !fold.open;
+    const summary = ev.target.closest('[data-thread] .msgs summary');
+    if (summary && !ev.target.closest('a, button')) B.holdTitle(summary);
   });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
@@ -286,12 +280,6 @@ BoardView.part((B) => {
   }
   B.on(document, 'visibilitychange', () => { for (const key of watching.keys()) settle(key); });
   B.tick(() => { for (const key of watching.keys()) settle(key); });
-  B.on(B.root, 'toggle', (ev) => {
-    const el = ev.target;
-    if (!el.matches?.('details.item') || el.open) return;
-    watching.get(el.dataset.key)?.observer.disconnect();
-    watching.delete(el.dataset.key);
-  }, true);
 
   // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
   // The composer's Visual asks for a visual, its Grill for a grill and its Prototype for prototypes: a tap sends the
@@ -682,7 +670,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    thread, renderThread, loadThread, forgetThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
     soloSends: () => solo,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },

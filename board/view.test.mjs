@@ -122,6 +122,7 @@ function fakePage(localStorage) {
     getComputedStyle: () => ({ getPropertyValue: () => '', scrollMarginTop: '8px', scrollMarginRight: '8px', scrollMarginBottom: '8px', scrollMarginLeft: '8px' }),
     matchMedia: (query) => Object.assign(new Target(), { matches: query === '(min-width: 900px)' && win.innerWidth >= 900 }), MutationObserver, ResizeObserver, IntersectionObserver,
     performance: { now: () => now },
+    queueMicrotask,
     requestAnimationFrame: (fn) => { frames.set(++ids, fn); return ids; },
     cancelAnimationFrame: (id) => frames.delete(id),
     fetch: (_url) => new Promise(() => {}),
@@ -158,9 +159,13 @@ function fakePage(localStorage) {
     const e = { target, type, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, stopImmediatePropagation() { stopped = true; }, ...ev };
     // A tap is a press then a click on the same element, so BoardUI.onBackdrop sees where it began.
     if (type === 'click' && !('pressed' in ev)) for (const l of listeners.filter((x) => x.target === document && x.type === 'pointerdown')) l.fn({ target: e.target });
-    // A click passes the document's capture listeners first, as the sheet stack's that notes where it landed (ui.js).
-    if (type === 'click' && target !== document) for (const l of listeners.filter((x) => x.target === document && x.type === 'click' && x.capture)) l.fn(e);
+    // A click or toggle passes the document's capture listeners first, as the sheet stack's that notes where it landed
+    // (ui.js), and a click its others last. A toggle doesn't bubble.
+    const onDocument = (capture) => { for (const l of listeners.filter((x) => x.target === document && x.type === type && x.capture === capture)) if (!stopped) l.fn(e); };
+    const passes = target !== document;
+    if (passes && ['click', 'toggle'].includes(type)) onDocument(true);
     for (const l of listeners.filter((x) => x.target === target && x.type === type).sort((a, b) => b.capture - a.capture)) { if (stopped) break; l.fn(e); }
+    if (passes && type === 'click' && e.target instanceof Target) onDocument(false);
     return e;
   };
   const left = () => ({ listeners: listeners.length, intervals: intervals.size, timeouts: timeouts.size, watches: watches.filter((w) => !w.stopped).length, observers: observers.size, frames: frames.size });
@@ -1864,7 +1869,7 @@ function stampedHub() {
   const answers = {
     '/_hub/api/hub': () => ({ hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { runs: runsViews({ claudeModel: 'auto', agentModel: 'auto', orchestratorModel: 'opus', thinking: DEFAULT_THINKING }), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: state.awake, unsupported: null }, update: { latest: null, auto: state.auto, clone: false }, sites: '0 sites', host: 'mac', groups: [],
       usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
-      pause: { state: 'normal', pause_at: state.pauseAt ?? 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
+      routed: state.routed, pause: { state: 'normal', pause_at: state.pauseAt ?? 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } }),
     '/_hub/api/settings': () => ({ devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [overnightJob(state.overnight)], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] }),
   };
   const read = (url) => ({ stamp: ++hub.stamp, ...answers[url]() });
@@ -12533,6 +12538,140 @@ test("a card the reader closes stays closed through a repaint that changed its s
   setHTML(root, card('3m ago', false));
   setHTML(root, card('1m ago', false));
   assert.equal(el().open, false);
+});
+
+// docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
+// A tap on fold d's summary, as a browser makes it: the click, then the browser's own opening or closing unless a script
+// took the click. Its toggle event is still to come (toggled).
+function tapFold({ page, root }, d) {
+  const e = page.fire(root, 'click', { target: d.querySelector('summary') });
+  if (!e.defaultPrevented) d.open = !d.open;
+}
+const toggled = ({ page, root }, d) => page.fire(root, 'toggle', { target: d });
+// A board with a fold of each kind, and redraw(), which draws it whole with every title, New ask and thread changed.
+async function foldBoard() {
+  const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
+  const calls = { ts: at(2), who: 'claude', kind: 'calls', text: 'Builder', calls: ['Step 1', 'Step 2', 'Step 3'], verified: null };
+  const msgs = [{ ts: at(0), who: 'claude', text: 'One' }, calls];
+  const b = boardOnDom({ open: ['w/P1'], board: boardOf([workCard('P1', { lane: 'progress' }), workCard('T1'), workCard('D1', { lane: 'done' }), newAsk('n1', at(1))]), threads: { 'w/P1': msgs, 'w/T1': msgs } });
+  await b.settle();
+  const { B } = b.view;
+  let n = 0;
+  const redraw = () => {
+    n++;
+    const { board, threadCache } = B.state;
+    B.state.board = { ...board, items: board.items.map((it) => ({ ...it, title: `${it.id} drawn ${n}`, ...(it.ask ? { ask: { ...it.ask, text: `Ask drawn ${n}` } } : {}) })) };
+    threadCache.set('w/P1', [...msgs, { ts: at(9), who: 'claude', text: `Drawn ${n}` }]);
+    B.render();
+    assert.match(b.root.querySelector('#lanes').textContent, new RegExp(`T1 drawn ${n}`), 'the lanes drew again');
+    assert.match(b.root.querySelector('#newStrip').textContent, new RegExp(`Ask drawn ${n}`), 'and New');
+  };
+  const find = (sel) => () => b.root.querySelector(sel);
+  const folds = {
+    'an open task': find('details.item[data-key="w/P1"]'),
+    'a shut task': find('details.item[data-key="w/T1"]'),
+    'a lane': find('details.lane[data-lane="todo"]'),
+    Done: find('details.lane[data-lane="done"]'),
+    New: find('#newStrip details.new-lane'),
+    'a fold in a thread': find('[data-thread="w/P1"] details.calls'),
+  };
+  return { b, B, folds, redraw };
+}
+
+for (const kind of ['an open task', 'a shut task', 'a lane', 'Done', 'New', 'a fold in a thread']) {
+  test(`${kind} stays as tapped, open and shut, through a redraw that comes before the browser's toggle event`, async () => {
+    const { b, folds, redraw } = await foldBoard();
+    const fold = folds[kind];
+    const first = fold().open;
+    for (const open of [!first, first, !first]) {
+      tapFold(b, fold());
+      assert.equal(fold().open, open, 'the tap');
+      redraw();
+      assert.equal(fold().open, open, 'the redraw before toggle');
+      toggled(b, fold());
+      redraw();
+      assert.equal(fold().open, open, 'and the one after');
+    }
+    b.view.unmount();
+  });
+}
+
+test("the hub page's New stays as tapped through a redraw that comes before the browser's toggle event", async () => {
+  const hub = stampedHub();
+  const routed = (text) => ({ id: 'r1', at: new Date(NOW).toISOString(), text, via: 'slack', by: 'Maya', reason: 'shop', to: { route: 'shop', ref: 'T-1', title: 'Checkout', href: '/shop/' } });
+  hub.state.routed = [routed('drawn 0')];
+  const device = hubDevice(hub);
+  const at = await device.open();
+  const fold = () => at.root.querySelector('details.new-lane');
+  let n = 0;
+  for (const open of [false, true]) {
+    tapFold({ page: device.page, root: at.root.querySelector('.hub-status') }, fold());
+    hub.state.routed = [routed(`drawn ${++n}`)];
+    hub.signal();
+    await hubSettle();
+    assert.match(fold().textContent, new RegExp(`drawn ${n}`), 'New drew again');
+    assert.equal(fold().open, open);
+  }
+  at.leave();
+});
+
+test("a fold the browser opens by itself, as find in page does, stays open through the redraws after its toggle event", async () => {
+  const { b, folds, redraw } = await foldBoard();
+  for (const kind of ['a shut task', 'Done', 'a fold in a thread']) {
+    folds[kind]().open = true;
+    toggled(b, folds[kind]());
+    redraw();
+    assert.equal(folds[kind]().open, true, kind);
+  }
+  b.view.unmount();
+});
+
+test('a lane the search opened, and one tapped during it, store nothing: each is as it was once the search ends', async () => {
+  const { b, folds } = await foldBoard();
+  const search = async (words) => {
+    const field = b.root.querySelector('#searchField');
+    field.value = words;
+    b.page.fire(b.root, 'input', { target: field });
+    await b.settle();
+  };
+  assert.equal(folds.Done().open, false);
+  await search('work');
+  assert.equal(folds.Done().open, true, 'the search opens it');
+  toggled(b, folds.Done());
+  tapFold(b, folds['a lane']());
+  toggled(b, folds['a lane']());
+  await search('');
+  assert.deepEqual([folds.Done().open, folds['a lane']().open], [false, true]);
+  b.view.unmount();
+});
+
+test("New, which a chain doesn't open, stays as tapped while one narrows the board", async () => {
+  const { b, B, folds, redraw } = await foldBoard();
+  B.showLinked('w/T1');
+  tapFold(b, folds.New());
+  redraw();
+  assert.equal(folds.New().open, false);
+  b.view.unmount();
+});
+
+test('a tap on a link or button in a summary, or one a listener took, leaves its fold as it is', () => {
+  const page = /** @type {any} */ (fakePage(memoryStorage().localStorage));
+  const { Element } = miniDom(page.Target, page.win.document);
+  const root = page.win.document.body.appendChild(new Element('div'));
+  root.innerHTML = '<details><summary>Fold <a href="#x">link</a><button>…</button><b>word</b></summary></details>';
+  const tap = (sel, ev = {}) => { page.fire(root, 'click', { target: root.querySelector(sel), ...ev }); return root.querySelector('details').open; };
+  assert.deepEqual([tap('a'), tap('button'), tap('b', { defaultPrevented: true }), tap('b'), tap('summary')], [false, false, false, true, false]);
+});
+
+test("the page's scripts open and shut a fold only through ui.js setFold, and none but ui.js hears toggle", () => {
+  const dir = new URL('./public/', import.meta.url);
+  const faults = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).flatMap((f) => fs.readFileSync(new URL(f, dir), 'utf8').split('\n').flatMap((line, i) => {
+    const hears = /['"`]toggle['"`]\s*,\s*(?:async\s*)?(?:\(|function|\w+\s*(?:=>|[,)]))|\bontoggle\b/.test(line) && !/classList/.test(line);
+    // mainPull is Main's failed pull, a record of the page's own and no element.
+    const sets = /\.open\s*=(?!=)/.test(line) && !line.includes('mainPull.open');
+    return hears || sets ? [`${f}:${i + 1} ${line.trim()}`] : [];
+  }));
+  assert.deepEqual(faults.map((fault) => fault.replace(/:\d+ .*/, '')), ['ui.js', 'ui.js', 'ui.js'], `ui.js's setFold, toggle listener and setHTML alone, so no redraw undoes a tap (docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md):\n${faults.join('\n')}`);
 });
 
 // docs/adr/2026-11-11-1400-one-selected-look-no-yellow-fill.md

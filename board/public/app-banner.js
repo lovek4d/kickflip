@@ -133,7 +133,7 @@ globalThis.BoardView.part((B) => {
       // A search can keep the row out of the strip.
       if (!entry) return;
       const shut = entry.closest('details:not([open])');
-      if (shut) shut.open = true;
+      if (shut) BoardUI.setFold(shut, true);
       B.land(entry, find);
     }
   }

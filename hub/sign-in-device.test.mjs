@@ -28,7 +28,7 @@ function page() {
 const SHEET = vm.createContext({ BoardUI: {} });
 vm.runInContext(fs.readFileSync(new URL('../board/public/ui-sheet.js', import.meta.url), 'utf8'), SHEET);
 const BOARD_UI = { sheetHead: SHEET.BoardUI.sheetHead, BUSY: ' disabled aria-busy="true"', onBackdrop: (ev, backdrop) => ev.target === backdrop, outsideBox: () => true,
-  swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '' };
+  swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {} };
 
 test('Show PIN opens Sign in a device on the PIN and the address, drains to orange, renews at 0 after voiding the old PIN, and voids the live one on close or pagehide', async () => {
   const { listeners, Element, B, click } = page();

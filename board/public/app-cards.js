@@ -462,8 +462,7 @@ BoardView.part((B) => {
     drawn = true;
   }
 
-  // A card the owner opens is the URL's selected card. A card drawn open fires toggle too, so the tap is what counts,
-  // not the toggle.
+  // A card the owner opens is the URL's selected card.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
     if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
@@ -472,26 +471,38 @@ BoardView.part((B) => {
     B.followCardNotes(card.dataset.key);
   });
 
-  B.on(B.root, 'toggle', (ev) => {
-    const el = ev.target;
-    if (!el.matches?.('details.item')) return;
-    const key = el.dataset.key;
-    if (el.open) {
-      state.openItems.add(key);
-      const it = menuCard(key);
-      markSeen(it);
-      if (it && !el.querySelector('.detail')) { el.insertAdjacentHTML('beforeend', detail(it)); }
-      // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: the board's sync keeps every card's thread, so a card
-      // opens from it with no request; one it lacks loads.
-      if (state.threadCache.has(key)) B.renderThread(key, state.threadCache.get(key));
-      else B.loadThread(key);
-    } else {
+  // docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
+  // A card is open while its key is in state.openItems, which a redraw draws it from.
+  function openCard(el, key) {
+    state.openItems.add(key);
+    const it = menuCard(key);
+    markSeen(it);
+    if (it && !el.querySelector('.detail')) el.insertAdjacentHTML('beforeend', detail(it));
+    drawThread(key);
+  }
+  // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: the board's sync keeps every card's thread, so a card
+  // opens from it with no request; one it lacks loads.
+  function drawThread(key) {
+    if (state.threadCache.has(key)) B.renderThread(key, state.threadCache.get(key));
+    else B.loadThread(key);
+  }
+  // What follows card key closing, by a tap or as a redraw closes one that changed lane (app.js render).
+  function cardClosed(key) {
+    B.forgetThread(key);
+    B.sendChips(key);
+  }
+  B.atUnmount(globalThis.BoardUI.foldKind({
+    has: (d) => d.matches('details.item') && B.root.contains(d),
+    isOpen: (d) => state.openItems.has(d.dataset.key),
+    save(d, open) {
+      const { key } = d.dataset;
+      if (open) { openCard(d, key); return; }
       state.openItems.delete(key);
-      B.sendChips(key);
+      cardClosed(key);
       // Collapsing the card the URL selects drops its selectedCard, so a later load of the address doesn't reopen it.
       if (AppRouter.fragmentOf(location.hash).selectedCard === key) B.saveFragment({ selectedCard: null });
-    }
-  }, true);
+    },
+  }));
 
   B.on(B.root, 'click', (ev) => {
     const off = ev.target.closest('[data-tip]');
@@ -754,5 +765,5 @@ BoardView.part((B) => {
 
   function cardOf(key) { return drawnItems().find((i) => i.key === key); }
 
-  Object.assign(B, { captureStrips, moveStrips, detail, card, confirmTap, keepCardMenu, paintMain });
+  Object.assign(B, { captureStrips, moveStrips, detail, card, drawThread, cardClosed, confirmTap, keepCardMenu, paintMain });
 });

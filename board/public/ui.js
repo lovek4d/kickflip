@@ -97,7 +97,6 @@
   const LINK_ARROW = icon('<path d="M7 17 17 7"/><path d="M7 7h10v10"/>', '1em', ' class="link-arrow" style="vertical-align:-0.125em"');
   // Escaped text with each ↗ (and a trailing U+FE0E) drawn as LINK_ARROW; for owner-facing text, never an attribute.
   const escText = (s) => esc(s).replace(/\u2197\uFE0E?/g, LINK_ARROW);
-  const TRASH = icon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>');
   // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
   // The request row's words: Grill, Prototype and Visual, small outlined
   // buttons spread evenly, each with its Alt+letter (⌥ on a Mac) as a faint hint at the right where threads.css shows
@@ -200,8 +199,6 @@
   };
   const mark = (inner = '') => `<span class="mark" aria-hidden="true">${inner}</span>`;
   const statusMark = (words) => mark(MARK_ICONS[words] || '');
-  // Deletes an ask in the New strip; app-asks.js handles [data-withdraw].
-  const withdrawButton = (id) => `<button class="ghost icon" data-withdraw="${esc(id)}" aria-label="Delete" title="Delete">${TRASH}</button>`;
   // A working dot beats on every pulse's one clock; an agent's dot is still. Both take their line's colour.
   const WORKING_DOT = globalThis.BoardUI.iconText('pulse', 'current', '');
   const AGENT_DOT = globalThis.BoardUI.iconText('dot', 'current', '');
@@ -254,18 +251,31 @@
   // (docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md); a script that marks an element setHTML
   // draws therefore uses a class, never a data- attribute. A textarea keeps what was typed in it, and an
   // element matching opts.keep stays as it is, for markup another part paints. The focused field keeps its focus when
-  // its card moves (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open,
-  // matched by its board ([data-site]), its owning [data-key] and summary text (a card itself by its key alone, its
-  // summary text changing as it ages). Open state is tracked page-wide, so content filled in after a parent rebuild
-  // reopens too. A lane ([data-lane]) stays out: its markup says whether it is open, from the board's own store.
+  // its card moves (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open
+  // (openFolds). A lane ([data-lane]) stays out: its markup says whether it is open.
   const lastHtml = new WeakMap();
-  const openDetails = new Set();
-  const siteOf = (d) => d.closest('[data-site]')?.dataset.site || '';
-  const detailsKey = (d) => `${siteOf(d)}|${d.matches('[data-key]') ? d.dataset.key : `${(d.closest('[data-key]') || {}).dataset?.key || ''}|${(d.querySelector(':scope > summary')?.textContent || '').trim()}`}`;
-  globalThis.document?.addEventListener('toggle', (ev) => {
-    if (ev.target.tagName !== 'DETAILS') return;
-    if (ev.target.open) openDetails.add(detailsKey(ev.target)); else openDetails.delete(detailsKey(ev.target));
-  }, true);
+
+  // docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
+  // setFold opens or closes a fold (<details>) and records it in one step, so no redraw finds the two apart. A view
+  // records its own by foldKind({has(d), isOpen(d), save(d, open)}) → off; openFolds holds any other, page-wide, by its
+  // board, its owning [data-key] and summary text (a card by its key alone).
+  const openFolds = new Set();
+  const foldKey = (d) => `${d.closest('[data-site]')?.dataset.site || ''}|${d.matches('[data-key]') ? d.dataset.key : `${d.closest('[data-key]')?.dataset.key || ''}|${(d.querySelector(':scope > summary')?.textContent || '').trim()}`}`;
+  const anyFold = { isOpen: (d) => openFolds.has(foldKey(d)), save: (d, open) => openFolds[open ? 'add' : 'delete'](foldKey(d)) };
+  const foldKinds = new Set();
+  const kindOf = (d) => [...foldKinds].find((kind) => kind.has(d)) || anyFold;
+  const foldKind = (kind) => { foldKinds.add(kind); return () => foldKinds.delete(kind); };
+  function setFold(d, open) { d.open = open; kindOf(d).save(d, open); }
+  // A tap or key on a summary that no other listener took.
+  globalThis.document?.addEventListener('click', (ev) => {
+    const summary = ev.target.closest?.('summary, a, button, input, select, textarea, label');
+    if (ev.defaultPrevented || !summary?.matches('summary')) return;
+    ev.preventDefault();
+    setFold(summary.parentElement, !summary.parentElement.open);
+  });
+  // They differ only when the browser opened it, as find in page does.
+  globalThis.document?.addEventListener('toggle', (/** @type {any} */ { target: d }) => { if (d.tagName === 'DETAILS' && d.open !== kindOf(d).isOpen(d)) setFold(d, d.open); }, true);
+
   const KEYS = ['id', 'data-thread', 'data-event','data-lane', 'data-fold', 'data-new'];
   function keyOf(n) {
     if (n.nodeType !== 1) return null;
@@ -402,7 +412,7 @@
     }
     lastHtml.set(el, html);
     fitClamps(el);
-    if (openDetails.size) for (const d of el.querySelectorAll('details:not([open]):not([data-lane])')) if (openDetails.has(detailsKey(d))) d.open = true;
+    if (openFolds.size) for (const d of el.querySelectorAll('details:not([open]):not([data-lane])')) if (openFolds.has(foldKey(d))) d.open = true;
     for (const w of waits) { const b = waitingButton(w); if (b && !b.classList.contains(w.mark)) markWaiting(b, w); }
     return true;
   }
@@ -439,12 +449,6 @@
     if (expandedClamps.has(id)) expandedClamps.delete(id); else expandedClamps.add(id);
     fitClamp(b.parentElement);
   });
-
-  // Closes <details> d at once: its toggle event comes a task later, and a setHTML before it would reopen it.
-  function closeDetails(d) {
-    openDetails.delete(detailsKey(d));
-    d.open = false;
-  }
 
   // A tap that saves something waits for the server (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md,
   // docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md): waitOn(control, promise, {group, quiet}) disables
@@ -681,7 +685,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, escText, viewCorner, pageHeight, keyboardUp, typingIn, viewHeight,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
-    attachments, pictureUrls, attachButton, dropZone, sendButton, SEND_ALL_KEYS, SEND_ALL_HINT, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, PAUSED, BADGE_TONES, badge,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, setFold, foldKind, clamped, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
+    attachments, pictureUrls, attachButton, dropZone, sendButton, SEND_ALL_KEYS, SEND_ALL_HINT, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, PAUSED, BADGE_TONES, badge,
   };
 })();
