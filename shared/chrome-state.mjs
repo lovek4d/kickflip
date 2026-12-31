@@ -78,7 +78,8 @@ async function processes(pgid) {
   const { stdout } = await run('/bin/ps', ['-A', '-o', 'pgid=,pid=,stat=,%cpu=,rss=,args='], { timeout: ASK_WAIT_MS });
   return stdout.split('\n').flatMap((row) => {
     const [, group, pid, state, cpu, rss, args] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.*)$/.exec(row) ?? [];
-    if (group !== String(pgid)) return [];
+    // Chrome runs no shell on an inline script: the one in its group is what ties it to its starter (chrome.mjs).
+    if (group !== String(pgid) || args.startsWith('/bin/sh -c ')) return [];
     const type = /--utility-sub-type=(\S+)/.exec(args)?.[1] ?? /--type=(\S+)/.exec(args)?.[1] ?? 'browser';
     return [{ type, pid, state, cpu, mb: Math.round(Number(rss) / 1024) }];
   });

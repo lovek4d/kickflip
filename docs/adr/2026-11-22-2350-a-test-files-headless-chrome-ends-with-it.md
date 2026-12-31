@@ -1,5 +1,7 @@
 # A test file's headless Chrome ends with it
 
+Amended by [A Chrome ends with the process that started it](2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md): a pipe ties Chrome to its starter, and the `exit` handler and the sweep are gone.
+
 On 11/22, 19 headless Chromes from killed test files sat orphaned on the host, some 3 days old, while swap was nearly full.
 `startChrome` (shared/chrome.mjs) puts Chrome in its own process group so `stop()` can end every helper at once, which also
 puts it outside the run's group: the run's cutoff kill and exit-with-run.mjs's `process.exit` (both of which skip the

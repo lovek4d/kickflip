@@ -6,7 +6,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { deadRunDirs, isRunDir, tmpHome } from '../shared/run-dir.mjs';
 
 const DAY = 86400_000;
@@ -21,12 +20,8 @@ async function removeAll(dirs) {
   return { removed, failed };
 }
 
-// Removes each run folder whose process is gone, once the headless Chromes left running in it are ended. → as removeAll
-export async function sweepRunDirs() {
-  const dead = deadRunDirs();
-  if (dead.length) await sweepOrphanChromes(dead);
-  return removeAll(dead);
-}
+// Removes each run folder whose process is gone. → as removeAll
+export const sweepRunDirs = () => removeAll(deadRunDirs());
 
 // The folders kickflip made straight in the user's temp folder: a test run's kr-, a base checkout's and the product's own
 // kickflip- and render-check-, and the test prefixes that runs by hand left there. mkdtemp ends each in six characters.

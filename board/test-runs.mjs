@@ -11,9 +11,8 @@ import { BoardError, landRefusal } from './checks.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, browserTests, checkTests, ownTests } from './affected.mjs';
 import { releaseVersion } from './commit-message.mjs';
-import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
-import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
+import { hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { besideTheLine, holdFile, holdingTurn, turnArgv, turnEnv } from './turn-line.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
@@ -69,12 +68,10 @@ export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_
 // hung file's child dies with it, and → {hung: {after, why, files}} naming the files still running, with the partial output and
 // those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). One
 // watch's signal stops throws the signal's reason instead, with no result reported and no log.
-// Whatever the run's tests left running is killed as the run exits, headless Chromes its files
-// left behind are swept at its end, and those of runs that were killed at its start (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
-// and the temp folder its TMPDIR names is removed.
+// Whatever the run's tests left running is killed as the run exits, and the temp folder its TMPDIR names is removed. A
+// test file's headless Chromes end with the file (docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md).
 /** @param {string} dir @param {{files?: string[], testLimit?: number, fileLimit?: number, watch?: import('./test-watch.mjs').Watch, report?: any, every?: number, env?: any}} [opts] @returns {Promise<any>} */
 async function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, watch, report, every = REPORT_EVERY, env: added } = {}) {
-  sweepOrphanChromes(deadRunDirs()).catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return { ok: true, pass: 0, fail: 0 };
   watch?.covers(files.map((f) => path.relative(dir, f)), chosen ? testFiles(dir).length : files.length);
@@ -101,7 +98,6 @@ async function runFiles(dir, { files: chosen, testLimit = 5 * 60 * 1000, fileLim
   }, every);
   return run.closed.then(async ({ status, signal }) => {
     ended = timed();
-    await sweepOrphanChromes([tmp]).catch(() => {});
     const { stdout, stderr, left } = run;
     clearInterval(ticker);
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 });

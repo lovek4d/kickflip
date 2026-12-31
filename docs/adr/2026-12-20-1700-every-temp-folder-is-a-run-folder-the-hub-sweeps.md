@@ -4,6 +4,8 @@ status: accepted
 
 # Every temp folder is a run folder the hub sweeps
 
+Amended by [A Chrome ends with the process that started it](2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md): the sweep removes folders and ends no Chrome.
+
 This replaces the "A test run has its own temp folder" part of [A closed task's worktree goes, and the hub sweeps what is left](2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md).
 
 On 12/20 this Mac's user temp folder held 3,258 entries, 842 MB. Kickflip's own were 172 `kr-` folders of test runs that were killed, about 200 test folders of test files run by hand and killed, and most of about 1,285 `com.google.Chrome.*` folders, which Chrome makes in its temp folder at each launch and leaves when it is killed. Each was removed by the process that made it, so a process killed outright left it for good, among other apps' folders where nothing could tell whose it was.

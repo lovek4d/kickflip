@@ -1,24 +1,31 @@
 // docs/adr/2026-11-18-0900-test-chrome-starts-no-crash-helpers-and-ends-with-its-group.md
-// Needs a real headless Chrome, so it is skipped where none is installed.
+// Needs a real headless Chrome, so a test is skipped where none is installed, but for one that runs a stand-in.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { CHROME_LOST, openTab, startChrome, sweepOrphanChromes } from './chrome.mjs';
+import { once } from 'node:events';
+import { CHROME_LOST, openTab, startChrome } from './chrome.mjs';
 import { backgroundArgv } from '../board/background.mjs';
 import { tempDir } from './temp-dir.mjs';
-import { chromeInstalled } from './test-helpers.mjs';
+import { chromeInstalled, ended, written } from './test-helpers.mjs';
 
 const skip = !chromeInstalled && 'no Chrome';
 // Every process whose command line names the profile dir: Chrome, its children and any crash helper.
 const withProfile = (dir) => {
   try { return execFileSync('pgrep', ['-f', dir], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number); } catch { return []; }
 };
+// A started Chrome leads a process group of its own, with every helper in it. → the group's pids
+const inGroup = (pgid) => execFileSync('ps', ['-A', '-o', 'pgid=,pid='], { encoding: 'utf8' }).split('\n')
+  .map((row) => row.trim().split(/\s+/).map(Number)).filter(([group]) => group === pgid).map(([, pid]) => pid);
+const childOf = (pid) => Number(execFileSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).trim());
+const endGroup = (pgid) => { try { process.kill(-pgid, 'SIGKILL'); } catch { /* gone */ } };
 
 test('a started Chrome has no crash helper, none holds the worktree as its cwd, and stop ends them all', { skip }, async () => {
   const dir = fs.realpathSync(tempDir('chrome-group-'));
   const chrome = await startChrome(dir);
+  const leader = childOf(process.pid);
   try {
     const pids = withProfile(dir);
     assert.ok(pids.length > 0, 'Chrome runs against the profile');
@@ -30,6 +37,7 @@ test('a started Chrome has no crash helper, none holds the worktree as its cwd, 
     assert.ok(!cwds.includes(process.cwd()), 'no Chrome process has its cwd in the worktree');
   } finally { await chrome.stop(); }
   assert.deepEqual(withProfile(dir), [], 'no process of the profile outlives stop');
+  assert.deepEqual(inGroup(leader), [], 'nor anything else of its group');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -99,6 +107,7 @@ test("an unanswered call's failure says the page is visible, answers and draws, 
     assert.match(message, /\nthe page, asked again without a frame: visible, (not )?focused, complete\n/);
     assert.match(message, /\na frame asked for now: drawn\n/);
     assert.match(message, /\nprocesses:\n(  .+\n)*  gpu-process: /);
+    assert.equal(message.match(/\n  browser: /g)?.length, 1, "only Chrome's own processes are listed");
     assert.match(message, /\n  renderer: /);
     assert.match(message, /\nChrome's error output:\n(.*\n)*.*DevTools listening on/);
     await tab.close();
@@ -185,51 +194,72 @@ test('a call on a page whose Chrome is killed, and a tab opened after, fail code
   } finally { await chrome.stop(); }
 });
 
-// docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md
-// A node process that starts a Chrome and is then killed outright, as a run's cutoff kills a test file's group.
-async function startedThenKilled() {
-  const dir = fs.realpathSync(tempDir('chrome-ended-'));
-  const code = `import { startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
-    await startChrome(${JSON.stringify(dir)}); console.log('started'); setInterval(() => {}, 1000);`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((resolve) => child.stdout.once('data', resolve));
-  assert.ok(withProfile(dir).length > 0, 'Chrome runs against the profile');
-  const chromePid = execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' }).trim();
-  const closed = new Promise((resolve) => child.once('exit', resolve));
-  child.kill('SIGKILL');
-  await closed;
-  // The sweep ends only a Chrome whose parent is gone, so wait until the kernel has handed it to pid 1; each ps paces the loop.
-  const parent = () => { try { return execFileSync('ps', ['-o', 'ppid=', '-p', chromePid], { encoding: 'utf8' }).trim(); } catch { return ''; } };
-  for (let ppid = parent(); ppid !== '1'; ppid = parent()) assert.notEqual(ppid, '', 'the Chrome outlives its test file');
-  return dir;
+// docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md
+// A node process that runs code, with startChrome and the profile dir in scope.
+function starterOf(dir, code, env = {}) {
+  const source = `import { startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
+    const dir = ${JSON.stringify(dir)};
+    ${code}`;
+  return spawn(process.execPath, ['--input-type=module', '-e', source], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, ...env } });
+}
+// Waits for the group a Chrome leads to have no process left: a negative pid stands for its whole group.
+const groupEnded = (chrome) => ended([-chrome]);
+
+// A stand-in for Chrome, the path CHROME takes: a shell script that runs with the profile dir as its cwd.
+function standIn(script) {
+  const file = path.join(tempDir('chrome-stand-in-'), 'chrome');
+  fs.writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  return file;
 }
 
-test('a test file ended through process.exit leaves no Chrome behind', { skip }, async () => {
-  const dir = fs.realpathSync(tempDir('chrome-ended-'));
-  const code = `import { startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
-    await startChrome(${JSON.stringify(dir)}); process.exit(1);`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
-  await new Promise((resolve) => child.once('exit', resolve));
-  // The exit handler cannot wait for the kernel to reap the group it kills; each pgrep paces the loop.
-  for (let tries = 0; withProfile(dir).length; tries++) assert.ok(tries < 500, 'the Chrome of an exited test file is gone');
+// How a starter is ended, and the code and signal it then exits with. A word on its stdin has it call process.exit.
+const ENDINGS = [
+  { by: 'SIGKILL', end: (child) => child.kill('SIGKILL'), exit: [null, 'SIGKILL'] },
+  { by: 'SIGTERM', end: (child) => child.kill('SIGTERM'), exit: [null, 'SIGTERM'] },
+  { by: 'process.exit', end: (child) => child.stdin.write('exit\n'), exit: [1, null] },
+];
+
+for (const { by, end, exit } of ENDINGS) {
+  test(`a starter ended by ${by} leaves no Chrome and no helper of it`, { skip }, async () => {
+    const dir = fs.realpathSync(tempDir('chrome-ended-'));
+    const child = starterOf(dir, "await startChrome(dir); console.log('started'); process.stdin.once('data', () => process.exit(1));");
+    await once(child.stdout, 'data');
+    const chrome = childOf(child.pid);
+    try {
+      assert.ok(inGroup(chrome).length > 1, 'Chrome runs with its helpers');
+      const exited = once(child, 'exit');
+      end(child);
+      assert.deepEqual(await exited, exit);
+      await groupEnded(chrome);
+      assert.deepEqual(withProfile(dir), [], 'nor any process of the profile outside its group');
+    } finally { child.kill('SIGKILL'); endGroup(chrome); }
+  });
+}
+
+test('a starter that ends while Chrome is starting leaves none', async () => {
+  const dir = fs.realpathSync(tempDir('chrome-starting-'));
+  // It starts a helper of its own and never writes the port file, so its starter is still waiting for one.
+  const CHROME = standIn('sleep 60 &\necho $$ > pid.part\nmv pid.part pid\nwait');
+  const child = starterOf(dir, 'await startChrome(dir);', { CHROME });
+  let chrome;
+  try {
+    chrome = Number(await written(path.join(dir, 'pid')));
+    assert.ok(inGroup(chrome).length > 1, 'the stand-in runs with its helper');
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+    await groupEnded(chrome);
+  } finally { child.kill('SIGKILL'); if (chrome) endGroup(chrome); }
 });
 
-test('a test file killed outright leaves a Chrome that the sweep ends', { skip }, async () => {
-  const dir = await startedThenKilled();
-  try {
-    assert.ok(withProfile(dir).length > 0, 'a SIGKILL leaves its Chrome running');
-    await sweepOrphanChromes();
-    assert.deepEqual(withProfile(dir), []);
-  } finally { await sweepOrphanChromes(); }
-});
-
-test('the sweep leaves a Chrome whose test file still runs', { skip }, async () => {
-  const dir = fs.realpathSync(tempDir('chrome-live-'));
-  const chrome = await startChrome(dir);
-  try {
-    await sweepOrphanChromes();
-    assert.ok(withProfile(dir).length > 0);
-  } finally { await chrome.stop(); }
+test('a starter whose Chrome ended by itself exits, as nothing that ties them holds it open', async (t) => {
+  const dir = fs.realpathSync(tempDir('chrome-quit-'));
+  const CHROME = standIn("echo $$ > pid\nprintf '1\\n/x\\n' > DevToolsActivePort");
+  const child = starterOf(dir, 'await startChrome(dir);', { CHROME });
+  t.after(() => child.kill('SIGKILL'));
+  assert.deepEqual(await once(child, 'exit'), [0, null]);
+  const chrome = Number(fs.readFileSync(path.join(dir, 'pid'), 'utf8'));
+  await groupEnded(chrome);
 });
 
 // docs/adr/2026-12-26-1221-a-test-chrome-makes-no-copy-of-the-app.md

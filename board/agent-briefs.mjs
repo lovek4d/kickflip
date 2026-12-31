@@ -65,8 +65,11 @@ const finishCommand = (c, key) => c.call('builder done', { key, text: '<what you
 // read on its row (docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md), is their record.
 const notesStep = (c, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with ${c.call('builder notes', { key, agent, file: '<notes.md>' })} after this start and each time it grows; the owner reads it live from your run's row in the thread.`;
 
+// docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md
+const CHROME_LINE = `In a script of your own, start a headless Chrome with \`startChrome(<a new folder>)\` from ${fileURLToPath(new URL('../shared/chrome.mjs', import.meta.url))}, never by spawning it, so it ends with the script; \`openTab(port)\` there drives a page.`;
+
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-const heavyLine = (c) => `Run anything heavy (a benchmark, a whole suite, a big build) as ${c.call('turn', { command: '<command>' })}, a benchmark with ${c.flag('turn', 'quiet', true)}: it waits its turn in the host's one line, so it neither slows the lands nor is slowed by them, and a benchmark's last line says whether it ran alone. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly.`;
+const heavyLine = (c) => `Run anything heavy (a benchmark, a whole suite, a big build) as ${c.call('turn', { command: '<command>' })}, a benchmark with ${c.flag('turn', 'quiet', true)}: it waits its turn in the host's one line, so it neither slows the lands nor is slowed by them, and a benchmark's last line says whether it ran alone. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // How a builder hands part of its card to helpers running beside it, which the board launches and counts.
@@ -350,6 +353,7 @@ export function helperBrief({ route, tools, key, ref, ticket = null, title, note
     "3. Do only the task. Don't ask the orchestrator or the owner, record no judgment calls and post no questions: put any decision you had to make in your hand-back.",
     notes ? `   The task's notes, for context: ${notes}.` : '',
     `   ${threadLine(c, key)}`,
+    CHROME_LINE,
     '',
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),

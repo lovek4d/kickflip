@@ -2035,6 +2035,15 @@ test("a builder's, a planner's and a reader's brief run heavy commands in the ho
   for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`, a benchmark with --quiet/);
 });
 
+// [A Chrome ends with the process that started it](../docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md)
+test('the briefs of agents that may take a screenshot point at startChrome, by the path any repo can import it from', () => {
+  const planner = /** @type {any} */ ({ ...card, kind: 'grill', repo: '/r/shop' });
+  const starts = `\`startChrome(<a new folder>)\` from ${fileURLToPath(new URL('../shared/chrome.mjs', import.meta.url))}`;
+  const helper = helperBrief({ ...card, agent: 'tests', task: 'x', writes: true, cwd: '/wt/A1-tests' });
+  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' }), helper]) assert.ok(brief.includes(starts), brief);
+  for (const brief of [landerBrief(/** @type {any} */ (card)), rebaseBrief({ ...card, pr: 3 })]) assert.ok(!brief.includes('startChrome'), 'a run that takes none is told nothing');
+});
+
 test('a grill and a prototype planner brief tell the planner a question and its options stand alone, its visual or prototype carried as url', () => {
   const rule = /A question stands alone: its context and each option.s label and detail are answerable as they stand, with no code or label defined elsewhere/;
   for (const kind of ['grill', 'prototype']) {

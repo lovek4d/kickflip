@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { priorityArgv } from '../board/background.mjs';
 import { endLine, processLines, unansweredLines } from './chrome-state.mjs';
@@ -39,14 +38,17 @@ const DRAWS_COVERED = '--disable-backgrounding-occluded-windows';
 // (docs/adr/2026-12-26-1221-a-test-chrome-makes-no-copy-of-the-app.md).
 const NO_APP_COPY = '--disable-features=MacAppCodeSignClone';
 
-// The Chromes this process started and has not stopped. The process's exit, including a process.exit from
-// exit-with-run.mjs at a file's limit, kills their groups; a SIGKILL gives no exit, so sweepOrphanChromes ends those.
-// Each pid's {port, errors, exited}: its DevTools port, once it has one, the file its error output goes to, and a promise
-// of how it exited, {code, signal}.
+// Ties Chrome to the process that starts it, which holds the other end of the pipe at fd 3
+// (docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md). The kernel closes that end however the
+// starter ends, a kill included, and the watcher then kills its own process group, which is Chrome's. This shell starts
+// the watcher and then becomes Chrome, so no Chrome runs untied. Chrome gets no end of the pipe.
+const TIED = `/bin/sh -c 'read x <&3; kill -9 0' & exec "$@" 3<&-`;
+
+// The Chromes this process started and has not stopped. Each pid's {port, errors, exited}: its DevTools port, once it has
+// one, the file its error output goes to, and a promise of how it exited, {code, signal}.
 const running = new Map();
 // The ports of the Chromes this process has stopped, or is stopping, until one it launches takes the port again.
 const stopping = new Set();
-process.on('exit', () => { for (const pid of running.keys()) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } } });
 
 const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
@@ -80,10 +82,13 @@ async function launchOnce(dir, flags) {
   const errors = path.join(dir, 'chrome-errors.log');
   const errorsFd = fs.openSync(errors, 'w');
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.
-  const chrome = spawn(command, args,
+  const chrome = spawn('/bin/sh', ['-c', TIED, 'sh', command, ...args],
     // The account's own home, not a $HOME a caller pointed elsewhere: Chrome's network stack stalls on a home without its keychain.
-    { stdio: ['ignore', 'ignore', errorsFd], env, cwd: dir, detached: true });
+    { stdio: ['ignore', 'ignore', errorsFd, 'pipe'], env, cwd: dir, detached: true });
   fs.closeSync(errorsFd);
+  const tie = /** @type {import('node:net').Socket} */ (chrome.stdio[3]);
+  // The pipe never holds this process open, and its far end going is what stop, or Chrome's own end, does.
+  tie.on('error', () => {}).unref();
   const exited = new Promise((resolve) => chrome.once('exit', (code, signal) => resolve({ code, signal })));
   const record = { port: '', errors, exited };
   running.set(chrome.pid, record);
@@ -96,6 +101,7 @@ async function launchOnce(dir, flags) {
     await exited;
     // SIGKILL reaches every member at once, but the kernel reaps them a moment after the leader.
     while (groupAlive(chrome.pid)) await sleep(20);
+    tie.destroy();
   };
   const portFile = path.join(dir, 'DevToolsActivePort');
   for (let i = 0; i < START_WAIT_MS / 100 && !fs.existsSync(portFile); i++) await sleep(100);
@@ -161,20 +167,4 @@ export async function openTab(port) {
     await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`).catch(() => {});
   };
   return { cdp, on: link.on, close };
-}
-
-// Ends each headless Chrome whose parent is gone (parent 1) and whose profile dir is under one of dirs, run folders: one a
-// test file started with startChrome and was killed before it could stop. A Chrome of a test file still running has its
-// parent. Returns once every group it killed is gone, so a ps read after it no longer lists them.
-export async function sweepOrphanChromes(dirs = [os.tmpdir()]) {
-  const { stdout } = await promisify(execFile)('/bin/ps', ['-A', '-o', 'pid=,ppid=,args=']);
-  const profiles = dirs.flatMap((dir) => [dir, fs.realpathSync(dir)]).map((dir) => `--user-data-dir=${dir}${path.sep}`);
-  const killed = [];
-  for (const line of stdout.split('\n')) {
-    const [, pid, ppid, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
-    if (ppid !== '1' || !args.includes('--headless') || !args.includes('--remote-debugging-port=0') || !profiles.some((p) => args.includes(p))) continue;
-    try { process.kill(-Number(pid), 'SIGKILL'); killed.push(Number(pid)); } catch { /* gone */ }
-  }
-  // SIGKILL lands at once, but the kernel reaps the group's members a moment later.
-  for (const pgid of killed) while (groupAlive(pgid)) await sleep(20);
 }
