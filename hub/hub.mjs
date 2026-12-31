@@ -106,8 +106,8 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/serves POST value=1..99, Maximum parallel builds (hub-settings.mjs setServes) → /_hub/api/hub's
 //                     JSON, or 400 {error}
-//   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's Builders and
-//                     Test Suites (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
+//   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's two
+//                     settings (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
 //                     JSON, or 400 {error}
 //   /_hub/settings/pause-at POST value=50..100 in steps of 5 → /_hub/api/hub's JSON, or 400 {error}; 100 is Off
 //   /_hub/settings/keep-going POST value=on|off → /_hub/api/hub's JSON, or 400 {error}; on without a pause → 409 {error}

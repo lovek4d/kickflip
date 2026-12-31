@@ -213,7 +213,7 @@ test("a skill's prompt opens with /name and the owner's words; the board's words
   fs.writeFileSync(log, `${INIT}\n`);
   await launchRun(audit(), started, { launch: async (args) => { sent = args; return { pid: process.pid, sessionId: 's1', log }; } });
   assert.equal(sent.prompt, '/grill-me the flow');
-  assert.deepEqual([sent.role, sent.run.label, sent.builder, sent.deny], ['skill', '/grill-me', false, ['Edit', 'Write', 'NotebookEdit']]);
+  assert.deepEqual([sent.role, sent.run.label, sent.deny], ['skill', '/grill-me', ['Edit', 'Write', 'NotebookEdit']]);
   assert.match(path.basename(sent.log), /^reader-A1-/);
   assert.match(sent.system, /mcp__kickflip__report_post \{"key":"audit\/A1"/);
   assert.match(sent.system, /\/up\/a\.png/);
@@ -225,7 +225,7 @@ test('claude gets one system prompt holding the MCP line and the board’s words
   const dir = tempDir('args-');
   const bin = fakeClaude('claude', `for a in "$@"; do printf '%s\\0' "$a" >> '${dir}/argv'; done\necho '${INIT}'`);
   const log = path.join(dir, 'run.log');
-  await launchAgent({ kind: 'claude', cwd: dir, site: audit(), prompt: '/teach me', log, bin, role: 'skill', run: { key: 'audit/A1', agent: 'skill-1', label: '/teach' }, system: 'THE BOARD SAYS', deny: ['Edit', 'Write'], builder: false });
+  await launchAgent({ kind: 'claude', cwd: dir, site: audit(), prompt: '/teach me', log, bin, role: 'skill', run: { key: 'audit/A1', agent: 'skill-1', label: '/teach' }, system: 'THE BOARD SAYS', deny: ['Edit', 'Write'] });
   // The launch answers once the log names the session, which the stand-in prints after its arguments are written.
   const argv = fs.readFileSync(path.join(dir, 'argv'), 'utf8').split('\0');
   assert.equal(argv[argv.indexOf('-p') + 1], '/teach me');

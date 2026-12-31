@@ -99,7 +99,7 @@ function resumedSame(b, was, { cause, words }) {
   const [first, again] = b.runs;
   assert.equal(b.runs.length, 2);
   assert.equal(again.resume, 'sess-1', 'its own session');
-  for (const fact of ['kind', 'model', 'effort', 'role', 'cwd', 'builder']) assert.equal(again[fact], first[fact], fact);
+  for (const fact of ['kind', 'model', 'effort', 'role', 'cwd']) assert.equal(again[fact], first[fact], fact);
   assert.deepEqual(again.deny, first.deny, 'its own refusals');
   assert.notEqual(again.role, 'builder');
   assert.match(again.prompt, words);

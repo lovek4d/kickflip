@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as store from './store.mjs';
 import { actorNow } from './actor.mjs';
+import { onPath } from './background.mjs';
 import { BoardError } from './checks.mjs';
 import { startKept } from './kept.mjs';
 import { goesFirst, isForced } from './owner-marks.mjs';
@@ -13,7 +14,7 @@ import { pidLines, startsBy } from './runs.mjs';
 import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { untilHostEases } from './test-runs.mjs';
-import { BENCHMARK, holdFile, holderOf, holdingTurn, inTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
+import { BENCHMARK, holdFile, holderOf, holdingTurn, inTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnArgv, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
@@ -44,18 +45,23 @@ async function taskOf(site, checkout) {
   return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await goesFirst(site, key), forced: () => isForced(site, key) };
 }
 
-// argv run in dir with this process's own output, under a keeper (kept.mjs) that stops it with everything it started
-// however this process ends, and stops what it left running as it ends, before the turn is free. A stop, or signal's
-// abort, ends it too. Ctrl-C reaches it as itself, since a command may answer one, such as a benchmark that prints what
-// it has: this process then waits for it. One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
+// argv run in dir with this process's own output, at Hub settings' Builds and test suites priority (turn-line.mjs
+// turnArgv), under a keeper (kept.mjs) that stops it with everything it started however this process ends, and stops
+// what it left running as it ends, before the turn is free. A stop, or signal's abort, ends it too. Ctrl-C reaches it as
+// itself, since a command may answer one, such as a benchmark that prints what it has: this process then waits for it.
+// One word alone is a shell's line, so it can hold a pipe. → {code, began, ended}
 async function runCommand(argv, dir, turn, signal) {
   const words = argv.length === 1 ? ['/bin/sh', '-c', argv[0]] : argv;
+  const [command] = words;
+  // The priority wrapper starts whatever it's given, so a missing command is caught here, not as the wrapper's exit.
+  if (!onPath(command.includes('/') ? path.resolve(dir, command) : command)) fail(`${command} couldn't start: no program by that name can be run`);
+  const wrapped = await turnArgv(words);
   const unread = (why) => console.error(`stopping the command: ${why}`);
   const env = { ...process.env, ...await turnEnv() };
   signal?.throwIfAborted();
   const began = Date.now();
   // Detached, it is no terminal's foreground group, so it can't read one.
-  const { started, ended } = startKept(words, { cwd: dir, env, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], hold: holdFile(), unread });
+  const { started, ended } = startKept(wrapped, { cwd: dir, env, stdio: [process.stdin.isTTY ? 'ignore' : 'inherit', 'inherit', 'inherit'], hold: holdFile(), unread });
   const interrupt = async () => { const pid = await started; try { if (pid) process.kill(-pid, 'SIGINT'); } catch { /* it has ended */ } };
   const stop = async () => { const pid = await started; if (pid) await stopAll([pid], { unread }); };
   process.on('SIGINT', interrupt);

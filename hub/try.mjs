@@ -15,10 +15,9 @@ import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
-import { backgroundArgv } from '../board/background.mjs';
 import { goesFirst, isForced } from '../board/owner-marks.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
-import { entryId, heldTurn, tapEntry } from '../board/turn-line.mjs';
+import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
@@ -404,7 +403,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });
         // Its branch may have moved on.
         if (waited && card) run.sha = await git(worktree, 'rev-parse', 'HEAD');
-        const argv = await backgroundArgv([script, key, worktree]);
+        const argv = await turnArgv([script, key, worktree]);
         signal.throwIfAborted();
         if (handOver) {
           log(`try /${board.route} main: the new serve refused to run beside the old one; stopping the old serve and serving again in ${worktree}`);

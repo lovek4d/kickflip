@@ -93,9 +93,10 @@ export async function setInstall(value, home = os.homedir()) {
   await update((file) => ({ ...file, install: value }), home);
 }
 
-// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-// Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/test-runs.mjs nodeTests,
-// scriptTests) run at normal priority (board/background.mjs). Each is Background unless settings.json says true.
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+// Hub settings' Priority: whether agents (the Builders names; board/agents.mjs launchAgent) and builds and test suites,
+// with all else that takes the host's turn (the Tests names; board/turn-line.mjs turnArgv), run at normal priority.
+// Each is Background unless settings.json says true.
 const normalPriority = (key, route) => ({
   read: (home = os.homedir()) => read(home)[key] === true,
   // value: background or normal. Throws {status: 400} for another. → whether it is normal

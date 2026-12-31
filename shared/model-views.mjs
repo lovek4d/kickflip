@@ -74,18 +74,19 @@ const AUTO = {
 // value on or off, or the word a setting with choices holds.
 export const autoViews = (defaults) => Object.entries(AUTO).map(([key, [label, words]]) => view(key, label, typeof words === 'function' ? words(defaults) : words, typeof defaults[key] === 'boolean' ? (defaults[key] ? 'on' : 'off') : defaults[key]));
 
-// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
 // Hub settings' Priority section.
-const BUILDERS_PRIORITY = {
-  background: 'Builders run at background priority. The Mac stays responsive while they run slower.',
-  normal: 'Builders finish sooner, but the Mac slows while they run. Planners stay at background priority.',
+const AGENTS_PRIORITY = {
+  background: 'Agents run at background priority. The Mac stays responsive while they run slower.',
+  normal: 'Agents finish sooner, but the Mac slows while they run.',
 };
-const TEST_SUITES_PRIORITY = {
-  background: 'Test suites run at background priority. The Mac stays responsive while they run slower.',
-  normal: 'Test suites finish sooner, but the Mac slows while they run.',
+const BUILDS_AND_TEST_SUITES_PRIORITY = {
+  background: 'Builds, test suites and other heavy work run at background priority. The Mac stays responsive while they run slower.',
+  normal: 'Builds, test suites and other heavy work finish sooner, but the Mac slows while they run.',
 };
 const priorityOf = (normal) => (normal ? 'normal' : 'background');
+// The views and their settings keep the names they were stored under, so nobody's choice is lost.
 // normal: hub-settings.mjs readBuildersNormalPriority.
-export const buildersPriorityView = (normal) => view('builders_priority', 'Builders', BUILDERS_PRIORITY, priorityOf(normal));
+export const buildersPriorityView = (normal) => view('builders_priority', 'Agents', AGENTS_PRIORITY, priorityOf(normal));
 // normal: hub-settings.mjs readTestsNormalPriority.
-export const testSuitesPriorityView = (normal) => view('tests_normal_priority', 'Test Suites', TEST_SUITES_PRIORITY, priorityOf(normal));
+export const testSuitesPriorityView = (normal) => view('tests_normal_priority', 'Builds and test suites', BUILDS_AND_TEST_SUITES_PRIORITY, priorityOf(normal));

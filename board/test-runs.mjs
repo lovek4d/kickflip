@@ -8,7 +8,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
-import { readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, browserTests, checkTests, ownTests } from './affected.mjs';
 import { releaseVersion } from './commit-message.mjs';
@@ -16,9 +15,8 @@ import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { deadRunDirs, hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
-import { besideTheLine, holdFile, holdingTurn, turnEnv } from './turn-line.mjs';
+import { besideTheLine, holdFile, holdingTurn, turnArgv, turnEnv } from './turn-line.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
-import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { startKept } from './kept.mjs';
 import { withinLimit } from './test-watch.mjs';
@@ -56,7 +54,7 @@ const EXIT_WITH_STARTER = path.join(path.dirname(fileURLToPath(import.meta.url))
 // exits once the run's starter is gone (exit-with-starter.cjs).
 export const testArgs = (testLimit, files) => ['--test', `--require=${EXIT_WITH_STARTER}`, `--require=${TEST_FILE_TIMES}`, '--test-reporter=tap', `--test-concurrency=${testConcurrency()}`, `--test-timeout=${testLimit}`, ...files];
 
-// The worktree's tests, as a promise, at Hub settings' Test Suites priority (startRun): files, repo-relative, else every
+// The worktree's tests, as a promise, at Hub settings' Builds and test suites priority (startRun): files, repo-relative, else every
 // *.test.mjs file in it, testConcurrency() of them at once. NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result,
 // and KICKFLIP_BROWSER_TESTS, since which tests a run leaves out is for its own env to say. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. The run's keeper kills it
@@ -192,7 +190,7 @@ function fileTimes(file, dir) {
 }
 const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
-// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, under a keeper
+// A test run's argv run at Hub settings' Builds and test suites priority (turn-line.mjs turnArgv) in dir, under a keeper
 // (kept.mjs). Everything it started (shared/process-tree.mjs) is killed as it exits, once this process is gone, or when
 // watch stops the run (test-watch.mjs), which is given what running() still runs and the seconds times() of its test files.
 // → {pid, stdout, stderr, both, left, closed}: pid, the run's own first process, null until it has started; the output so
@@ -201,7 +199,7 @@ const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 // start exits 127, as a shell's does, and says why on its stderr.
 /** @param {string[]} argv @param {{cwd: string, env: any, watch?: import('./test-watch.mjs').Watch, running: () => string[], times?: () => Record<string, number>}} opts */
 async function startRun(argv, { cwd, env, watch, running, times = () => ({}) }) {
-  const wrapped = await testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
+  const wrapped = await turnArgv(argv);
   const turn = await turnEnv();
   const unread = (why) => console.error(`ending a test run: ${why}`);
   const { child, started, ended } = startKept(wrapped, { cwd, env: { ...env, ...turn }, stdio: ['pipe', 'pipe', 'pipe'], hold: holdFile(), grace: 0, unread });
@@ -282,7 +280,7 @@ function scriptTests(dir, { site, file, args, watch, report }) {
   return commandTests(dir, { argv: [file, ...args], shown, watch, report });
 }
 
-// argv run in dir with no shell, under nodeTests' watch and process-group kill, at Hub settings' Test Suites priority;
+// argv run in dir with no shell, under nodeTests' watch and process-group kill, at Hub settings' Builds and test suites priority;
 // shown names it in its lines. report, when given, is told its start and result, the result ending with its last line.
 // → {ok, status, pass: 0, fail: 0, passed: the words a pass says}, and on a failure {failures: its exit and last lines, log,
 // logError, hung: {after, why, files: [shown]}, error}. A failure names no test file, so passTests never reruns it on the base.

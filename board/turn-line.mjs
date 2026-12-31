@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { priorityArgv } from './background.mjs';
 import { LINE, kickflipDir, lineMoved, living, movedFile, queueDir, queuedAsks, readTicket, takeTurn, ticketName, ticketPid, untilGone, writeTicket } from './land-queue.mjs';
 import { pastLimitWaits } from './test-limits.mjs';
 import { holdAwake } from '../hub/awake.mjs';
@@ -19,6 +20,7 @@ import { samePath } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { withHold } from '../shared/hold.mjs';
+import { readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { ordinal } from '../shared/ordinal.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { boardTitle, whose } from './task-ref.mjs';
@@ -63,6 +65,11 @@ const onHold = (entry) => withHold((hold) => holds.run(hold, () => entry(hold.na
 // or null outside one and once it has ended.
 export const holdFile = () => holds.getStore()?.fd ?? null;
 export const inTurn = async () => await turnNow() !== null;
+// argv wrapped as what takes the turn is started: at Hub settings' Builds and test suites priority (background.mjs
+// priorityArgv), bare inside a Codex builder, which was launched at it.
+// [Background or normal covers every agent and all heavy work](../docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md)
+/** @param {string[]} argv */
+export const turnArgv = (argv) => priorityArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
 /** @returns {Promise<Record<string, string>>} */
 export const turnEnv = async () => { const ticket = await turnNow(); return ticket ? { [MARK]: ticket } : {}; };
 

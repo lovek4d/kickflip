@@ -21,3 +21,5 @@ Left out: memory caps (Linux `MemoryMax`) and holding new launches under memory 
 Board latency, measured in T-773's quiet-host round 2: `GET /_claude/needs` from loopback, which builds the full board with no cookie (`board()` in board/server.mjs), sampled every few seconds. It takes about 78 ms idle. During a full land suite at 5 or at 10 files at once, background priority held the build time at p50 81–87 ms and p95 105–132 ms. The board stayed as quick at either file count.
 
 The probe is not `/api/board`: since c9e6fba6 (11/18) that path is off AGENT_PATHS and answers a 401 sign-in refusal in about 0.5 ms, so a curl on it times the refusal, not a board build.
+
+Amended by [background or normal covers every agent and all heavy work](2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md): agents, and the jobs that take the host's turn, run at normal priority where Hub settings says so.

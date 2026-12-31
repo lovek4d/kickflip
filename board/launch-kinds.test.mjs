@@ -4,18 +4,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AGENT_KINDS, plans } from './agent-kinds.mjs';
+import { AGENT_KINDS } from './agent-kinds.mjs';
+import { launchAgent } from './agents.mjs';
 import { home, scratchRepo } from './board-fixture.mjs';
 import { launchRun, LAUNCHES } from './headless.mjs';
 import { builderRepo } from './worktree.mjs';
+import { fakeWrapper } from './wrapper-fixture.mjs';
+import { setBuildersNormalPriority } from '../shared/hub-settings.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { listBoard } from '../shared/test-helpers.mjs';
 
 const AT = '2026-12-24T10:00:00.000Z';
 const brief = { heading: 'Brief for round 1', text: 'Settled: the footer folds.', at: AT };
 
-// A board of one task whose build has a worktree, and the launch of a run of it. → the adapter's arguments
-async function launchOf(t, card, { item = {}, record = {}, ...options } = {}) {
+// A board of one task whose build has a worktree, and the launch of a run of it, which launch answers as
+// agents.mjs launchAgent does. → the adapter's arguments
+async function launchOf(t, card, { item = {}, record = {}, launch = async (args) => ({ pid: process.pid, sessionId: 's1', log: args.log }), ...options } = {}) {
   const { HOME } = process.env;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = HOME; });
@@ -34,7 +38,7 @@ async function launchOf(t, card, { item = {}, record = {}, ...options } = {}) {
   const { agent } = card;
   if (agent) write(`agents/A1@${agent}.json`, { label: 'Builder', kind: card.kind, started: AT, brief: { kind: card.kind, at: AT, brief } });
   let sent;
-  await launchRun(site, { key: 't/A1', model: 'opus', ...card }, { ...options, launch: async (args) => { sent = args; return { pid: process.pid, sessionId: 's1', log: args.log }; } });
+  await launchRun(site, { key: 't/A1', model: 'opus', ...card }, { ...options, launch: async (args) => { sent = args; return launch(args); } });
   const place = (text) => [[tree, '<tree>'], [builderRepo(site, { id: 'A1' }).lands.dir, '<repo>'], [site, '<site>'], [path.basename(site), '<route>'], [home, '<home>']].reduce((said, [dir, name]) => said.replaceAll(dir, name), text);
   return { ...sent, prompt: place(sent.prompt), cwd: place(sent.cwd), system: sent.system && place(sent.system), log: path.basename(sent.log).replace(/-A1-.*/, '') };
 }
@@ -55,11 +59,29 @@ const SKILL_RUN = [{ kind: 'reader', agent: 'reader-1', brief, skill: 'tdd', tex
 for (const [kind, [card, options, wants]] of Object.entries({ ...KINDS, skill: SKILL_RUN })) {
   test(`a ${kind} launches with its own brief, folder, tools, name and log`, async (t) => {
     const sent = await launchOf(t, card, options);
-    const planner = plans({ kind: card.kind });
     assert.deepEqual([sent.cwd, sent.role, sent.run.label, sent.log], [wants.cwd, wants.role, wants.label, wants.log]);
     assert.match(sent.prompt, wants.opens);
-    assert.deepEqual([sent.kind, sent.builder], ['claude', planner ? false : undefined]);
+    assert.equal(sent.kind, 'claude');
     assert.equal(Boolean(sent.system && sent.deny), kind === 'skill', 'only a skill gets the board its words apart from its prompt');
+  });
+}
+
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+for (const [kind, [card, options]] of Object.entries({ ...KINDS, skill: SKILL_RUN })) {
+  test(`a ${kind} takes the Agents priority, Background or Normal`, async (t) => {
+    const wrapped = fakeWrapper(t);
+    const bin = path.join(tempDir('agent-'), 'claude');
+    fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' }))});\n`, { mode: 0o755 });
+    await launchOf(t, card, { ...options, launch: async (args) => {
+      let launched;
+      for (const agents of ['background', 'normal']) {
+        await setBuildersNormalPriority(agents, home);
+        const before = wrapped().length;
+        launched = await launchAgent({ ...args, bin, sessionWait: Infinity });
+        assert.equal(wrapped().length - before, agents === 'normal' ? 0 : 1, agents);
+      }
+      return launched;
+    } });
   });
 }
 

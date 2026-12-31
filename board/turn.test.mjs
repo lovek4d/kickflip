@@ -82,6 +82,13 @@ test('a command from any folder, with no task or board, has its own output and e
   const missing = await turn(t, ['--', '/no/such/command', 'x']).done;
   assert.equal(missing.code, 1);
   assert.match(missing.err, /couldn't start/);
+  // A path is found from the folder the command runs in.
+  const folder = path.join(home, 'from');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'here.sh'), '#!/bin/sh\necho "$1"\n', { mode: 0o755 });
+  const beside = await turn(t, ['--', './here.sh', 'found'], { cwd: folder }).done;
+  assert.deepEqual([beside.code, beside.out], [0, 'found\n']);
+  assert.match((await turn(t, ['--', './not-here.sh', 'x'], { cwd: folder }).done).err, /couldn't start/);
   assert.deepEqual(await runningNow(), []);
 });
 

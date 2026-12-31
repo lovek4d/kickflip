@@ -3246,14 +3246,14 @@ test('Capacity, its own section, draws Maximum tasks in progress then Maximum pa
 });
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-test('Priority, its own section, draws Builders then Test Suites, each Background or Normal', () => {
+test('Priority, its own section, draws Agents then Builds and test suites, each Background or Normal', () => {
   const card = (builders, tests) => context.HubUI.priorityCard({ builders: buildersPriorityView(builders), testSuites: testSuitesPriorityView(tests) });
   const both = card(false, true);
   assert.match(both, /^<section class="priority"><h2 class="label">Priority<\/h2><div class="group">/);
-  assert.match(text(both), /^Priority Builders Background Normal Builders run at background priority\. The Mac stays responsive while they run slower\. Test Suites Background Normal Test suites finish sooner, but the Mac slows while they run\.$/);
+  assert.match(text(both), /^Priority Agents Background Normal Agents run at background priority\. The Mac stays responsive while they run slower\. Builds and test suites Background Normal Builds, test suites and other heavy work finish sooner, but the Mac slows while they run\.$/);
   assert.match(both, /action="\/_hub\/settings\/builders-normal-priority"[^]*value="background" aria-pressed="true"[^]*value="normal" aria-pressed="false"/);
   assert.match(both, /action="\/_hub\/settings\/tests-normal-priority"[^]*value="background" aria-pressed="false"[^]*value="normal" aria-pressed="true"/);
-  assert.match(text(card(true, false)), /Builders finish sooner, but the Mac slows while they run\. Planners stay at background priority\. Test Suites Background Normal Test suites run at background priority\. The Mac stays responsive while they run slower\.$/);
+  assert.match(text(card(true, false)), /Agents finish sooner, but the Mac slows while they run\. Builds and test suites Background Normal Builds, test suites and other heavy work run at background priority\. The Mac stays responsive while they run slower\.$/);
 });
 
 test('the pause line stepper, both tools’ ticks, banners and status slots follow the gate', () => {

@@ -17,3 +17,5 @@ Status: accepted (#1419, owner 12/04: "there should be a new subsection \"Priori
 - At Normal, builders or test suites compete with the board and hub servers for the Mac's CPU; each control's words say the Mac slows.
 
 Superseded in part by [the pull takes the ready task readied first, and its label says its place](2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md): bumped tasks still go first, the rest by when each was readied, a task blocking one In Progress included.
+
+Amended by [background or normal covers every agent and all heavy work](2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md): Builders is Agents and covers every agent, and Test Suites is Builds and test suites and covers all that takes the host's turn.

@@ -163,8 +163,8 @@ const AGENTS = {
       '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,
-    // Its sandbox refuses the priority lift a test step makes, so it launches at the test step's priority
-    // (launchAgent, normalPriority) and the test step runs bare under it (test-runs.mjs inGroup).
+    // Its sandbox refuses the priority lift a heavy job makes, so it launches at the Builds and test suites priority
+    // (launchAgent, normalPriority) and its tests and `turn` commands run bare under it (turn-line.mjs turnArgv).
     normalPriority: readTestsNormalPriority,
     env: () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k))), KICKFLIP_TEST_AT_LAUNCH_PRIORITY: '1' }),
   },
@@ -195,9 +195,9 @@ function sessionOf(child, log, offset, session, wait) {
   });
 }
 
-// Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
-// Hub settings' Builders priority is Normal, detached in cwd, in its kind's env (no launching session's CLAUDE_*), its
-// output going to log as it runs. builder is false for a planner or reader, which stays at background priority.
+// Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless Hub settings'
+// Agents priority is Normal, detached in cwd, in its kind's env (no launching session's CLAUDE_*), its output going to
+// log as it runs.
 // role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual, reading
 // (a reader's) or skill; none, the CLI alone. A Codex agent keeps the CLI. system, with a role, is more words for a Claude agent's
 // system prompt, and deny the tools it launches without.
@@ -205,8 +205,8 @@ function sessionOf(child, log, offset, session, wait) {
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
-/** @param {{ kind: string, model?: string, effort?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
-export async function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, resume, role, run, system, deny, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+/** @param {{ kind: string, model?: string, effort?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, system?: string, deny?: string[], sessionWait?: number, onSpawn?: (pid: number) => void }} options */
+export async function launchAgent({ kind, model, effort, cwd, site, prompt, log, bin, resume, role, run, system, deny, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
@@ -220,8 +220,8 @@ export async function launchAgent({ kind, model, effort, cwd, site, prompt, log,
   if (!onPath(command, env.PATH)) throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' });
   // docs/adr/2026-12-20-1700-every-temp-folder-is-a-run-folder-the-hub-sweeps.md: its TMPDIR is a run folder of its pid.
   const argv = inRunDir([command, ...await agent.args({ prompt, model, effort, cwd, site, resume, role, run, system, deny })]);
-  // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-  const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : await backgroundArgv(argv);
+  // docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+  const [wrapper, ...wrapped] = (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : await backgroundArgv(argv);
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, 'a');
   const offset = fs.fstatSync(out).size;

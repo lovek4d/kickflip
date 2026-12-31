@@ -1,11 +1,11 @@
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
-// The one seam every process the board starts for building goes through: builders, landers and planners
-// (agents.mjs launchAgent, which skips it for a builder while Hub settings' Builders priority is Normal), a test suite
-// (test-runs.mjs nodeTests and scriptTests, through testSuiteArgv, at Hub settings' Test Suites priority whatever the
-// priority of the process starting it:
-// docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md), render checks
-// (render-check.mjs) and try serves (hub/try.mjs). Each wrapper execs the command, so the process keeps the pid and
-// process group spawn gives it.
+// The one seam every process the board starts for building goes through: agents (agents.mjs launchAgent, which skips it
+// while Hub settings' Agents priority is Normal) and the jobs that take the host's turn, test runs (test-runs.mjs),
+// Builds (hub/try.mjs) and `turn` commands (turn.mjs), each through turn-line.mjs turnArgv at Hub settings' Builds and
+// test suites priority, whatever the priority of the process starting it
+// (docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md). Each wrapper execs the
+// command, so the process keeps the pid and process group spawn gives it. It reads no setting, as the shared test
+// helpers reach it (shared/chrome.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -58,12 +58,12 @@ export async function backgroundArgv(argv, { platform = process.platform, scopes
 // macOS lets only a process lift the background priority it inherited: taskpolicy -B on its pid leaves it there.
 const LIFT = 'syscall(96, 4, 0, 0) == 0 or die "cannot leave background priority: $!\\n"; exec { $ARGV[0] } @ARGV; die "cannot run $ARGV[0]: $!\\n"';
 
-// argv wrapped to run a test suite at Hub settings' Test Suites priority on platform: background (backgroundArgv), or
-// normal, where on macOS it first leaves the background priority a Background builder starting it passes down, and
-// elsewhere it runs at its starter's priority. atLaunchPriority: the process starting it was itself launched at the
-// test priority (agents.mjs launchAgent for a Codex builder, whose sandbox refuses the lift), so it runs bare.
+// argv wrapped to run at a chosen priority on platform: background (backgroundArgv), or normal, where on macOS it first
+// leaves the background priority a Background agent starting it passes down, and elsewhere it runs at its starter's
+// priority. atLaunchPriority: the process starting it was itself launched at the priority asked for (agents.mjs
+// launchAgent for a Codex builder, whose sandbox refuses the lift), so it runs bare.
 // → the argv to spawn
-export async function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes, atLaunchPriority = false }) {
+export async function priorityArgv(argv, { normal, platform = process.platform, scopes = userScopes, atLaunchPriority = false }) {
   if (atLaunchPriority) return argv;
   if (!normal) return backgroundArgv(argv, { platform, scopes });
   return platform === 'darwin' ? ['/usr/bin/perl', '-e', LIFT, ...argv] : argv;

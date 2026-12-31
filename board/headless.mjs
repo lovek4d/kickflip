@@ -157,12 +157,12 @@ const ENDED = Object.freeze({ runEnded: true });
 // at; else its run's, once launched on this model, which its record keeps; else the default for a session from before
 // records kept one, and Hub settings' for a new one. → a level, or undefined for a kind that takes no model
 /** @param {string} site @param {string} key @param {string} agent @param {any} args */
-async function launchLevel(site, key, agent, { kind, model = adapterOf(kind).model, effort, resume, builder = true }) {
+async function launchLevel(site, key, agent, { kind, model = adapterOf(kind).model, effort, resume, role }) {
   if (!adapterOf(kind).model) return undefined;
   if (effort) return effort;
   const run = await readRecord(await builderFile(site, key, undefined, agent));
   if (run?.effort && run.model === model && (resume || !run.done)) return run.effort;
-  return resume ? DEFAULT_LEVEL : readThinking(builder ? 'builders' : 'agents', model);
+  return resume ? DEFAULT_LEVEL : readThinking(role === 'builder' ? 'builders' : 'agents', model);
 }
 
 // Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
@@ -287,7 +287,7 @@ async function launchFacts(site, { key, kind = 'claude', model, effort, agent: n
   const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebase?.pr, prRepo: facts.rebase?.repo, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
   return { card, agent, label, base, takes, plans: Boolean(row.plans),
-    args: { kind: provider, model, effort, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...(row.plans ? { builder: false } : {}), ...takes.apart?.(card) } };
+    args: { kind: provider, model, effort, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...takes.apart?.(card) } };
 }
 
 // The session id a record's session names: its id, else the id its log names (run-log.mjs sessionId), which a launch

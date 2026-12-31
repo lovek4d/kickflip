@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { backgroundArgv, onPath, scopeOptions, testSuiteArgv, userScopes } from './background.mjs';
+import { backgroundArgv, onPath, priorityArgv, scopeOptions, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
 import { nodeTests, repoRun } from './test-runs.mjs';
+import { runInTurn } from './turn.mjs';
+import { fakeWrapper, wrapper } from './wrapper-fixture.mjs';
 import { setBuildersNormalPriority, setTestsNormalPriority, settingsFile } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -60,23 +62,6 @@ test('onPath finds a command by name on PATH or as an executable path, and nothi
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// The host's wrapper, and a fake of it first on PATH for a test: it logs how it was called and execs the command, the
-// first argument that is an absolute path, as the real one does. → the lines it logged
-const [wrapper] = await backgroundArgv([]);
-function fakeWrapper(t) {
-  const dir = tempDir('wrappers-');
-  const log = path.join(dir, 'wrapped.log');
-  fs.writeFileSync(path.join(dir, wrapper), `#!/bin/sh
-echo "${wrapper} $*" >> ${JSON.stringify(log)}
-while [ $# -gt 0 ] && [ "\${1#/}" = "$1" ]; do shift; done
-exec "$@"
-`, { mode: 0o755 });
-  const old = process.env.PATH;
-  process.env.PATH = `${dir}:${old}`;
-  t.after(() => { process.env.PATH = old; fs.rmSync(dir, { recursive: true, force: true }); });
-  return () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
-}
-
 test('a launched agent starts through the background wrapper, and its pid is the agent', async (t) => {
   const wrapped = fakeWrapper(t);
   const dir = tempDir('agent-background-');
@@ -112,26 +97,57 @@ function scratchHome(t) {
   return dir;
 }
 
-// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-test('with Builders at Normal, a launched builder starts without the background wrapper; a planner keeps it', async (t) => {
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+test('a Claude agent takes the Agents priority, and a Codex one that of Builds and test suites, at either setting', async (t) => {
   const wrapped = fakeWrapper(t);
   const dir = scratchHome(t);
+  execFileSync('git', ['init', '--quiet', dir]);
   const bin = path.join(dir, 'claude');
-  const init = JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' });
-  fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(init)});\n`, { mode: 0o755 });
-  const launch = (log, extra) => launchAgent({ kind: 'claude', bin, model: 'opus', cwd: dir, site: dir, prompt: 'x', log: path.join(dir, log), sessionWait: Infinity, ...extra });
-  await setBuildersNormalPriority('normal', dir);
-  assert.equal((await launch('A1.log')).sessionId, 's1');
-  assert.deepEqual(wrapped(), [], 'the builder starts as itself');
-  assert.equal((await launch('A2.log', { builder: false })).sessionId, 's1');
-  assert.equal(wrapped().length, 1, 'a planner stays at background priority');
-  await setBuildersNormalPriority('background', dir);
-  await launch('A3.log');
-  assert.equal(wrapped().length, 2);
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' }))});\n`, { mode: 0o755 });
+  let launches = 0;
+  // → how many of the launch went through the background wrapper
+  const launch = async (kind) => {
+    const before = wrapped().length;
+    await launchAgent({ kind, bin, model: 'opus', cwd: dir, site: dir, prompt: 'x', log: path.join(dir, `A${launches++}.log`), sessionWait: Infinity });
+    return wrapped().length - before;
+  };
+  for (const agents of ['background', 'normal']) {
+    for (const builds of ['background', 'normal']) {
+      await setBuildersNormalPriority(agents, dir);
+      await setTestsNormalPriority(builds, dir);
+      assert.deepEqual([await launch('claude'), await launch('codex')], [agents === 'normal' ? 0 : 1, builds === 'normal' ? 0 : 1],
+        `Agents ${agents}, Builds and test suites ${builds}`);
+    }
+  }
+});
+
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+test('a turn command and a benchmark, waiting or now, take the Builds and test suites priority, whatever Agents says', async (t) => {
+  const wrapped = fakeWrapper(t);
+  const dir = scratchHome(t);
+  t.mock.method(console, 'error', () => {});
+  const run = async (flags) => {
+    const before = wrapped().length;
+    await runInTurn(null, [process.execPath, '-e', ''], { dir, ...flags });
+    // A shell line, which the wrapper starts as sh.
+    await runInTurn(null, [':'], { dir, ...flags });
+    return wrapped().length - before;
+  };
+  const kinds = [{}, { quiet: true }, { now: true }];
+  for (const builds of ['background', 'normal']) {
+    await setTestsNormalPriority(builds, dir);
+    await setBuildersNormalPriority(builds === 'normal' ? 'background' : 'normal', dir);
+    for (const flags of kinds) assert.equal(await run(flags), builds === 'normal' ? 0 : 2, `${builds}, ${JSON.stringify(flags)}`);
+  }
+  // A Codex builder's: launched at this priority already, as its sandbox refuses the lift.
+  await setTestsNormalPriority('background', dir);
+  process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY = '1';
+  t.after(() => { delete process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY; });
+  assert.equal(await run({}), 0, 'it starts bare');
 });
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-test("with Test Suites at Normal, a board's test script and a node test run start without the background wrapper", async (t) => {
+test("with Builds and test suites at Normal, a board's test script and a node test run start without the background wrapper", async (t) => {
   const wrapped = fakeWrapper(t);
   const dir = scratchHome(t);
   fs.mkdirSync(path.join(dir, '.kickflip'));
@@ -149,7 +165,7 @@ test("with Test Suites at Normal, a board's test script and a node test run star
 
 // docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md
 test("a test run's argv is wrapped for background at Background; at Normal, on macOS it lifts itself out of background first, and elsewhere starts as itself", async () => {
-  const run = (normal, platform) => testSuiteArgv(argv, { normal, platform, scopes: scopes(false) });
+  const run = (normal, platform) => priorityArgv(argv, { normal, platform, scopes: scopes(false) });
   assert.deepEqual(await run(false, 'darwin'), ['taskpolicy', '-b', ...argv]);
   assert.deepEqual(await run(false, 'linux'), ['nice', '-n', '19', ...argv]);
   assert.deepEqual(await run(true, 'linux'), argv);
@@ -161,14 +177,14 @@ test("a test run's argv is wrapped for background at Background; at Normal, on m
 // docs/adr/2026-12-17-2230-a-codex-build-names-its-worktrees-git-dir-writable.md
 test('a test run under a launch made at its priority runs bare, with no wrapper and no lift, at either setting', async () => {
   for (const normal of [false, true]) for (const platform of /** @type {const} */ (['darwin', 'linux'])) {
-    assert.deepEqual(await testSuiteArgv(argv, { normal, platform, scopes: scopes(true), atLaunchPriority: true }), argv);
+    assert.deepEqual(await priorityArgv(argv, { normal, platform, scopes: scopes(true), atLaunchPriority: true }), argv);
   }
 });
 
 // Whether the process running this is in macOS's background priority: getpriority(PRIO_DARWIN_PROCESS, self), 1 or 0.
 const IN_BACKGROUND = 'print syscall(100, 4, 0)';
 
-test("on macOS a builder's own test runs take the Test Suites priority, whichever priority the builder has", { skip: process.platform !== 'darwin' && 'only macOS lifts a run out of its builder\'s priority' }, async (t) => {
+test("on macOS a builder's own test runs take the Builds and test suites priority, whichever priority the builder has", { skip: process.platform !== 'darwin' && 'only macOS lifts a run out of its builder\'s priority' }, async (t) => {
   const dir = tempDir('priority-pairs-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const url = (file) => JSON.stringify(pathToFileURL(path.join(import.meta.dirname, file)).href);
@@ -193,7 +209,7 @@ process.exitCode = results.every((r) => r.ok) ? 0 : 1;
       fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
       fs.writeFileSync(settingsFile(dir), JSON.stringify({ testsNormalPriority: testsNormal }));
       // A Normal builder is lifted here too, as this file's own run may be in the background.
-      const [command, ...args] = await (buildersNormal ? testSuiteArgv([process.execPath, builder], { normal: true }) : backgroundArgv([process.execPath, builder]));
+      const [command, ...args] = await (buildersNormal ? priorityArgv([process.execPath, builder], { normal: true }) : backgroundArgv([process.execPath, builder]));
       execFileSync(command, args, { env: { ...process.env, HOME: dir, NODE_TEST_CONTEXT: undefined } });
       const suites = testsNormal ? '0' : '1';
       assert.deepEqual([read('builder'), read('script'), read('node')], [buildersNormal ? '0' : '1', suites, suites],

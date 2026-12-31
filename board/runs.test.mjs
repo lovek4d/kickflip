@@ -403,18 +403,16 @@ test("each agent of a card is its own claim, and a stop or a closed record frees
   assert.equal(launched.length, 4, 'a launch given up frees its claim');
 });
 
-// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-test('a launch tells the agent seam a planner is no builder, so Builders priority passes it by', async (t) => {
+// docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run each agent is stamped as.
+test("a launch tells the agent seam each run's role and who it is stamped as", async (t) => {
   const { site } = board([{ id: 'C4', title: 'fix(board): roles', lane: 'progress' }]);
   const { launch } = launcher(t);
   const asked = [];
-  const seen = (args) => { asked.push([args.builder ?? true, args.role, args.run]); return launch(args); };
+  const seen = (args) => { asked.push([args.role, args.run]); return launch(args); };
   await launchRun(site, { key: 't/C4' }, { launch: seen });
   await launchRun(site, { key: 't/C4', agent: 'helper-a', kind: 'helper' }, { launch: seen });
   await launchRun(site, { key: 't/C4', agent: 'grill', kind: 'grill', brief: { heading: 'Brief', text: 'Ask what the roles are.' } }, { launch: seen });
-  assert.deepEqual(asked.map(([builder]) => builder), [true, true, false]);
-  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run each agent is stamped as.
-  assert.deepEqual(asked.map(([, role, run]) => [role, run]), [
+  assert.deepEqual(asked, [
     ['builder', { key: 't/C4', agent: 'main', label: 'Builder' }],
     ['builder', { key: 't/C4', agent: 'helper-a', label: 'Helper helper-a' }],
     ['planner', { key: 't/C4', agent: 'grill', label: 'Grill planner' }],

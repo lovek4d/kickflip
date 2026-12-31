@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { testSuiteArgv } from '../board/background.mjs';
+import { priorityArgv } from '../board/background.mjs';
 import { endLine, processLines, unansweredLines } from './chrome-state.mjs';
 import { ClosedError, connect, UnansweredError } from './devtools.mjs';
 import { runDir } from './run-dir.mjs';
@@ -76,7 +76,7 @@ async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir, TMPDIR: runDir() };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
   // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
-  const [command, ...args] = await testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED, NO_APP_COPY, ...flags, 'about:blank'], { normal: true });
+  const [command, ...args] = await priorityArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, DRAWS_COVERED, NO_APP_COPY, ...flags, 'about:blank'], { normal: true });
   const errors = path.join(dir, 'chrome-errors.log');
   const errorsFd = fs.openSync(errors, 'w');
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.

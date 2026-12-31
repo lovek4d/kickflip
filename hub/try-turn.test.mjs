@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { commit, git, kill, manager, manifest, prober, repo, setManager, setScript, site, start, state, thread, tick, tryManager, worktree, write } from './try-fixture.mjs';
 import { holdingTurn, runningNow, waitingNow } from '../board/turn-line.mjs';
+import { fakeWrapper } from '../board/wrapper-fixture.mjs';
+import { setTestsNormalPriority } from '../shared/hub-settings.mjs';
 
 const card = () => state().cards['w/A1'];
 const SERVER = "console.log('port 32123'); setInterval(() => {}, 1000);";
@@ -40,6 +42,19 @@ test('a tapped Build waits its turn, saying behind what, then builds the newest 
   up = true;
   assert.equal(await next, 'ready', 'the next in line starts once it answers');
   assert.deepEqual(await runningNow(), [],'a build that is up holds nothing');
+});
+
+// docs/adr/2026-12-30-1724-background-or-normal-covers-every-agent-and-all-heavy-work.md
+test("a Build's script takes the Builds and test suites priority, Background or Normal", async (t) => {
+  const wrapped = fakeWrapper(t);
+  setScript('process.exit(0);');
+  for (const builds of ['background', 'normal']) {
+    await setTestsNormalPriority(builds, home);
+    const before = wrapped().length;
+    await start();
+    await manager.settled();
+    assert.deepEqual([card().state, wrapped().length - before], ['ready', builds === 'normal' ? 0 : 1], builds);
+  }
 });
 
 test('an app build holds the turn until its script ends, and a failed one lets it go', async () => {
