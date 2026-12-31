@@ -78,28 +78,46 @@ for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'u
 }
 const ui = context.BoardUI;
 const at = (minute) => `2026-12-24T10:${String(minute).padStart(2, '0')}:00.000Z`;
-const visual = (minute, name, replaces) => ({ ts: at(minute), who: 'claude', kind: 'visual', text: 'The flow', link: `visuals/A1/${name}.html`, ...(replaces ? { replaces: `visuals/A1/${replaces}.html` } : {}) });
+const PAGE = { visual: (name) => `visuals/A1/${name}.html`, prototype: (name) => `prototype-${name}.html` };
+const pageLine = (kind) => (minute, name, replaces) => ({ ts: at(minute), who: 'claude', kind, text: 'The flow', link: PAGE[kind](name), ...(replaces ? { replaces: PAGE[kind](replaces) } : {}) });
+const visual = pageLine('visual');
 const said = (minute, text) => ({ ts: at(minute), who: 'claude', text });
-// Each drawn visual line as [its page, its version words, whether it is dimmed], and every other line as its class.
+// Each drawn page's line as [its page, its version words, whether it is dimmed], and every other line as its class.
 const drawn = (opts) => ui.threadMessages(threadOf(KEY, opts)).split(/(?=<div class="msg )/).map((html) => {
-  const link = /href="visuals\/A1\/([\w-]+)\.html"/.exec(html)?.[1];
+  const link = /href="(?:visuals\/A1\/|prototype-)([\w-]+)\.html"/.exec(html)?.[1];
   if (!link) return /class="msg ([^"]*)"/.exec(html)[1];
-  return [link, /<span class="muted">· (?:(v\d+(?:, earlier)?) · )?/.exec(html)[1] ?? '', /class="msg status-line link visual earlier"/.test(html)];
+  return [link, /<span class="muted">· (?:(v\d+(?:, earlier)?) · )?/.exec(html)?.[1] ?? '', /class="msg status-line link (visual|prototype) earlier"/.test(html)];
 });
 
-test('a visual never revised draws with no version, and two different visuals never combine', () => {
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), visual(2, 'b')] }), [['a', '', false], ['b', '', false]]);
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+for (const kind of ['visual', 'prototype']) {
+  const line = pageLine(kind);
+
+  test(`a ${kind} never revised draws with no version, and two different ones never combine`, () => {
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), line(2, 'b')] }), [['a', '', false], ['b', '', false]]);
+  });
+
+  test(`a ${kind}'s versions with nothing between them draw as one line, which opens the newest`, () => {
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), line(2, 'b', 'a')] }), [['b', 'v2', false]]);
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), line(2, 'b', 'a'), line(3, 'c', 'a')] }), [['c', 'v3', false]], 'each naming the first');
+  });
+
+  test(`a ${kind}'s version with something after it stays where it is, dimmed, and the new one is a line of its own`, () => {
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), said(2, 'Wrong box'), line(3, 'b', 'a')] }), [['a', 'v1, earlier', true], 'claude', ['b', 'v2', false]]);
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), line(2, 'b', 'a'), said(3, 'Again'), line(4, 'c', 'b')] }), [['b', 'v2, earlier', true], 'claude', ['c', 'v3', false]]);
+    assert.deepEqual(drawn({ lines: [line(1, 'a'), line(2, 'x'), line(3, 'b', 'a')] }), [['a', 'v1, earlier', true], ['x', '', false], ['b', 'v2', false]], 'another one stands between too');
+  });
+}
+
+test('a prototype that replaces one with no line in the thread, only ever in a question, is the first of its versions', () => {
+  const prototype = pageLine('prototype');
+  assert.deepEqual(drawn({ lines: [prototype(1, 'b', 'asked')] }), [['b', '', false]]);
+  assert.deepEqual(drawn({ lines: [prototype(1, 'b', 'asked'), said(2, 'Wider'), prototype(3, 'c', 'b')] }), [['b', 'v1, earlier', true], 'claude', ['c', 'v2', false]]);
 });
 
-test('versions with nothing between them draw as one line, which opens the newest', () => {
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), visual(2, 'b', 'a')] }), [['b', 'v2', false]]);
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), visual(2, 'b', 'a'), visual(3, 'c', 'a')] }), [['c', 'v3', false]], 'each naming the first');
-});
-
-test('a version with something after it stays where it is, dimmed, and the new one is a line of its own', () => {
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), said(2, 'Wrong box'), visual(3, 'b', 'a')] }), [['a', 'v1, earlier', true], 'claude', ['b', 'v2', false]]);
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), visual(2, 'b', 'a'), said(3, 'Again'), visual(4, 'c', 'b')] }), [['b', 'v2, earlier', true], 'claude', ['c', 'v3', false]]);
-  assert.deepEqual(drawn({ lines: [visual(1, 'a'), visual(2, 'x'), visual(3, 'b', 'a')] }), [['a', 'v1, earlier', true], ['x', '', false], ['b', 'v2', false]], 'another visual stands between too');
+test('a prototype shown again keeps its place among its versions', () => {
+  const prototype = pageLine('prototype');
+  assert.deepEqual(drawn({ lines: [prototype(1, 'a'), prototype(2, 'b', 'a'), said(3, 'Look'), prototype(4, 'b')] }), [['b', 'v2', false], 'claude', ['b', 'v2', false]]);
 });
 
 test("a run's second add draws on its first's line while it runs and once it is over, its own steps folded away from between", () => {

@@ -36,12 +36,12 @@ export function roundState(qs) {
 
 // docs/adr/2026-11-07-0300-prototypes-have-their-own-button-and-viewer.md
 // A card's prototype pages, for the viewer's list (prototype-switcher.js, ui-questions.js pagePill): each round, a
-// question of its (ownerQuestion views) that picks on a prototype page, {n, q, url, confirm, state, at}, and each version
-// shown on its thread (lines), {url, shown, title, at}, oldest first; open while a question waits on the owner's pick.
-// null when it has none.
+// question of its (ownerQuestion views) that picks on a prototype page, {n, q, url, confirm, state, at}, and each one
+// shown on its thread (lines), {url, shown, title, at, replaces}, oldest first; open while a question waits on the
+// owner's pick. null when it has none.
 export function prototypesOf(qs, lines = []) {
   const rounds = qs.filter((q) => PICK_URL.test(q.url || '')).map((q) => ({ n: roundOf(q), q: q.id, url: q.url, confirm: Boolean(q.confirm_of), state: q.state, at: q.asked_at }));
-  const shown = lines.filter((m) => m.kind === PROTOTYPE_LINE).map((m) => ({ url: m.link, shown: true, title: m.text, at: m.ts }));
+  const shown = lines.filter((m) => m.kind === PROTOTYPE_LINE).map((m) => ({ url: m.link, shown: true, title: m.text, at: m.ts, ...(m.replaces ? { replaces: m.replaces } : {}) }));
   const pages = [...rounds, ...shown].sort((a, b) => String(a.at ?? '').localeCompare(String(b.at ?? '')) || (a.n ?? 0) - (b.n ?? 0));
   return pages.length ? { open: rounds.some((r) => r.state === 'open'), pages } : null;
 }

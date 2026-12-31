@@ -12648,6 +12648,33 @@ test("a visual's versions swap in place from the reader's pill and foot, and one
   b.view.unmount();
 });
 
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+test("a prototype's versions swap in place from the reader's pill and foot as a visual's do, and a round on its task has no foot", async () => {
+  const shown = (n, more = {}) => ({ url: `prototype-menu-${n}.html`, shown: true, title: 'The menu', at: `2026-12-24T10:0${n}:00.000Z`, ...more });
+  const round = { n: 1, q: 'q0', url: 'prototype-look.html?q=q0', confirm: false, state: 'resolved', at: '2026-12-24T09:00:00.000Z' };
+  const boardOfPages = (version, pages) => ({ ...boardOf([workCard('T1', { prototypes: { open: false, pages } })]), version });
+  const first = [round, shown(1), shown(2, { replaces: 'prototype-menu-1.html' })];
+  const b = boardOnDom({ open: ['w/T1'], board: boardOfPages('v1', first), threads: { 'w/T1': [] }, width: 390 });
+  await b.settle();
+  const sheet = b.root.querySelector('#readerSheet');
+  const url = (page) => `https://mac.ts.net/board-a/${page}`;
+  const frame = () => sheet.querySelector('iframe.reader-frame');
+  const head = () => [sheet.querySelector('.reader-tools').textContent.trim(), sheet.querySelector('.reader-foot').hidden ? null : sheet.querySelector('.reader-foot').textContent.trim()];
+  const tap = (selector) => b.page.fire(sheet, 'click', { target: sheet.querySelector(selector), button: 0 });
+
+  b.view.B.openPage(url('prototype-menu-1.html'));
+  assert.deepEqual(head(), ['Version 1 of 2', 'Earlier version · Open v2, the newest →']);
+  const reading = frame();
+  await b.change({ board: boardOfPages('v2', [...first, shown(3, { replaces: 'prototype-menu-2.html' })]) });
+  assert.deepEqual([frame() === reading, ...head()], [true, 'Version 1 of 3', 'Earlier version · Open v3, the newest →']);
+  tap('[data-reader="newest"]');
+  assert.deepEqual([frame().getAttribute('src'), ...head()], [url('prototype-menu-3.html'), 'Version 3 of 3', null]);
+  tap('[data-ps-top="pages"]');
+  tap('[data-ps-page="prototype-look.html?q=q0"]');
+  assert.deepEqual(head(), ['Round 1 of 1 · earlier', null]);
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
 test("a prototype or a visual opened from the questions sheet stacks on it, with no history entry; Choose this closes only the prototype, leaving the question with the option picked, and a close returns to the question", async () => {
   const round = { n: 1, q: 'q2', url: 'prototype-x2.html?q=q2', confirm: false, state: 'open' };

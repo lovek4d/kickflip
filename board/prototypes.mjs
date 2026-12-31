@@ -7,7 +7,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
-import { fail, needSite, text } from './checks.mjs';
+import { fail, needSite, replacedPage, text } from './checks.mjs';
 import { appendThreadLine, loadToChange, readOwner, readThreadLog, threadFile } from './cards.mjs';
 import { appendNotes, noteStamp } from './questions.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
@@ -28,6 +28,8 @@ function prototypeOption(spec) {
   if (/^[A-Z]\.\s/.test(label)) fail(`--option ${m[1]}'s label starts with "${label.slice(0, 3)}"; the pill shows the label alone, so drop the letter`);
   return { key: m[1], label };
 }
+// The page of a recorded topic.
+const pageOf = (topic) => `prototype-${topic}.html`;
 // The topic of a url on a prototype page, whatever its query.
 export const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
 
@@ -122,24 +124,27 @@ export async function checkPageLinked(site, q, name) {
   fail(`${name} has no url and its task has a page: set url to ${link}${picks ? `?q=${q.id}` : ''} so the sheet links it, or, if it isn't about that page, add "no_page": true`);
 }
 
-// `prototype show <file/id> --topic <topic> [--follows <topic>]`: card key's recorded prototype of one option, which
+// `prototype show <file/id> --topic <topic> [--replaces <page>]`: card key's recorded prototype of one option, which
 // renderCheck (render-check.mjs checkOptionsRender) refuses unless it renders, as a prototype line on its thread linking
-// its page, and a notes section naming its option's file as the design the build follows. follows is the earlier version,
-// a prototype of the card's, that it replaces as the design. Each show is its own line; an earlier one stays as it was.
+// its page, and a notes section naming its option's file as the design the build follows. replaces is the page of the
+// version before it, another prototype of the card's, which it takes the place of as the design; with none it is a
+// prototype of its own, whatever its run showed before. Each show is its own line; an earlier one stays as it was.
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
 // → {lines: [its page]}
-/** @param {string} site @param {string} key @param {{topic: string, follows?: string}} shown @param {(site: string, topic: string) => Promise<void>} [renderCheck] */
-export async function showPrototype(site, key, { topic, follows }, renderCheck = async () => {}) {
+/** @param {string} site @param {string} key @param {{topic: string, replaces?: string}} shown @param {(site: string, topic: string) => Promise<void>} [renderCheck] */
+export async function showPrototype(site, key, { topic, replaces }, renderCheck = async () => {}) {
   needSite(site);
   await loadToChange(site, key);
   const list = await readPrototypes(site);
   const record = list.find((p) => p.topic === topic) || fail(`no prototype "${topic}" is recorded`);
   if (record.card !== key) fail(`prototype ${topic} is recorded for ${record.card ?? 'no task'}, not ${key}; record it with prototype add ${topic} --card ${key}`);
   if (record.options.length > 1) fail(`prototype ${topic} has ${record.options.length} options; several options go to the owner as a question to pick from, its url prototype-${topic}.html?q=<id>`);
-  if (follows !== undefined && (follows === topic || !list.some((p) => p.card === key && p.topic === follows))) fail(`--follows names ${follows}, which is no other prototype of ${key}'s`);
+  const others = list.filter((p) => p.card === key && p.topic !== topic).map((p) => pageOf(p.topic));
+  const earlier = replaces === undefined ? undefined : replacedPage(replaces, others, 'other prototype', key);
   await refuseMissingOptions(site, topic, record.options, '--topic');
   await renderCheck(site, topic);
-  const link = `prototype-${topic}.html`;
-  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(follows === undefined ? {} : { follows }) });
-  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${prototypeOptionFile(site, topic, record.options[0].key)}. It is the design the build follows${follows === undefined ? '' : `, in place of prototype ${follows}`}.`);
+  const link = pageOf(topic);
+  await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(earlier ? { replaces: earlier } : {}) });
+  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${prototypeOptionFile(site, topic, record.options[0].key)}. It is the design the build follows${earlier ? `, in place of prototype ${pageTopic(earlier)}` : ''}.`);
   return { lines: [link] };
 }

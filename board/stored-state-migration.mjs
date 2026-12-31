@@ -10,6 +10,7 @@ import { RESOLVED_AS } from './domain.mjs';
 import { editJSON, itemSources, replace } from './files.mjs';
 import { HUB } from './hub-lines.mjs';
 import { CALL } from './land-records.mjs';
+import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 
 // null for no such file; any other failed read throws, so the migration runs again at the next start.
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8').catch((e) => { if (e.code === 'ENOENT') return 'null'; throw e; }));
@@ -95,6 +96,17 @@ const fillRereview = (m) => {
   return Boolean(said) && fill(m, 'rereview', { repo: ref.project, pr: ref.id, who: said[1], head: said[2] });
 };
 export const storeRereviews = (site) => editThreads(site, '"rereview-asked"', fillRereview, 'stored each ask to look again');
+
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+// A shown prototype's line that names the version before it by its topic, follows, names it by its page, replaces, as a
+// visual's does. → a line per file changed
+const followsToReplaces = (m) => {
+  if (m.kind !== PROTOTYPE_LINE || !m.follows) return false;
+  m.replaces = `prototype-${m.follows}.html`;
+  delete m.follows;
+  return true;
+};
+export const storeReplaces = (site) => editThreads(site, '"follows"', followsToReplaces, 'stored the page each prototype replaces');
 
 const markOnboarding = (item) => Boolean(item.onboarding) && fill(item, 'no_ticket', true);
 

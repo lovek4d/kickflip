@@ -4,6 +4,8 @@ Status: accepted (lovek4d/kickflip#2002)
 
 Amends [A visual is a page an agent draws for a thread](2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
 
+Amended by [A prototype's versions work as a visual's do](2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md): a shown prototype stores, numbers and draws its versions the same way.
+
 ## Context
 
 A visual agent that spots a slip after placing its page fixes it and adds it again. Each add wrote a page and a thread

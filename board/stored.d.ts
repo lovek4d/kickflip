@@ -527,10 +527,9 @@ export interface ThreadLine {
   triaged?: boolean;
   /** pr rereview's ask of an approver to look again (pr-comments.mjs askRereview), head the commit asked at */
   rereview?: { repo: string; pr: number; who: string; head: string };
-  /** a shown prototype's (prototypes.mjs showPrototype): its recorded topic, and the task's earlier prototype it replaces as the design */
+  /** a shown prototype's (prototypes.mjs showPrototype): its recorded topic */
   topic?: string;
-  follows?: string;
-  /** a visual's (thread-posts.mjs addVisual): the link of the visual on the thread it is a new version of */
+  /** a visual's or a shown prototype's: the link of the task's page of its kind it is a new version of (checks.mjs replacedPage) */
   replaces?: string;
   /** a page's, or a message's with images: the Visual requests it answers, by event id; none when it was shown unasked */
   visual_requests?: string[];

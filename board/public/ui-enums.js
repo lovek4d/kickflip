@@ -121,5 +121,19 @@
   };
   const stopAsk = (what, name) => STOP_ASKS[what](name);
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk });
+  // [A prototype's versions work as a visual's do](../../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+  // Where each of pages ({url, replaces, …}, oldest first) stands among the versions of its design, by its url: {v,
+  // versions}, versions every redraw of it, oldest first, itself the v-th. A page's replaces is the url of a version
+  // before it; one that names no page here starts a design of its own, and a page shown again keeps its place.
+  function pageVersions(pages) {
+    const byUrl = new Map();
+    for (const page of pages) {
+      if (byUrl.has(page.url)) continue;
+      const versions = byUrl.get(page.replaces)?.versions ?? [];
+      byUrl.set(page.url, { v: versions.push(page), versions });
+    }
+    return byUrl;
+  }
+
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk, pageVersions });
 })();

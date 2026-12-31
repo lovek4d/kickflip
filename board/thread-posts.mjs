@@ -6,7 +6,7 @@ import path from 'node:path';
 import { actorNow } from './actor.mjs';
 import { ANSWER, BRIEF_KINDS, PAST_READERS, REPORT, rowOf, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
-import { fail, needSite, pageUrl, text } from './checks.mjs';
+import { fail, needSite, pageUrl, replacedPage, text } from './checks.mjs';
 import { appendThreadLine, cardName, loadToChange, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
 import { runNotesDir } from './run-notes.mjs';
@@ -27,7 +27,7 @@ export async function addVisual(site, key, { file, title, replaces }, readsCheck
   const { run } = actorNow();
   if (run && run.key !== key) fail(`visual add takes the task you work on, ${run.key}, not ${key}`);
   const name = text(title, '--title');
-  const earlier = await earlierVersion(site, key, replaces);
+  const earlier = replaces === undefined ? await lastInRun(site, key) : replacedPage(replaces, await visualLinks(site, key), 'visual', key);
   if (typeof file !== 'string' || !file.endsWith('.html')) fail("--file takes an .html page, which draws its answer; a written answer goes in the task's thread as a message: thread for the orchestrator's; a reader's or a skill's goes in its report, report post");
   const html = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!html.trim()) fail(`--file ${file} is empty`);
@@ -48,16 +48,12 @@ export async function addVisual(site, key, { file, title, replaces }, readsCheck
 const visualLines = (site, key) => sureRead("which visuals the task has isn't known", async () => (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === VISUAL));
 // The links of the visuals on card key's thread, oldest first.
 export const visualLinks = async (site, key) => (await visualLines(site, key)).map((m) => m.link);
-// The link of the page an add replaces, undefined for a visual of its own.
-async function earlierVersion(site, key, replaces) {
-  const visuals = await visualLines(site, key);
-  if (replaces !== undefined) {
-    if (visuals.some((m) => m.link === replaces)) return replaces;
-    fail(`--replaces names ${replaces}, which is no visual on ${key}; its visuals: ${visuals.map((m) => m.link).join(', ') || 'none'}`);
-  }
+// The link of the newest page added by the run of a reader whose report is a page, which its next one is a version of;
+// undefined for anyone else.
+async function lastInRun(site, key) {
   const { record, run } = await ownRun(site, key);
   if (record?.brief?.brief?.report !== 'page') return undefined;
-  return visuals.findLast((m) => m.actor?.run?.key === run.key && m.actor.run.agent === run.agent)?.link;
+  return (await visualLines(site, key)).findLast((m) => m.actor?.run?.key === run.key && m.actor.run.agent === run.agent)?.link;
 }
 
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md

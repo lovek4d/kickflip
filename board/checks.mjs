@@ -48,6 +48,14 @@ export const cardTitle = (v) => {
 export const PROTOTYPE_PAGE = /^prototype-[\w-]+\.html(?:[?#]\S*)?$/;
 export const VISUAL_PAGE = /^visuals\/[\w-]+\/[\w-]+\.html$/;
 export const pageUrl = (v, name) => (typeof v === 'string' && (PROTOTYPE_PAGE.test(v) || VISUAL_PAGE.test(v) || /^https?:\/\/\S+$/.test(v)) ? v : fail(`${name} must be an http(s) URL or a site page such as prototype-<topic>.html?q=<id>`));
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+// The page a new version's --replaces names, by its link with or without a query, which its thread line stores as
+// replaces: one of links, the pages on card key it can take the place of, of the kind what names.
+/** @param {string} replaces @param {string[]} links @param {string} what @param {string} key @returns {string} */
+export const replacedPage = (replaces, links, what, key) => {
+  const link = replaces.split(/[?#]/)[0];
+  return links.includes(link) ? link : fail(`--replaces names ${replaces}, which is no ${what} on ${key}; its ${what}s: ${links.join(', ') || 'none'}`);
+};
 export const bool = (v, name) => (typeof v === 'boolean' ? v : fail(`${name} must be true or false`));
 export const domId = (v, name) => (typeof v === 'string' && /^[\w.-]+$/.test(v) ? v : fail(`${name} must use only letters, digits, "_", "." and "-"`));
 export const onlyKeys = (o, keys, name) => {

@@ -1,0 +1,1 @@
+A shown prototype has `replaces`, the page of the version before it, on its thread line and in its task's `prototypes.pages`. A copy saved before has none, and would draw each version as a prototype of its own, with no number and no way to the newest.

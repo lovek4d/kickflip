@@ -409,28 +409,36 @@
       ${answerHistory(q, links)}
     </section>`;
   }
-  // A prototype viewer's Round pill and its sheet, on the full page (prototype-switcher.js) and in the board's right pane
-  // (app-pane.js). pages: the card's prototype pages, oldest first, as /api/board's card prototypes.pages lists them: its
-  // rounds ({n, q, url, confirm, state}) and the versions shown on its thread ({url, shown, title}). here is the page
-  // open: a round's question id, or a shown version's page, prototype-<topic>.html. The pill names it, a round out of the
-  // newest round's number; a card with a single page gets none. A visual's versions (ui-threads.js visualVersions,
-  // {v, url, title, ts}) take the same pill and sheet, found by url.
-  const isHere = (p, here) => (p.shown || p.v ? p.url === here : p.q === here);
+  // [A prototype's versions work as a visual's do](../../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+  // A card page's pill and its sheet, on a prototype's full page (prototype-switcher.js) and in the reader sheet
+  // (app-reader.js). pages, oldest first: a card's prototype pages, as /api/board's card prototypes.pages lists them, its
+  // rounds ({n, q, url, confirm, state}) and those shown on its thread ({url, replaces, title, at}); or a visual's
+  // versions, in a shown one's shape. here is the page open: a round's question id, else its url. The pill names it, a
+  // version out of its design's and a round out of the newest round's number; a list of a single page gets none.
+  const isHere = (p, here) => (p.q ?? p.url) === here;
   function pagePill(pages, here) {
     const at = (pages || []).find((p) => isHere(p, here));
     if (!at || pages.length < 2) return '';
-    if (at.v) return `<button type="button" class="ps-chip" data-ps-top="pages">Version ${at.v} of ${pages.length}</button>`;
-    const name = at.shown ? 'Shown version' : `Round ${at.n} of ${Math.max(...pages.filter((p) => !p.shown).map((p) => p.n))}`;
-    return `<button type="button" class="ps-chip" data-ps-top="pages">${name} · earlier</button>`;
+    const { v, versions } = globalThis.BoardUI.pageVersions(pages).get(at.url);
+    const name = versions.length > 1 ? `Version ${v} of ${versions.length}`
+      : at.q ? `Round ${at.n} of ${Math.max(...pages.filter((p) => p.q).map((p) => p.n))} · earlier` : 'Shown prototype · earlier';
+    return `<button type="button" class="ps-chip" data-ps-top="pages">${name}</button>`;
   }
   const ROUND_WORD = { open: 'open', requested: 'prototype requested' };
   function pageSheet({ ref, pages, here }) {
-    // A visual's version says its title only where that differs from the newest's.
+    const places = globalThis.BoardUI.pageVersions(pages);
     const newest = pages.at(-1);
-    const name = (p) => (p.v ? `Version ${p.v}${p.title === newest.title ? '' : ` · ${esc(p.title)}`}` : p.shown ? esc(p.title) : `Round ${p.n}${p.confirm ? ' confirm' : ''}`);
-    const rows = [...pages].reverse().map((p) => `<button type="button" data-ps-page="${esc(p.url)}"><span>${name(p)}${isHere(p, here) ? ' · showing' : ''}</span><span>${p.v ? esc(globalThis.BoardUI.time(p.ts)) : p.shown ? 'shown' : ROUND_WORD[p.state] || 'answered'}</span></button>`);
-    const versions = pages.filter((p) => p.v || p.shown).length;
-    const what = !versions ? 'Rounds' : versions === pages.length ? 'Versions' : 'Rounds and versions';
+    const name = (p) => {
+      if (p.q) return `Round ${p.n}${p.confirm ? ' confirm' : ''}`;
+      const { v, versions } = places.get(p.url);
+      if (versions.length < 2) return esc(p.title);
+      // With only its versions listed, one says its title where that differs from the newest's.
+      return `Version ${v}${versions.length === pages.length && p.title === newest.title ? '' : ` · ${esc(p.title)}`}`;
+    };
+    const rows = [...pages].reverse().map((p) => `<button type="button" data-ps-page="${esc(p.url)}"><span>${name(p)}${isHere(p, here) ? ' · showing' : ''}</span><span>${p.q ? ROUND_WORD[p.state] || 'answered' : esc(globalThis.BoardUI.time(p.at))}</span></button>`);
+    const shown = pages.filter((p) => !p.q);
+    const what = !shown.length ? 'Rounds' : shown.length < pages.length ? 'Rounds and versions'
+      : shown.every((p) => places.get(p.url).versions.length > 1) ? 'Versions' : 'Prototypes';
     return `<div class="ps-sheet" role="dialog" aria-label="${what}"><h3>${what} on ${esc(ref)}</h3>${rows.join('')}</div>`;
   }
 

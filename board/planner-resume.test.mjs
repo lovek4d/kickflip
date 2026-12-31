@@ -452,7 +452,7 @@ test('a resumed prototype is told the pages it made, the one a question of its a
   await assert.rejects(briefAgain(b, 'prototype'), refused(/handed back 1 question \(.*\) and the page "How it folds"/));
   await briefAgain(b, 'prototype', { resume: was.started });
   await b.wrote();
-  assert.match(b.runs[1].prompt, /You made prototype-menu\.html\?q=menu-place, visuals\/P1\/how-it-folds\.html\. Where the brief changes one, change that page[^\n]*"follows":"<topic>"/);
+  assert.match(b.runs[1].prompt, /You made prototype-menu\.html\?q=menu-place, visuals\/P1\/how-it-folds\.html\. Where the brief changes one, change that page[^\n]*one option shown with `"replaces":"<page>"`/);
 });
 
 test('a brief refuses a run that is none to resume, both choices at once, and another model for a resumed run', async (t) => {

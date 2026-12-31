@@ -487,24 +487,39 @@ test("the rounds sheet lists the card's rounds newest first, the one showing mar
 });
 
 // docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md
-test("shown versions join the list in time order, each reached from the newest, and the one open is found by its page", () => {
+// The rows of a pages sheet, each [its page, its words], the time a shown one ends with as <time>.
+const rowsOf = (sheet) => [...sheet.matchAll(/data-ps-page="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body).replace(/ (\S+, )?\S*\d+:\d\d.*$/, ' <time>')]);
+test("shown prototypes join the list in time order, each reached from the newest, and the one open is found by its page", () => {
   const shown = [
     { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
     { n: 1, q: 'q1', url: 'prototype-menu-b.html?q=q1', confirm: false, state: 'resolved', at: '2026-12-22T11:00:00Z' },
     { url: 'prototype-menu-3.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
   ];
-  assert.equal(text(ui.pagePill(shown, 'prototype-menu-3.html')), 'Shown version · earlier');
+  assert.equal(text(ui.pagePill(shown, 'prototype-menu-3.html')), 'Shown prototype · earlier');
   assert.equal(text(ui.pagePill(shown, 'q1')), 'Round 1 of 1 · earlier');
   assert.equal(ui.pagePill([shown[0]], 'prototype-menu.html'), '');
   const sheet = (pages) => ui.pageSheet({ ref: '#287', pages, here: 'prototype-menu-3.html' });
   assert.match(sheet(shown), /<h3>Rounds and versions on #287<\/h3>/);
-  assert.match(sheet([shown[0], shown[2]]), /<h3>Versions on #287<\/h3>/, 'shown versions alone are no rounds');
-  const rows = [...sheet(shown).matchAll(/data-ps-page="([^"]+)">(.*?)<\/button>/g)].map(([, url, body]) => [url, text(body)]);
-  assert.deepEqual(rows, [
-    ['prototype-menu-3.html', 'The menu, wider · showing shown'],
+  assert.match(sheet([shown[0], shown[2]]), /<h3>Prototypes on #287<\/h3>/, 'neither is a version of the other');
+  assert.deepEqual(rowsOf(sheet(shown)), [
+    ['prototype-menu-3.html', 'The menu, wider · showing <time>'],
     ['prototype-menu-b.html?q=q1', 'Round 1 answered'],
-    ['prototype-menu.html', 'The menu shown'],
+    ['prototype-menu.html', 'The menu <time>'],
   ]);
+});
+
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+test("a prototype's versions are numbered among their own, and a round or another prototype listed with them never is", () => {
+  const menu = { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' };
+  const round = { n: 1, q: 'q1', url: 'prototype-menu-b.html?q=q1', confirm: false, state: 'resolved', at: '2026-12-22T11:00:00Z' };
+  const wider = { url: 'prototype-menu-2.html', shown: true, title: 'The menu', at: '2026-12-22T12:00:00Z', replaces: 'prototype-menu.html' };
+  const cart = { url: 'prototype-cart.html', shown: true, title: 'The cart', at: '2026-12-22T13:00:00Z' };
+  const pages = [menu, round, wider, cart];
+  assert.deepEqual(pages.map((p) => text(ui.pagePill(pages, p.q ?? p.url))), ['Version 1 of 2', 'Round 1 of 1 · earlier', 'Version 2 of 2', 'Shown prototype · earlier']);
+  const sheet = (list) => ui.pageSheet({ ref: '#287', pages: list, here: menu.url });
+  assert.deepEqual(rowsOf(sheet(pages)).map(([, words]) => words), ['The cart <time>', 'Version 2 · The menu <time>', 'Round 1 answered', 'Version 1 · The menu · showing <time>']);
+  assert.match(sheet([menu, wider]), /<h3>Versions on #287<\/h3>/);
+  assert.deepEqual(rowsOf(sheet([menu, wider])).map(([, words]) => words), ['Version 2 <time>', 'Version 1 · showing <time>'], 'alone, they need no title');
 });
 
 // A sideways swipe on the page, and ← and →, fired as a browser would.
@@ -548,10 +563,10 @@ test("the viewer is full bleed: its header hides, ✕ goes back the way the head
 test("a shown version's page, with no question, finds its card by its page for the Round pill, and its one option has no pill", async () => {
   const versions = [
     { url: 'prototype-menu.html', shown: true, title: 'The menu', at: '2026-12-22T10:00:00Z' },
-    { url: 'prototype-menu-2.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z' },
+    { url: 'prototype-menu-2.html', shown: true, title: 'The menu, wider', at: '2026-12-22T12:00:00Z', replaces: 'prototype-menu.html' },
   ];
   const page = prototypePage('https://mac.ts.net/orch/prototype-menu-2.html', { owner: [], pages: versions, prototypeOptions: { A: 'The menu, wider' } });
   await page.settle();
-  assert.match(page.controls[1].innerHTML, /Shown version · earlier/);
+  assert.match(page.controls[1].innerHTML, /Version 2 of 2/);
   assert.equal(page.pill(), '');
 });

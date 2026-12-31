@@ -1044,7 +1044,7 @@ _Avoid_: take, version (a redraw), variant (the switcher's URL parameter, not th
 
 **Version**:
 A redraw of a design: a prototype shown to the owner and drawn again after their reply, or a visual drawn again. Designs to choose between are options, not versions.
-Rules: [a prototype has options, versions and rounds](docs/adr/2026-12-25-0540-a-prototype-has-options-versions-and-rounds.md), [a prototype shows the product, and picking is a layer on top](docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md), [a revised visual keeps its earlier versions](docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md).
+Rules: [a prototype's versions work as a visual's do](docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md), [a prototype has options, versions and rounds](docs/adr/2026-12-25-0540-a-prototype-has-options-versions-and-rounds.md), [a prototype shows the product, and picking is a layer on top](docs/adr/2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md), [a revised visual keeps its earlier versions](docs/adr/2026-12-24-2055-a-revised-visual-keeps-its-earlier-versions.md).
 _Avoid_: take, round, option
 
 **Kit**:

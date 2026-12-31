@@ -4,6 +4,8 @@ Status: accepted (lovek4d/kickflip#1895). Narrows the uses [a visual is a page a
 
 Amended by [A prototype is one design unless the owner asks for several](2026-12-30-2350-a-prototype-is-one-design-unless-the-owner-asks-for-several.md): the planner no longer draws several for a real choice it finds.
 
+Amended by [A prototype's versions work as a visual's do](2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md): `--replaces <page>` takes the place of `--follows <topic>`, and a new version draws as one.
+
 A prototype was defined as the options of one owner question: it reached the owner only through a question with a pick, so a design with nothing to choose still had to be picked, and an agent wanting to show the product's screens with no choice drew a visual instead. The owner drew the line differently: a prototype is what the product will look like and how it behaves, one version being the base and several versions with a pick a layer on top; a visual is for data, research or a workflow.
 
 ## Decision

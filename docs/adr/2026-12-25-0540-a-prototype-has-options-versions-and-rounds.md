@@ -4,6 +4,8 @@ Status: accepted (owner, lovek4d/kickflip#2040)
 
 Amends the words of [a prototype of several takes asks which way you lean](2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md), [a prototype shows the product, and picking is a layer on top](2026-12-22-1902-a-prototype-shows-the-product-and-picking-is-a-layer-on-top.md) and [the board serves every prototype from one template](2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md). What they decided stays.
 
+Amended by [A prototype's versions work as a visual's do](2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md): a list of prototypes that are no versions of each other is titled Prototypes.
+
 ## Context
 
 A design in a prototype was a take in the code, the commands and the docs, and an option, a version or a take in what the owner read. Version also meant a redraw, for a shown prototype and for a visual, and round sometimes meant any one prototype. The owner asked for one meaning a word, and at Start: "align the code as well, take should become option etc".

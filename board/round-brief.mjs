@@ -8,7 +8,7 @@ import { commandsFor } from './brief-commands.mjs';
 
 // How each kind posts the next version of a page it made. A grill places its pages as a reader does.
 const nextVersion = (c, kind) => (kind === 'prototype'
-  ? `a prototype's under a topic of its own, one option shown with ${c.flag('prototype show', 'follows', '<topic>')}, the one it changes, and several as a question whose round_of names the one they follow; any other page with ${c.flag('visual add', 'replaces', '<page>')}, the one it changes`
+  ? `a prototype's under a topic of its own, one option shown with ${c.flag('prototype show', 'replaces', '<page>')}, the one it changes, and several as a question whose round_of names the one they follow; any other page with ${c.flag('visual add', 'replaces', '<page>')}, the one it changes`
   : `placed with ${c.flag('visual add', 'replaces', '<page>')}, the one it changes`);
 
 // card is headless.mjs launchFacts', role its tools' (mcp-tools.mjs ROLES), pages the links of those the session's runs

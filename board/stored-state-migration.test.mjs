@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { atOnce } from '../shared/test-helpers.mjs';
 import { archiveCards } from './cards.mjs';
 import { MIGRATIONS } from './migrations.mjs';
+import { prototypesOf } from './prototype-rounds.mjs';
 import { at, lines, onHome, read, site, write } from './board-fixture.mjs';
 
 const migrate = () => MIGRATIONS.find((m) => m.id === 'stored-state').run({ site: site('orch') });
@@ -112,6 +113,21 @@ test("what each task kept of its last fix run goes by the head it ran on, an arc
   assert.deepEqual(read(data('fixes.json')), { 'w/A1': { aaa: 'aaa:lint,unit: 2' } });
   assert.deepEqual(read(data('done-archive.json')).cards.map(({ item: { ci_ran, ci_excused } }) => ({ ci_ran, ci_excused })), [moved]);
   assert.deepEqual(await byHead(), []);
+});
+
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+test("a prototype's line that names the topic it follows names that page, so it draws as a version, and every other line stays as it was", async (t) => {
+  onHome(t);
+  wave([]);
+  const replaces = () => MIGRATIONS.find((m) => m.id === 'prototype-replaces').run({ site: site('orch') });
+  const file = data('threads', 'w__A1.jsonl');
+  const shown = (topic, more = {}) => ({ ts: TS, who: 'claude', kind: 'prototype', text: 'The menu', link: `prototype-${topic}.html`, topic, ...more });
+  const thread = [shown('menu'), shown('menu-2', { follows: 'menu' }), { ts: TS, who: 'love', text: 'See "follows"' }];
+  write(file, thread.map((m) => `${JSON.stringify(m)}\n`).join(''));
+  assert.deepEqual(await replaces(), ['w__A1.jsonl: stored the page each prototype replaces']);
+  assert.deepEqual(lines(file), [thread[0], shown('menu-2', { replaces: 'prototype-menu.html' }), thread[2]]);
+  assert.deepEqual(prototypesOf([], lines(file)).pages.map((p) => p.replaces), [undefined, 'prototype-menu.html']);
+  assert.deepEqual(await replaces(), []);
 });
 
 test("a triage's own thread line is marked, and the owner's, a status line and every other line stay as they were", async (t) => {

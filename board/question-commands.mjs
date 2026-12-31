@@ -126,13 +126,13 @@ export const QUESTION_COMMANDS = {
     run: (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, options: f.option, boardScripts: f['board-scripts'] }),
   },
   'prototype show': {
-    says: "Shows the task's recorded prototype of one option, once it renders in headless Chrome: a thread line linking prototype-<topic>.html, and a notes section naming its file as the design the build follows. Each show is a new line; a new version's follows names the task's earlier prototype it replaces as the design. Several options go to the owner as a question instead.",
+    says: "Shows the task's recorded prototype of one option, once it renders in headless Chrome: a thread line linking prototype-<topic>.html, and a notes section naming its file as the design the build follows. Each show is a new line; a new version's replaces names the page of the task's earlier prototype it takes the place of as the design, and without it this is a prototype of its own. Several options go to the owner as a question instead.",
     args: [KEY],
     flags: {
       topic: value('the recorded prototype, of one option', { required: true, value: '<topic>' }),
-      follows: value("the task's earlier prototype this one replaces as the design", { value: '<topic>' }),
+      replaces: value("the page of the task's earlier prototype this one is a new version of, which stays as an earlier version", { value: '<page>', more: 'Its prototype-<topic>.html.' }),
     },
-    run: (site, [key], f) => store.showPrototype(site, key, { topic: f.topic, follows: f.follows }, renderCheck()),
+    run: (site, [key], f) => store.showPrototype(site, key, { topic: f.topic, replaces: f.replaces }, renderCheck()),
   },
   'prototype list': {
     says: 'One line per recorded prototype.',

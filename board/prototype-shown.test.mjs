@@ -63,22 +63,45 @@ test('the render check runs on the option before it is shown, and its refusal sh
   assert.deepEqual([checked, shownLines()], [['menu'], []]);
 });
 
-test('a second version adds its own line and names the one it follows, and the first line is left as it was', async () => {
+// [A prototype's versions work as a visual's do](../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
+test('a second version adds its own line and names the page it replaces, and the first line is left as it was', async () => {
   prototyping();
   await recordFor('menu');
   await recordFor('menu-2');
   assert.equal((await show('--topic', 'menu')).code, 0);
   const first = shownLines()[0];
-  assert.match((await show('--topic', 'menu-2', '--follows', 'nowhere')).err, /--follows names nowhere, which is no other prototype of w\/A1's/);
-  const again = await show('--topic', 'menu-2', '--follows', 'menu');
+  for (const page of ['prototype-nowhere.html', 'prototype-menu-2.html']) {
+    assert.match((await show('--topic', 'menu-2', '--replaces', page)).err, new RegExp(`--replaces names ${page}, which is no other prototype on w/A1; its other prototypes: prototype-menu\\.html`));
+  }
+  const again = await show('--topic', 'menu-2', '--replaces', 'prototype-menu.html');
   assert.equal(again.code, 0, again.err);
-  assert.deepEqual(shownLines(), [first, { ...shownLines()[1], text: 'Menu menu-2', link: 'prototype-menu-2.html', topic: 'menu-2', follows: 'menu' }]);
+  assert.deepEqual(shownLines(), [first, { ...shownLines()[1], text: 'Menu menu-2', link: 'prototype-menu-2.html', topic: 'menu-2', replaces: 'prototype-menu.html' }]);
   assert.match(notes(), /Claude showed prototype menu-2, "Menu menu-2": .*menu-2\/A\.js\. It is the design the build follows, in place of prototype menu\./);
   // The viewer's list holds both, oldest first, and the task's own page gains nothing for them.
   const card = built();
-  assert.deepEqual(card.prototypes.pages.map((r) => [r.url, r.shown, r.title]), [['prototype-menu.html', true, 'Menu menu'], ['prototype-menu-2.html', true, 'Menu menu-2']]);
+  assert.deepEqual(card.prototypes.pages.map((r) => [r.url, r.shown, r.title, r.replaces]), [['prototype-menu.html', true, 'Menu menu', undefined], ['prototype-menu-2.html', true, 'Menu menu-2', 'prototype-menu.html']]);
   assert.equal(card.prototypes.open, false);
   assert.equal(card.action?.kind === 'pick', false);
+});
+
+test('two prototypes shown in one run with no flag stay two, neither a version of the other', async () => {
+  prototyping();
+  await recordFor('menu');
+  await recordFor('cart');
+  assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
+  const planner = stampEnv('planner', { key: 'w/A1', agent: 'main', label: 'Prototype planner' });
+  for (const topic of ['menu', 'cart']) assert.equal((await boardWith(['prototype', 'show', 'w/A1', '--site', 'orch', '--topic', topic], planner)).code, 0);
+  assert.deepEqual(shownLines().map((l) => [l.link, l.replaces]), [['prototype-menu.html', undefined], ['prototype-cart.html', undefined]]);
+});
+
+test('a version may replace a prototype only ever put in a question, named by the page its question links', async () => {
+  prototyping();
+  await recordFor('two', ['A:One', 'B:Two']);
+  await recordFor('menu');
+  const r = await show('--topic', 'menu', '--replaces', 'prototype-two.html?q=q1');
+  assert.deepEqual([r.code, r.err], [0, '']);
+  assert.deepEqual(shownLines().map((l) => l.replaces), ['prototype-two.html']);
+  assert.match(notes(), /in place of prototype two\./);
 });
 
 test("a prototype planner that showed one, with no question open, leaves the task discussing with no fault line", async () => {

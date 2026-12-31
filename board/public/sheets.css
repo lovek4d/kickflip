@@ -305,7 +305,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-sheet .ps-sheet h3 { margin: 0 0 6px; font-size: var(--size-body); }
 .reader-sheet .ps-sheet button { display: flex; justify-content: space-between; gap: 12px; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-none); background: transparent; color: var(--text); padding: 10px 2px; text-align: left; }
 .reader-sheet .ps-sheet button span + span { flex: none; color: var(--muted); }
-/* Under an earlier version of a visual, the way to the newest (app-reader.js paintPage). */
+/* Under an earlier version of a visual or a prototype, the way to the newest (app-reader.js paintPage). */
 .build-foot.reader-foot { padding-top: 10px; }
 .reader-foot button { width: 100%; min-height: 44px; border: 0; background: var(--accent); color: var(--on-accent); white-space: normal; }
 .act-tool code, .reader-raw, .reader-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: var(--size-status)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
