@@ -8,6 +8,7 @@ import { holdingLandLock, landLock, moveQueuedLand, queuedAsks } from './land-qu
 import { LONG_WAIT_MS, besideTheLine, cardsInLine, heldTurn, holdingTurn, inTurn, lineLocked, lineWaits, nameOf, placeEntry, placeWords, runningNow, startNow, tapEntry, turnEnv, waitingNow } from './turn-line.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { takeHold } from '../shared/hold.mjs';
+import { spoken } from '../shared/refs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function home(t) {
@@ -154,6 +155,57 @@ test('a waiting entry says its place and what is right ahead, again as either ch
   await Promise.all([first.done, second.done, third.done]);
   assert.deepEqual(said, ["2nd in line, after T-2's command", "next, after T-1's tests"]);
   assert.deepEqual([3, 11, 21].map((n) => placeWords(n, 'x')), ['3rd in line, after x', '11th in line, after x', '21st in line, after x']);
+});
+
+// [A task's own job ahead goes by "its own"](../docs/adr/2026-12-30-2132-a-tasks-own-job-ahead-goes-by-its-own.md)
+test("a job waiting on its own task's job says its own, and the record goes on naming the task", async (t) => {
+  home(t);
+  const other = held('T-1', { site: '/sites/a', key: 'w/1' });
+  await other.started;
+  const own = { site: '/sites/a', key: 'w/2', check: true };
+  const first = [];
+  const over = gate();
+  const benchmark = await queued('T-2', () => over.promise, { ...own, kind: 'benchmark', onWait: (_, words) => first.push(words) });
+  const second = [];
+  const moved = gate();
+  const tests = await queued('T-2', async () => {}, { ...own, kind: 'test', onWait: (_, words) => { if (second.push(words) === 2) moved.resolve(); } });
+  other.release();
+  await moved.promise;
+  over.resolve();
+  await Promise.all([other.done, benchmark.done, tests.done]);
+  assert.deepEqual(first, ["next, after T-1's tests"]);
+  assert.deepEqual(second, ['2nd in line, after its own benchmark', 'next, after its own benchmark']);
+  assert.deepEqual(readAudit(hubAudit()).at(-1).inputs.behind, ["a T-1's tests", "a T-2's benchmark"]);
+});
+
+test("an entry that is no task's, or the same task key on another board, isn't a job's own", async (t) => {
+  home(t);
+  for (const { ahead, waiting, words } of [
+    { ahead: { site: '/sites/a', key: null }, waiting: { site: '/sites/a', key: null }, words: "next, after T-2's tests" },
+    { ahead: { site: '/sites/a', key: 'w/2' }, waiting: { site: '/sites/b', key: 'w/2' }, words: "next, after a T-2's tests" },
+  ]) {
+    const holder = held('T-2', ahead);
+    await holder.started;
+    const said = [];
+    const next = await queued('T-2', async () => {}, { ...waiting, onWait: (_, place) => said.push(spoken(place)) });
+    holder.release();
+    await Promise.all([holder.done, next.done]);
+    assert.deepEqual(said, [words]);
+  }
+});
+
+test("a task's test files waiting on its own benchmark wait until its own ends", async (t) => {
+  home(t);
+  const own = { site: '/sites/a', key: 'w/3' };
+  const benchmark = held('T-3', { ...own, kind: 'benchmark', check: true });
+  await benchmark.started;
+  const said = [];
+  const waits = gate();
+  const tests = besideTheLine('T-3', async () => {}, { ...own, onWait: (_, words) => { said.push(words); waits.resolve(); } });
+  await waits.promise;
+  benchmark.release();
+  await Promise.all([benchmark.done, tests]);
+  assert.deepEqual(said, ['until its own benchmark ends']);
 });
 
 test('a moved entry keeps its place whatever is bumped after it', async (t) => {

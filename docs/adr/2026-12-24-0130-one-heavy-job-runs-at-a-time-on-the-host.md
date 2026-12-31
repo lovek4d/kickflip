@@ -68,3 +68,5 @@ Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to
 `turn` command that ends by itself has whatever it left running stopped before the turn is free.
 
 Amended by [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md): tasks on Force run go between the entries placed by hand and the bumped ones.
+
+Amended by [a task's own job ahead goes by "its own"](2026-12-30-2132-a-tasks-own-job-ahead-goes-by-its-own.md): a wait on the same task's job says "its own benchmark", not the task.

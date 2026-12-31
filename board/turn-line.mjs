@@ -28,6 +28,7 @@ import { boardTitle, whose } from './task-ref.mjs';
 // What each kind of entry is, after "T-9's". A benchmark is the one kind a builder's own small test runs wait for too.
 const WORK = { land: 'tests', check: 'tests', test: 'tests', build: 'build', benchmark: 'benchmark', command: 'command' };
 export const BENCHMARK = 'benchmark';
+const workOf = ({ kind }) => WORK[kind] ?? 'tests';
 // asked orders an entry, a land's from when the land was asked for; queued is when it joined this line. hold is what says
 // it is alive; an entry of an older kickflip has none, and may name its keeper's pid instead (land-queue.mjs living).
 // board is the title of the board at site.
@@ -35,11 +36,16 @@ export const BENCHMARK = 'benchmark';
 // An entry as the board at home says it, another board's task in it a stored ref (shared/refs.mjs Said), and as plain
 // words, where that task reads by its board's name; with no home, as outside every board, every task does.
 /** @param {Entry} entry @param {any} [home] */
-export const sayEntry = (entry, home) => (entry.kind === 'restart' ? 'Hub restart, for new code' : saying(whose(entry, home), (name) => `${name}'s ${WORK[entry.kind] ?? 'tests'}`));
+export const sayEntry = (entry, home) => (entry.kind === 'restart' ? 'Hub restart, for new code' : saying(whose(entry, home), (name) => `${name}'s ${workOf(entry)}`));
 /** @param {Entry} entry @param {any} [home] */
 export const nameOf = (entry, home) => spoken(sayEntry(entry, home));
 // Where an entry stands in the line, place counting from 1, and what is right ahead of it.
 export const placeWords = (place, after) => `${place === 1 ? 'next' : `${ordinal(place)} in line`}, after ${after}`;
+// What a job of the task key on the board at site calls the entry it waits on: its task's other job is "its own", as
+// the words are read on that task's card.
+// [A task's own job ahead goes by "its own"](../docs/adr/2026-12-30-2132-a-tasks-own-job-ahead-goes-by-its-own.md)
+/** @param {Entry} ahead @param {any} site @param {any} key */
+const sayAhead = (ahead, site, key) => (key && ahead.key === key && samePath(ahead.site, site) ? `its own ${workOf(ahead)}` : sayEntry(ahead, site));
 
 const titled = (site) => (site ? { board: boardTitle(site) } : {});
 const runningDir = () => path.join(kickflipDir(), 'landtest.running');
@@ -196,7 +202,7 @@ async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, onYield, id 
       signal?.throwIfAborted();
       const wait = await lineLocked(claim);
       if (!wait) break;
-      const words = saying(sayEntry(wait.next, site), (name) => placeWords(wait.place, name));
+      const words = saying(sayAhead(wait.next, site, key), (name) => placeWords(wait.place, name));
       // The line may have moved while onWait ran, before any file of it was watched, so it is read again.
       if (spoken(words) !== said) { said = spoken(words); await onWait?.(wait.next.card, words); continue; }
       await untilGone([wait.file, path.join(queue, ticket), movedFile()], { signal });
@@ -260,7 +266,7 @@ async function runningBeside(hold, card, fn, { onWait, onTurn, site = null, key 
       signal?.throwIfAborted();
       const quiet = await lineLocked(claim);
       if (!quiet) break;
-      if (!said) { said = true; await onWait?.(quiet.card, saying(sayEntry(quiet, site), (name) => `until ${name} ends`)); continue; }
+      if (!said) { said = true; await onWait?.(quiet.card, saying(sayAhead(quiet, site, key), (name) => `until ${name} ends`)); continue; }
       await untilGone([path.join(runningDir(), quiet.ticket)], { signal });
     }
   } finally { if (said) await onTurn?.(); }
