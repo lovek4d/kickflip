@@ -8,6 +8,7 @@ import { forceStands } from './forced.mjs';
 import { moveQueuedLand, waitingOf } from './land-queue.mjs';
 import { rankOf } from './page-enums.mjs';
 import { builtCards } from './snapshot.mjs';
+import { changedParts } from './task-parts.mjs';
 import { noteAct } from './unseen-acts.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { gateFor, readUsageGate } from '../shared/usage-gate.mjs';
@@ -32,6 +33,7 @@ export async function bellItem(site, key, on, { sendId } = {}) {
 // The orchestrator's bump of a card, the event the owner's Bump sends.
 export async function bumpCard(site, key) {
   if ((await shownCard(site, key)).lane === 'done') fail(`${await cardName(site, key)} is done; there is nothing to bump`);
+  await changedParts(site, key, ['bump']);
   await appendEvent({ dir: site }, 'card-bump', { key });
 }
 

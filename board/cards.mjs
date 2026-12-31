@@ -34,6 +34,9 @@ import { applyChange, takeFromParent, markNoTicket, setRelated } from './apply-c
 import { editItem, editOwner } from './edit-item.mjs';
 import { reviewItem } from './card-reviewers.mjs';
 import { bellItem, forceItem } from './owner-marks.mjs';
+import { relatePart, tagPart } from './task-parts.mjs';
+import { archiveTag, readArchivedTags } from './archived-tags.mjs';
+export { archiveTag, readArchivedTags };
 import { inProgress } from './land-records.mjs';
 import { readScriptOffer, scriptOf, waitingScript } from './script-offers.mjs';
 export { readScriptOffer };
@@ -777,7 +780,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   facts.shared = done && await sharedOpen(site, { file: source.file, id: read.id }, draft.ticket, repo);
   const offered = done && close !== 'tap' && site ? await waitingScript(site, key) : null;
 
-  const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts))
+  const { item, records, wasFinished, depsBefore, changed, lifted, resolve, handover, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target } = await editItem(site, key, (now) => applyChange(site, key, now, changes, facts), [...(blockedUntil !== undefined || unblock ? ['state'] : []), ...(unrelating ?? []).map(relatePart)])
     .catch((e) => { throw facts.made?.created ? stranded(e, facts.made.ticket, `item set ${key} --ticket ${facts.made.ticket}`) : e; });
   const unlink = replacing ? dropLinksTo(site, key, (own) => !replacing.includes(own)) : unrelating ? dropLinksTo(site, key, (own) => unrelating.includes(own)) : null;
   // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block leaves the card's phase as it is, ready included;
@@ -922,7 +925,7 @@ export function tagName(raw) {
   if (name.length > TAG_MAX) fail(`a tag is ${TAG_MAX} characters at most: "${name}" is ${name.length}`);
   return name;
 }
-const sameTag = (a, b) => a.toLowerCase() === b.toLowerCase();
+export const sameTag =(a, b) => a.toLowerCase() === b.toLowerCase();
 // A card's tags with add put on (each it lacks, in order) and drop taken off, matched whatever their case. → [names]
 export function retagged(tags = [], { add = [], drop = [] }) {
   const kept = tags.filter((t) => !drop.some((d) => sameTag(t, d)));
@@ -941,7 +944,7 @@ export async function tagItem(site, key, { tag, untag, who = 'claude', sendId })
     const after = retagged(before, { add, drop });
     if (after.length) item.tags = after; else delete item.tags;
     return { tagged: after.filter((t) => !before.includes(t)), untagged: before.filter((t) => !after.includes(t)) };
-  });
+  }, [...add, ...drop].map(tagPart));
   if (!tagged.length && !untagged.length) return null;
   // An item file off any board (no --site) has no thread.
   if (!site) return { tagged, untagged };
@@ -1011,22 +1014,6 @@ async function blockItem(site, key, { dep, until, on, sendId }) {
   if (deps.some(holds) === on) return null;
   const stored = !card ? named.name : parseKey(card).file === file ? parseKey(card).id : card;
   return changeItem(site, key, { ...(on ? { gainDeps: [stored] } : { loseDeps: [card ?? named.name] }), by: { who: 'love', ...(sendId ? { sendId } : {}) } });
-}
-
-// docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
-// The board's archived tags, data/tags.json {archived: [names]}: tags the Tags search no longer offers, still on their cards.
-// Names match whatever their case; a tag no card carries can be archived too.
-const tagsFile = (site) => path.join(site, 'data', 'tags.json');
-export const readArchivedTags = async (site) => (await readJSON(tagsFile(site), { archived: [] })).archived || [];
-// Archives tag name (archived true) or restores it. → true, or false when it already was so.
-export function archiveTag(site, name, archived) {
-  const tag = tagName(name);
-  return editJSON(tagsFile(site), (file) => {
-    const before = file.archived || [];
-    if (before.some((t) => sameTag(t, tag)) === archived) return false;
-    file.archived = archived ? [...before, tag] : before.filter((t) => !sameTag(t, tag));
-    return true;
-  });
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),

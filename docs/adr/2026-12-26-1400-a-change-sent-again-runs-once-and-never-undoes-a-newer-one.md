@@ -7,7 +7,9 @@ reply, and the stop buttons. Its timing, its one clock and what counts as a refu
 Extended by [What you start or change with no signal is sent once you're back](2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
 to settings opened with no signal, and to the other buttons that start something on the host. Amended by
 [A change to a list goes by each entry's own time](2026-12-31-1157-a-change-to-a-list-goes-by-each-entrys-own-time.md):
-rules and picked reviewers are ordered one by one.
+rules and picked reviewers are ordered one by one. Extended by
+[An old tap on a task never undoes a newer one](2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md) to
+every tap on a task.
 
 ## A setting
 

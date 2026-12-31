@@ -10,6 +10,7 @@ import { editItem } from './edit-item.mjs';
 import { appendEvents, readEvents } from './files.mjs';
 import { TAKEN_BACK } from './hub-lines.mjs';
 import { untalk } from './lane-of.mjs';
+import { lateTap, setNothing } from './made.mjs';
 import { readDelivered } from './marks.mjs';
 import { endsOn, recordOf } from './message-state.mjs';
 import { editMessages, readMessages } from './messages.mjs';
@@ -98,9 +99,11 @@ async function dropRequest(site, key, e, events) {
 // Undoes what recorded tap did, through apply(kind, data), the board's own run of a tap. → null once it is undone, or the
 // word for what it already did
 async function undoTap(site, tap, apply) {
-  if (tap.kind === 'card-done' && await undoDone(site, tap.key)) return null;
   const back = OPPOSITE[tap.kind]?.(tap);
   if (!back) return STAYS[tap.kind] ?? 'done';
+  // What it set was changed again since the owner's X, and that stands.
+  if (lateTap()) return null;
+  if (tap.kind === 'card-done' && await undoDone(site, tap.key)) return null;
   const { kind, text, files, intent, version, ...data } = back;
   try { await apply(kind, data); } catch (e) {
     if (!(e instanceof BoardError) || isFailedRead(e) || Number(/** @type {any} */ (e).status) >= 500) throw e;
@@ -137,6 +140,7 @@ export const takeBack = (site, { send, key, tap }, apply) => sureRead("whether t
   const own = mine.find((e) => e.data.sendId === send);
   if (!mine.length && !(await recordedSend(site, send, key))) {
     await leaveOut(site, send, key);
+    setNothing();
     return { taken: 'never' };
   }
   const { messages } = await readMessages(site);
@@ -156,6 +160,7 @@ export const takeBack = (site, { send, key, tap }, apply) => sureRead("whether t
     // One whose words were kept and whose tap never was has nothing to undo.
     const did = own ? { ...own.data, kind: own.kind } : (await recordedSend(site, send, key)) && tap;
     const why = did && await undoTap(site, { ...did, key, sendId: send }, apply);
+    if (why || !did) setNothing();
     if (why) return late(why);
   }
   return (await leaveOut(site, send, key)) ? { taken: 'removed' } : late('read');

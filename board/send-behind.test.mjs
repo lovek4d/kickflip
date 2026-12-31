@@ -20,7 +20,7 @@ const KEY = 'w/A1';
 function pageOf({ lane = 'review', sheet = false, answer = /** @type {(kind: string, data: any) => any} */ (offline) } = {}) {
   let now = Date.parse('2026-12-30T12:00:00Z');
   class PageDate extends Date { constructor(/** @type {number | string} */ at = now) { super(at); } static now() { return now; } }
-  const board = { answer, posts: /** @type {[string, any][]} */ ([]), made: /** @type {string[]} */ ([]), back: /** @type {string[]} */ ([]) };
+  const board = { answer, posts: /** @type {[string, any][]} */ ([]), made: /** @type {string[]} */ ([]), back: /** @type {string[]} */ ([]), settings: /** @type {[string, string | undefined, string | undefined][]} */ ([]) };
   const dialog = { open: false, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
   const handlers = [];
   const msgs = { html: '' };
@@ -62,7 +62,8 @@ function pageOf({ lane = 'review', sheet = false, answer = /** @type {(kind: str
     sentHere: (_, fn) => fn(),
     steady: (fn) => fn(),
     drafts: { text: (id) => drafts.get(id) ?? '', put: (id, text) => { drafts.set(id, text); } },
-    send: async (kind, data, _answered, { made } = /** @type {{made?: string}} */ ({})) => {
+    send: async (kind, data, _answered, { made, setting } = /** @type {{made?: string, setting?: string}} */ ({})) => {
+      board.settings.push([kind, setting, made]);
       if (kind === 'take-back') { board.back.push(data.send); return board.answer(kind, data); }
       board.posts.push([kind, data]);
       board.made.push(made);
@@ -267,6 +268,39 @@ test('chips let go as the owner leaves go side by side, as nothing would send th
   page.B.sendHeld(ids, { atOnce: true });
   await settle();
   assert.deepEqual(page.board.posts.map(([, data]) => data.tag), ['one', 'two']);
+});
+
+// [An old tap on a task never undoes a newer one](../docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md)
+test('each tap names what it sets, and a message nothing', async () => {
+  const page = pageOf({ answer: () => ({}) });
+  const taps = [message('Test'), done(''), { intent: 'build' }, { kind: 'card-unbump' }, { kind: 'card-tag', fields: { tag: 'Slow CI', on: true } }, { kind: 'tag-archive', fields: { tag: 'Slow CI', on: true } },
+    { kind: 'card-relate', fields: { other: 'w/B1', on: true } }, { kind: 'card-block', fields: { dep: 'w/B1', on: true } }, { kind: 'card-block', fields: { until: 'it ships', on: true } }];
+  for (const tap of taps) await page.send(tap);
+  assert.deepEqual(page.board.settings.map(([, setting]) => setting), [undefined, 'w/A1 state', 'w/A1 state', 'w/A1 bump', 'w/A1 tag slow ci', 'archive slow ci', 'w/A1 relate w/B1', 'w/A1 blocker w/B1', 'w/A1 state']);
+});
+
+test('a tap the board dropped as an older one leaves the page quietly, its line with it', async () => {
+  const page = pageOf({ answer: () => ({ id: null, already: 'changed' }) });
+  await page.send(done(''));
+  assert.deepEqual(page.states(), []);
+  assert.doesNotMatch(page.draw(), /Marked done/);
+});
+
+test("a tap is stamped past the latest time the board told of, and its X says what it was on and when", async () => {
+  const page = pageOf();
+  page.ui.heardOf({ headers: { get: () => '2026-12-30T12:30:00.000Z' } });
+  const tap = await page.send({ kind: 'card-bump' });
+  assert.equal(page.entries()[0].ts, '2026-12-30T12:30:00.001Z');
+  await page.click({ unsend: tap });
+  assert.deepEqual(page.board.settings.at(-1), ['take-back', 'w/A1 bump', '2026-12-30T12:30:00.002Z']);
+});
+
+test("a removal whose page was gone as its time came was made then, not when the next page let it go", async () => {
+  const page = pageOf({ answer: () => new Promise(() => {}) });
+  const id = await page.send({ kind: 'card-tag', fields: { tag: 'one', on: false }, heldUntil: Date.parse('2026-12-30T12:00:09Z') });
+  page.pass(600);
+  page.B.sendHeld([id]);
+  assert.equal(page.entries()[0].ts, '2026-12-30T12:00:09.000Z');
 });
 
 test('an answer on a task waits for the message before it, reading as it does, and a later message waits for the answer', async () => {

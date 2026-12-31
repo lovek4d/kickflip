@@ -23,10 +23,14 @@ export function madeBefore(ts) {
 }
 
 // The change a page sent that the running code is taking, open until it has run: made as above, when each setting was
-// last changed (times), the list it is to (list, for a list whose entries each keep a time) and the entries it changed
-// (entries), kept once it is in (page-changes.mjs).
-/** @type {AsyncLocalStorage<{open: boolean, made: string, times: Record<string, string>, list: string | null, entries: string[]}>} */
+// last changed (times), the list it is to (list, for a list whose entries each keep a time), what it changed (entries),
+// each kept as changed at made once it is in (page-changes.mjs), and late, whether what it sets was changed since made.
+/** @type {AsyncLocalStorage<{open: boolean, made: string, times: Record<string, string>, list: string | null, entries: string[], late: boolean}>} */
 export const taking = new AsyncLocalStorage();
+// Whether the running tap on a task is older than the last change of what it sets, so it sets nothing.
+export const lateTap = () => { const own = taking.getStore(); return Boolean(own?.open && own.late); };
+// The running tap set nothing after all, so it moves no time.
+export function setNothing() { const own = taking.getStore(); if (own?.open) own.entries = []; }
 export const entryName = (list, id) => `${list} ${id}`;
 
 // Whether the running change to a list may change its entry id: not when that one was changed since it was made, removed

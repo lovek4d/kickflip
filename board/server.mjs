@@ -122,12 +122,12 @@
 //                                (recordedSend) answers 200 with the recorded event's id (null for a thread line) and
 //                                records nothing. So does an item-message or ask with no sendId whose text, author and
 //                                card match one recorded in the last 30 seconds. A sendId taken back → 409 {error}.
+//                                A tap older than the last change of what it sets → {already: 'changed', board}
 //                                take-back {send, key?, tap?} → {taken: never|removed|late, why?, board} (sends.mjs)
 //                                Start with no text or files on a Todo or ready card writes no line of its own
 //                                and stages the card, with no event (runs.mjs implementAsIs). One with text
 //                                or files on a Todo card stages it, its open questions skipped
 //                                (questions.mjs stageImplement), and appends the message. Any other message moves no card
-//                                (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md)
 //                                An owner-answer with a note and no pick resolves its question (questions.mjs
 //                                resolveNoteAnswers), a prototype's like any other.
 //                                owner-answers {answers: [owner-answer data]} is the questions sheet's Send, one answer
@@ -337,7 +337,8 @@ import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, TAP_KINDS, SCRIPT_EVENTS, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pushTag, pullOf, refOf, itemRefs, refsIn } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
 import { pushTasks, readBellStages } from './bell-pass.mjs';
-import { say, tapPlanSaying } from './tap-say.mjs';
+import { say, sayLate, tapPlanSaying } from './tap-say.mjs';
+import { lateTap } from './made.mjs';
 import { sendHolds } from './send-hold.mjs';
 import { TAKE_BACK, UNSURE, recordedSend, takeBack, takenBack } from './sends.mjs';
 import { LINEAR_COMMAND, runLinearCommand } from './linear-command.mjs';
@@ -863,8 +864,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     dataVersion++;
     return id;
   }
-  // Takes back one of the owner's sends, body {send, key?, tap?} (sends.mjs takeBack), once the follow-ups of the answers
-  // sent before it are done.
+  // Takes back one of the owner's sends (sends.mjs takeBack), once the follow-ups of the answers sent before it are done.
   async function answerTakeBack({ send, key, tap }) {
     await afterChain;
     return takeBack(here, { send: String(send || ''), key: key && String(key), tap }, async (kind, data) => {
@@ -983,9 +983,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // The version of the board the page holds, so the answer's board is a patch from it.
         const since = String(body.since || '');
         delete body.since;
-        // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md,
-        // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md: the page resends a
-        // reply-box tap whose answer it never saw, so one already recorded under its sendId answers as recorded.
+        // The page resends a send whose answer it never saw, so one recorded under its sendId answers so.
         // Any kind, a bare Start's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
@@ -1003,6 +1001,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           const gone = refusedRequest(kind, body, owner);
           if (gone) return json(res, 400, { error: gone });
           if (kind === 'skill-run' || body.skill !== undefined) await refuseSkill(here, body.skill);
+          if (lateTap()) {
+            await sayLate(here, body, sendId, appendEvent);
+            return json(res, 200, { id: null, already: 'changed', board: await answerBoard(req, since) });
+          }
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
           if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }

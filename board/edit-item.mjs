@@ -2,16 +2,28 @@
 import { loadToChange, ownerFile, parseKey } from './cards.mjs';
 import { fail } from './checks.mjs';
 import { editJSON } from './files.mjs';
+import { editParts } from './task-parts.mjs';
 
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
 /** @typedef {import('./stored.d.ts').OwnerFile} OwnerFile */
 
-// edit(item) changes the item at key as the file holds it now; one that has left the file is refused. → edit's answer
+// edit(item) changes the item at key as the file holds it now; one that has left the file is refused. Each part of the task
+// it changes keeps when, so an older tap still on its way never undoes it (task-parts.mjs); named are the parts it sets
+// even where they stay as they are. → edit's answer
+/** @param {string} site @param {string} key @param {(item: any) => any} edit @param {string[]} [named] */
+export const editItem = (site, key, edit, named = []) => editStored(site, key, (item, slug) => editParts(site, { key, slug, named }, item, edit));
+
+// editItem for a change nobody chose, such as the end of a block whose time came: it keeps no time, so a tap made before
+// it and still on its way counts. → edit's answer
 /** @param {string} site @param {string} key @param {(item: any) => any} edit */
-export async function editItem(site, key, edit) {
+export const tidyItem = (site, key, edit) => editStored(site, key, edit);
+
+/** @param {string} site @param {string} key @param {(item: any, slug: string) => any} edit */
+async function editStored(site, key, edit) {
   const { source } = await loadToChange(site, key);
   const { id } = parseKey(key);
-  return editJSON(source.file, (itemFile) => edit(itemFile.items.find((it) => it.id === id) || fail(`item file "${source.slug}" has no item "${id}"`)));
+  return editJSON(source.file, (itemFile) => edit(
+    itemFile.items.find((it) => it.id === id) || fail(`item file "${source.slug}" has no item "${id}"`), source.slug));
 }
 
 // edit(record) changes the run's record at file (runs.mjs builderFile), {} when it has none yet. → edit's answer

@@ -25,3 +25,11 @@ export async function say(site, { key, text = '', files, linear }, sendId, recor
   if (sendId && (await sureRead("whether its message was already sent isn't known and nothing was recorded", () => readEvents(site))).some((e) => e.data?.saidWith === sendId)) return;
   await record('item-message', { key, text, files, ...(linear ? { linear } : {}), ...(sendId ? { saidWith: sendId } : {}) });
 }
+
+// [An old tap on a task never undoes a newer one](../docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md)
+// The same for a tap that sets nothing since it came late (made.mjs lateTap), a Start's included: what the owner wrote
+// with it is a message all the same. One with no words or files records nothing.
+/** @param {string} site @param {{key?: string, text?: string, files?: string[]}} body @param {string | null} sendId @param {(kind: string, data: any) => Promise<any>} record */
+export async function sayLate(site, body, sendId, record) {
+  if (String(body.text || '').trim() || body.files?.length) await say(site, body, sendId, record);
+}

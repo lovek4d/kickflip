@@ -7,6 +7,7 @@ import { fail } from './checks.mjs';
 import { COMMANDS } from './domain.mjs';
 import { editItem } from './edit-item.mjs';
 import { boardConfig, editJSON, itemSources } from './files.mjs';
+import { reviewerPart } from './task-parts.mjs';
 
 const line = (site, key, command, { name }, by) => appendCommand(site, key, { ...by, command, text: `${COMMANDS[command]} ${name}` });
 const keep = (item, ids) => { if (ids.length) item.extra_reviewers = ids; else delete item.extra_reviewers; };
@@ -30,7 +31,7 @@ export async function reviewItem(site, key, { reviewer, unreviewer, who = 'claud
     const changed = { added: list.filter((r) => after.includes(r.id) && !before.includes(r.id)), removed: list.filter((r) => before.includes(r.id) && !after.includes(r.id)) };
     if (changed.added.length || changed.removed.length) keep(item, after);
     return changed;
-  });
+  }, [...add, ...drop].map((r) => reviewerPart(r.id)));
   if (!added.length && !removed.length) return null;
   for (const r of removed) await line(site, key, 'reviewer-removed', r, { who, sendId });
   for (const r of add.filter((r) => added.includes(r))) await line(site, key, 'reviewer-added', r, { who, sendId });

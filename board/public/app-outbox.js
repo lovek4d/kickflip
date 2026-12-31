@@ -44,10 +44,17 @@ globalThis.BoardView.part((B) => {
   const askSends = (m) => `ask:${m.sendId}`;
   const isOnAsk = (m, ask) => ask.kind === 'ask' && ((m.kind === 'ask-withdrawn' && m.fields.id === ask.sendId) || (startsAsk(m) && m.fields.key === askSends(ask)));
   // What of its card a tap changes: two taps of the same part apply in order, as a bump and its undoing do. Any tap that
-  // moves the card, or holds or clears it, changes its state, and a message changes none.
-  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
+  // moves the card, or holds or clears it, changes its state, and a message changes none. A tag is one whatever its case.
+  const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag.toLowerCase()}`, 'tag-archive': (f) => `archive ${f.tag.toLowerCase()}`,
     'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
   const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
+  // [An old tap on a task never undoes a newer one](../../docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md)
+  // The name of what m sets, which the board keeps the time of its last change under (task-parts.mjs), or undefined for a
+  // send that sets nothing, as a message. An archived tag is the board's, whichever task it was tapped on.
+  function settingOf(m) {
+    const part = m.key ? partOf(m) : null;
+    return part === null ? undefined : m.kind === 'tag-archive' ? part : `${m.key} ${part}`;
+  }
   // [A task's sends go in the order written](../../docs/adr/2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)
   // The sends before m in all, in the order written, that m goes only after: its ask, and each on its task that the board
   // has neither taken nor refused. One being taken back holds only a tap that needs it: of the same part, or, for a
@@ -83,16 +90,17 @@ globalThis.BoardView.part((B) => {
   // [A removed chip turns red with an undo, and is sent as it goes](../../docs/adr/2026-12-26-0345-a-removed-chip-turns-red-with-an-undo.md)
   // A held tap (heldUntil, in ms) is one the owner can still take back (app-chip-undo.js): nothing draws or sends it.
   // sendHeld lets those of ids go, in the thread from now; atOnce, as the owner leaves, sends them side by side in
-  // requests that outlive the page. Each goes before the board draws the change, as a page being left is soon ended.
+  // requests that outlive the page. Each goes before the board draws the change, as a page being left is soon ended. One
+  // whose page was gone as its time came was made then, however much later this one lets it go.
   function sendHeld(ids, { atOnce = false } = {}) {
     const goes = (m) => Boolean(m.heldUntil) && ids.includes(m.sendId);
     const keys = new Set(outbox().filter(goes).map((m) => m.key));
     if (!keys.size) return;
-    const ts = new Date().toISOString();
+    const now = Date.now(), ts = BoardUI.madeNow();
     save(outbox().map((m) => {
       if (!goes(m)) return m;
       const { heldUntil, ...tap } = m;
-      return { ...tap, ts, ...(atOnce ? { atOnce } : {}) };
+      return { ...tap, ts: heldUntil < now ? new Date(Math.max(heldUntil, Date.parse(m.ts))).toISOString() : ts,...(atOnce ? { atOnce } : {}) };
     }));
     for (const key of keys) B.sendQueued(key);
     BoardUI.outboxChanged();
@@ -114,7 +122,7 @@ globalThis.BoardView.part((B) => {
   // The board's check of whether it holds entry m, and one try at taking m back, for any outbox's entry: tap names what
   // it did, for one whose line alone the board kept.
   const heldUrl = (m) => B.site.url(`api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`);
-  const takeBack = (m, tap, signal) => B.send('take-back', { send: m.sendId, ...(m.key ? { key: m.key } : {}), ...(tap ? { tap } : {}) }, null, { signal });
+  const takeBack = (m, tap, signal) => B.send('take-back', { send: m.sendId, ...(m.key ? { key: m.key } : {}), ...(tap ? { tap } : {}) }, null, { signal, made: m.backAt, setting: settingOf(m) });
 
   // Whether a send's line, its card's flag while the card is closed (ui-progress-bar.js outgoingWord), or the mark of
   // the folded lane its card is in (app-lanes.js laneMark), is on screen. What a shut fold holds keeps its box, so it
@@ -159,6 +167,6 @@ globalThis.BoardView.part((B) => {
   // What an earlier page read and never sent reads as read here too.
   Object.assign(B.seen, unsentMarks()[0]?.marks);
 
-  B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed, sendRead };
+  B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, settingOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed, sendRead };
   Object.assign(B, { sendHeld, dropHeld, holdOn, resendReads: markSends.resume });
 });

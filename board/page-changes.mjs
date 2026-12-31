@@ -7,8 +7,11 @@
 //   x-kickflip-made      when the owner made it, by the page's clock. One older than the last taken for its setting
 //                        answers {already: 'changed'} and changes nothing, but for a list (LISTS). A board's send says
 //                        it too, and the events and lines it writes keep it (made.mjs).
+// A tap on a task names what it sets and when, with its send id in its body: the events route records it once itself, and
+// asks whether it is late (made.mjs lateTap), since its words are kept even then.
 // x-kickflip-changed on every answer to a page is the latest time taken, which a page whose clock is behind stamps past.
-// A setting changed any other way, such as by a command, records its time here too (savedSettings).
+// A setting changed any other way, such as by a command, records its time here too (savedSettings), and so does a part of
+// a task (task-parts.mjs).
 // Kept as {sends: {<send id>: ISO time taken}, made: {<setting, or "<list> <entry's id>">: ISO time made}}, each for
 // KEPT_DAYS.
 import fs from 'node:fs';
@@ -78,7 +81,7 @@ export function pageChanges(file, { now = Date.now } = {}) {
     return run;
   }
   const record = (id, settings, made) => keep(file, now, (held) => {
-    held.sends[id] = new Date(now()).toISOString();
+    if (id) held.sends[id] = new Date(now()).toISOString();
     for (const setting of settings) later(held, setting, made);
   });
 
@@ -89,18 +92,19 @@ export function pageChanges(file, { now = Date.now } = {}) {
     const id = header(req, 'send');
     const asked = Date.parse(header(req, 'made') ?? '');
     const runs = Number.isNaN(asked) ? run : () => writtenAt(new Date(asked).toISOString(), run);
-    if (!id) {
+    const setting = kept(header(req, 'setting'));
+    if (!id && !setting) {
       const told = latestTaken();
       if (told) res.setHeader('x-kickflip-changed', told);
       return runs();
     }
-    const setting = kept(header(req, 'setting'));
     return inLine(setting ?? id, async () => {
       const held = await sure();
       const made = new Date(Math.min(Number.isNaN(asked) ? now() : asked, now())).toISOString();
       const list = LISTS.has(setting) ? setting : null;
-      const already = held.sends[id] ? 'sent' : setting && !list && made < (held.made[setting] ?? '') ? 'changed' : null;
-      const told = [...Object.values(held.made), ...(already ? [] : [made])].sort().at(-1);
+      const late = Boolean(setting && !list && made < (held.made[setting] ?? ''));
+      const already = id && (held.sends[id] ? 'sent' : late ? 'changed' : null);
+      const told = [...Object.values(held.made), ...(already || late ? [] : [made])].sort().at(-1);
       if (told) res.setHeader('x-kickflip-changed', told);
       if (already) {
         req.resume();
@@ -111,10 +115,10 @@ export function pageChanges(file, { now = Date.now } = {}) {
       const end = res.end;
       let answer = null;
       res.end = (...args) => { answer = args; return res; };
-      const own = { open: true, made, times: held.made, list, entries: [] };
+      const own = { open: true, made, times: held.made, list, entries: setting && !late ? [setting] : [], late };
       try {
         const out = await taking.run(own, runs);
-        if (answer && res.statusCode < 400) await record(id, setting ? [setting, ...own.entries] : [], made);
+        if (answer && res.statusCode < 400 && (id || own.entries.length)) await record(id, own.entries, made);
         return out;
       } finally {
         own.open = false;

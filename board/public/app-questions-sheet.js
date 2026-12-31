@@ -404,7 +404,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const sendId = newSendId();
     const key = keyOf(topic);
     const answers = list.map((q) => ({ ...BoardUI.answerOf(q, []), sendId }));
-    const entry = { sendId, topic, ...(key ? { key } : {}), ts: new Date().toISOString(), answers,
+    const entry = { sendId, topic, ...(key ? { key } : {}), ts: globalThis.BoardUI.madeNow(), answers,
       text: list.map((q, n) => `Question ${numberOf(q)} · ${q.question}\n→ ${[answers[n].label || answers[n].choice, answers[n].note].filter(Boolean).join(' · ')}`).join('\n\n') };
     const filed = list.filter((q) => attachedOf(q).length);
     for (const q of filed) BoardAttach.move('q:' + q.id, boxOf(entry, q.id), siteRoot);
@@ -470,7 +470,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     const sendId = newSendId();
     const note = noteOf(q, d).trim();
     const choice = choiceOf(q, d);
-    const entry = { sendId, id: q.id, topic: q.topic, ...(key ? { key } : {}), ts: new Date().toISOString(),
+    const entry = { sendId, id: q.id, topic: q.topic, ...(key ? { key } : {}), ts: globalThis.BoardUI.madeNow(),
       text: BoardUI.requestWords({ number: numberOf(q), question: q.question, options: q.options, choice, note }),
       request: { kind: event, said: `${words}.`, data: { ...(key ? { key } : {}), question: q.id, note, choice, sendId } } };
     status('');

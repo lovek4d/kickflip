@@ -10,7 +10,7 @@ import { BoardError, fail } from './checks.mjs';
 import { dropBlock, endTime } from './blocks.mjs';
 import { timeWords } from './hub-lines.mjs';
 import { itemSources, readJSON } from './files.mjs';
-import { editItem } from './edit-item.mjs';
+import { editItem, tidyItem } from './edit-item.mjs';
 import { builtCards } from './snapshot.mjs';
 import { appendCommand, appendStatus, blockEnded, cardName, depCards, depKey, loadToChange, openKeys, parseKey, refuseCircles, shownCard } from './cards.mjs';
 
@@ -67,7 +67,7 @@ export async function pickUp(site, key, until, { announce = true } = {}) {
     const { line } = await appendStatus(site, key, 'hold-ended', { at: timeWords(until) });
     if (!(await shownCard(site, key)).blockedBy.length) await blockEnded(site, key, line.ts, { until });
   }
-  await editItem(site, key, endTime);
+  await tidyItem(site, key, endTime);
   return asks;
 }
 

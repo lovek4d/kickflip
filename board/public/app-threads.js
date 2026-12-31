@@ -82,7 +82,7 @@ BoardView.part((B) => {
   });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
-  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;
+  const { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, settingOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, clock, sendLapsed } = B.outbox;
   const { stateOf, outboxSends } = BoardUI;
   // An entry's box as the drawing helpers read it (BoardUI.sentFiles), drawn from the box's files as they are now.
   const uploadsOf = (m) => ({ box: sendBox(m), list: BoardAttach.list(sendBox(m), B.site.root) });
@@ -411,14 +411,17 @@ BoardView.part((B) => {
   // each one's own New strip row.
   // patchedAt: by sendId, the last thread patch of its card when a send's try went.
   const patchedAt = new Map();
+  // The sendIds of the taps the board dropped, as what each sets was changed since, so their lines go.
+  const dropped = new Set();
   const wiring = {
     clock, laneOf: (m) => m.key, heldUrl, alive: B.alive, unreachable: () => B.linkDown(), sent, gone, refused,
     // An answer may have waited for it.
     changed: (m) => { repaint(m.key); B.answerSends.flush('answers'); },
-    post(m, signal) {
+    async post(m, signal) {
       patchedAt.set(m.sendId, patched.get(m.key));
-      const send = () => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce && !m.tries), made: m.ts });
-      return m.key ? B.sentHere(m.key, send) : send();
+      const send = () => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce && !m.tries), made: m.ts, setting: settingOf(m) });
+      const out = await (m.key ? B.sentHere(m.key, send) : send());
+      if (out?.already) dropped.add(m.sendId);
     },
     takeBack: (m, signal) => takeBack(m, { kind: eventOf(m), ...bodyOf(m) }, signal),
   };
@@ -497,7 +500,7 @@ BoardView.part((B) => {
     if (!m.key) return;
     // The send's answer, a board built after the board recorded the tap, patched in its thread with the board's own
     // line in it unless the thread couldn't line up; until then the tap shows as landed.
-    if (patched.get(m.key) === was && !SOLO[m.kind]?.on) landed.set(m.sendId, { m, at: seq });
+    if (!dropped.delete(m.sendId) && patched.get(m.key) === was && !SOLO[m.kind]?.on) landed.set(m.sendId, { m, at: seq });
     if (CARD_TAPS[m.kind]) B.syncSends(m.key);
     loadThread(m.key, { force: true });
   }
@@ -543,7 +546,7 @@ BoardView.part((B) => {
   /** @param {string | undefined} key @param {{kind?: string, text?: string, files?: any[], intent?: string | null, fields?: any, attached?: string, said?: string, until?: string, heldUntil?: number, draft?: any}} [tap] */
   function enqueue(key, { kind, text = '', files = [], intent, fields, attached, said, until, heldUntil, draft } = {}) {
     const version = key && state.board?.items.find((i) => i.key === key)?.version;
-    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ...(draft ? { draft } : {}), ts: new Date().toISOString() };
+    const m = { sendId: newSendId(), key, ...(kind ? { kind } : {}), text, files, ...(intent ? { intent } : {}), ...(fields ? { fields } : {}), ...(said ? { said } : {}), ...(until ? { until } : {}), ...(version ? { version } : {}), ...(heldUntil ? { heldUntil } : {}), ...(draft ? { draft } : {}), ts: BoardUI.madeNow() };
     if (attached) {
       BoardAttach.move(attached, sendBox(m), B.site.root);
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);

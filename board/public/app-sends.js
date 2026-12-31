@@ -8,6 +8,20 @@
   const { sendWithin, heldAt, retryGap, refusedWhy } = globalThis.BoardUI;
   const LOOK_MS = 250;
 
+  // [An old tap on a task never undoes a newer one](../../docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md)
+  // When the owner made a change or a send, an ISO time: past every other this page made and the latest a server has told
+  // it of (page-changes.mjs x-kickflip-changed), so a change made on a device whose clock is behind still counts as newer
+  // than what the page showed. heardOf takes that time off r, an answer from a hub or a board.
+  let heard = 0, last = 0;
+  function madeNow() {
+    last = Math.max(Date.now(), heard + 1, last + 1);
+    return new Date(last).toISOString();
+  }
+  function heardOf(r) {
+    const at = Date.parse(r?.headers?.get?.('x-kickflip-changed') ?? '');
+    if (at > heard) heard = at;
+  }
+
   // The one clock of a view's retries, whichever outbox they are in. A retry goes at its time, or as soon as its line
   // comes on screen. While the board is out of reach one of them goes at a time, the oldest or one that just came on
   // screen, on a time all of them share. It looks only while something retries.
@@ -171,7 +185,7 @@
           drop(sendId);
           gone(m, null);
         } else {
-          edit(sendId, { back: true, backAt: new Date().toISOString(), tries: undefined, retryAt: undefined });
+          edit(sendId, { back: true, backAt: madeNow(), tries: undefined, retryAt: undefined });
           leave(sendId);
         }
         changed(m);
@@ -206,5 +220,5 @@
   }
   // Where an entry's send is, as its line draws it (ui-progress-bar.js sendState).
   const stateOf = (m) => ({ sendId: m.sendId, state: m.refused ? 'refused' : m.tries || m.behind ? 'retrying' : 'sending', ...(m.back ? { back: true } : {}), ...(m.refused ? { why: m.refused } : {}) });
-  Object.assign(globalThis.BoardUI, { retryClock, outboxSends, filesUp, stateOf });
+  Object.assign(globalThis.BoardUI, { retryClock, outboxSends, filesUp, stateOf, madeNow, heardOf });
 })();

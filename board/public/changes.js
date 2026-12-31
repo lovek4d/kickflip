@@ -6,7 +6,7 @@
 // ([What you start or change with no signal is sent once you're back](../../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)).
 // Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
 (function () {
-  const { retryClock, outboxSends, stateOf, openSheets } = globalThis.BoardUI;
+  const { retryClock, outboxSends, stateOf, openSheets, madeNow, heardOf } = globalThis.BoardUI;
   const STORED = 'kickflip.change:';
   const store = {
     all() {
@@ -21,8 +21,6 @@
   // {sendId, name, url, method, type, body, ts, at?, value?, secret?, tap?} and what app-sends.js adds. ts is when the owner made it.
   let entries = store.all().sort((a, b) => a.ts.localeCompare(b.ts));
   let online = true;
-  // The latest time a server has taken (page-changes.mjs), and the last this page made.
-  let seen = 0, last = 0;
   const waiting = new Map();
   const answers = new Map();
   // By setting, why its last change was refused, and where that shows: {why, at}.
@@ -121,8 +119,7 @@
   const clock = retryClock({ later: (ms, fn) => setTimeout(fn, ms), online: () => online, shown: (m) => onScreen(m.at) });
   // r is an answer from a hub or a board, which is in reach again, with the latest time it has taken.
   function reached(r) {
-    const at = Date.parse(r?.headers?.get?.('x-kickflip-changed') ?? '');
-    if (at > seen) seen = at;
+    heardOf(r);
     if (online) return;
     online = true;
     clock.all();
@@ -191,9 +188,9 @@
     save(entries.filter((m) => !older.includes(m)));
     for (const m of older) settle(m, { replaced: true });
     refusals.delete(name);
-    last = Math.max(Date.now(), seen + 1, last + 1);
+    const ts = madeNow();
     const form = body instanceof URLSearchParams;
-    const m = { sendId: `${last.toString(36)}-${Math.random().toString(36).slice(2, 10)}`, name, url, method, ts: new Date(last).toISOString(),
+    const m = { sendId: `${Date.parse(ts).toString(36)}-${Math.random().toString(36).slice(2, 10)}`, name, url, method, ts,
       ...(body === undefined ? {} : { type: form ? 'application/x-www-form-urlencoded' : 'application/json', body: form ? body.toString() : JSON.stringify(body) }),
       ...(at ? { at: typeof at === 'string' ? at : placeOf(at) } : {}), ...(value === undefined ? {} : { value }), ...(quiet ? { quiet } : {}), ...(secret ? { secret } : {}), ...(tap ? { tap } : {}), ...(keepalive ? { keepalive } : {}), ...(draft ? { draft } : {}) };
     save([...entries, m]);
