@@ -4,6 +4,7 @@
 // apply to every board; a board's own are `rules` in its board.json. bin/wait-events.mjs prints both after each event.
 import fs from 'node:fs';
 import { read as readSettingsFile, update as updateSettings, settingsFile } from '../shared/hub-settings.mjs';
+import { dropRuleDrafts } from './draft-routes.mjs';
 
 const RULE_BY = ['owner', 'claude'];
 export const RULE_MAX = 400;
@@ -91,6 +92,7 @@ export async function writeHubRules(rules) {
   try { raw = fs.readFileSync(file, 'utf8'); } catch {}
   if (raw !== null) { try { JSON.parse(raw); } catch { fail(`${file} is not valid JSON; fix it before changing the hub rules`); } }
   await updateSettings((settings) => ({ ...settings, rules }), undefined, {}, ['rules']);
+  await dropRuleDrafts(rules);
 }
 
 // The watcher's lines, without its `rule ` lead: `<scope> <text>` for each hub rule, then each board rule. A

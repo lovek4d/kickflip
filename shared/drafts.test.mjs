@@ -139,6 +139,11 @@ test("a form's draft on a task goes with the task, once it is done or off the bo
   assert.deepEqual(['form:rename', 'form:blocked-until:item:w/A1', 'form:blocked-until:item:w/A2', 'form:blocked-until:item:w/A3'].filter(keeps), ['form:rename', 'form:blocked-until:item:w/A1']);
 });
 
+test('a rule’s edit goes with its rule, and the add box’s stays', () => {
+  const keeps = draftKeeper({ items: [], owner: [] }, [], [{ id: 'r1' }]);
+  assert.deepEqual(['form:rule:r1', 'form:rule:r2', 'form:rule-add'].filter(keeps), ['form:rule:r1', 'form:rule-add']);
+});
+
 test('a draft from before its fields had times changed whole at its at', async () => {
   const site = tempDir('drafts-');
   fs.mkdirSync(path.dirname(draftsFile(site)), { recursive: true });

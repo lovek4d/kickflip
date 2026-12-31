@@ -1,123 +1,331 @@
-// docs/adr/2026-11-16-2000-edits-save-when-focus-leaves-them.md: the rules editor (public/rules-editor.js) on a mini DOM.
+// docs/adr/2026-11-16-2000-edits-save-when-focus-leaves-them.md,
+// docs/adr/2026-12-30-2215-a-half-typed-rule-is-kept-as-a-draft.md
+// The rules editor (public/rules-editor.js) on a mini DOM, over the page's form drafts and the server's own store of
+// them. Two pages over one store stand for the owner's two devices.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import { miniDom } from './mini-dom.mjs';
+import { pruneGoneDrafts } from './gone-drafts.mjs';
 import { applyRules } from '../hub/rules.mjs';
+import { answerDrafts, readDrafts, saveDraft } from '../shared/drafts.mjs';
+import { tempDir } from '../shared/temp-dir.mjs';
 
-function mounted(rules, save) {
+const START = Date.now() - 3_600_000;
+const read = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8');
+// Where each root keeps its drafts: a board's and the hub's.
+const stores = () => ({ '/shop': tempDir('rules-board-'), '/_hub': tempDir('rules-hub-') });
+const kept = async (store, id) => (await readDrafts(store))[id]?.fields?.text;
+
+// A device's page: mount(rules, save, root) → an editor in an open dialog, as Settings holds it.
+function page(sites = stores(), { clock = START } = {}) {
   const listeners = [];
+  const calls = new Set();
+  let timers = [];
+  let now = clock;
   class Target { addEventListener(type, fn) { listeners.push({ target: this, type, fn }); } }
-  const document = new Target();
+  const document = /** @type {any} */ (new Target());
   miniDom(Target, document);
-  document.body.innerHTML = '<div id="rules"></div>';
   document.getElementById = (id) => document.body.querySelector(`#${id}`);
   document.head = document.body;
-  const win = { document };
-  vm.createContext(win);
-  vm.runInContext(fs.readFileSync(new URL('./public/rules-editor.js', import.meta.url), 'utf8'), win);
-  const root = document.body.querySelector('#rules');
-  win.RulesEditor.mount(root, { rules, save });
-  // The editor awaits only promises, so a few microtask turns let a save finish.
-  const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
-  const fire = async (target, type, extra = {}) => {
-    const ev = { type, target, preventDefault() {}, ...extra };
-    for (let n = target; n; n = n.parentNode) for (const l of listeners.filter((x) => x.target === n && x.type === type)) await l.fn(ev);
-    await settle();
+  class PageDate extends Date { constructor(at = now) { super(at); } static now() { return now; } }
+  const answer = async (url, { method = 'GET', body = '' } = {}) => {
+    const [status, out] = await answerDrafts(sites[url.replace('/api/drafts', '')], method === 'POST' ? async () => JSON.parse(body) : null);
+    return { ok: status === 200, status, json: async () => structuredClone(out) };
   };
-  return { root, $: (sel) => root.querySelector(sel), fire };
+  const context = vm.createContext({ Date: PageDate, document, BoardUI: { throughRestart: (fn) => fn() },
+    fetch: (...args) => { const call = answer(...args); calls.add(call); call.catch(() => {}).finally(() => calls.delete(call)); return call; },
+    setTimeout: (fn) => { const timer = { fn }; timers.push(timer); return timer; },
+    clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); } });
+  for (const file of ['draft-box.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
+  // The editor and its drafts await only promises and the store's writes.
+  const settle = async () => { do { await Promise.allSettled([...calls]); await new Promise(setImmediate); } while (calls.size); };
+  // The pause in typing after which a draft saves.
+  const pause = async () => { for (const { fn } of timers.splice(0)) fn(); await settle(); };
+  const forms = context.BoardUI.formDrafts;
+
+  function mount(rules, save, root = '/shop') {
+    document.body.insertAdjacentHTML('beforeend', '<dialog open><div class="rules"></div></dialog>');
+    const dialog = document.body.children.at(-1);
+    const el = dialog.querySelector('.rules');
+    const editor = context.RulesEditor.mount(el, { rules, save, drafts: root });
+    const fire = async (target, type, extra = {}) => {
+      const ev = { type, target, preventDefault() {}, ...extra };
+      for (let n = target; n; n = n.parentNode) for (const l of listeners.filter((x) => x.target === n && x.type === type)) await l.fn(ev);
+      await settle();
+    };
+    const $ = (sel) => el.querySelector(sel);
+    const rule = (id) => $(`.rule[data-key="${id}"]`);
+    return {
+      $, rule, fire, editor, root: el, dialog,
+      box: (id = null) => (id ? rule(id).querySelector('.rule-input') : $('.rule-input')),
+      add: () => $('.rule-add textarea'),
+      type: (box, text) => { box.value = text; return fire(box, 'input'); },
+      // Focus moving off a box, as a tap elsewhere does.
+      leave: (box) => { box.blur(); return fire(box, 'focusout'); },
+      edit: (id) => fire(rule(id).querySelector('[data-act="edit"]'), 'click'),
+      // Settings closing: the editor lets its drafts go, and the box loses focus as its dialog shuts.
+      async close() {
+        const boxes = el.querySelectorAll('textarea');
+        dialog.close();
+        for (const box of boxes) { box.blur(); await fire(box, 'focusout'); }
+        editor.close();
+        await settle();
+        dialog.remove();
+      },
+    };
+  }
+  return { mount, settle, pause, forms, document };
 }
 
-test('a rule saves when focus leaves its box, an added rule when focus leaves the add box, a removal at once; Escape, an emptied and an unchanged edit save nothing, and a refusal keeps what was typed', async () => {
-  const saved = [];
-  let refuse = '';
-  let rules = [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }, { id: 'r2', text: 'Screenshots', by: 'claude', at: '2026-10-21T00:00:00Z' }];
-  let changes = null;
-  // The fake host: the page's own payload goes through the hub's applyRules.
-  const p = mounted(rules, async (body) => {
-    saved.push(JSON.parse(JSON.stringify(body)));
-    if (refuse) throw new Error(refuse);
-    ({ rules, changes } = applyRules(rules, body.rules, body.base));
-    return { rules, message: 'Saved.' };
-  });
-  const rule = (id) => p.$(`.rule[data-key="${id}"]`);
-  const box = () => p.$('.rule-input');
-  const edit = (id) => p.fire(rule(id).querySelector('[data-act="edit"]'), 'click');
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const RULES = () => [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }, { id: 'r2', text: 'Screenshots', by: 'claude', at: '2026-10-21T00:00:00Z' }];
+// The fake host: the page's own payload goes through the hub's applyRules.
+function host() {
+  const h = { rules: RULES(), saved: [], drafts: [], refuse: '', changes: null };
+  h.save = async (body, at, draft) => {
+    h.saved.push(plain(body));
+    h.drafts.push(draft && plain(draft));
+    if (h.refuse) throw new Error(h.refuse);
+    ({ rules: h.rules, changes: h.changes } = applyRules(h.rules, body.rules, body.base));
+    return { rules: h.rules, message: 'Saved.' };
+  };
+  return h;
+}
+
+test('a rule saves when focus leaves its box, an added rule when focus leaves the add box, a removal at once; Escape and an unchanged edit save nothing, and a refusal keeps what was typed', async () => {
+  const h = host();
+  const p = page().mount(h.rules, h.save);
   assert.equal(p.$('[data-act="save"]'), null, 'no Save button');
-  await edit('r1');
+  await p.edit('r1');
   assert.equal(p.root.querySelector('[data-act="done"], [data-act="cancel"]'), null, 'no Done or Cancel');
-  box().value = 'Ask before main';
-  await p.fire(box(), 'focusout');
-  assert.deepEqual(saved, [{ rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots' }], base: ['r1', 'r2'] }]);
-  assert.equal(box(), null);
-  assert.match(rule('r1').textContent, /Ask before main/);
+  await p.type(p.box(), 'Ask before main');
+  await p.leave(p.box());
+  assert.deepEqual(h.saved, [{ rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots' }], base: ['r1', 'r2'] }]);
+  assert.equal(p.box(), null);
+  assert.match(p.rule('r1').textContent, /Ask before main/);
 
-  await edit('r1');
-  await p.fire(box(), 'focusout');
-  await edit('r1');
-  box().value = '  ';
-  await p.fire(box(), 'focusout');
-  await edit('r1');
-  box().value = 'Changed';
-  await p.fire(box(), 'keydown', { key: 'Escape' });
-  assert.equal(saved.length, 1, 'unchanged, emptied and Escaped edits save nothing');
-  assert.match(rule('r1').textContent, /Ask before main/);
+  await p.edit('r1');
+  await p.leave(p.box());
+  await p.edit('r1');
+  await p.type(p.box(), 'Changed');
+  await p.fire(p.box(), 'keydown', { key: 'Escape' });
+  assert.equal(h.saved.length, 1, 'unchanged and Escaped edits save nothing');
+  assert.equal(p.box(), null);
+  assert.match(p.rule('r1').textContent, /Ask before main/);
 
-  await edit('r1');
-  box().value = 'Ask twice';
-  refuse = 'The host is asleep.';
-  await p.fire(box(), 'focusout');
-  assert.equal(box().value, 'Ask twice', 'a refused save keeps the box and its text');
+  await p.edit('r1');
+  await p.type(p.box(), 'Ask twice');
+  h.refuse = 'The host is asleep.';
+  await p.leave(p.box());
+  assert.equal(p.box().value, 'Ask twice', 'a refused save keeps the box and its text');
   assert.match(p.$('.rule-status').textContent, /host is asleep/);
-  refuse = '';
-  await p.fire(box(), 'focusout');
-  assert.match(rule('r1').textContent, /Ask twice/);
+  h.refuse = '';
+  await p.leave(p.box());
+  assert.match(p.rule('r1').textContent, /Ask twice/);
 
-  const add = p.$('.rule-add textarea');
-  add.value = 'Run the tests';
-  await p.fire(add, 'focusout');
-  assert.equal(saved.at(-1).rules.at(-1).text, 'Run the tests');
-  assert.equal(rules.at(-1).id, saved.at(-1).rules.at(-1).id, 'a new rule keeps the id the page gave it');
-  assert.equal(add.value, '');
-  const before = saved.length;
-  await p.fire(add, 'focusout');
-  assert.equal(saved.length, before, 'an empty add box saves nothing');
+  await p.type(p.add(), 'Run the tests');
+  await p.leave(p.add());
+  assert.equal(h.saved.at(-1).rules.at(-1).text, 'Run the tests');
+  assert.equal(h.rules.at(-1).id, h.saved.at(-1).rules.at(-1).id, 'a new rule keeps the id the page gave it');
+  assert.equal(p.add().value, '');
+  const before = h.saved.length;
+  await p.leave(p.add());
+  assert.equal(h.saved.length, before, 'an empty add box saves nothing');
 
-  await p.fire(rule('r2').querySelector('[data-act="remove"]'), 'click');
-  assert.deepEqual(saved.at(-1).rules.map((r) => r.text), ['Ask twice', 'Run the tests']);
-  assert.deepEqual(changes.removed, ['Screenshots']);
-  assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask twice', 'Run the tests']);
-  assert.equal(rule('r2'), null);
+  await p.fire(p.rule('r2').querySelector('[data-act="remove"]'), 'click');
+  assert.deepEqual(h.saved.at(-1).rules.map((r) => r.text), ['Ask twice', 'Run the tests']);
+  assert.deepEqual(h.changes.removed, ['Screenshots']);
+  assert.deepEqual(Array.from(h.rules, (r) => r.text), ['Ask twice', 'Run the tests']);
+  assert.equal(p.rule('r2'), null);
 });
 
-// docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md
-test('a rule shows as it is added, and a second change before the first is answered keeps both, each once, whichever the server heard', async () => {
-  for (const heard of [true, false]) {
-    let rules = [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }];
-    const waiting = [];
-    const p = mounted(rules, (body) => new Promise((resolve, reject) => waiting.push({ body: JSON.parse(JSON.stringify(body)), resolve, reject })));
-    const take = ({ body }) => { ({ rules } = applyRules(rules, body.rules, body.base)); };
-    const add = p.$('.rule-add textarea');
-    const type = (text) => { add.value = text; p.fire(add, 'focusout'); };
-    type('One');
-    assert.match(p.root.textContent, /One/, 'it shows before any answer');
-    type('Two');
-    if (heard) take(waiting[0]);
-    waiting[0].resolve(null);
-    take(waiting[1]);
-    waiting[1].resolve({ rules, message: 'Saved.' });
-    await new Promise((resolve) => { setImmediate(resolve); });
-    assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask first', 'One', 'Two']);
+for (const root of ['/shop', '/_hub']) {
+  test(`a rule half typed on ${root === '/_hub' ? 'the hub' : 'a board'} is there when Settings opens again, on this device and another, until it is added or saved`, async () => {
+    const sites = stores();
+    const h = host();
+    const mac = page(sites);
+    let p = mac.mount(h.rules, h.save, root);
+    await p.type(p.add(), 'Run the t');
+    await p.close();
+    p = mac.mount(h.rules, h.save, root);
+    assert.equal(p.add().value, 'Run the t');
+    await p.edit('r1');
+    await p.type(p.box(), 'Ask before ma');
+    await p.close();
+    p = mac.mount(h.rules, h.save, root);
+    assert.equal(p.box('r1').value, 'Ask before ma');
+    assert.equal(p.rule('r2').querySelector('.rule-input'), null, 'an untouched rule stays shut');
+    assert.ok(!mac.document.activeElement, 'and no box takes the focus, which leaving would save');
+    assert.deepEqual(h.saved, [], 'closing adds and saves nothing');
 
-    // One taken out again before its add is answered goes, whether or not the add arrived.
-    type('Three');
-    const three = waiting.at(-1);
-    const key = three.body.rules.at(-1).id;
-    p.fire(p.$(`.rule[data-key="${key}"] [data-act="remove"]`), 'click');
-    if (heard) take(three);
-    three.resolve(null);
-    take(waiting.at(-1));
-    assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask first', 'One', 'Two']);
-  }
+    const phone = page(sites, { clock: START + 60_000 });
+    const q = phone.mount(h.rules, h.save, root);
+    await phone.forms.load(root);
+    await phone.settle();
+    assert.equal(q.add().value, 'Run the t', 'the drafts arrive after the editor is drawn');
+    assert.equal(q.box('r1').value, 'Ask before ma');
+
+    await q.leave(q.box('r1'));
+    assert.equal(h.rules[0].text, 'Ask before ma');
+    await q.type(q.add(), 'Run the tests');
+    await q.leave(q.add());
+    assert.equal(q.add().value, '');
+    assert.equal(q.box(), null);
+    assert.equal(await kept(sites[root], 'form:rule-add'), undefined, 'adding a rule empties its draft');
+    assert.equal(await kept(sites[root], 'form:rule:r1'), undefined, 'saving one empties its draft');
+    await phone.forms.load(root);
+    const after = phone.mount(h.rules, h.save, root);
+    assert.equal(after.add().value, '');
+    assert.equal(after.box(), null);
+  });
+}
+
+test('a rule emptied and left stays empty and says it needs words, with the saved rule in force, until words are typed or Escape leaves it', async () => {
+  const sites = stores();
+  const h = host();
+  const mac = page(sites);
+  let p = mac.mount(h.rules, h.save);
+  await p.edit('r1');
+  const need = () => p.rule('r1').querySelector('.rule-need');
+  assert.equal(need().hidden, true);
+  await p.type(p.box(), '  ');
+  await p.leave(p.box());
+  await p.fire(p.box(), 'keydown', { key: 'Enter' });
+  assert.equal(p.box().value, '  ');
+  assert.equal(need().hidden, false);
+  assert.match(need().textContent, /A rule needs words\./);
+  assert.ok(need().querySelector('[data-act="remove"]'), 'Remove is within reach');
+  assert.deepEqual(h.saved, []);
+  await p.close();
+
+  const phone = page(sites, { clock: START + 60_000 });
+  await phone.forms.load('/shop');
+  const q = phone.mount(h.rules, h.save);
+  assert.equal(q.box('r1').value, '  ', 'an emptied edit is a draft as any other');
+  assert.equal(q.rule('r1').querySelector('.rule-need').hidden, false);
+  await q.type(q.box(), '');
+  await q.type(q.box(), 'Ask after');
+  assert.equal(q.rule('r1').querySelector('.rule-need').hidden, true);
+  await q.leave(q.box());
+  assert.equal(h.rules[0].text, 'Ask after');
+  assert.equal(await kept(sites['/shop'], 'form:rule:r1'), undefined);
+
+  p = mac.mount(h.rules, h.save);
+  await mac.forms.load('/shop');
+  await p.edit('r1');
+  await p.type(p.box(), '');
+  await p.fire(p.box(), 'keydown', { key: 'Escape' });
+  await mac.settle();
+  assert.equal(p.box(), null);
+  await p.close();
+  assert.equal(await kept(sites['/shop'], 'form:rule:r1'), undefined, 'Escape drops the draft');
+});
+
+// A browser says focusout as a window or tab is left, with the box still the focused one.
+test('switching away from the window saves nothing, and keeps the rule half typed', async () => {
+  const h = host();
+  const p = page().mount(h.rules, h.save);
+  p.add().focus();
+  await p.type(p.add(), 'Run the t');
+  await p.fire(p.add(), 'focusout');
+  await p.edit('r1');
+  await p.type(p.box(), 'Ask before ma');
+  await p.fire(p.box(), 'focusout');
+  assert.deepEqual(h.saved, []);
+  assert.equal(p.add().value, 'Run the t');
+  assert.equal(p.box().value, 'Ask before ma');
+});
+
+// A browser redraws nothing for the tap: the box it is on its way to has to be there, and focused, afterwards.
+test('a tap from the add box into a rule half typed stays in it as the rule added is drawn', async () => {
+  const h = host();
+  const p = page().mount(h.rules, h.save);
+  await p.edit('r1');
+  await p.type(p.box(), 'Ask before ma');
+  await p.type(p.add(), 'Run the tests');
+  p.add().focus();
+  p.add().blur();
+  await p.fire(p.add(), 'focusout', { relatedTarget: p.box() });
+  assert.equal(h.rules.at(-1).text, 'Run the tests');
+  assert.equal(p.box().focused, true);
+  assert.equal(p.box().value, 'Ask before ma');
+});
+
+// docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md: only confirming empties it, and a refused one stays.
+test('the draft goes once the server takes the rule, keeps what was typed since, and stays when it is refused', async () => {
+  const sites = stores();
+  const h = host();
+  const mac = page(sites);
+  let answer;
+  const p = mac.mount(h.rules, (body, at, draft) => new Promise((resolve, reject) => {
+    answer = { take: () => h.save(body, at, draft).then(resolve, reject), refuse: (why) => reject(new Error(why)) };
+  }));
+  await p.type(p.add(), 'One');
+  await mac.pause();
+  await p.leave(p.add());
+  assert.equal(p.add().value, '', 'it shows as a rule at once');
+  assert.equal(await kept(sites['/shop'], 'form:rule-add'), 'One', 'and its words are kept until the server has it');
+  await p.type(p.add(), 'Tw');
+  await answer.take();
+  await mac.settle();
+  assert.deepEqual([h.drafts[0].id, h.drafts[0].names], ['form:rule-add', ['text']], 'the change names its draft, for a page reloaded meanwhile');
+  p.editor.set(h.rules);
+  assert.equal(p.add().value, 'Tw');
+  await p.close();
+  assert.equal(await kept(sites['/shop'], 'form:rule-add'), 'Tw');
+
+  const q = mac.mount(h.rules, (body, at, draft) => new Promise((resolve, reject) => { answer = { refuse: (why) => reject(new Error(why)), draft }; }));
+  await q.leave(q.add());
+  answer.refuse('A list takes at most 50 rules.');
+  await mac.settle();
+  assert.equal(q.add().value, 'Tw');
+  assert.equal(await kept(sites['/shop'], 'form:rule-add'), 'Tw');
+  await q.edit('r1');
+  await q.type(q.box(), 'Ask twice');
+  await q.leave(q.box());
+  assert.equal(answer.draft.id, 'form:rule:r1');
+  answer.refuse('The host is asleep.');
+  await mac.settle();
+  await q.close();
+  assert.equal(await kept(sites['/shop'], 'form:rule:r1'), 'Ask twice');
+});
+
+test("the board server's pass over its drafts drops the edit of a rule its board.json no longer holds", async () => {
+  const site = tempDir('rules-pass-');
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ rules: [RULES()[0]] }));
+  for (const id of ['form:rule:r1', 'form:rule:r2', 'form:rule-add']) await saveDraft(site, { id, text: '', files: [], fields: { text: 'half' }, times: { text: new Date().toISOString() } });
+  await pruneGoneDrafts(site, { items: [], owner: [] });
+  assert.deepEqual(Object.keys(await readDrafts(site)), ['form:rule:r1', 'form:rule-add']);
+});
+
+test('a rule removed under a draft takes its box and its draft with it', async () => {
+  const sites = stores();
+  const h = host();
+  const mac = page(sites);
+  const p = mac.mount(h.rules, h.save);
+  await p.edit('r1');
+  await p.type(p.box(), 'Ask before ma');
+  await p.close();
+  const q = mac.mount(h.rules, h.save);
+  assert.ok(q.box('r1'));
+  // Removed elsewhere, such as by the CLI, as the next answer brings it.
+  h.rules = h.rules.slice(1);
+  q.editor.set(h.rules);
+  assert.equal(q.rule('r1'), null);
+  assert.equal(q.box(), null);
+  await q.close();
+
+  // Removed here.
+  const r = mac.mount(h.rules, h.save);
+  await r.edit('r2');
+  await r.type(r.box(), '');
+  await r.leave(r.box());
+  await r.fire(r.rule('r2').querySelector('[data-act="remove"]'), 'click');
+  assert.equal(r.rule('r2'), null);
+  assert.equal(h.saved.at(-1).rules.length, 0);
+  assert.equal(h.drafts.at(-1).id, 'form:rule:r2');
+  assert.equal(await kept(sites['/shop'], 'form:rule:r2'), undefined);
 });

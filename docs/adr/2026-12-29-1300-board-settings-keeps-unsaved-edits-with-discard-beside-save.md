@@ -20,7 +20,7 @@ After a save, Board Settings reads some answers again. When the board was restar
 - **A saved script that changed under a draft** says when, in orange, with the saved text folded under it. The draft keeps a hash of the text it began from, as the text itself would use up the draft's 20,000 characters.
 - **A script too long to keep says so** under its box: it stays in the window only.
 
-Rules and External tickets have no Save, so no Discard. A rule half typed still asks before Settings closes.
+Rules and External tickets have no Save, so no Discard. A rule half typed is a draft too ([A half-typed rule is kept as a draft](2026-12-30-2215-a-half-typed-rule-is-kept-as-a-draft.md)).
 
 ## Considered
 

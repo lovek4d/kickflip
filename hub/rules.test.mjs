@@ -99,6 +99,17 @@ test('writing the hub rules keeps every other key of settings.json, and a settin
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+test('a hub rule removed takes the draft of its edit with it, and no other draft', () => {
+  const home = tempDir('rules-');
+  const file = path.join(home, '.claude', 'kickflip', 'data', 'drafts.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const draft = { text: '', files: [], fields: { text: 'half' }, at: '2026-10-20T00:00:00.000Z', times: {} };
+  const ids = ['form:rule:r1', 'form:rule:r2', 'form:rule-add', 'form:new-board'];
+  fs.writeFileSync(file, JSON.stringify({ drafts: Object.fromEntries(ids.map((id) => [id, draft])) }));
+  assert.equal(inHome(home, `await rules.writeHubRules(${JSON.stringify([saved[1]].map((r) => ({ ...r, id: 'r2' })))});`).status, 0);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).drafts), ['form:rule:r2', 'form:rule-add', 'form:new-board']);
+});
+
 test('codex-share prints the setting in effect, refuses a change while Codex is not installed or logged in, and sets values preserving the other hub settings', () => {
   const home = tempDir('codex-share-');
   const bin = path.join(home, 'bin');

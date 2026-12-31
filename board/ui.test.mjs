@@ -3097,9 +3097,11 @@ test('the rules editor sends the whole list with the ids it loaded, tags Claude\
   const html = ed.render(list, { buttons: { quiet: 'btn quiet', icon: 'ghost' } });
   assert.match(html, /class="ghost" data-act="remove"/);
   assert.doesNotMatch(html, /data-act="(undo|done|cancel|save)"/);
-  assert.match(ed.render(list, { editing: 'r1' }), /<textarea class="rule-input"[^>]*>Ask first<\/textarea>/);
-  assert.match(ed.render(list, { editing: 'r1', text: 'Ask before main' }), /<textarea class="rule-input"[^>]*>Ask before main<\/textarea>/);
-  assert.doesNotMatch(ed.render(list, { editing: 'r1' }), /<button[^>]*data-act="(done|cancel)"/);
+  assert.match(ed.render(list, { editing: { r1: undefined } }), /<textarea class="rule-input"[^>]*>Ask first<\/textarea>/);
+  assert.match(ed.render(list, { editing: { r1: 'Ask before main' } }), /<textarea class="rule-input"[^>]*>Ask before main<\/textarea>/);
+  assert.match(ed.render(list, { editing: { r1: undefined } }), /<div class="rule-need" hidden>/);
+  assert.match(ed.render(list, { editing: { r1: '' } }), /<div class="rule-need"><span>A rule needs words\.<\/span><button[^>]*data-act="remove"/);
+  assert.doesNotMatch(ed.render(list, { editing: { r1: undefined } }), /<button[^>]*data-act="(done|cancel)"/);
   list[0].text = 'Ask before main';
   list.push({ key: undefined, id: null, text: 'New', by: 'owner' });
   assert.deepEqual(plain(ed.payload(list, list.filter((r) => r.id))), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots <b>' }, { text: 'New' }], base: ['r1', 'r2'] });

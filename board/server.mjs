@@ -361,7 +361,8 @@ import { recordTap } from './record-tap.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { buildTap } from './build-taps.mjs';
 import { boardTimes, pageChanges } from './page-changes.mjs';
-import { answerDrafts, draftKeeper, pruneDrafts, readDrafts } from '../shared/drafts.mjs';
+import { answerDrafts, readDrafts } from '../shared/drafts.mjs';
+import { pruneGoneDrafts } from './gone-drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, readScriptOffer, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, setHidden, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
@@ -1486,8 +1487,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Each card new to the board is read up to now, and a card gone from it loses its mark (cards.mjs markRead), as the
   // server starts and after each board change.
   const markNewCards = pass('Read marks', async () => markRead(here, (await wholeBoard()).items.map((i) => i.key)));
-  // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md: a draft goes with what it belongs to.
-  const dropGoneDrafts = pass('Drafts', async () => pruneDrafts(here, draftKeeper(await wholeBoard(), await readSchedules(here))));
+  const dropGoneDrafts = pass('Drafts', async () => pruneGoneDrafts(here, await wholeBoard()));
   // The checks only a board change and the server's start run, so the minute's check brings back one a failed read stopped.
   const changeChecks = [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts];
 

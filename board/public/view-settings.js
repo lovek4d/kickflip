@@ -4,8 +4,9 @@
 // ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
 // Each change shows at once and is sent until the board takes it, also once Settings is closed (settings-answers.js save).
 // External tickets save on each change. An edit that waits for Save, in Reviewers, Schedules (settings-schedules.js) and
-// Scripts, is a draft with Discard beside Save (settings-edits.js), so closing loses nothing; one kept nowhere, a rule
-// half typed or tickets that can't be saved yet, marks [data-dirty], and the shell asks before closing the modal then.
+// Scripts, is a draft with Discard beside Save (settings-edits.js), and a rule half typed is one too (rules-editor.js), so
+// closing loses nothing; one kept nowhere, tickets that can't be saved yet, marks [data-dirty], and the shell asks before
+// closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
   className: 'view-settings',
   title: () => 'Board Settings',
@@ -651,14 +652,14 @@
     // the change; replies show below, newest first.
     const rulesURL = site.url('api/rules');
     let rulesEditor = null;
+    B.atUnmount(() => rulesEditor?.close());
     answers.load(rulesURL, (d) => {
-      // A rule being typed stays; its save's answer brings the rest.
-      if (rulesEditor) { if (!$('#rules').hasAttribute('data-dirty')) rulesEditor.set(d.board); }
+      if (rulesEditor) rulesEditor.set(d.board);
       else rulesEditor = RulesEditor.mount($('#rules'), {
         rules: d.board, buttons: { primary: 'primary', quiet: '', icon: 'ghost' }, empty: 'No rules for this board yet.',
-        placeholder: 'Add a rule, such as: Ask before touching main',
-        async save(body, at) {
-          const { answer, out, why, replaced } = await answers.save(rulesURL, body, { at, quiet: true, kept: ({ rules }) => ({ board: rules }) });
+        placeholder: 'Add a rule, such as: Ask before touching main', drafts: site.root,
+        async save(body, at, draft) {
+          const { answer, out, why, replaced } = await answers.save(rulesURL, body, { at, quiet: true, draft, kept: ({ rules }) => ({ board: rules }) });
           if (replaced) return null;
           if (why) throw new Error(why);
           return { rules: answer.board, message: out.id ? 'Saved. Claude acknowledges it below.' : out.already ? 'Saved.' : 'Nothing changed.' };

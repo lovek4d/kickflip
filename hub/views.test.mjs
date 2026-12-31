@@ -155,7 +155,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
       *[Symbol.iterator]() { for (const el of this.form.querySelectorAll('input[name]')) if (el.getAttribute('type') !== 'checkbox' || el.hasAttribute('checked')) yield [el.getAttribute('name'), el.value]; }
     },
     BoardView: { page: (root, site, run) => { const B = { ...HUB_PAGE(), root,$: (s) => root.querySelector(s), alive: () => true, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) }; run(B); return B; } },
-    RulesEditor: { mount: () => ({ set() {} }) },
+    RulesEditor: { mount: () => ({ set() {}, close() {} }) },
     fetch: async (url, opts) => {
       posts.push({ url, opts });
       if (url === '/_hub/push/key') return { json: async () => ({ key: 'AQID' }) };
@@ -194,7 +194,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
       return { ok: false, json: async () => ({}) };
     },
   });
-  for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
+  for (const file of ['draft-box.js', 'form-drafts.js', 'ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   heldLive(context, (opts) => { live = opts; });
@@ -215,11 +215,8 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
   assert.equal(root.querySelectorAll('[data-summary]').length, 6);
   assert.equal(root.querySelector('[data-summary="reviewers"]').textContent, 'No reviewers yet');
   const rulesBox = root.querySelector('#hubRules');
-  rulesBox.setAttribute('data-dirty', '');
   live.paint(data());
   assert.equal(root.querySelector('#hubRules'), rulesBox);
-  assert.equal(await B.openSettings({ hash: '#notifications' }), false);
-  rulesBox.removeAttribute('data-dirty');
   await B.openSettings({ hash: '#notifications' });
   assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Overnight work', 'Rules for every board', 'Reviewers', 'Closed boards']);
   assert.deepEqual(root.querySelectorAll('form[action="/_hub/settings/notifications"] input').map((el) => [el.id, el.getAttribute('name')]), [['notifyOn', 'value']], 'pushes are on or off, with nothing to snooze them');

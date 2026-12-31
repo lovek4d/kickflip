@@ -515,7 +515,7 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         answers,
         signal: ctx.signal,
         streaming: ctx.streaming,
-        busy: () => Boolean(root.querySelector('[data-dirty], dialog[open]')),
+        busy: () => Boolean(root.querySelector('dialog[open]')),
         linked: () => { answered = true; },
       });
       paint();

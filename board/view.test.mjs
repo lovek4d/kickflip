@@ -1171,7 +1171,7 @@ test('Settings closed and opened again while a save is on its way shows it land,
   const s = scriptsPage({ kickflip: SCRIPT });
   const win = /** @type {any} */ (s.page.win);
   // The rules editor's boxes need more of a page than this one.
-  win.RulesEditor = { mount: () => ({ set() {} }) };
+  win.RulesEditor = { mount: () => ({ set() {}, close() {} }) };
   await s.mount();
   await tick();
   s.type('build', 'two\n');
@@ -10005,15 +10005,7 @@ test('a stored link to the old Polling page opens Hub with Overnight work, and m
   }
   assert.equal(doc.querySelector('#hubSettingsTitle').textContent, 'Overnight work');
   win.AppShell.open('/_hub/settings#rules'); await settle();
-  const editor = doc.querySelector('#hubRules');
-  editor.setAttribute('data-dirty', '');
-  const rulesURL = win.location.href;
-  win.AppShell.open('/_hub/#notifications'); await settle();
-  assert.equal(doc.querySelector('#hubRules'), editor);
-  assert.equal(win.location.href, rulesURL);
-  win.AppShell.open('/shop/'); await settle();
-  assert.equal(doc.querySelector('#hubRules'), editor);
-  win.BoardDialogs.confirm = async () => true;
+  assert.ok(doc.querySelector('#hubRules'));
   win.AppShell.open('/_hub/settings/polling?w=08%3A00'); await settle();
   assert.equal(doc.querySelector('#hubRules'), null);
   assert.equal(entries().length, count);
@@ -10025,7 +10017,7 @@ test('a stored link to the old Polling page opens Hub with Overnight work, and m
   assert.equal(entries().length, count);
 });
 
-test('legacy hub links open one modal, guard dirty rules on every dismissal, restore focus and clean up', async () => {
+test('legacy hub links open one modal, every dismissal closes it without asking, restoring focus, and it cleans up', async () => {
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
   page.win.document.getElementById = () => true;
@@ -10033,7 +10025,7 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
   root.innerHTML = page.win.HubSettings.markup();
   const data = { devices: [], blocked: [], on: { on: true }, idle: { on: true, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   page.win.fetch = async () => ({ ok: true, json: async () => structuredClone(data) });
-  page.win.RulesEditor.mount = () => ({ set() {} });
+  page.win.RulesEditor.mount = () => ({ set() {}, close() {} });
   const baseline = page.left();
   const view = page.win.HubSettings.create(root, '/_hub', { view: { hash: '#closed' } });
   view.mount();
@@ -10050,27 +10042,19 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
     assert.equal(modal.open, true);
     assert.equal(root.querySelectorAll('details').length, 0);
   }
-  await view.B.openSettings({ hash: '#rules' });
-  const editor = root.querySelector('#hubRules');
-  editor.setAttribute('data-dirty', '');
-  let confirms = 0;
-  page.win.BoardDialogs.confirm = async () => { confirms++; return false; };
+  page.win.BoardDialogs.confirm = async () => assert.fail('it asks nothing');
   const dismissers = [
     () => page.fire(modal, 'cancel'),
     () => page.fire(root, 'click', { target: modal, clientX: -1, clientY: -1 }),
     ...root.querySelectorAll('[data-settings-dismiss]').map((button) => () => page.fire(root, 'click', { target: button })),
   ];
   for (const dismiss of dismissers) {
-    dismiss(); await settle();
+    await view.B.openSettings({ hash: '#rules' });
     assert.equal(modal.open, true);
-    assert.equal(root.querySelector('#hubRules'), editor);
+    dismiss(); await settle();
+    assert.equal(modal.open, false);
   }
-  assert.equal(confirms, 4);
-  page.win.BoardDialogs.confirm = async () => true;
-  dismissers[0](); await settle();
-  assert.equal(modal.open, false);
   assert.equal(page.win.document.activeElement, root.querySelector('#rules'));
-  assert.equal(root.querySelector('[data-dirty]'), null);
   view.unmount();
   assert.deepEqual(page.left(), baseline);
 });

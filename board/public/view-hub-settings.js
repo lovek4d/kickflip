@@ -8,7 +8,7 @@
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
 // nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js, which Done
 // never waits for. The rules editor saves through POST /_hub/settings/rules
-// and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes on the hub's signal while nothing is being edited (hub-kit.js live).
+// and keeps what is typed and not yet saved as drafts on the hub. The data refreshes on the hub's signal while nothing is being edited (hub-kit.js live).
 // A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
 // sheet over it asking for the board's title typed exactly. Each then posts to /_hub/reopen-board or /_hub/delete-board
 // (changes.js) while the row reads reopening… or deleting…; a refusal shows under the row
@@ -264,11 +264,13 @@
         const rulesBox = B.$('#hubRules');
         const json = JSON.stringify(last.rules);
         if (!rules) {
+          const { formDrafts } = BoardUI;
+          formDrafts.load(formDrafts.HUB);
           rules = RulesEditor.mount(rulesBox, {
-            rules: last.rules, buttons: { primary: 'btn', quiet: 'btn quiet', icon: 'btn quiet' },
+            rules: last.rules, buttons: { primary: 'btn', quiet: 'btn quiet', icon: 'btn quiet' }, drafts: formDrafts.HUB,
             empty: 'No rules for every board yet.', placeholder: 'Add a rule, such as: Screenshots in every PR that changes a page',
-            async save(body, at) {
-              const { ok, out, already, why, replaced } = await changes.send({ url: '/_hub/settings/rules', at, quiet: true, body });
+            async save(body, at, draft) {
+              const { ok, out, already, why, replaced } = await changes.send({ url: '/_hub/settings/rules', at, quiet: true, body, draft });
               if (replaced) return null;
               if (!ok) {
                 if (active !== 'rules' || !B.alive()) changes.refusedToast(why);
@@ -284,7 +286,7 @@
             },
           });
           rulesJSON = json;
-        } else if (json !== rulesJSON && !rulesBox.hasAttribute('data-dirty')) {
+        } else if (json !== rulesJSON) {
           rules.set(last.rules);
           rulesJSON = json;
         }
@@ -308,7 +310,7 @@
         emojiSlot?.destroy(); emojiSlot = null;
         reviewersSlot?.destroy(); reviewersSlot = null;
         content.innerHTML = '';
-        rules = null;
+        rules?.close(); rules = null;
         confirming = null;
         tested = '';
         active = null;
@@ -317,10 +319,6 @@
       // Also used by shell.js for legacy links and pushes.
       B.openSettings = async (view, opener) => {
         const id = sectionOf(view?.hash);
-        if (active && id !== active && modal.querySelector('[data-dirty]')) {
-          if (!(await BoardDialogs.confirm('Leave without saving? Your unsaved edits here will be lost.'))) return false;
-          if (!B.alive()) return false;
-        }
         if (id !== active) {
           closeModal(!id);
           active = id;
@@ -504,7 +502,7 @@
       });
       HubKit.forms(B, { answers, answered() { flash = null; ctx.sidebarChanged?.(); } });
       // An open modal holds the refreshes, but Slack's while it reads checking, which waits only to be told the answer.
-      const held = () => (active === 'slack' && last?.slack.state === 'checking' ? '[data-dirty], input:focus, textarea:focus' : 'dialog[open], [data-dirty], input:focus, textarea:focus');
+      const held = () => (active === 'slack' && last?.slack.state === 'checking' ? 'input:focus, textarea:focus' : 'dialog[open], input:focus, textarea:focus');
       B.refreshSettings = HubKit.live(B, {
         answers,
         signal: ctx.signal,
