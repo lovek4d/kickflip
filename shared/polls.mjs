@@ -13,7 +13,6 @@
 export const CLOCKS = Object.freeze({ quarter: 15_000 });
 
 const on = (clock, times) => ({ clock, times });
-const DAY = 24 * 60 * 60 * 1000;
 
 /** @type {ReadonlyArray<{id: string, where: string, clock?: string, times?: number}>} */
 export const POLLS = Object.freeze([
@@ -43,7 +42,6 @@ export const POLLS = Object.freeze([
   { id: 'reminders', ...on('quarter', 1), where: 'hub/hub.mjs' },
   { id: 'self-restart', ...on('quarter', 1), where: 'hub/hub.mjs' },
   { id: 'nightly-suite', ...on('quarter', 60), where: 'hub/hub.mjs' },
-  { id: 'leftovers-sweep', ...on('quarter', DAY / CLOCKS.quarter), where: 'hub/hub.mjs' },
   { id: 'move-boards', ...on('quarter', 4), where: 'hub/hub.mjs' },
   { id: 'stall-beat', where: 'hub/stall.mjs' },
 

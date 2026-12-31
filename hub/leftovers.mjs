@@ -1,11 +1,11 @@
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
-// The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
+// [What kickflip leaves is checked as the hub starts, with no daily run](../docs/adr/2026-12-31-0250-what-kickflip-leaves-is-checked-as-the-hub-starts-with-no-daily-run.md)
+// The hub's sweep of what a crash, kill or restart leaves on disk, run as the hub starts: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/card-trees.mjs removeCardWorktrees keeps one holding work that never
 // landed, and one a running build still works in), folders there git no longer lists, the logs past their days in the
-// retention table (shared/retention.mjs; the run logs through board/log-expiry.mjs), the peer outbox the asks between
-// hubs left, and the temp folders of processes that are gone (temp-sweep.mjs). It runs in the hub's process,
-// so every git call and file read, removal and stat is async but hub.log's trim (shared/retention.mjs trimTimedLog): the
-// biggest sweep, the first, never holds the hub's event loop.
+// retention table (shared/retention.mjs; the run logs through board/log-expiry.mjs), and the temp folders of processes
+// that are gone (temp-sweep.mjs). It runs in the hub's process, so every git call and file read, removal and stat is
+// async but hub.log's trim (shared/retention.mjs trimTimedLog): a big sweep never holds the hub's event loop.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +26,7 @@ import { hubAudit, boardAudit } from '../shared/audit.mjs';
 import { SETTING } from '../shared/setting-audit.mjs';
 import { autoRestartsFile } from './auto-restarts.mjs';
 import { RETENTION, sweepDays, trimTimedLog } from '../shared/retention.mjs';
-import { sweepRunDirs, sweepUserTemp } from './temp-sweep.mjs';
+import { sweepRunDirs } from './temp-sweep.mjs';
 
 const DAY = 86400_000;
 const KEEP_DAYS = 14;
@@ -41,9 +41,9 @@ const endOf = (record) => Math.max(...[record.done, ...(record.runs ?? []).map((
 // came from, the card's own PR base else the board's branch else main, and lands the board's base worktree's record
 // (base-worktree.mjs), if any, as board/worktree.mjs builderRepo reads them; live while a run the board launched for that
 // record's agent lives; closed when the card closed, or for one gone from the board when the record's run ended, in ms, and
-// null for an open card or one whose item file says nothing. A file that can't be read stops the sweep: a tree a record in
-// it names would read as nobody's.
-const recordedTrees = (manifest) => sureRead('the sweep waits for its next run', async () => {
+// null for an open card or one whose item file says nothing. A file that can't be read throws, so no worktree goes: a
+// tree a record in it names would read as nobody's.
+const recordedTrees = (manifest) => sureRead('the worktrees stay until the hub next starts', async () => {
   const found = new Map();
   const add = (tree, use) => { const at = path.resolve(tree.path); found.set(at, [...(found.get(at) ?? []), { tree, ...use }]); };
   const closedAt = (item) => (item.lane === 'done' ? Date.parse(item.closed_at) || 0 : null);
@@ -86,7 +86,7 @@ async function listed(dir) {
 // The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit,
 // event log and waits records, their days past the table's deleted, but for the audits' setting lines; then
 // hub.log trimmed to its days. A board's event log or waits records of one file, from before they kept days, are left
-// whole. → the day files' names deleted
+// whole. → the day files deleted
 async function expireDays(home, now, manifest) {
   const at = new Date(now);
   const settings = { keep: (e) => e.call === SETTING };
@@ -97,14 +97,14 @@ async function expireDays(home, now, manifest) {
       [eventsLog(site.dir), RETENTION.events, { adopt: false }], [waitsLog(site.dir), RETENTION['waits-history'], { adopt: false }]);
   }
   const deleted = [];
-  for (const [base, days, options] of logs) deleted.push(...await sweepDays(base, days, at, options));
+  for (const [base, days, options] of logs) deleted.push(...(await sweepDays(base, days, at, options)).map((name) => path.join(path.dirname(base), name)));
   trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
   for (const route of Object.keys(manifest.sites || {})) trimTimedLog(path.join(logsDir(home), `${route}.log`), RETENTION['board-server'], at);
   return deleted;
 }
 
 // The try serve logs in each board's data/try, each deleted with its times file (board/build-output.mjs) once last written over their days ago, but for one whose serve is
-// up: its entry in data/try.json (hub/try.mjs) is running or ready. → their names
+// up: its entry in data/try.json (hub/try.mjs) is running or ready. → the logs deleted
 async function expireTryLogs(now, manifest) {
   const expired = [];
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
@@ -118,7 +118,7 @@ async function expireTryLogs(now, manifest) {
       const file = path.join(dir, name);
       if (now - (await fs.stat(file)).mtimeMs <= RETENTION['try-serve'] * DAY) continue;
       await Promise.all([file, timesFileOf(file)].map((gone) => fs.rm(gone, { force: true })));
-      expired.push(name);
+      expired.push(file);
     }
   }
   return expired;
@@ -146,17 +146,18 @@ async function worktreeFolders(root, manifest) {
 // merged at landed), else KEEP_DAYS after the newest card's close, or the end of its run for one gone, its branch then staying with the commits that never landed. A folder git
 // no longer lists goes once a day old, as a younger one may be a worktree being added, but only with no .git: one with a
 // .git may be a worktree whose repo moved, with work in it, so it stays and the line names it. One no record names, or an
-// open card's, stays. git worktree prune then runs in each repo a worktree was removed from. The temp folders go last
+// open card's, stays. git worktree prune then runs in each repo a worktree was removed from. A file that says whose a
+// worktree is and can't be read leaves every folder, and the rest is still cleared. The temp folders go last
 // (temp-sweep.mjs). → {worktrees: the folders removed, left: those named, logs: the log files deleted, temps: the temp
-// folders removed, failed: ["<folder>: why"], said: the hub log's line, null for none}
+// folders removed, failed: why each thing that stayed did, said: the hub log's line, null for none}
 export async function sweepLeftovers({ manifest = readManifest(), now = Date.now() } = {}) {
-  const trees = await recordedTrees(manifest);
   const root = worktreesDir();
   const worktrees = [];
   const left = [];
   const failed = [];
   const repos = new Set();
-  for (const dir of await worktreeFolders(root, manifest)) {
+  const trees = await recordedTrees(manifest).catch((e) => { failed.push(e.message); return null; });
+  for (const dir of trees ? await worktreeFolders(root, manifest) : []) {
     try {
       if (!await listed(dir)) {
         if (now - (await fs.stat(dir)).mtimeMs <= DAY) continue;
@@ -175,14 +176,14 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
     } catch (e) { failed.push(`${dir}: ${e.message}`); }
   }
   for (const repo of repos) await gitAsync(repo, 'worktree', 'prune');
-  // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
-  await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   const home = os.homedir();
-  const logs = [...await expireLogs({ manifest, now }), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
+  const runLogs = (await expireLogs({ manifest, now })).map((name) => path.join(logsDir(home), name));
+  const logs = [...runLogs, ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
   const runs = await sweepRunDirs();
-  const old = await sweepUserTemp();
-  const temps = [...runs.removed, ...old.removed];
-  const swept = worktrees.length || logs.length || temps.length ? [`swept ${worktrees.length} worktrees, ${logs.length} logs and ${temps.length} temp folders`] : [];
-  const said = [...swept, ...left.map((dir) => `left ${dir}: it has a .git, but git lists no worktree there`)].join('; ') || null;
-  return { worktrees, left, logs, temps, failed: [...failed, ...runs.failed, ...old.failed], said };
+  const temps = runs.removed;
+  /** @param {string} kind @param {string[]} gone */
+  const named = (kind, gone) => (gone.length ? [`${kind} ${gone.join(', ')}`] : []);
+  const removed = [...named('worktrees', worktrees), ...named('logs', logs), ...named('temp folders', temps)].join('; ');
+  const said = [...(removed ? [`swept ${removed}`] : []), ...left.map((dir) => `left ${dir}: it has a .git, but git lists no worktree there`)].join('; ') || null;
+  return { worktrees, left, logs, temps, failed: [...failed, ...runs.failed], said };
 }

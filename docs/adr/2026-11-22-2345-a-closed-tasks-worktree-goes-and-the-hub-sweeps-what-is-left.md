@@ -2,6 +2,8 @@
 
 Amended by [A run's temp folder and a task's worktree go where they end](2026-12-31-0240-a-runs-temp-folder-and-a-tasks-worktree-go-where-they-end.md): a worktree a run kept goes as that run ends, and a deleted, folded or moved task's goes as a closed one's does.
 
+Amended by [What kickflip leaves is checked as the hub starts, with no daily run](2026-12-31-0250-what-kickflip-leaves-is-checked-as-the-hub-starts-with-no-daily-run.md): the hub sweeps only as it starts.
+
 Until now a card's worktree went only after a local land (worktree.mjs landPrepared). A task closed any other way (won't do, split, a closed ask, a PR merged on GitHub) left its worktree and branch for good, agent and failed-land logs were never deleted, and a test file killed outright left its temp dirs in the system temp folder.
 
 ## Decision

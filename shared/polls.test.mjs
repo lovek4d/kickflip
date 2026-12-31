@@ -50,8 +50,8 @@ test('the hub runs on one 15 s clock, each job every so many of its ticks', () =
   assert.deepEqual(jobs('quarter', 2), ['hung-check', 'linear-comments', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
   assert.deepEqual(jobs('quarter', 4), ['hung-check', 'linear-comments', 'move-boards', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
   assert.deepEqual(jobs('quarter', 60), ['hung-check', 'linear-comments', 'move-boards', 'nightly-suite', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick', 'usage-reading']);
-  assert.ok(jobs('quarter', 5760).includes('leftovers-sweep'), 'the sweep runs once a day');
-  assert.ok(!jobs('quarter', 5759).includes('leftovers-sweep'));
+  // [What kickflip leaves is checked as the hub starts, with no daily run](../docs/adr/2026-12-31-0250-what-kickflip-leaves-is-checked-as-the-hub-starts-with-no-daily-run.md)
+  assert.deepEqual(jobs('quarter', 5760), jobs('quarter', 60), "no job runs once a day, so no timer starts the hub's check again");
   assert.equal(POLLS.some((p) => p.id === 'stream-reconnect'), false, 'the stream reconnects on the reconcile job');
 });
 

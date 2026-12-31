@@ -785,15 +785,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const suite = suiteRunner(log);
   const runSuite = () => track(suite.run({ now: new Date(clock()), settings: readSettings(), manifest: loadManifest() }));
 
-  // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md: what closed tasks and
-  // agent runs left on disk (leftovers.mjs), swept as the hub starts and once a day, one sweep at a time.
-  let sweeping = null;
+  // [What kickflip leaves is checked as the hub starts, with no daily run](../docs/adr/2026-12-31-0250-what-kickflip-leaves-is-checked-as-the-hub-starts-with-no-daily-run.md):
+  // what a crash, kill or restart left on disk (leftovers.mjs).
   function runSweep() {
-    sweeping ||= sweepLeftovers({ manifest: loadManifest(), now: clock() }).then((r) => {
+    return track(sweepLeftovers({ manifest: loadManifest(), now: clock() }).then((r) => {
       if (r.said) log(r.said);
       for (const f of r.failed) log('leftovers sweep failed:', f);
-    }).catch((e) => log('leftovers sweep failed:', e.message)).finally(() => { sweeping = null; });
-    return track(sweeping);
+    }).catch((e) => log('leftovers sweep failed:', e.message)));
   }
 
   const mover = boardMover({ log });
@@ -1670,7 +1668,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     'hung-check': () => checkHung().catch((e) => log('hung check failed:', e.message)), // poll: hung-check
     'self-restart': () => (codeRestarts ? track(checkCode()) : null), // poll: self-restart
     'nightly-suite': runSuite, // poll: nightly-suite
-    'leftovers-sweep': runSweep, // poll: leftovers-sweep
     'move-boards': moveBoards, // poll: move-boards
     reminders: () => (reminding ||= track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; }))), // poll: reminders
     'slack-poll': () => drawn(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll

@@ -2,8 +2,8 @@
 // How many days each log kickflip writes keeps, and the day files its line logs are kept in. A line log (the audit
 // logs, auto-restarts, a board's event log and waits records) is one file per local day beside its name, audit.jsonl's lines in
 // audit-2026-12-07.jsonl: a write appends to today's file, a read reads the files of the days it asks for, and the hub's
-// daily sweep (hub/leftovers.mjs) deletes each file past its log's days, but for the audit's setting lines, which stay for
-// good. No file a write can still reach is rewritten.
+// sweep as it starts (hub/leftovers.mjs) deletes each file past its log's days, but for the audit's setting lines, which
+// stay for good. No file a write can still reach is rewritten.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -137,7 +137,7 @@ export function cursorPast(a = 0, b = 0) {
   return a.day > b.day || (a.day === b.day && a.line > b.line);
 }
 
-// The daily sweep of base's day files: each past days at now is deleted. base itself, the single file the log was before
+// The sweep of base's day files: each past days at now is deleted. base itself, the single file the log was before
 // it kept days, becomes the day file of its last write, which the reads then see and a later sweep deletes; adopt false
 // leaves it whole (a board's event log and waits records). keep(entry) → whether a line of a day past days stays for good
 // (the audit's setting lines): that day's file is then replaced by its kept lines, and deleted only with none. Every
@@ -176,7 +176,7 @@ export async function sweepDays(base, days, now = new Date(), { adopt = true, ke
 // header (hub/hub.mjs start): "--- 2026-12-07T08:00:00.000Z hub starting: …".
 const TIMED = /^(?:--- )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) /;
 
-// The daily trim of a free-text log such as hub.log or a board server's log, in place: the lines before the first timed line within days of now
+// The trim of a free-text log such as hub.log or a board server's log, in place: the lines before the first timed line within days of now
 // go, an untimed line going with the timed line before it, and every line when none is that recent. A log with no timed
 // line is left whole. The read and the write are one synchronous step, so no line the hub logs meanwhile is lost; the
 // log holds days of lines (about 50 KB a day). → the number of lines dropped.

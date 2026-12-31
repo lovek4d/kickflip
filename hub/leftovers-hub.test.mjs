@@ -41,5 +41,17 @@ test('the hub answers requests while a sweep waits on a slow git', async (t) => 
   fs.rmSync(hold);
   await sweeping;
   assert.equal(fs.existsSync(tree), false);
-  await hub.logged(/swept 1 worktrees, 0 logs and 0 temp folders/);
+  await hub.logged(new RegExp(`swept worktrees ${tree}$`));
+});
+
+// [What kickflip leaves is checked as the hub starts, with no daily run](../docs/adr/2026-12-31-0250-what-kickflip-leaves-is-checked-as-the-hub-starts-with-no-daily-run.md)
+test('a hub with its clocks on checks for what was left as it starts', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {} });
+  // The pid of a process that has ended.
+  const dead = path.join(web, 'tmp', `run-${spawnSync(process.execPath, ['-e', '']).pid}-abcdef`);
+  fs.mkdirSync(dead, { recursive: true });
+  const hub = await inProcessHub(t, { codeRestarts: false, ticks: true });
+  await hub.logged(new RegExp(`swept temp folders ${dead}$`));
+  assert.equal(fs.existsSync(dead), false);
 });

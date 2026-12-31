@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { sweepLeftovers } from './leftovers.mjs';
+import { tmpHome } from '../shared/run-dir.mjs';
 import { unreadable } from '../shared/test-helpers.mjs';
 import { at, boardsManifest, git, commit, scratchRepo, branches, onOrch, onHome, read, site, write } from '../board/board-fixture.mjs';
 
@@ -100,18 +102,30 @@ test("the sweep removes the worktree a closed task had in another repo, and leav
 });
 
 // [A failed read never counts as an empty file](../docs/adr/2026-12-22-1406-a-failed-read-never-counts-as-an-empty-file.md)
-test("the sweep removes nothing while a file that says whose a worktree is can't be read, and the next one does", async (t) => {
+test("a file that says whose a worktree is and can't be read leaves every worktree, while old logs and dead temp folders still go, each named", async (t) => {
   onHome(t);
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   closeOn('A1', new Date().toISOString());
   write(path.join(tree('GH-5-home'), 'left.txt'), 'x');
   age(tree('GH-5-home'), 2);
+  const oldLog = at('kickflip', 'logs', 'builder-A1-old.log');
+  // The pid of a process that has ended.
+  const dead = path.join(tmpHome(), `run-${spawnSync(process.execPath, ['-e', '']).pid}-abcdef`);
   for (const file of [at('waves', 'w', 'agents'), at('waves', 'w', 'agents', 'A1.json'), at('waves', 'w', 'wave.json')]) {
-    await unreadable(file, () => assert.rejects(sweepLeftovers(), /can't be read, so the sweep waits for its next run: EACCES/));
+    write(oldLog, 'x');
+    age(oldLog, 8);
+    fs.mkdirSync(dead, { recursive: true });
+    const swept = await unreadable(file, () => sweepLeftovers());
+    assert.equal(swept.failed.length, 1, file);
+    assert.match(swept.failed[0], /can't be read, so the worktrees stay until the hub next starts: EACCES/);
+    assert.deepEqual([swept.worktrees, swept.logs, swept.temps], [[], [oldLog], [dead]], file);
+    assert.equal(swept.said, `swept logs ${oldLog}; temp folders ${dead}`);
     assert.ok(fs.existsSync(tree('A1')) && fs.existsSync(tree('GH-5-home')), file);
   }
-  assert.deepEqual((await sweepLeftovers()).worktrees.sort(), [tree('A1'), tree('GH-5-home')]);
+  const swept = await sweepLeftovers();
+  assert.deepEqual(swept.worktrees.sort(), [tree('A1'), tree('GH-5-home')]);
+  assert.match(swept.said, new RegExp(`^swept worktrees ${swept.worktrees.join(', ')}`));
 });
 
 test("the sweep removes an archived task's worktree, a folder git no longer lists once it is a day old, and leaves a worktree no task's record names", async (t) => {
@@ -159,15 +173,6 @@ test('the sweep leaves the staging folder, whose cut-off builds the next build c
   assert.ok(fs.existsSync(staged));
 });
 
-// docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md
-test('the sweep removes the peer outbox the asks between hubs left', async (t) => {
-  onHome(t);
-  const outbox = at('kickflip', 'peer-outbox.json');
-  write(outbox, [{ id: 'o1', hub: 'macb', what: 'ask', body: {}, at: '2026-11-20T10:00:00.000Z', queued: 'macb is offline' }]);
-  await sweepLeftovers();
-  assert.equal(fs.existsSync(outbox), false);
-});
-
 // docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
 test("the sweep deletes the hub's and each board's line log days past 30, its event log and waits records among them, and trims hub.log to 30 days", async (t) => {
   onHome(t);
@@ -202,7 +207,11 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
 
   const swept = await sweepLeftovers({ now: NOW });
   const old = localDay(ago(31));
-  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `waits-history-${old}.jsonl`]);
+  // Each is named by its path, as the hub's and a board's day files share their names.
+  assert.deepEqual(swept.logs.filter((file) => file.endsWith('.jsonl')).sort(), [
+    path.join(path.dirname(hubAudit()), `audit-${old}.jsonl`), path.join(path.dirname(boardAudit(site('orch'))), `audit-${old}.jsonl`),
+    at('kickflip', `auto-restarts-${old}.jsonl`), site('orch', 'data', `events-${old}.jsonl`), site('orch', 'data', `waits-history-${old}.jsonl`),
+  ].sort());
   assert.equal(fs.existsSync(site('shop', 'data', 'events.jsonl')), true);
   assert.equal(fs.existsSync(at('kickflip', `jank-${localDay(ago(400))}.jsonl`)), true);
   for (const base of [hubAudit(), boardAudit(site('audit'))]) {
@@ -241,7 +250,7 @@ test("the sweep deletes an old run log, trims each board server's log to its day
   const swept = await sweepLeftovers({ now: NOW });
   assert.equal(fs.readFileSync(serverLog, 'utf8'), `${header(29).slice(1)}site on http://127.0.0.1:1/\nmore output\n`);
   assert.deepEqual([closed, closedTimes].map((file) => fs.existsSync(file)), [false, false]);
-  assert.equal(swept.logs.includes('orch__T-1.log'), true);
-  assert.equal(swept.logs.includes('builder-A1-x.log'), true);
+  assert.equal(swept.logs.includes(closed), true);
+  assert.equal(swept.logs.includes(runLog), true);
   for (const kept of [recent, recentTimes,upCard, upMain]) assert.equal(fs.existsSync(kept), true);
 });

@@ -15,7 +15,8 @@ import { builderRepo, removeClosedWorktree } from './worktree.mjs';
 // and the one it got on entering In Progress. One holding work that never landed stays, as do all but own, the worktree
 // whose land closes the card, while a run the board launched for it lives: a builder landing its own build is that run.
 // So do all of them while the card's tests or commands are still in the host's line once the close has waited for them
-// to stop (turn-line.mjs lineCleared). The hub's sweep (hub/leftovers.mjs) takes what stays after 14 days.
+// to stop (turn-line.mjs lineCleared). The hub's sweep as it starts (hub/leftovers.mjs) takes what stays, once 14 days
+// have passed.
 // ms is how long it waits, lineCleared's own by default. → {why, branch} of each kept
 /** @param {string} site @param {string} key @param {string} fileDir @param {any} item @param {{path: string, branch: string, repo: string}} [own] @param {number} [ms] */
 export async function removeCardWorktrees(site, key, fileDir, item, own, ms) {
