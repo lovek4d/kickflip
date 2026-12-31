@@ -18,7 +18,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { KEPT, esc, markdown, linkText, refWords, runActivity, threadPages, pageVersions, fetchJSON, pageCopy, copyNote, downLanding, prototypeParts, keptViewer } = BoardUI;
+  const { KEPT, esc, markdown, linkText, refWords, runActivity, threadPages, pageVersions, fetchJSON, pageCopy, copyNote, onceOnline, stepsAbove, logOwner, keptRun, pastNote, downLanding, prototypeParts, keptViewer } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -30,10 +30,10 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, loaded, report, markdown, told, activity, more, gone, subagents} as readRun
-  // keeps them, loaded whether the board has answered it yet, activity the steps from the oldest it has read to the newest
-  // and more whether there may be earlier ones, and lane, the lane its Activity narrows to (all, main or a subagent's),
-  // else null.
+  // The run the sheet shows, {key, run, view, loaded, report, markdown, told, activity, more, gone, subagents, owed, asOf} as readRun
+  // keeps them, loaded whether the device or the board has answered it yet, activity the steps from the oldest it has read to the
+  // newest and more whether there may be earlier ones, owed whether its activity is still to come, asOf when that of a run
+  // that worked on was read, and lane, the lane its Activity narrows to (all, main or a subagent's), else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
   // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
@@ -97,8 +97,37 @@ BoardView.part((B) => {
     drawFlowTools();
   }
 
-  // A script's output log (GET /api/log, its last 256 KiB), read again every 3 seconds while it shows.
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  const offline = () => state.link !== 'online';
+  const ownerOf = (file) => logOwner(file, state.board, state.threadCache);
+  const outputOf = (key) => state.kept.outputs.get(key)?.scripts?.[logFile];
+  const logText = (text) => (text ? `<pre class="reader-text">${esc(text)}</pre>` : '<p class="muted reader-empty">The log is empty so far.</p>');
+  function paintLog(key, prepended = false) {
+    const output = outputOf(key);
+    if (!output) {
+      if (offline()) body.innerHTML = `<p class="muted">${onceOnline('The output')}</p>`;
+      return;
+    }
+    const past = offline() ? pastNote(output.live && output.readAt, output.start > 0 && 'Earlier output') : '';
+    drawFlow(past + logText(output.text), countLines(output.text), prepended);
+  }
+  // Within a screen of the top of an output the page's copy keeps, what came before is read and drawn above it.
+  let readingLog = false;
+  async function readLogEarlier() {
+    const key = ownerOf(logFile);
+    if (readingLog || flow.following || offline() || !outputOf(key)?.start || body.scrollTop > body.clientHeight) return;
+    const n = opened;
+    readingLog = true;
+    let came = false;
+    try { came = await B.outputBefore(key, logFile); } catch { /* the next scroll asks again */ }
+    readingLog = false;
+    if (came && n === opened) paintLog(key, true);
+  }
+  // The log the sheet shows: an open task's script's from the page's copy, which draws it again as it takes on more
+  // (refreshLog), and any other's from the host (GET /api/log, its last 256 KiB), read again every 3 seconds while it shows.
   async function readLog(n, shown = null) {
+    const key = ownerOf(logFile);
+    if (key !== undefined) { paintLog(key); return; }
     let answer;
     try {
       const r = await fetch(B.site.url(`api/log?file=${encodeURIComponent(logFile)}`), { cache: 'no-store' });
@@ -106,7 +135,8 @@ BoardView.part((B) => {
     } catch { answer = null; }
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this log.')}</p>`; return; }
-    if (answer && answer.text !== shown) drawFlow(answer.text ? `<pre class="reader-text">${esc(answer.text)}</pre>` : '<p class="muted reader-empty">The log is empty so far.</p>', countLines(answer.text));
+    if (!answer && shown === null) body.innerHTML = `<p class="muted">${onceOnline('This log')}</p>`;
+    if (answer && answer.text !== shown) drawFlow(logText(answer.text), countLines(answer.text));
     stopReading = B.later(3000, () => readLog(n, answer ? answer.text : shown)); // poll: run-log
   }
 
@@ -128,8 +158,7 @@ BoardView.part((B) => {
     body.remove();
     showView(under.pop());
   }
-  // A view kept beneath, shown again as it was; a log, a card's notes or a live run read on, as does a run covered
-  // before it first drew.
+  // A view kept beneath, shown again as it was; a log, a card's notes or a run takes on what came since.
   function showView(view) {
     opened++;
     stopReading?.();
@@ -144,7 +173,7 @@ BoardView.part((B) => {
     foot.hidden = true;
     if (page) { paintPage(); returnFrame(); }
     if (logFile) readLog(opened);
-    if (runView && (flow.live || flow.lines === null)) readRun(opened);
+    if (runView) readRun(opened);
     if (notesKey) readNotes(opened);
   }
   function dropUnder() {
@@ -209,8 +238,9 @@ BoardView.part((B) => {
   // runNotes), then the run's own lines from the card's thread (ui-threads.js runsOf).
   // Activity: the steps of its log, each tool call with its main argument and each text, newest at the bottom, the latest
   // at first and the earlier ones as the reader nears the top (readEarlier).
-  // Its row opens it on Notes, or on Activity while its notes are empty. GET /api/run answers them all by card and start; read again
-  // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
+  // Its row opens it on Notes, or on Activity while its notes are empty. An open task's run draws from the page's copy,
+  // again as that takes on more (refreshRun); any other's from GET /api/run, by card and start, read again as its card's
+  // thread changes. A closing line ends the view once the run ended. key: the card;
   // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
   // back: as openLog's, with the lane its Activity narrowed to.
   function openRunNotes(key, run, section = null, view = null, back = null) {
@@ -244,72 +274,84 @@ BoardView.part((B) => {
     const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(view.key)}&run=${encodeURIComponent(view.run)}${more}`), { cache: 'no-store' });
     return { ok: r.ok, ...(await r.json()) };
   };
-  // The steps before the step `id`: {activity, more}.
-  async function stepsBefore(view, id) {
-    const answer = await fetchRun(view, `&before=${encodeURIComponent(id)}`);
+  // The steps before the oldest the view holds, read from the host into it, and into the page's copy where that holds the
+  // run. → whether they came; rejects with the host out of reach
+  async function readAbove(view) {
+    const first = view.activity[0].id;
+    const answer = await fetchRun(view, `&before=${encodeURIComponent(first)}`);
     if (!answer.ok) throw new Error(answer.error);
-    return answer;
-  }
-  // The poll's latest steps joined to those view holds: more may have come than one poll holds, so the ones between are
-  // read, as they are back to `from`, the oldest a view being reopened held. → {activity, more}.
-  async function joined(view, { activity, more = false }, from) {
-    if (!activity) return { activity, more: false };
-    let list = activity;
-    const reach = view.activity?.at(-1)?.id ?? from;
-    while (reach && more && !list.some((s) => s.id === reach)) {
-      const earlier = await stepsBefore(view, list[0].id);
-      list = [...earlier.activity, ...list];
-      more = earlier.more;
-    }
-    const held = view.activity || [];
-    const at = held.findIndex((s) => s.id === list[0]?.id);
-    return at < 0 ? { activity: list, more } : { activity: [...held.slice(0, at), ...list], more: view.more };
+    const runs = state.kept.activity.get(view.key);
+    const longer = stepsAbove(runs?.[view.run], first, answer);
+    if (longer) state.kept.activity.set(view.key, { ...runs, [view.run]: longer });
+    // A read since may have replaced the list.
+    if (view.activity[0].id !== first) return false;
+    Object.assign(view, { activity: [...answer.activity, ...view.activity], more: answer.more });
+    return true;
   }
   // Within a screen of an Activity's top, the steps before the oldest held are read and drawn above it.
   async function readEarlier() {
     const view = runView;
-    if (page || view?.view !== 'activity' || !view.more || view.reading || !(body.scrollTop <= body.clientHeight)) return;
+    if (page || view?.view !== 'activity' || !view.activity?.length || !view.more || view.reading || offline() || !(body.scrollTop <= body.clientHeight)) return;
     const n = opened;
-    const first = view.activity[0].id;
     view.reading = true;
-    let earlier = null;
-    try { earlier = await stepsBefore(view, first); } catch {}
+    let came = null;
+    try { came = await readAbove(view); } catch {}
     view.reading = false;
     if (n !== opened) return;
-    if (!earlier) { B.later(3000, () => { if (n === opened) readEarlier(); }); return; }
-    // A poll may have replaced the list while this one was read.
-    if (view.activity[0].id !== first) return;
-    view.activity = [...earlier.activity, ...view.activity];
-    view.more = earlier.more;
+    if (came === null) { B.later(3000, () => { if (n === opened) readEarlier(); }); return; }
     const run = runOf();
-    if (run) paintRun(run, true);
+    if (came && run) paintRun(run, true);
   }
-  async function readRun(n) {
-    const run = runOf();
-    const view = runView;
+  // The run from the page's copy into view. → whether the device keeps it
+  function takeKept(view) {
+    const run = keptRun(state.kept, view.key, view.run);
+    if (!run) return false;
+    // Steps the host answered before the copy had any stay until it does.
+    Object.assign(view, run, { loaded: true, report: threadReport(view.key, view.run), owed: run.owed && !view.activity });
+    return true;
+  }
+  async function takeAnswered(view, n) {
     let answer = null;
-    let steps = null;
-    if (run && !view.loaded && view.view === 'report' && view.report !== null) paintRun(run);
-    try {
-      answer = await fetchRun(view);
-      if (answer.ok) steps = await joined(view, answer, flow.back?.from);
-    } catch { answer = null; }
-    if (n !== opened) return;
+    try { answer = await fetchRun(view); } catch { /* a report from the thread shows without it */ }
+    if (n !== opened) return false;
     // A refusal, such as the hub's word that the board is down, leaves a report from the thread as it is.
     if (answer && !answer.ok && view.report !== null) answer = null;
-    if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
-    if (answer) {
-      Object.assign(runView, { loaded: true, report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], ...steps, gone: answer.activityGone, subagents: answer.subagents || [] });
-      runView.view ??= answer.notes === null && !runView.told.length ? 'activity' : 'notes';
+    if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return false; }
+    if (answer) Object.assign(view, { loaded: true, owed: false, report: answer.report ?? null, markdown: answer.notes, told: answer.told ?? [], activity: answer.activity, more: Boolean(answer.more), gone: answer.activityGone, subagents: answer.subagents || [] });
+    else if (!view.loaded && view.report === null) body.innerHTML = `<p class="muted">${onceOnline('This run')}</p>`;
+    return true;
+  }
+  async function readRun(n) {
+    stopReading?.();
+    const run = runOf();
+    const view = runView;
+    // Read back to the oldest step the reader had, one reopened or scrolled up.
+    const from = flow.back ? flow.back.from : flow.following ? undefined : view.activity?.[0]?.id;
+    if (!takeKept(view)) {
+      if (run && !view.loaded && view.view === 'report' && view.report !== null) paintRun(run);
+      if (!await takeAnswered(view, n)) return;
+    }
+    if (view.loaded) view.view ??= view.markdown === null && !view.told.length ? 'activity' : 'notes';
+    if (from) {
+      try { while (view.more && !view.activity.some((s) => s.id === from) && await readAbove(view)); } catch { /* the reader scrolling up asks again */ }
+      if (n !== opened) return;
     }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again, as does one the board
     // hasn't answered.
-    if (run && runView.loaded) {
+    if (run && view.loaded) {
       flow.live = run.state === 'running';
       paintRun(run);
-    }
-    if (!run || !runView.loaded || flow.live || run.state === 'briefed') stopReading = B.later(3000, () => readRun(n)); // poll: run
+    } else stopReading = B.later(3000, () => readRun(n)); // poll: run
   }
+  // The run the open sheet shows again, once its task is among keys.
+  function refreshRun(keys) { if (sheet.open && runView && flow && keys.includes(runView.key)) readRun(opened); }
+  function refreshLog(keys) { if (sheet.open && logFile && keys.includes(ownerOf(logFile))) readLog(opened); }
+  // Whether a view of the sheet is scrolled up in a run's activity, a script's output or a build's, so the page's copy
+  // keeps what it holds of it above its cap (app-snapshot.js askLogs).
+  const logReadBack = (row, key, id) => {
+    if (row === 'outputs' && id === undefined) return B.buildReadBack(key);
+    return sheet.open && [...under, { logFile, runView, flow }].some((v) => (row === 'outputs' ? v.logFile === id : v.runView?.key === key && v.runView.run === id) && !(v.flow.back ?? v.flow).following);
+  };
   function paintRun(run, prepended = false) {
     const { view } = runView;
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
@@ -324,12 +366,17 @@ BoardView.part((B) => {
     }
     if (!runView.loaded) { drawFlow('<p class="muted">Loading…</p>', 0); return; }
     const ended = ['briefed', 'running'].includes(run.state) ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
+    if (view === 'activity' && runView.owed) {
+      body.innerHTML = `<p class="muted">${offline() ? onceOnline('The activity') : 'Loading…'}</p>`;
+      drawFlowTools();
+      return;
+    }
     if (view === 'activity') {
       const activity = runView.activity && runActivity(runView.activity, runView.subagents, { lane: runView.lane, links: B.links(runView.key) });
       const shown = !activity ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
         : !activity.count ? '<p class="muted reader-empty">No steps yet.</p>'
         : `<div class="reader-activity">${activity.steps}</div>`;
-      drawFlow(`${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0), prepended);
+      drawFlow(`${offline() ? pastNote(runView.asOf, runView.more && 'Earlier activity') : ''}${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0), prepended);
       readEarlier();
       return;
     }
@@ -424,7 +471,8 @@ BoardView.part((B) => {
       if (!r.ok) throw new Error(r.body.error || `notes ${r.status}`);
       settled = true;
       pageCopy.save(url, r.body);
-      if (n === opened) paintNotes(r.body.key ?? key, r.body.markdown, r.body.ref);
+      // Notes the sync has brought meanwhile are no older, and already drawn (repaintNotes).
+      if (n === opened && !state.notesCache.has(key)) paintNotes(r.body.key ?? key, r.body.markdown, r.body.ref);
     } catch (e) {
       if (e.down) { waiting(e.down); return; }
       settled = true;
@@ -506,9 +554,10 @@ BoardView.part((B) => {
     sheet.querySelector('.ps-sheet')?.remove();
     if (page.listed && pages.length) body.insertAdjacentHTML('beforebegin', BoardUI.pageSheet({ ref: card.ref, pages, here: pageHere(url) }));
   }
-  // key's thread has changed: a visual of its card open in the sheet takes a new version into its pill and foot, and the
-  // page itself stays as it is.
+  // key's thread has changed: a run of its card open in the sheet draws its lines and state again, and a visual takes a
+  // new version into its pill and foot, the page itself staying as it is.
   function refreshPage(key) {
+    refreshRun([key]);
     if (!page || !visualAt(new URL(page.url)) || cardOfPage(new URL(page.url))?.key !== key) return;
     paintPage();
   }
@@ -539,7 +588,7 @@ BoardView.part((B) => {
     body.innerHTML = `<iframe class="reader-frame"${kept ? '' : ` src="${esc(url)}"`} title="Card page"></iframe>`;
     const frame = body.querySelector('iframe.reader-frame');
     // On the frame before its page runs, so a prototype's pill is whole in its first paint (prototype-switcher.js).
-    /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed });
+    /** @type {any} */ (frame).pillBoard = globalThis.BoardUI.pillBoard(B.site, { board: () => state.board, landed: () => state.landed, resolved: B.resolvedOf });
     globalThis.BoardUI.showOnLoad(frame);
     B.on(frame, 'load', () => framedPage(frame, shown));
     if (kept) loadKept(frame, url, kept);
@@ -686,9 +735,14 @@ BoardView.part((B) => {
   B.keepSheet('reader', sheet, save, reopen);
 
   B.redraws.notes = repaintNotes;
+  B.redraws.runs = refreshRun;
+  B.redraws.activity = refreshRun;
+  B.redraws.outputs = (keys) => { refreshLog(keys); B.repaintBuild(keys); };
+  // The link going or coming back: what the sheet says of a copy's time and of what only the host has.
+  const refreshLogs = () => { refreshRun([runView?.key]); refreshLog([ownerOf(logFile)]); };
   // Readies what opening a kept prototype needs beside its own files, so its tap waits for nothing.
   const readyPrototypes = () => { if (B.alive() && state.kept.prototypes.size) prototypeParts().catch(() => {}); };
-  Object.assign(B, { notesShown, pagesShown, readyPrototypes, refreshNotes, refreshPage, refreshPrototypes, focusNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { logReadBack, refreshLogs, notesShown, pagesShown, readyPrototypes, refreshNotes, refreshPage, refreshPrototypes, focusNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {
@@ -749,7 +803,7 @@ BoardView.part((B) => {
     flow.following = atEnd();
     if (flow.following) flow.unseen = 0;
     drawFlowTools();
-    readEarlier();
+    if (logFile) readLogEarlier(); else readEarlier();
   }
   B.on(body, 'scroll', scrolled);
 });

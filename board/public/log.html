@@ -43,7 +43,7 @@
       const atEnd = size === -1 || innerHeight + scrollY >= document.documentElement.scrollHeight - 40;
       size = body.size;
       log.textContent = body.text || 'The log is empty so far.';
-      note.textContent = body.truncated ? 'Showing the last 256 KiB.' : '';
+      note.textContent = body.start > 0 ? 'Showing the last 256 KiB.' : '';
       if (atEnd) scrollTo(0, document.documentElement.scrollHeight);
     } catch { /* the next read tries again */ }
   }

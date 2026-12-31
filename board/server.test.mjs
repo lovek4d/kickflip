@@ -52,7 +52,7 @@ before(async () => {
   // Builders and planners the server launches run `true`, which exits at once.
   Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', ...pushEnv, ...mergeEnv, ...ghEnv });
   const { startServer } = await import('./server.mjs');
-  board = await startServer({ site, now: () => new Date(Date.now() + clockSkewMs), signedIn: () => true, changeQuiet: 0 });
+  board = await startServer({ site, now: () => new Date(Date.now() + clockSkewMs), signedIn: () => true, changeQuiet: 0, signalGap: 0 });
   base = `http://127.0.0.1:${board.server.address().port}`;
   await board.settled();
 });
@@ -1718,7 +1718,7 @@ test("a site's public/ file named like a board script never replaces it, and a s
   }
 });
 
-test('the board, a thread and the static files come gzipped when the browser accepts it, and the API stays uncached', async () => {
+test('the board, a thread and the static files come in brotli where the browser takes it, else gzipped, and the API stays uncached', async () => {
   await putWave(JSON.stringify({ items: Array.from({ length: 30 }, (_, n) => ({ id: `G${n}`, title: `Gzip task `, lane: 'todo' })) }));
   fs.mkdirSync(path.join(site, 'data', 'threads'), { recursive: true });
   fs.writeFileSync(path.join(site, 'data', 'threads', 't__G1.jsonl'), Array.from({ length: 20 }, (_, n) => JSON.stringify({ ts: '2026-10-23T10:00:00Z', who: 'claude', text: `Line ${n} of a long thread` })).join('\n') + '\n');
@@ -1726,16 +1726,18 @@ test('the board, a thread and the static files come gzipped when the browser acc
   assert.ok((await (await fetch(`${base}/api/board`)).json()).items.some((i) => i.key === 't/G29'), 'the board serves the new wave');
   for (const p of ['/api/board', '/api/thread?key=t%2FG1', '/app.js', '/cards.css', '/']) {
     const plainRes = await raw(p, { 'accept-encoding': 'identity' });
-    const zipped = await raw(p, { 'accept-encoding': 'gzip, deflate, br' });
     assert.equal(plainRes.headers['content-encoding'], undefined, p);
-    assert.equal(zipped.headers['content-encoding'], 'gzip', p);
-    assert.match(zipped.headers.vary || '', /accept-encoding/i, p);
-    assert.ok(zipped.body.length < plainRes.body.length, p);
-    if (!p.startsWith('/api/')) continue;
-    const { generatedAt: _a, ...unzipped } = JSON.parse(zlib.gunzipSync(zipped.body));
-    const { generatedAt: _b, ...unpacked } = JSON.parse(plainRes.body);
-    assert.deepEqual(unzipped, unpacked, p);
-    assert.equal(zipped.headers['cache-control'], 'no-store', p);
+    for (const [accept, encoding, unpack] of /** @type {[string, string, (b: any) => any][]} */ ([['gzip, deflate, br', 'br', zlib.brotliDecompressSync], ['gzip, deflate', 'gzip', zlib.gunzipSync]])) {
+      const packed = await raw(p, { 'accept-encoding': accept });
+      assert.equal(packed.headers['content-encoding'], encoding, p);
+      assert.match(packed.headers.vary || '', /accept-encoding/i, p);
+      assert.ok(packed.body.length < plainRes.body.length, p);
+      if (!p.startsWith('/api/')) continue;
+      const { generatedAt: _a, ...unpacked } = JSON.parse(unpack(packed.body));
+      const { generatedAt: _b, ...plain } = JSON.parse(plainRes.body);
+      assert.deepEqual(unpacked, plain, p);
+      assert.equal(packed.headers['cache-control'], 'no-store', p);
+    }
   }
 });
 
@@ -1961,14 +1963,14 @@ test("a build's output is read by its key alone, a task's or main: a task with n
   try {
     for (const [i, file] of files.entries()) fs.writeFileSync(file, `output ${i}\n`);
     const answer = await log('t/A1');
-    assert.deepEqual([answer.status, await answer.json()], [200, { text: 'output 0\n', truncated: false, size: 9 }]);
+    assert.deepEqual([answer.status, await answer.json()], [200, { text: 'output 0\n', start: 0, line: 9, size: 9 }]);
     assert.equal((await (await log('main')).json()).text, 'output 2\n');
     for (const key of ['t/A2', 'u/A1', '', 't/../main', '../board.json', files[0]]) assert.equal((await log(key)).status, 404, key);
     // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
     const started = Date.now() - 60_000;
     addOutput(startOutput(site, 't/A1', '', started), 'one\ntwo\n', { at: started + 5000 });
     const { now, last, ...timed } = await (await log('t/A1')).json();
-    assert.deepEqual(timed, { text: 'one\ntwo\n', truncated: false, size: 8, times: [5000, 5000], started });
+    assert.deepEqual(timed, { text: 'one\ntwo\n', start: 0, line: 8, size: 8, times: [5000, 5000], started });
     assert.ok(last > started && now >= last);
   } finally { for (const file of files) for (const f of [file, timesFileOf(file)]) fs.rmSync(f, { force: true }); }
 });
@@ -2356,6 +2358,12 @@ test("/api/board leaves resolved questions out while its topics still count and 
     assert.deepEqual(old.questions.map((q) => [q.id, q.state, q.resolved, q.options.length]), [['gone2', 'resolved', 'Acted on', 1], ['gone3', 'resolved', 'Acted on', 1]]);
     assert.deepEqual((await get('/api/questions?topic=plan')).questions.map((q) => q.id), ['gone1']);
     assert.deepEqual(await get('/api/questions?topic=nowhere'), { questions: [] });
+    // [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+    const { key } = b.items.find((i) => i.lane !== 'done');
+    const topic = `item:${key}`;
+    fs.writeFileSync(ownerFile, JSON.stringify({ topics: [], items: [ask('open2', topic), ask('gone4', topic, done)] }));
+    await heard(ownerFile);
+    assert.deepEqual((await get('/api/sync?cards=open')).resolved[key].map((q) => [q.id, q.state]), [['gone4', 'resolved']]);
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 

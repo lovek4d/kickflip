@@ -200,11 +200,11 @@
   //   changed           the pill's own function, called after the board or a draft changed
   //   shown(page), show(page, option)  the design a prototype page last showed, on any device, undefined for none, and one
   //                     the owner now looks at
-  const pillBoard = (site, { board, landed }) => ({
+  const pillBoard = (site, { board, landed, resolved = (topic) => resolvedQuestions(site, topic) }) => ({
     board, landed, draft: getDraft, shown: questionDrafts.shown, show: questionDrafts.show,
     write(id, draft) { setDraft(id, draft); questionDrafts.told(id); },
     save: () => { globalThis.BoardUI.draftSends.flush(site.root, { keepalive: true }); },
-    resolved: (topic) => resolvedQuestions(site, topic),
+    resolved,
     changed: /** @type {null | (() => void)} */ (null),
   });
   // docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md

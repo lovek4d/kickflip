@@ -174,9 +174,11 @@ async function devicesSheet(state) {
   const calls = [];
   let live;
   const context = pageContext({
-    window: {}, history: { replaceState() {}, state: null },
+    window: {}, document: { documentElement: { dataset: { shape: '1' } } }, history: { replaceState() {}, state: null },
     BoardDialogs: {},AppRouter: { urlOf: () => '/_hub/', viewOf: () => ({}) },
-    BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso] },
+    BoardUI: { ...BOARD_UI, ago: (iso) => AGES[iso], onceOnline: (what) => `${what} will show once you’re back online.`,
+      // As ui-snapshot.js answers: the live answer, or out of reach the one saved, and with none it rejects.
+      pageCopy: { answer: async (url) => { if (!state.down) return (await context.fetch(url)).json(); if (!state.saved) throw new Error('down'); return state.saved; } } },
     BoardView: { page: (el, site, run) => { const b = B(el); run(b); return b; } },
     HubKit: { durationPicker: () => '', durationPickers: () => ({ painted() {} }), forms() {}, answers: (b, opts) => ({ ...opts, saving: () => false }),
       device: () => ({ state: () => state.here ?? null, turnOn: state.turnOn, test: async () => state.tests, ready: Promise.resolve(), busy: () => false }), live: (b, opts) => { live = { paint: opts.answers.paint, linked: opts.linked }; return () => {}; } },
@@ -262,6 +264,15 @@ test('Devices holds the hub’s notifications switch and Reminders, then hangs e
     paint();
     assert.deepEqual([leaves()[0], summary()], [['macbook-airThis device', line, false, false], says]);
   }
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+test('offline, Devices lists the devices this one last read, and with none read says they come once online', async () => {
+  const saved = { devices: DEVICES(), blocked: [] };
+  const copy = await devicesSheet({ down: true, saved, devices: [], blocked: [] });
+  assert.equal(copy.root.querySelectorAll('.device-list > .dev').length, saved.devices.length);
+  const none = await devicesSheet({ down: true, devices: [], blocked: [] });
+  assert.match(none.root.querySelector('.setting-content').textContent, /The devices will show once you’re back online\./);
 });
 
 test('turning this device on asks its own browser, waits, and says why when it could not', async () => {

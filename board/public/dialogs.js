@@ -22,7 +22,7 @@
   // repo (listed, a link or owner/name), another git remote, or a folder on this Mac, its kind read from what is typed,
   // and empty it suggests by kind: Your repos, Other remotes, Folders on this Mac. use is board, course or change
   // (Change repo, which takes no folder). list() is the hub's /_hub/repos answer ({signedIn, repos, recent}), null while
-  // it loads; reload() asks for it again. request fetches the hub's JSON. The sheet's form hands its events to handle(e),
+  // it loads and {away} with the words in its place while the host is out of reach; reload() asks for it again. request fetches the hub's JSON. The sheet's form hands its events to handle(e),
   // and change() follows each change of state(): {status, typed, repo?, place?, gitInit}, status empty (nothing typed), typing
   // (text that names no source yet), checking, ok, init (a folder that isn't a git repo, until Make it a git repo) or bad.
   // A board's repo row id is its GitHub owner/name, or the git link of a repo on another host, which the row names by
@@ -63,6 +63,7 @@
     function suggestions(q) {
       const answer = list();
       const own = !answer ? '<p class="nb-help" role="status">Loading your repos…</p>'
+        : answer.away ? `<p class="nb-help" role="status">${answer.away}</p>`
         : !answer.signedIn ? '<p class="nb-help">GitHub isn’t connected: gh isn’t signed in on the host running Kickflip. Sign in there to see your repos.</p><code>gh auth login</code><p><button type="button" data-check-auth>Check again</button></p>'
           : ((found) => `<p class="nb-help" role="status">${found.length} of ${answer.repos.length} repos · Newest push first</p><div class="nb-repo-list">${found.map(repoRow).join('')}</div>${found.length ? '' : '<p class="nb-help">No matching repos. Try an owner or repo name.</p>'}`)(answer.repos.filter(matches(q)));
       const used = (by) => `Used by ${by.join(', ')}`;
@@ -221,8 +222,9 @@
     const reason = el.querySelector('[data-nb-reason]');
     const error = el.querySelector('[role="alert"]');
     const named = (name) => el.querySelector(`[name="${name}"]`);
-    const request = async (url, options = {}) => {
-      const r = await fetch(url, { ...options, signal: controller.signal });
+    // away: for a list waited for until the host is in reach (ui.js onceBack), with what it is.
+    const request = async (url, { away = null, what = '', ...options } = {}) => {
+      const r = await (away ? globalThis.BoardUI.onceBack(url, { what, away, signal: controller.signal }) : fetch(url, { ...options, signal: controller.signal }));
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Could not load repos. Try again.');
       return d;
@@ -257,7 +259,8 @@
     async function loadRepos(fresh = false) {
       list = null;
       field?.refresh();
-      try { list = await request(`/_hub/repos${fresh ? '?fresh=1' : ''}`); }
+      const away = (words) => { list = { away: words }; field?.refresh(); };
+      try { list = await request(`/_hub/repos${fresh ? '?fresh=1' : ''}`, { what: 'Your repos', away }); }
       catch (e) { if (closed) return; list = { signedIn: false, repos: [] }; fail(e); }
       if (!closed) field?.refresh();
     }
@@ -378,7 +381,8 @@
       start.hidden = false;
       sync();
       try {
-        const d = await request(`/_hub/branches?${draft.remote ? 'remote' : 'github'}=${encodeURIComponent(id)}`);
+        const away = (words) => { if (generation === version) el.querySelector('[data-branch-help]').textContent = words; };
+        const d = await request(`/_hub/branches?${draft.remote ? 'remote' : 'github'}=${encodeURIComponent(id)}`, { what: 'The branches', away });
         if (closed || generation !== version) return;
         draft.branch = d.defaultBranch;
         if (!d.branches.includes(draft.branch)) draft.branch = d.branches[0] || '';
@@ -511,8 +515,10 @@
       } catch (e) { sending = false; use.disabled = false; error.textContent = e.message; error.hidden = false; }
     });
     el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
-    fetch(`/_hub/branches?${repo.remote ? 'remote' : 'github'}=${encodeURIComponent(repo.github || repo.remote)}`, { signal: controller.signal })
-      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load branches. Try again.'); return d; })
+    const help = el.querySelector('.nb-field .nb-help');
+    const says = help.textContent;
+    globalThis.BoardUI.onceBack(`/_hub/branches?${repo.remote ? 'remote' : 'github'}=${encodeURIComponent(repo.github || repo.remote)}`, { what: 'The branches', away: (words) => { help.textContent = words; }, signal: controller.signal })
+      .then(async (r) => { help.textContent = says; const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load branches. Try again.'); return d; })
       .then((d) => {
         if (closed) return;
         const branches = d.branches.includes(repo.branch) ? d.branches : [repo.branch, ...d.branches];

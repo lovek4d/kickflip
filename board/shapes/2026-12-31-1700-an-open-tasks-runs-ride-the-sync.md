@@ -1,0 +1,1 @@
+A copy keeps each open task's `runs` and `resolved` questions, which a patch brings only as they change. A page from before saved copies past the number they first came at without them, and one of those would never be sent what it lacks.

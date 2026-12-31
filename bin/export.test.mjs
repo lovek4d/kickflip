@@ -215,7 +215,7 @@ const ANSWERS = `
   const [dir, skill] = process.argv.slice(1);
   const { startServer } = await import(skill + '/board/server.mjs');
   const { kickflipScripts, scriptTimes } = await import(skill + '/board/build-script.mjs');
-  const board = await startServer({ site: dir, now: () => new Date('2026-12-20T12:00:00.000Z'), signedIn: () => true, changeQuiet: 0 });
+  const board = await startServer({ site: dir, now: () => new Date('2026-12-20T12:00:00.000Z'), signedIn: () => true, changeQuiet: 0, signalGap: 0 });
   await board.settled();
   const get = async (p) => (await fetch('http://127.0.0.1:' + board.server.address().port + p)).json();
   // links is the host's connections, each since the server started.

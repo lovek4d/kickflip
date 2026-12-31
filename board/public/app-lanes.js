@@ -5,7 +5,7 @@
 // Needs app-core.js and app-cards.js.
 BoardView.part((B) => {
   const { $, store, state } = B;
-  const { waitOn } = BoardUI;
+  const { waitOn, onceOnline } = BoardUI;
   // tone is the lane's colour, the one its ring takes (base.css .status), on its mark in the pane (app-pane.js).
   const LANES = [
     { id: 'review', name: 'In Review', tone: 'info', open: true },
@@ -56,12 +56,15 @@ BoardView.part((B) => {
     const lastOpen = cards.findLastIndex((it) => state.openItems.has(it.key));
     return Math.max(STEP * (1 + (moreTaps.get(laneId) || 0)), lastOpen + 1);
   }
+  // What stands in the place of older Done tasks, which only the host has, while it is out of reach.
+  const awayLine = (what) => `<p class="muted lane-away">${onceOnline(what)}</p>`;
   function cappedRows(laneId, cards, older = 0) {
     const shown = shownCount(laneId, cards);
     const left = Math.max(0, cards.length - shown);
     const n = left + (older || 0);
     const words = `${n} older task${n === 1 ? '' : 's'}`;
     const fetches = older !== 0 && shown + STEP > cards.length;
+    if (older > 0 && fetches && state.link !== 'online') return cardsHtml(cards) + awayLine(`${older} older task${older === 1 ? '' : 's'}`);
     return cardsHtml(cards.slice(0, shown))
       + (n > 0 ? `<button type="button" class="thread-more" data-lane-more="${laneId}"${fetches ? ' data-fetch' : ''}>Show more <span class="n">· ${words}</span></button>` : '');
   }
@@ -88,9 +91,15 @@ BoardView.part((B) => {
   // Open Done's paging stops while the search narrows it: the matches page in by Show more's tap alone.
   function doneRows(d, cards) {
     const searching = B.searchWords().length > 0;
-    const older = B.linkedTo() || B.taggedName() !== null ? 0 : searching ? found.left : olderThanBoard(d);
+    const older = B.linkedTo() || B.taggedName() !== null ? 0 : matchesAway() ? 0 : searching ? found.left : olderThanBoard(d);
     if (older > 0 && !searching && doneOpen && shownCount('done', cards) + STEP >= cards.length) preloadOlder();
-    return cappedRows('done', cards, older);
+    return cappedRows('done', cards, older) + (matchesAway() ? awayLine('Matches among older tasks') : '');
+  }
+  const matchesAway = () => found.pending && state.link !== 'online';
+  // The board went out of reach or came back: Done says so of its older tasks, and a search still waiting on them asks again.
+  function archiveLink() {
+    if (state.link === 'online' && found.pending) findArchived(B.searchWords());
+    if (state.board && (found.pending || state.board.doneArchived)) B.render();
   }
   function doneCount(d, items) {
     const onBoard = new Set(d.items.map((i) => i.key));
@@ -109,11 +118,18 @@ BoardView.part((B) => {
     return r.json();
   }
   // The archived Done card key, by GET /api/done?key=, kept in archived.linked → the card, or null when the archive
-  // holds none.
+  // holds none. Out of reach, it is the one last opened here, whose thread is kept with it.
   async function fetchArchived(key) {
-    const r = await fetch(B.site.url(`api/done?key=${encodeURIComponent(key)}`), { cache: 'no-store' });
-    if (!r.ok) throw new Error(`done ${r.status}`);
-    const [card = null] = (await r.json()).cards;
+    const read = async () => {
+      const r = await fetch(B.site.url(`api/done?key=${encodeURIComponent(key)}`), { cache: 'no-store' });
+      if (!r.ok) throw new Error(`done ${r.status}`);
+      return (await r.json()).cards[0] ?? null;
+    };
+    const card = await read().catch(async (e) => {
+      const copy = await B.openedCopy(key);
+      if (copy) return copy.card;
+      throw e;
+    });
     if (card && !archived.linked.some((c) => c.key === key)) archived.linked.push(card);
     return card;
   }
@@ -264,7 +280,7 @@ BoardView.part((B) => {
       const { cards, count } = laneCards(d, lane.id, shown);
       const tapped = tappedOpen(lane.id);
       if ((chain || tagged) && !cards.length) return '';
-      const expanded = tapped ?? (narrowed && cards.length ? true : isLaneOpen(lane));
+      const expanded = tapped ?? (narrowed && (cards.length || (done && matchesAway())) ? true : isLaneOpen(lane));
       // [A tap moves its task at once and pulses until it's saved](../../docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md)
       // A task with a tap on its way is inside its lane, shut or open (laneMark). While Done is shut, a task the board
       // refused a tap on shows under it, so its reason is seen.
@@ -305,5 +321,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, fetchArchived, lanesHtml, laneCards, openLane, setLaneOpen, tappedOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, fetchArchived, archiveLink, lanesHtml, laneCards, openLane, setLaneOpen, tappedOpen, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });

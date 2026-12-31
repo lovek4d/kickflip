@@ -370,11 +370,12 @@ export function runLimit(file, now = Date.now()) {
 }
 
 const CHUNK = 256 * 1024;
-// The last n steps of the log at file before the byte `before` (a line's start; the end of the log without one), a run
-// of kind's (a record's kind, read through adapterOf), oldest first, read backward a chunk at a time so a long log costs
-// only what is read; null when the file is gone. A line's steps come together, so there can be a few more than n. Each
-// step's id is "<its line's first byte>:<its place in the line>", the same on every read of a log that only grows.
-export async function lastSteps(file, n, kind, before = Infinity) {
+// The last n steps of the log at file before the byte `before` (a line's start; the end of the log without one) and from
+// the byte `after` on (a line's start), a run of kind's (a record's kind, read through adapterOf), oldest first, read
+// backward a chunk at a time so a long log costs only what is read; null when the file is gone. A line's steps come
+// together, so there can be a few more than n. Each step's id is "<its line's first byte>:<its place in the line>", the
+// same on every read of a log that only grows.
+export async function lastSteps(file, n, kind, before = Infinity, after = 0) {
   const stepsOf = adapterOf(kind).steps;
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
@@ -382,16 +383,16 @@ export async function lastSteps(file, n, kind, before = Infinity) {
     let end = Math.min((await handle.stat()).size, before);
     let rest = Buffer.alloc(0);
     const steps = [];
-    while (steps.length < n && end > 0) {
-      const start = Math.max(0, end - CHUNK);
+    while (steps.length < n && end > after) {
+      const start = Math.max(after, end - CHUNK);
       const chunk = Buffer.alloc(end - start);
       await handle.read(chunk, 0, chunk.length, start);
       const text = Buffer.concat([chunk, rest]);
       end = start;
-      // The chunk's first line may begin before it; it waits for the next chunk, unless the file starts here.
+      // The chunk's first line may begin before it; it waits for the next chunk, unless the read starts here.
       const newline = text.indexOf(10);
-      if (start && newline < 0) { rest = text; continue; }
-      const cut = start ? newline + 1 : 0;
+      if (start > after && newline < 0) { rest = text; continue; }
+      const cut = start > after ? newline + 1 : 0;
       rest = text.subarray(0, cut);
       // Lines are cut by their newline bytes, newest first, so each one's place in the file is known.
       for (let to = text.length; to > cut && steps.length < n;) {
@@ -404,27 +405,61 @@ export async function lastSteps(file, n, kind, before = Infinity) {
   } finally { await handle.close(); }
 }
 
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+// The steps the log at file, a run of kind's, gained since the byte `from`, the end an earlier read gave: {steps, end,
+// whole}, steps as lastSteps', at most the newest n; end, where this read ended, a line's start; and whole, whether steps
+// are the log's latest whatever came before, as the log was replaced or gained n or more. It reads only the bytes from
+// `from` on. over: the run has ended, so a last line with no newline is whole. null when the file is gone.
+export async function stepsSince(file, from, n, kind, { over = false } = {}) {
+  let handle;
+  try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  let end;
+  try {
+    end = (await handle.stat()).size;
+    if (end < from) from = 0;
+    for (let whole = over; !whole && end > from;) {
+      const start = Math.max(from, end - CHUNK);
+      const chunk = Buffer.alloc(end - start);
+      await handle.read(chunk, 0, chunk.length, start);
+      const newline = chunk.lastIndexOf(10);
+      whole = newline >= 0;
+      end = start + newline + 1;
+    }
+  } finally { await handle.close(); }
+  const steps = await lastSteps(file, n, kind, end, from);
+  return steps && { steps, end, whole: from === 0 || steps.length >= n };
+}
+
 // The last bytes of the log at file from its first whole line: {buffer, start: where in the file it begins, size,
-// written: when the file was last written, in ms}, null when the file is gone.
-export async function tailOf(file, bytes = 256 * 1024) {
+// written: when the file was last written, in ms}, null when the file is gone. from: a line's start, where they begin
+// instead if no more than bytes follow it. before: a line's start, where they end instead of at the log's end.
+/** @param {string} file @param {number} [bytes] @param {{from?: number | null, before?: number}} [options] */
+export async function tailOf(file, bytes = 256 * 1024, { from = null, before = Infinity } = {}) {
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   try {
     const { size, mtimeMs } = await handle.stat();
     // Whole ms, as Date.now gives, so a write is never later than a now read after it.
     const written = Math.floor(mtimeMs);
-    const from = Math.max(0, size - bytes);
-    const buffer = Buffer.alloc(size - from);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+    const end = Math.min(size, before);
+    const carries = from !== null && from <= end && end - from <= bytes;
+    const first = carries ? from : Math.max(0, end - bytes);
+    const buffer = Buffer.alloc(end - first);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, first);
     const read = buffer.subarray(0, bytesRead);
-    const cut = from ? read.indexOf(10) + 1 : 0;
-    return { buffer: read.subarray(cut), start: from + cut, size, written };
+    const cut = first && !carries ? read.indexOf(10) + 1 : 0;
+    return { buffer: read.subarray(cut), start: first + cut, size, written };
   } finally { await handle.close(); }
 }
 
-// The end of the log at file as the log sheet shows it (GET /api/log): {text, truncated: whether it began earlier, size},
-// null when the file is gone.
-export async function readTail(file, bytes = undefined) {
-  const tail = await tailOf(file, bytes);
-  return tail && { text: tail.buffer.toString('utf8'), truncated: tail.start > 0, size: tail.size };
+// Where in its file the last line of a tail of it (tailOf) begins, whole or not: the end of the log when it ends in a
+// newline.
+export const lastLineOf = ({ buffer, start }) => start + buffer.lastIndexOf(10) + 1;
+
+// The end of the log at file as the log sheet shows it (GET /api/log): {text, start: where in the file it begins, line:
+// where its last line does (lastLineOf), size}, null when the file is gone. options as tailOf's.
+/** @param {string} file @param {number} [bytes] @param {{from?: number | null, before?: number}} [options] */
+export async function readTail(file, bytes = undefined, options = {}) {
+  const tail = await tailOf(file, bytes, options);
+  return tail && { text: tail.buffer.toString('utf8'), start: tail.start, line: lastLineOf(tail), size: tail.size };
 }

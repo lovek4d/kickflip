@@ -123,13 +123,21 @@ window.AppShell = (function () {
     const viewAt = (href) => AppRouter.viewOf(href, { boards: boards() });
     const titleOf = (route) => [...(data?.sites || []), ...(data?.starting || [])].find((s) => s.route === route)?.title || route;
 
-    // route → the views' change listeners; a view subscribes through BoardView.create's signal.
-    const listeners = new Map();
-    const signalFor = (route) => (fn) => {
-      if (!listeners.has(route)) listeners.set(route, new Set());
-      listeners.get(route).add(fn);
-      return () => listeners.get(route)?.delete(fn);
-    };
+    // route → the views' listeners of one signal of the stream's; a view subscribes through what on(route) gives, as
+    // BoardView.create's signal and grew.
+    function listenersOf() {
+      const listeners = new Map();
+      return {
+        on: (route) => (fn) => {
+          if (!listeners.has(route)) listeners.set(route, new Set());
+          listeners.get(route).add(fn);
+          return () => listeners.get(route)?.delete(fn);
+        },
+        tell(route) { for (const fn of listeners.get(route) || []) fn(); },
+      };
+    }
+    const { on: signalFor, tell: changed } = listenersOf();
+    const { on: grewFor, tell: grew } = listenersOf();
     let current = null;
     // A sidebar from the stream or a fetch, unless the hub stamped it lower than the one here.
     function takeSidebar(next) {
@@ -139,9 +147,6 @@ window.AppShell = (function () {
       sidebar.setData(data);
       current?.v?.B?.renderStatus?.();
     }
-    function changed(route) {
-      for (const fn of listeners.get(route) || []) fn();
-    }
 
     // docs/adr/2026-11-15-1800-the-shell-keeps-every-sidebar-boards-saved-copy-fresh.md
     // Every board the sidebar lists but the shell shows keeps its saved copy current in the background: on app open, once
@@ -149,10 +154,10 @@ window.AppShell = (function () {
     // minute each. A board on screen saves its own copy. app.html's boot asks since the number in copyVersion, so that
     // follows the save.
     const SHAPE = document.documentElement.dataset.shape;
-    // The hub page's and its settings' answers, which app open also refills after an update that changes the shape
-    // (BoardUI.pageCopy.refill).
+    // The hub page's and its settings' answers, the devices' list among them, which app open also refills after an update
+    // that changes the shape (BoardUI.pageCopy.refill).
     const ui = BoardUI;
-    const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings'];
+    const HUB_PAGES = ['/_hub/api/hub', '/_hub/api/settings', '/_hub/devices'];
     ui.loadCopy.read();
     const syncedAt = new Map();
     let othersTurn = false;
@@ -169,7 +174,7 @@ window.AppShell = (function () {
     }
     // What readies the device to lose signal, out of the first draw's way: once the first view shows, the service worker,
     // which saves the shell and its files, and the late scripts; once its board has synced (app.js B.painted, B.synced,
-    // which no other view has), the host's load, the hub page's answers and the other boards.
+    // which no other view has), the host's load, the hub page's answers, the other boards and each board's skills.
     async function background() {
       const { B } = current.v;
       await B.painted;
@@ -182,6 +187,8 @@ window.AppShell = (function () {
       if (data?.sites?.length) ui.dropGone(new Set([...data.sites, ...(data.starting || [])].map((s) => s.route)));
       if (current.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
       for (const route of boards()) await keepFresh(route);
+      // Read afresh each time the app opens, as nothing tells the page a skill changed.
+      for (const route of boards()) await ui.pageCopy.answer(new URL(`/${encodeURIComponent(route)}/api/skills`, location.href).href, SHAPE).catch(() => {});
     }
 
     // app.html asks for the stream ahead of the first load
@@ -210,6 +217,9 @@ window.AppShell = (function () {
         try { d = JSON.parse(e.data); } catch { return; }
         if (typeof d?.route === 'string') { changed(d.route); keepFresh(d.route); }
       },
+      // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md): a log of
+      // the board shown gained something. Any other board's copy takes it on with its next change.
+      grew(e) { grew(JSON.parse(e.data).route); },
       // The hub page's signal (hub/stream.mjs); its views are the ones with no route.
       hub() { changed(undefined); },
       sidebar(e) {
@@ -349,7 +359,7 @@ window.AppShell = (function () {
       let v;
       if (board) {
         const mine = () => data?.sites?.find((x) => x.route === route);
-        v = BoardView.create(root, siteRoot, { signal: signalFor(route), streaming, pause: () => data?.pause, context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
+        v = BoardView.create(root, siteRoot, { signal: signalFor(route), grew: grewFor(route), streaming, pause: () => data?.pause, context: () => mine()?.ctx, away: () => data?.away, faults: () => data?.faults });
       } else {
         v = page.create(root, siteRoot, { view, siteTitle, boards, open: openHere, toggleSidebar: sidebar.toggle, keydown: sidebar.keydown, pointerdown: sidebar.pointerdown,
           reload: () => go(viewAt(location.href), location.href, { reload: true }), closeSidebar: sidebar.close,

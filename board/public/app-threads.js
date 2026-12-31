@@ -4,7 +4,7 @@
 BoardView.part((B) => {
   const { $, store, state, links } = B;
   const { BoardUI, BoardAttach } = /** @type {any} */ (globalThis);
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, fetchJSON, doneButton, doneTone, tapBusy, waitOn, stopAsk, tapOf, tapKind, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, REQUEST_BUTTON, typedText, boxSkill, doneButton, doneTone, tapBusy, waitOn, stopAsk, tapOf, tapKind, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -234,7 +234,8 @@ BoardView.part((B) => {
     // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
     const ctx = links(key);
     markTaps(key, el);
-    const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx)]);
+    const asOf = openedAt.get(key) ?? null;
+    const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx), asOf]);
     // A thread as it was drawn before its card closed has no watcher, which closing dropped.
     if (el.dataset.sig === sig) { if (!watching.has(key)) watchUnread(key, el); return; }
     // The reply form is built once per card, so a refresh never drops what is being typed.
@@ -249,10 +250,10 @@ BoardView.part((B) => {
       BoardAttach.paint('item:' + key, B.site.root);
     }
     syncSends(el, key);
-    const html = threadMessages(lines, ctx, { ...view, named: true });
+    const html = (asOf ? `<p class="muted small">${BoardUI.asOf(asOf)}</p>` : '') + threadMessages(lines, ctx, { ...view, named: true });
     const rings = BoardUI.ringKeys(html);
     el.dataset.rings = JSON.stringify(rings);
-    el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx)]);
+    el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx), asOf]);
     B.steady(() => setHTML(el.querySelector('.msgs'), html));
     markTaps(key, el);
     B.flashChanged?.(el);
@@ -308,11 +309,8 @@ BoardView.part((B) => {
   const PLACEHOLDER = 'Reply in this thread…';
   // The board's skills and their descriptions (GET /api/skills), which the skill menu lists (skill-menu.js), and their
   // names alone, one of which /name at the start of a box runs (ui.js boxSkill).
-  B.describedSkills = async () => {
-    const { ok, body } = await fetchJSON(B.site.url('api/skills'), { limit: 0 });
-    if (!ok) throw new Error(body?.error);
-    return body;
-  };
+  // Out of reach, they are the last answer this device had (shell.js).
+  B.describedSkills = () => BoardUI.pageCopy.answer(B.site.url('api/skills'), document.documentElement.dataset.shape);
   B.skills = async () => (await B.describedSkills()).skills;
 
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: every card's thread rides the board's sync, so the page
@@ -345,11 +343,29 @@ BoardView.part((B) => {
         // Its card's footer reads where the owner's messages in it are (ui-snapshot.js outgoing).
         BoardUI.outboxChanged();
         B.saveCopyLater?.();
+        B.keepOpened(key, msgs);
       })
-      .catch(() => {})
+      .catch(() => { if (!state.threadCache.has(key)) return drawOpened(key); })
       .finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
     inflight.set(key, p);
     return p;
+  }
+
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  // By key, when the thread drawn of a task off the board was read, where that is the copy kept as it was last opened. A
+  // task with none has one line in its place, and either loads as the board comes back.
+  const openedAt = new Map();
+  async function drawOpened(key) {
+    const copy = await B.openedCopy(key);
+    if (!B.alive() || state.threadCache.has(key)) return;
+    openedAt.set(key, copy?.at ?? null);
+    if (copy) {
+      state.threadCache.set(key, copy.msgs);
+      renderThread(key, copy.msgs);
+      return;
+    }
+    const el = $(`[data-thread="${CSS.escape(key)}"]`);
+    if (el && state.link !== 'online') el.innerHTML = `<div class="muted small">${BoardUI.onceOnline('This thread')}</div>`;
   }
 
   // key's thread into the cache as its nth answer, with the taps it shows out of the landed ones and the outbox.
@@ -358,6 +374,7 @@ BoardView.part((B) => {
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
     for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
     state.threadCache.set(key, msgs);
+    openedAt.delete(key);
     B.refreshPage(key);
     heldSends(have);
   }
@@ -580,6 +597,7 @@ BoardView.part((B) => {
     if (state.link !== 'online') return;
     clock.all();
     BoardUI.draftSends.again();
+    for (const key of openedAt.keys()) if (state.openItems.has(key)) loadThread(key, { force: true });
   };
 
   // The red word on an open card (ui-cards.js) scrolls to the send it is about instead of folding the card; on a closed

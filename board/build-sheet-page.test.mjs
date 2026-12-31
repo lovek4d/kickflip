@@ -33,12 +33,13 @@ function mount() {
     manualSteps: [], othersAt: [], tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [], try: { script: true, changes: true, state: null, since: null, sha: 'a1b2c3d4', stale: false, url: null, port: null, ...win.build } });
   const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [card()], main: win.main, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   win.fetch = async (to, opts = {}) => {
-    const p = new URL(String(to), location.href).pathname;
+    const { pathname: p, searchParams } = new URL(String(to), location.href);
     if (opts.method === 'POST' && p.includes('/api/try')) { win.posts.push(p.replace('/shop', '')); return json({ status: 'started' }); }
-    if (p.endsWith('/api/try/log')) {
+    if (p.endsWith('/api/logs')) {
       // Line i came i × 9 s into the build, which started 700 s ago and last printed 250 s ago.
       const now = Date.now();
-      return json({ text: win.log, truncated: false, times: win.log ? win.log.replace(/\n$/, '').split('\n').map((_, i) => i * 9000) : [], started: now - 700_000, last: win.log ? now - 250_000 : null, now });
+      const output = () => ({ text: win.log, start: 0, line: win.log.lastIndexOf('\n') + 1, size: win.log.length, times: win.log ? win.log.replace(/\n$/, '').split('\n').map((_, i) => i * 9000) : [], started: now - 700_000, last: win.log ? now - 250_000 : null, now });
+      return json({ runs: [], scripts: [], builds: JSON.parse(searchParams.get('held')).builds.map(output) });
     }
     return json(p.endsWith('/api/board') ? answer() : p.endsWith('/api/thread') ? [] : p.endsWith('/api/sync') ? { threads: {}, notes: {}, questions: {} } : {});
   };

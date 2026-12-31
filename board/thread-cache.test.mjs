@@ -246,7 +246,7 @@ test("over a run of edits the page receives the lines and notes that changed, as
     const built = buildBoard({ ...snapshot(), threadOf: cached });
     const { threadViews, ...b } = built;
     const board = { ...b, generatedAt: '2026-12-09T10:59:00.000Z' };
-    const kept = keptOf({ threadViews, cardNotes: { 'w/A1': state.notes, 'w/B1': null }, cardPrototypes: {} }, b.items);
+    const kept = keptOf({ threadViews, cardNotes: { 'w/A1': state.notes, 'w/B1': null }, cardPrototypes: {}, cardResolved: {}, cardRuns: {} }, b.items);
     const now = stamp(live, board, kept);
     const was = stamp(plain(cold), board, kept);
     assert.deepEqual(now.sync, was.sync, what);

@@ -8,6 +8,7 @@
 // (view-*.js) the same site, $ and recorders.
 // opts, from the app shell (shell.js):
 //   signal(fn) → off   calls fn on each change signal for this board, from the hub's one stream
+//   grew(fn) → off     calls fn as a log this board's tasks show gained something (app-snapshot.js askLogs)
 //   streaming() → bool true while that stream is open, when the page's down-check rests
 // A board's view state, whatever the owner set on it, is kept through B.keep and read back from B.place
 // ([a board's view state lives in its place](docs/adr/2026-12-17-1815-a-boards-view-state-lives-in-its-place.md)).
@@ -195,13 +196,15 @@ window.BoardView = (function () {
       // says their first page hasn't come.
       found: place?.found || { key: '', cards: [], left: 0, pending: false },
     };
-    const signal = opts.signal ? (fn) => { if (B.alive()) B.own(opts.signal(fn)); } : null;
+    const subscribed = (on) => (on ? (fn) => { if (B.alive()) B.own(on(fn)); } : null);
+    const signal = subscribed(opts.signal);
+    const grew = subscribed(opts.grew);
     // B.keep(fn): a part adds fn() → {…} to what the board keeps as it unmounts, read before any part's unmount step,
     // and as the page hides or goes (keepForReload).
     const keepers = [];
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
     // returning: a reload returns the owner to the board, so its address opens no card (readFragment).
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, context: opts.context, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place?.returns) });
+    Object.assign(B, { store, state, signal, grew, streaming: opts.streaming || (() => false), pause: opts.pause, context: opts.context, away: opts.away, faults: opts.faults, place, keep, returning: Boolean(place?.returns) });
 
     function mount() {
       if (B.alive()) return;
@@ -416,7 +419,7 @@ window.BoardView = (function () {
     }
     async function fromArchive(key) {
       let card;
-      try { card = await B.fetchArchived(key); } catch (e) { failed(e); return; }
+      try { card = await B.fetchArchived(key); } catch (e) { B.toast(globalThis.BoardUI.unreadWords(e, 'That task', 'Could not load that task.')); return; }
       if (!B.alive()) return;
       if (card) { show(card); return; }
       B.saveFragment({ selectedCard: null });
@@ -585,7 +588,7 @@ window.BoardView = (function () {
         B.linkDown();
         if (state.view !== 'fresh' && B.alive()) showDown(BoardUI.downOf(e.answer || null));
       }
-      B.fillBoard().then(() => { synced(); if (landed) B.keepShownFiles(); });
+      B.fillBoard().then(() => { synced(); if (landed) { B.keepShownFiles(); B.askLogs(); } });
       await Promise.all(threads);
       if (landed) { B.landed(); B.cleanUp(); }
       if (state.view === 'fresh') B.endFlash();
@@ -754,6 +757,7 @@ window.BoardView = (function () {
     B.readCopy().then((copy) => { saved = copy; paintCopy(); });
     loadInTurn('poll');
     B.signal?.(signalled);
+    B.grew?.(B.askLogs);
     // The board's change signal reloads it; the page's down-check does too while the stream is down
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).
     B.whileDown(B.streaming, loadBoard);

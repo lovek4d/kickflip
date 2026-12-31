@@ -499,7 +499,7 @@ test("the server launches the builder for a pull instead of waking the session, 
   const logs = path.join(home, '.claude', 'kickflip', 'logs');
   fs.writeFileSync(path.join(logs, launchLog), 'x'.repeat(300_000) + '\nlast line\n');
   const tail = await fetch(`${base}/api/log?file=${launchLog}`).then((r) => r.json());
-  assert.equal(tail.truncated, true);
+  assert.ok(tail.start > 0);
   assert.ok(tail.text.endsWith('last line\n') && tail.text.length < 262_144);
   for (const bad of ['../../site/board.json', '..%2F..%2Fsite%2Fboard.json', 'a/b.log', '.hidden.log', 'notes.txt', '']) assert.equal((await fetch(`${base}/api/log?file=${bad}`)).status, 400, bad);
   assert.equal((await fetch(`${base}/api/log?file=missing.log`)).status, 404);

@@ -15,7 +15,7 @@ const card = (key, title = key) => ({ key, lane: 'todo', title });
 // A page's scripts over the device's storage idb.
 function pageOn(idb) {
   const context = vm.createContext({ indexedDB: idb, IDBKeyRange: keyRange, URL, location: { href: KEY, hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-try.js', 'ui-snapshot.js', 'ui-live-logs.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   return context.BoardUI;
 }
 
@@ -121,6 +121,55 @@ test('two tabs never leave a mix: one saves over the other only when newer, and 
   assert.deepEqual(await stored(), ['1', 9, 'a9', 'a9'], 'one as new that owes a part gives way to the full one');
   await a.saveBoard(KEY, copyAt(a, 2, 'next', { shape: '2' }), null);
   assert.deepEqual(await stored(), ['2', 2, 'next', 'next'], 'a copy of another shape counts for nothing');
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+test("a new step or line writes its own log's record with its place, a log read again that gained nothing none, and a closed task's all go", async () => {
+  let room = Infinity;
+  const idb = memoryIndexedDB({ full: () => room-- <= 0 });
+  const ui = pageOn(idb);
+  const run = { notes: null, told: [], logs: 1, live: true };
+  const steps = (from, to) => Array.from({ length: to - from }, (_, i) => ({ id: `0:${from + i}:0`, text: 'x'.repeat(200) }));
+  const board = { version: 5, title: 'Shop', owner: [], ownerTopics: [], main: null, items: [{ ...card('w/A'), lane: 'progress', kind: 'work', try: { script: true, changes: true, state: 'running', since: 'b1' } }, card('w/B')] };
+  let kept = ui.keptMaps({ threads: { 'w/A': [{ script: { log: 's.log', state: 'running' } }], 'w/B': [] }, runs: { 'w/A': { r1: run, r2: run } } });
+  let held = null;
+  let now = 1;
+  // One read of the board's logs, each answer the one given, then a save. → the records written
+  const reads = async ({ r1 = {}, r2 = {}, build = {}, script = {} }) => {
+    const [asks] = ui.logAsks(board, kept);
+    const output = { text: '', start: 0, line: 0, size: 0 };
+    ui.takeLogs(kept, asks, { runs: [r1, r2].map((r) => ({ at: '0:9', steps: [], whole: false, logs: 1, live: true, ...r })), builds: [{ ...output, started: 5, ...build }], scripts: [{ ...output, ...script }] }, { now: now++ });
+    idb.written.length = 0;
+    ({ held } = await ui.saveBoard(KEY, ui.copyOf(board, kept, { shape: '1', savedAt: '2026-12-31T10:00:00.000Z' }), held));
+    return idb.written.map((k) => k.slice(KEY.length)).filter(Boolean).sort();
+  };
+  const first = await reads({ r1: { steps: steps(0, 199), whole: true }, r2: { steps: steps(0, 9), whole: true }, build: { text: 'one\n', line: 4, size: 4 } });
+  assert.deepEqual(first.filter((k) => k.includes('w/A#')), ['#activity/w/A#r1', '#activity/w/A#r2', '#outputs/w/A#build', '#outputs/w/A#s.log']);
+
+  const [build, script] = [{ start: 4, line: 4, size: 4 }, {}];
+  assert.deepEqual(await reads({ r1: { at: '0:20', steps: steps(199, 200) }, build, script }), ['#activity/w/A#r1']);
+  assert.deepEqual(await reads({ r1: { at: '0:30' }, r2: { at: '0:30' }, build, script }), [], 'read again, with nothing gained but what no page shows');
+  assert.deepEqual(await reads({ r1: { at: '0:30' }, build: { text: 'two\n', start: 4, line: 8, size: 8 }, script }), ['#outputs/w/A#build']);
+  assert.deepEqual(await reads({ r2: { at: '0:40', live: false }, build: { start: 8, line: 8, size: 8 }, script }), ['#activity/w/A#r2'], 'one that ended');
+
+  // The page opened again has every log as it was saved, each with the place its own steps or lines reach.
+  const whole = plain(await ui.boardCopy(KEY));
+  assert.deepEqual([whole.activity['w/A'].r1.steps.length, whole.activity['w/A'].r1.at, whole.activity['w/A'].r2.live], [200, '0:20', false]);
+  assert.deepEqual([whole.outputs['w/A'].build.text, whole.outputs['w/A'].build.line, whole.outputs['w/A'].scripts['s.log'].text], ['one\ntwo\n', 8, '']);
+
+  // A save the device has no room for keeps both the steps and the place from before, so the next read asks from there.
+  room = 0;
+  await assert.rejects(reads({ r1: { at: '0:50', steps: steps(200, 201) }, build: { start: 8, line: 8, size: 8 }, script }));
+  room = Infinity;
+  const copy = await ui.boardCopy(KEY);
+  assert.deepEqual(plain(copy).activity, whole.activity);
+  kept = ui.keptMaps(copy);
+  held = copy.held;
+  assert.deepEqual(plain(ui.logAsks(board, kept))[0].map((ask) => ask.held)[0], ['w/A', 'r1', '0:20']);
+
+  board.items[0] = { ...board.items[0], lane: 'done' };
+  await ui.saveBoard(KEY, ui.copyOf(board, kept, { shape: '1', savedAt: '2026-12-31T10:00:00.000Z' }), held);
+  assert.deepEqual([...idb.records.keys()].filter((k) => k.includes('w/A#')), []);
 });
 
 test("the copies an earlier version kept as one record each go with their store, and the side pages' answers stay", async () => {

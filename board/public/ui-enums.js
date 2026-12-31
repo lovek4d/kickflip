@@ -94,16 +94,27 @@
   // here (ui-snapshot.js owedParts), and a reader's report comes in its thread line. A row of files (at) is no part of the
   // sync: at is where they are under the board, a task's are those its thread names, and the page fetches the ones it
   // lacks once the sync is in (ui-snapshot.js keepFiles), in the order of the rows.
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  // resolved are a task's resolved questions, which the board leaves out. runs are its agent runs, their notes and what
+  // each was told, a patch bringing the runs that changed. An asked row is a part of the copy that rides no change number:
+  // the page asks for what its logs gained, from where its copy of each ends (ui-live-logs.js): activity, the steps of
+  // each run, and outputs, a build's and each script's.
   // [A device keeps the visuals and pictures of active tasks](../../docs/adr/2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md)
   const KEPT = Object.freeze({
     threads: { keep: 'onBoard', sent: 'lines' },
     notes: { keep: 'onBoard', sent: 'text', opened: 'api/notes?item=' },
     prototypes: { keep: 'activeLanes', sent: 'packs' },
+    resolved: { keep: 'activeLanes', sent: 'packs' },
+    runs: { keep: 'activeLanes', sent: 'runs' },
+    activity: { keep: 'activeLanes', asked: true },
+    outputs: { keep: 'activeLanes', asked: true },
     visuals: { keep: 'activeLanes', at: 'visuals/' },
     pictures: { keep: 'activeLanes', at: 'uploads/' },
     questions: { keep: 'unresolved', fields: ['context', 'options'] },
   });
-  const TASK_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].sent);
+  // The rows the board's sync carries, and with the asked ones every row of the saved copy that is a task's.
+  const SYNCED = Object.keys(KEPT).filter((name) => KEPT[name].sent);
+  const TASK_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].sent || KEPT[name].asked);
   const FILES_KEPT = Object.keys(KEPT).filter((name) => KEPT[name].at);
   // Whether the row name keeps its thing of this task or question now.
   const keeps = (name, of) => KEEPS[KEPT[name].keep](of);
@@ -135,5 +146,5 @@
     return byUrl;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk, pageVersions });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk, pageVersions });
 })();

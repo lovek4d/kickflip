@@ -92,6 +92,7 @@ function fakeBoard(port = 0) {
     // Resolves once the board holds exactly count streams.
     streams: (count) => new Promise((resolve) => { waiting.add({ count, resolve }); moved(); }),
     change: () => { for (const res of streams) res.write(`event: change\ndata: {"at":"${new Date().toISOString()}"}\n\n`); },
+    grew: () => { for (const res of streams) res.write('event: grew\ndata: {}\n\n'); },
     stop: () => new Promise((done) => { for (const res of streams) res.destroy(); server.close(done); }),
   })));
 }
@@ -143,6 +144,14 @@ test("a board's change reaches /_hub/stream as change {route} with the sidebar's
     t.mock.timers.tick(10);
     await page.waitFor((events) => events.length === 3);
     assert.deepEqual(page.events.slice(1), [{ type: 'change', data: { route: 'ios' } }, { type: 'sidebar', data: { waiting: 1, fresh: ['ios'] } }]);
+
+    // docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md: a log that grew reads no sidebar.
+    waiting = 2;
+    board.grew();
+    await page.waitFor((events) => events.length === 4);
+    t.mock.timers.tick(10);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(page.events.slice(3), [{ type: 'grew', data: { route: 'ios' } }]);
 
     await board.stop();
     board = await fakeBoard(port);

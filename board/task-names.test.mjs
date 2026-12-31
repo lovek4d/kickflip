@@ -232,7 +232,7 @@ test('a live line recounts only the words after its last name, so each name keep
 const PLAIN = {
   'app.js': ["esc(d.title)"],
   'app-pane.js': ["esc(d.title || '')"],
-  'app-reader.js': ["esc(answer.error || 'Could not load this log.')", 'esc(answer.text)', "esc(answer.error || 'Could not load this run.')"],
+  'app-reader.js': ["esc(answer.error || 'Could not load this log.')","esc(answer.error || 'Could not load this run.')"],
   // A refused blocker.
   'ui-card-links.js': ['esc(answer.error)'],
   // A pick's chip, the other board's task or session an ask came from, already named, and the hub page's routed asks.

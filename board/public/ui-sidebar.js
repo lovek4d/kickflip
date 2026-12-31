@@ -263,7 +263,7 @@
     const memory = !m ? '' : `<div class="ls-load${held('memory')} ls-mem"><div><b>${tenth(m.used / GB)}</b><span> GB of ${Math.round(m.total / GB)} GB</span></div>`
       + loadWindow(samples.filter((s) => s.used != null).map((s) => ({ at: s.at, value: s.used / GB })), { ...over, what: 'Memory used', mark: m.total / GB })
       + `${why ? `<p class="ls-why">${esc(why)}</p>` : ''}</div>`;
-    return `<div class="ls-top">${past ? `<p class="ls-asof">As of ${esc(usageClock(data.at))}</p>` : ''}${cpu}${memory}</div>`;
+    return `<div class="ls-top">${past ? `<p class="ls-asof">${globalThis.BoardUI.asOf(data.at)}</p>` : ''}${cpu}${memory}</div>`;
   };
   // What holds of the host, in the order the Hub row reads it
   // ([The Hub row is one word, and Host load says the rest](../../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)):
@@ -289,7 +289,7 @@
   // The sheet's processes, in a place of their own below the top, so the top stays put as they come.
   /** @param {any} data @param {{open?: Set<string>, now?: number, offline?: boolean, error?: string | null}} [options] */
   function loadList(data, { open = new Set(), now = Date.now(), offline = false, error = null } = {}) {
-    if (offline) return `<p class="ls-note" role="status">${data ? 'The process list' : 'Host load'} will show once you’re back online.</p>`;
+    if (offline) return `<p class="ls-note" role="status">${globalThis.BoardUI.onceOnline(data ? 'The process list' : 'Host load')}</p>`;
     if (error) return `<p class="ls-note" role="status">Couldn't read the host: ${esc(error)}</p>`;
     if (data?.groups === undefined) return '<p class="ls-note" role="status">Reading the host…</p>';
     const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${counted('', [r.owner, orphan && `pid ${r.pid}`].filter(Boolean).join(' · '), r.startedAt, '', now)}</span></span>`

@@ -5,6 +5,7 @@
 .lane { margin-bottom: 14px; }
 .lane .list { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); overflow: hidden; }
 .lane .empty { padding: 10px 12px; color: var(--muted); }
+.lane .lane-away { margin: 0; padding: 8px 12px; font-size: var(--size-control); border-top: 1px solid var(--line); }
 
 .item { border-top: 1px solid var(--line); }
 .item:first-child { border-top: 0; }

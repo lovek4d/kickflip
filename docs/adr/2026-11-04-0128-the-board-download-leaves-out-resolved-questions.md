@@ -1,5 +1,7 @@
 # The board download leaves out resolved questions, and an unchanged reload downloads nothing
 
+Amended by [what an open task shows is synced](2026-12-31-1700-what-an-open-task-shows-is-synced.md): an active task's resolved questions come with the sync, still not with the board.
+
 `GET /api/board` had grown to about 1.5 MB raw and 300 KB gzipped. Resolved owner questions made up half of the raw body and 70% of the gzipped one, and no first paint uses them. Each owner tap also downloaded the board twice: once in the events POST's answer, and again when the tap's own file write sent a change signal. This changes three things. Done cards stay as they are, because #190 decides what card data is kept.
 
 - **Resolved questions load when a topic shows (owner, gh103-resolved).** `/api/board` (server.mjs `pageBoard`) leaves out every question whose state is resolved. `ownerTopics` still lists every question id and counts them, `resolved` included. The server builds the full board first, so `threadOf`, `archOf`, pushes and card counts see every question as before. `GET /api/questions?topic=<id>` returns one topic's resolved questions, in the same shape `owner` uses. Waiting on you (view-questions.js) fetches them for the topic it shows, whether the topic is resolved or open with some resolved questions in its "Resolved · N" fold. It fetches again when that topic's resolved count changes. A prototype page for a resolved question (prototype-switcher.js) gets it from its topic in the same way, so a pick can still change.

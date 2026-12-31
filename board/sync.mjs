@@ -14,7 +14,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { replace } from './files.mjs';
-import { KEPT, TASK_KEPT, keeps } from './page-enums.mjs';
+import { KEPT, SYNCED, keeps } from './page-enums.mjs';
+import { pageRuns } from './run-read.mjs';
 
 // Each list of records and the field that names a record in it.
 const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
@@ -41,20 +42,23 @@ function hashes(board) {
   return out;
 }
 
-// {<row>: fn(row)} for each of a task's rows.
+// {<row>: fn(row)} for each of a task's rows that ride the sync.
 /** @returns {any} */
-const eachRow = (fn) => Object.fromEntries(TASK_KEPT.map((name) => [name, fn(name)]));
+const eachRow = (fn) => Object.fromEntries(SYNCED.map((name) => [name, fn(name)]));
 
 // The state of a sync file that doesn't exist yet. It counts from start, the time in ms it begins, so a number a page
 // holds from an earlier file is below its floor and gets the whole board. floor is the lowest since it can answer.
 export const freshSync = (start) => ({ n: start, floor: start, stamps: {}, hashes: {}, tombstones: [], ...eachRow(() => ({})) });
 
-// How each row reads a task's thing off the build (server.mjs buildPageBoard): its messages, its markdown and its
-// prototypes' packs by topic (prototype-pack.mjs), each of the last two null for none.
+// How each row reads a task's thing off the build (server.mjs buildPageBoard): its messages, its markdown, its
+// prototypes' packs by topic (prototype-pack.mjs), its resolved questions and its runs (run-read.mjs pageRuns), each but
+// the first null for none.
 const READ = {
   threads: (built, key) => built.threadViews[key],
   notes: (built, key) => built.cardNotes[key] ?? null,
   prototypes: (built, key) => built.cardPrototypes[key] ?? null,
+  resolved: (built, key) => built.cardResolved[key] ?? null,
+  runs: (built, key) => pageRuns(built.cardRuns[key] ?? null),
 };
 // → kept for the board's items
 export const keptOf = (built, items) => eachRow((name) => new Map(items.filter((i) => keeps(name, i)).map((i) => [i.key, READ[name](built, i.key)])));
@@ -65,6 +69,18 @@ const WHOLE = { record: (old, thing, h, n) => ({ n, h }), since: (record, thing)
 const SENT = {
   text: WHOLE,
   packs: WHOLE,
+  // each is {<run>: {n, h}} for the task's runs, with no h once one has gone, which a patch sends as null.
+  runs: {
+    record(old, runs, h, n) {
+      const each = Object.fromEntries(Object.entries(old?.each ?? {}).filter(([run]) => !runs?.[run]).map(([run, was]) => [run, was.h ? { n } : was]));
+      for (const [run, said] of Object.entries(runs ?? {})) {
+        const now = hash(said);
+        each[run] = old?.each[run]?.h === now ? old.each[run] : { n, h: now };
+      }
+      return { n, h, each };
+    },
+    since: (record, runs, since) => Object.fromEntries(Object.entries(record.each).filter(([, { n }]) => n > since).map(([run]) => [run, runs?.[run] ?? null])),
+  },
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: h is the hash of its len lines, and appends [[n, from], …]
   // each append since cut, the lines from index from on added at n. A since below cut gets them whole.
   lines: {
@@ -162,7 +178,7 @@ export function patchSince(sync, board, since, kept = {}) {
     if (p.set.length || p.drop.length || p.order) lists[name] = p;
   }
   const sent = /** @type {any} */ ({});
-  for (const name of TASK_KEPT) {
+  for (const name of SYNCED) {
     const late = Object.entries(sync[name] || {}).filter(([, record]) => record.n > since);
     if (late.length) sent[name] = Object.fromEntries(late.map(([key, record]) => [key, SENT[KEPT[name].sent].since(record, kept[name].get(key), since)]));
   }

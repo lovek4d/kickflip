@@ -167,6 +167,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     noteRings();
     if (hold && body.scrollTop > 0) body.scrollTop += body.querySelector('.qs-resolved').offsetHeight - before;
   }
+  const unread = (e) => toast(globalThis.BoardUI.unreadWords(e, 'The answers', 'Could not load the answers.'));
   // The topic's resolved questions, fetched while the sheet holds none or fewer than the board counts.
   let fetching = null;
   function fetchResolvedOf() {
@@ -178,7 +179,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
       if (!alive() || topic !== t) return;
       fetched = { topic: t, count, questions };
       drawResolved({ hold: true });
-    }, () => toast('Could not load the answers.')).finally(() => { fetching = null; });
+    }, unread).finally(() => { fetching = null; });
   }
 
   // The cards the sheet's rings name and their lanes then, so refresh knows when one has moved.
@@ -351,7 +352,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
       const questions = await fetchResolved(t);
       if (!alive()) return;
       fetched = { topic: t, count, questions };
-    } catch { toast('Could not load the answers.'); return; }
+    } catch (e) { unread(e); return; }
     open(id);
   }
   const isShowing = () => sheet.open && !sheet.classList.contains('closing');
@@ -598,10 +599,12 @@ BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet 
 BoardView.part((B) => {
   const { $, state } = B;
   const { clock, heldUrl, takeBack, shown, waits, keep } = B.outbox;
+  // A topic's resolved questions: an active task's from the page's copy, any other's from the host.
+  const resolvedOf = async (topic) => state.kept.resolved.get(state.board.ownerTopics.find((t) => t.id === topic)?.card) ?? globalThis.BoardUI.resolvedQuestions(B.site, topic);
   const qs = BoardQuestionsSheet($('#questionsSheet'), {
     board: () => state.board, threads: (key) => state.threadCache.get(key), send: (kind, data, signal, made) => B.send(kind, data, null, { signal, made }),
     clock, heldUrl, takeBack, shown, waits, keepQueued: (list) => keep(globalThis.BoardUI.ANSWER_OUTBOX, list), tryNow: (sendId) => B.trySend(sendId), unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
-    fetchResolved: (topic) => globalThis.BoardUI.resolvedQuestions(B.site, topic),
+    fetchResolved: resolvedOf,
     on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, how) => B.answerChanged(m, how), siteRoot: B.site.root,
   });
   // A card's Questions button or a thread's questions line opens it from its first question; a question the board
@@ -612,5 +615,5 @@ BoardView.part((B) => {
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answerSends: qs.sends, refreshQuestions: qs.refresh, questionsFilled: qs.filled });
+  Object.assign(B, { resolvedOf, openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answerSends: qs.sends, refreshQuestions: qs.refresh, questionsFilled: qs.filled });
 });

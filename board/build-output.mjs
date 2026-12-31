@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { buildLogFile } from './build-script.mjs';
-import { tailOf } from '../shared/run-log.mjs';
+import { lastLineOf, tailOf } from '../shared/run-log.mjs';
 
 const RECORD = 16;
 // How many records one read of a times file takes.
@@ -84,16 +84,17 @@ async function readTimes(file, from) {
   } finally { await handle.close(); }
 }
 
-// The end of key's output, at most its last bytes, as shared/run-log.mjs readTail gives a log's: {text, truncated, size},
-// with times, each line's ms into the build; started, when the build began; last, when output last came, null for none
-// yet; and now, this host's time, all in ms. A log with no times file, written before there was one, has the first three
-// alone. null with no log.
-export async function readOutput(site, key, bytes = undefined) {
+// The end of key's output, at most its last bytes, as shared/run-log.mjs readTail gives a log's with its options: {text,
+// start, line, size}, with times, each line's ms into the build; started, when the build began; last, when output last
+// came, null for none yet; and now, this host's time, all in ms. A log with no times file, written before there was one,
+// has the first four alone. null with no log.
+/** @param {string} site @param {string} key @param {number} [bytes] @param {{from?: number | null, before?: number}} [options] */
+export async function readOutput(site, key, bytes = undefined, options = {}) {
   const log = buildLogFile(site, key);
-  const tail = await tailOf(log, bytes);
+  const tail = await tailOf(log, bytes, options);
   if (!tail) return null;
   const { buffer, start, size, written } = tail;
-  const answer = { text: buffer.toString('utf8'), truncated: start > 0, size };
+  const answer = { text: buffer.toString('utf8'), start, line: lastLineOf(tail), size };
   const stored = await readTimes(timesFileOf(log), start);
   if (!stored) return answer;
   const { started, lines } = stored;

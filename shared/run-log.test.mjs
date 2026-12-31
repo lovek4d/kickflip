@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
 import { AGENT_KINDS } from '../board/agent-kinds.mjs';
-import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logExitSignal, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, subagentsOf } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logExitSignal, logName, logsDir, providerOf, readTail, runFigures, runLimit, sessionId, stepsSince, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -131,11 +131,40 @@ test("lastSteps reads a Codex log's plain text, each non-blank line a step but t
   ]);
 });
 
-test("readTail gives a log's last bytes from a whole line, whether it was cut, and its size; null when it is gone", async () => {
+test("readTail gives a log's last bytes from a whole line, where they start, where the last line does, and its size; null when it is gone", async () => {
   const file = write('tail.log', ['first line', 'second line', 'third']);
-  assert.deepEqual(await readTail(file, 1024), { text: 'first line\nsecond line\nthird\n', truncated: false, size: 29 });
-  assert.deepEqual(await readTail(file, 15), { text: 'third\n', truncated: true, size: 29 });
+  assert.deepEqual(await readTail(file, 1024), { text: 'first line\nsecond line\nthird\n', start: 0, line: 29, size: 29 });
+  assert.deepEqual(await readTail(file, 15), { text: 'third\n', start: 23, line: 29, size: 29 });
   assert.equal(await readTail(path.join(dir, 'gone.log')), null);
+  fs.appendFileSync(file, 'fou');
+  assert.deepEqual(await readTail(file, 1024, { from: 29 }), { text: 'fou', start: 29, line: 29, size: 32 }, 'from a line on, one not ended yet too');
+  assert.deepEqual(await readTail(file, 15, { from: 0 }), { text: 'third\nfou', start: 23, line: 29, size: 32 }, 'its end where more than fits came since');
+  assert.deepEqual(await readTail(file, 15, { before: 23 }), { text: 'second line\n', start: 11, line: 23, size: 32 });
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+test('stepsSince reads the steps a log gained since a byte, each line once it is whole, and the whole log again once it was replaced', async () => {
+  const say = (text) => assistant('t', [{ type: 'text', text }]);
+  const file = write('since.log', [say('one'), say('two')]);
+  const first = await stepsSince(file, 0, 200);
+  assert.deepEqual([first.steps.map((s) => s.text), first.whole, first.end], [['one', 'two'], true, fs.statSync(file).size]);
+  assert.deepEqual(await stepsSince(file, first.end, 200), { steps: [], end: first.end, whole: false });
+  const three = say('three');
+  fs.appendFileSync(file, three.slice(0, 20));
+  assert.deepEqual(await stepsSince(file, first.end, 200), { steps: [], end: first.end, whole: false }, 'a line half written waits');
+  // A tool's result no page shows, longer than one read takes.
+  fs.appendFileSync(file, `${three.slice(20)}\n${event({ type: 'user', content: 'x'.repeat(600_000) })}\n`);
+  const more = await stepsSince(file, first.end, 200);
+  assert.deepEqual([more.steps.map((s) => s.text), more.whole, more.end], [['three'], false, fs.statSync(file).size]);
+  assert.deepEqual(more.steps.map((s) => s.id), (await lastSteps(file, 1)).map((s) => s.id), 'its ids are the ones every read gives');
+  assert.deepEqual([(await stepsSince(file, 0, 2)).steps.map((s) => s.text), (await stepsSince(file, 0, 2)).whole], [['two', 'three'], true]);
+  fs.writeFileSync(file, `${say('anew')}\n`);
+  const anew = await stepsSince(file, more.end, 200);
+  assert.deepEqual([anew.steps.map((s) => s.text), anew.whole], [['anew'], true]);
+  fs.writeFileSync(file, 'half', { flag: 'a' });
+  assert.deepEqual((await stepsSince(file, anew.end, 5, 'codex')).steps, []);
+  assert.deepEqual((await stepsSince(file, anew.end, 5, 'codex', { over: true })).steps.map((s) => s.text), ['half'], "a run that ended writes no more of its last line");
+  assert.equal(await stepsSince(path.join(dir, 'gone.log'), 0, 5), null);
 });
 
 // A run's subagents as Claude's stream-json marks them: task_started (local_agent) names one by its Agent call's id,

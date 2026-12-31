@@ -2,6 +2,8 @@
 
 Amended by [a device keeps the visuals and pictures of active tasks](2026-12-25-1800-a-device-keeps-the-visuals-and-pictures-of-active-tasks.md): a row of files is fetched after the sync, not sent with it.
 
+Amended by [what an open task shows is synced](2026-12-31-1700-what-an-open-task-shows-is-synced.md): a task's runs are a row, and an `asked` row is a part of the copy the page asks for from where its own ends.
+
 Amends [The board draws first, and the sync fills in the rest](2026-12-21-1500-the-board-draws-first-and-the-sync-fills-in-the-rest.md):
 "nothing loads on open" now holds for what the table keeps for the task, and a thing kept for active tasks alone loads
 when a Done task's is opened. Amends [A board out of reach keeps its copy or shows a landing](2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md):

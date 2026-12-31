@@ -60,11 +60,15 @@ export function memoryIndexedDB({ broken = false, full = () => false } = {}) {
   // Each head with its parts in the place each has in a copy.
   const copies = () => new Map([...stores.get('records') || []].filter(([key]) => isHead(key)).map(([key, { order, ...head }]) => {
     /** @type {any} */
-    const parts = { board: {}, items: {}, threads: {}, notes: {}, prototypes: {} };
+    const parts = { board: {}, items: {}, threads: {}, notes: {}, prototypes: {}, resolved: {}, runs: {}, activity: {}, outputs: {} };
     for (const [at, part] of stores.get('records')) {
       if (!at.startsWith(`${key}#`)) continue;
       const [, row, name] = /** @type {RegExpMatchArray} */ (at.slice(key.length + 1).match(/^(\w+)\/(.*)$/));
-      parts[row][name] = part;
+      const [task, log] = name.split('#');
+      const things = parts[row];
+      if (log === undefined) things[task] = part;
+      else if (row === 'activity' || log === 'build') (things[task] ||= {})[log] = part;
+      else ((things[task] ||= {}).scripts ||= {})[log] = part;
     }
     const { board, items, ...kept } = parts;
     return [key, { ...head, board: { ...board, items: order.map((k) => items[k]) }, ...kept }];

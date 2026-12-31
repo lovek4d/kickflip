@@ -5,7 +5,7 @@
 // Needs app-core.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { WHOLE, takeWhole, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, saveBoard, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { THINGS, patchedThing, takePatched, takeAnswer, logAsks, logsUrl, takeLogs, outputAbove, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, saveBoard, openedThreads, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -55,33 +55,38 @@ BoardView.part((B) => {
   B.atUnmount(saveCopy);
 
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
-  // Each fill running keeps the things patches brought meanwhile, as `<row>:<key>`, so its answer, which may be older,
-  // leaves them as the patch did.
+  // Each fill running keeps the things patches brought meanwhile, {name, key, thing} in turn, so its answer, which may be
+  // older, takes them on too.
   const fills = new Set();
   // A board patch's things into state.kept, before the board they came with draws them, and out of it what the table no
   // longer calls for of the board's tasks.
   function takePatch(patch) {
     B.takeThreads(patch.threads || {});
-    for (const name of WHOLE) {
+    for (const name of THINGS) {
       const things = patch[name] || {};
-      takeWhole(state.kept[name], things);
-      for (const patched of fills) for (const key of Object.keys(things)) patched.add(`${name}:${key}`);
+      takePatched(name, state.kept[name], things);
+      for (const patched of fills) patched.push(...Object.entries(things).map(([key, thing]) => ({ name, key, thing })));
       B.redraws[name]?.(Object.keys(things));
     }
     dropUnkept(state.kept, state.board.items);
   }
-  // Called as a sync answer is asked for: → {take(answer), end()}, take putting the answer's things into state.kept but
-  // where a patch, or a thread's own load, has brought one since.
+  // Called as a sync answer is asked for: → {take(answer), end()}, take putting the answer's things into state.kept with
+  // what a patch, or a thread's own load, has brought since.
   function startFill() {
     const takeThreads = B.threadsFill();
-    const patched = new Set();
+    const patched = [];
     fills.add(patched);
     return {
       take(answer) {
         takeThreads(answer.threads);
-        for (const name of WHOLE) {
-          const keys = Object.keys(answer.threads).filter((key) => !patched.has(`${name}:${key}`));
-          takeAnswer(state.kept[name], keys, answer[name]);
+        for (const name of THINGS) {
+          const keys = Object.keys(answer.threads);
+          const things = { ...answer[name] };
+          for (const { key, thing } of patched.filter((p) => p.name === name && p.key in answer.threads)) {
+            const now = patchedThing(name, things[key], thing);
+            if (now === null) delete things[key]; else things[key] = now;
+          }
+          takeAnswer(state.kept[name], keys, things);
           B.redraws[name]?.(keys);
         }
       },
@@ -138,6 +143,56 @@ BoardView.part((B) => {
       } finally { filled.end(); }
     }
   }
+
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  // Asks for what the logs of the board's tasks gained since this page's copy (ui-live-logs.js): once a load and the sync
+  // after it are over, and as the board says one grew. One read runs at a time, another after it for a word that came
+  // meanwhile. A hidden page asks nothing, as it loads the board when it shows again. → a promise of the read's end
+  let asking = null;
+  let askAgain = false;
+  function askLogs() {
+    if (document.hidden) return Promise.resolve();
+    if (asking) { askAgain = true; return asking; }
+    asking = readLogs().catch(() => {}).finally(() => {
+      asking = null;
+      if (askAgain && B.alive()) { askAgain = false; askLogs(); }
+    });
+    return asking;
+  }
+  async function readLogs() {
+    if (state.view !== 'fresh' || !state.landed) return;
+    for (const asks of logAsks(state.board, state.kept)) {
+      const r = await fetch(B.site.url(logsUrl(asks)), { cache: 'no-store' });
+      const answer = r.ok ? await r.json() : null;
+      if (!answer || !B.alive()) return;
+      const brought = takeLogs(state.kept, asks, answer, { readBack: B.logReadBack });
+      // A task may have closed meanwhile.
+      dropUnkept(state.kept, state.board.items);
+      for (const [name, keys] of Object.entries(brought)) if (keys.length) { saveCopyLater(); B.redraws[name](keys); }
+    }
+  }
+
+  // Reads what came before the part of an output the page holds, a task's or main's build's, or log's, one of its
+  // scripts', and puts it above. → whether it came; rejects with the host out of reach
+  async function outputBefore(key, log = null) {
+    const heldOf = () => { const outputs = state.kept.outputs.get(key); return log === null ? outputs?.build : outputs?.scripts?.[log]; };
+    const from = heldOf().start;
+    const what = log === null ? `api/try/log?key=${encodeURIComponent(key)}` : `api/log?file=${encodeURIComponent(log)}`;
+    const r = await fetch(B.site.url(`${what}&before=${from}`), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`log ${r.status}`);
+    const longer = outputAbove(heldOf(), from, await r.json());
+    if (!longer) return false;
+    const outputs = state.kept.outputs.get(key);
+    state.kept.outputs.set(key, log === null ? { ...outputs, build: longer } : { ...outputs, scripts: { ...outputs.scripts, [log]: longer } });
+    return true;
+  }
+
+  // The thread of a task off the board, an archived one, kept as it was last opened here.
+  function keepOpened(key, msgs) {
+    const card = [...state.archived.cards, ...state.archived.linked, ...state.found.cards].find((c) => c.key === key);
+    if (card && !state.board.items.some((i) => i.key === key)) openedThreads.save(KEY, SHAPE, card, msgs);
+  }
+  const openedCopy = (key) => openedThreads.read(KEY, SHAPE, key);
 
   // view is null until a board paints, then 'fresh'; a guarded paint that failed sets it back to null.
   function setView(view) {
@@ -207,5 +262,5 @@ BoardView.part((B) => {
     }
   }
 
-  Object.assign(B, { readCopy, copyNumber, saveCopySoon, saveCopyLater, takePatch, cleanUp, keepShownFiles, fillBoard, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
+  Object.assign(B, { readCopy, copyNumber, saveCopySoon, saveCopyLater, takePatch, cleanUp, keepShownFiles, fillBoard, askLogs, outputBefore, keepOpened, openedCopy, setView, holdForFlash, flashChanged, endFlash, highlight, sentHere, signCards });
 });

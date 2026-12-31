@@ -1,5 +1,7 @@
 # Activity loads its earlier steps as the owner scrolls up
 
+Amended by [what an open task shows is synced](2026-12-31-1700-what-an-open-task-shows-is-synced.md): an active task's run has no poll; its latest 200 steps are in the page's copy, which takes on what its log gains.
+
 A run's Activity showed its latest 200 steps, a command cut at 300 characters and a text at 2,000, and nothing on the page said so. That breaks [a list on the board shows every entry](2026-12-15-1720-a-list-on-the-board-shows-every-entry.md).
 
 ## Decision

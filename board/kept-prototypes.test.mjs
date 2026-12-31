@@ -88,7 +88,7 @@ test("a pack made before the migration of a prototype's words is made again afte
   assert.equal(rest.files[file], calls('takes'));
   const old = { 'w/A': { demo: { ...rest, takes: options } } };
   const stamped = (sync, cardPrototypes) => {
-    const kept = { ...keptOf({ threadViews: {}, cardNotes: {}, cardPrototypes }, items), threads: new Map() };
+    const kept = { ...keptOf({ threadViews: {}, cardNotes: {}, cardResolved: {}, cardRuns: {}, cardPrototypes }, items), threads: new Map() };
     return { ...stamp(sync, { generatedAt: '2026-12-25T10:00:00Z', items, owner: [], ownerTopics: [] }, kept), kept };
   };
   const was = stamped(freshSync(1000), old);
@@ -128,7 +128,7 @@ test('whatever a task or a round goes through, the device holds the prototypes o
   let at = 0;
   // The board of a state as the server stamps it, with what it keeps.
   const served = (/** @type {any} */ [items, cardPrototypes]) => {
-    const kept = keptOf({ threadViews: {}, cardNotes: {}, cardPrototypes }, items);
+    const kept = keptOf({ threadViews: {}, cardNotes: {}, cardResolved: {}, cardRuns: {}, cardPrototypes }, items);
     kept.threads = new Map();
     const stamped = stamp(sync, { generatedAt: `2026-12-25T10:00:${String(at++).padStart(2, '0')}Z`, items, owner: [], ownerTopics: [] }, kept);
     sync = stamped.sync;
@@ -139,7 +139,7 @@ test('whatever a task or a round goes through, the device holds the prototypes o
     const patch = plain(patchSince(now.sync, now.board, copy.board.version, now.kept));
     const kept = ui.keptMaps(copy);
     const board = ui.applyPatch(copy.board, patch);
-    ui.takeWhole(kept.prototypes, patch.prototypes || {});
+    ui.takePatched('prototypes', kept.prototypes, patch.prototypes || {});
     ui.dropUnkept(kept, board.items);
     return plain(ui.copyOf(board, kept, { shape: '1', savedAt: board.generatedAt }));
   };

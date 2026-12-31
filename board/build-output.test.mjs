@@ -23,7 +23,7 @@ test("a line is timed by its first byte, whichever pipe the rest of it comes fro
   const out = await readOutput(site, 'w/A1');
   assert.equal(out.text, 'Resolving… from stderr done\n\nCompiling\nSigning\nExporting\n');
   assert.deepEqual(out.times, [1000, 9000, 9000, 9000, 20_000]);
-  assert.deepEqual([out.started, out.last, out.truncated], [T0, T0 + 20_000, false]);
+  assert.deepEqual([out.started, out.last, out.start], [T0, T0 + 20_000, 0]);
   assert.ok(Math.abs(out.now - Date.now()) < 60_000, "the host's own time comes with it");
   for (const f of [file, timesFileOf(file)]) assert.equal(fs.statSync(f).mode & 0o777, 0o600);
 });
@@ -35,7 +35,14 @@ test('output cut to its end keeps the right time on each line, over many more li
   for (const bytes of [100, 200_000]) {
     const out = await readOutput(site, 'w/A2', bytes);
     const shown = out.text.split('\n').slice(0, -1);
-    assert.equal(out.truncated, true);
+    assert.equal(out.start, Buffer.byteLength(`${lines.slice(0, -shown.length).join('\n')}\n`));
+    // The part before it, by the byte it starts at, and what comes after a line, by the byte that line starts at.
+    const before = await readOutput(site, 'w/A2', 100, { before: out.start });
+    const earlier = before.text.split('\n').slice(0, -1);
+    assert.deepEqual(earlier, lines.slice(-shown.length - earlier.length, -shown.length));
+    assert.equal(before.times.length, earlier.length);
+    const after = await readOutput(site, 'w/A2', 200_000, { from: out.start });
+    assert.deepEqual([after.text, after.start, after.times], [out.text, out.start, out.times]);
     assert.deepEqual(shown, lines.slice(-shown.length));
     assert.deepEqual(out.times, shown.map((line) => Math.floor(Number(line.split(' ').at(-1)) / 100) * 1000));
   }
@@ -67,8 +74,8 @@ test('the last output is in whole ms, as the host’s now is, so output just wri
 test('no output yet has a start and no last output; a log from before the times has none; no log is null', async () => {
   startOutput(site, 'w/A4', '', T0);
   const { now, ...none } = await readOutput(site, 'w/A4');
-  assert.deepEqual(none, { text: '', truncated: false, size: 0, times: [], started: T0, last: null });
+  assert.deepEqual(none, { text: '', start: 0, line: 0, size: 0, times: [], started: T0, last: null });
   fs.writeFileSync(path.join(site, 'data/try/w__A5.log'), 'old\n');
-  assert.deepEqual(await readOutput(site, 'w/A5'), { text: 'old\n', truncated: false, size: 4 });
+  assert.deepEqual(await readOutput(site, 'w/A5'), { text: 'old\n', start: 0, line: 4, size: 4 });
   assert.equal(await readOutput(site, 'w/A6'), null);
 });

@@ -51,7 +51,7 @@ before(async () => {
   ] }));
   Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', KICKFLIP_MERGE_CMD: JSON.stringify(['true']) });
   const { startServer } = await import('./server.mjs');
-  board = await startServer(/** @type {any} */ ({ site, now: () => new Date(clock), signedIn: () => true, changeQuiet: 0 }));
+  board = await startServer(/** @type {any} */ ({ site, now: () => new Date(clock), signedIn: () => true, changeQuiet: 0, signalGap: 0 }));
   await board.settled();
 });
 after(() => board.close());

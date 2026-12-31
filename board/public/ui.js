@@ -537,6 +537,24 @@
 <pre class="down-landing-stack" hidden>${esc(err?.stack || '')}</pre></div>`;
   // The line over a side page painted from its copy while the board can't be reached, ending in what can be done with it.
   const copyNote = (what, savedAt, ending = 'Read only.') => `<p class="note copy-note">Copy of ${esc(what)} as of ${since(savedAt)}. ${esc(ending)}</p>`;
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  // The words out of reach, the same in every place: the time of what a live thing is drawn from, and what stands in the
+  // place of what only the host has.
+  const asOf = (at) => `As of ${esc(globalThis.BoardUI.usageClock(at))}`;
+  const onceOnline = (what) => `${esc(what)} will show once you’re back online.`;
+  // Why a read of what failed with e: the host was out of reach, where fetch itself throws, else words.
+  const unreadWords = (e, what, words = e.message) => (e.name === 'TypeError' ? onceOnline(what) : words);
+  // fetch(url) for a list only the host has, asked again until the host answers or signal aborts; away(words) is told what
+  // stands in its place meanwhile.
+  async function onceBack(url, { what, away, signal }) {
+    for (;;) {
+      try { return await fetch(url, { signal }); } catch (e) {
+        if (signal.aborted) throw e;
+        away(onceOnline(what));
+        await new Promise((r) => setTimeout(r, 4000)); // poll: once-back
+      }
+    }
+  }
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
   // One try of an outbox's send (app-sends.js): send(signal) runs with an abort
   // signal and the try gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
@@ -658,7 +676,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, escText, viewCorner, pageHeight, keyboardUp, typingIn, viewHeight,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, setFold, foldKind, clamped, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, setFold, foldKind, clamped, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, asOf, onceOnline, unreadWords, onceBack, SEND_LIMIT_MS, sendWithin, heldAt, retryGap, refusedWhy, throughRestart, hubChange,
     attachments, pictureUrls, attachButton, dropZone, sendButton, SEND_ALL_KEYS, SEND_ALL_HINT, sendNth, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, REQUEST_BUTTON, requestRow, requestShown, keyedRequest, requestOf, boxSkill, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, PAUSED, BADGE_TONES, badge,
   };
 })();

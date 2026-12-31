@@ -318,8 +318,8 @@ test("the saved copy keeps the board whole, its change number included, and the 
   const threads = new Map([['w/B', [{ text: 'b' }]], ['w/A', [{ text: 'a' }]], ['w/gone', [{ text: 'x' }]]]);
   const notes = new Map([['w/A', '# A'], ['w/gone', '# Gone']]);
   const prototypes = new Map([['w/A', { cart: { title: 'Cart' } }], ['w/B', { old: { title: 'Old' } }]]);
-  const copy = ui.copyOf(board, { threads, notes, prototypes }, { shape: '1', savedAt, owes: ['done'] });
-  assert.deepEqual(plain(copy), { shape: '1', savedAt, board, threads: { 'w/B': [{ text: 'b' }], 'w/A': [{ text: 'a' }] }, notes: { 'w/A': '# A' }, prototypes: { 'w/A': { cart: { title: 'Cart' } } }, owes: ['done'] });
+  const copy = ui.copyOf(board, { ...ui.keptMaps(), threads, notes, prototypes }, { shape: '1', savedAt, owes: ['done'] });
+  assert.deepEqual(plain(copy), { shape: '1', savedAt, board, threads: { 'w/B': [{ text: 'b' }], 'w/A': [{ text: 'a' }] }, notes: { 'w/A': '# A' }, prototypes: { 'w/A': { cart: { title: 'Cart' } } }, resolved: {}, runs: {}, activity: {}, outputs: {}, owes: ['done'] });
   const back = plain(ui.readCopy(plain(copy), '1'));
   assert.deepEqual([back.savedAt, back.board, Object.keys(back.threads), back.notes, back.owes], [savedAt, board, ['w/B', 'w/A'], { 'w/A': '# A' }, ['done']]);
 });
@@ -343,7 +343,7 @@ test("each category keeps a thing by its task's lane now, and a question's detai
   assert.deepEqual([...lanes, undefined].map((task) => onBoard(task)), [true, true, true, true, false]);
   assert.deepEqual([...lanes, undefined].map((task) => activeLanes(task)), [true, true, true, false, false]);
   assert.deepEqual(['open', 'answered', 'resolved'].map((state) => unresolved({ state })), [true, true, false]);
-  assert.deepEqual(plain(Object.entries(ui.KEPT).map(([name, row]) => [name, row.keep])), [['threads', 'onBoard'], ['notes', 'onBoard'], ['prototypes', 'activeLanes'], ['visuals', 'activeLanes'], ['pictures', 'activeLanes'], ['questions', 'unresolved']]);
+  assert.deepEqual(plain(Object.entries(ui.KEPT).map(([name, row]) => [name, row.keep])), [['threads', 'onBoard'], ['notes', 'onBoard'], ...['prototypes', 'resolved', 'runs','activity', 'outputs', 'visuals', 'pictures'].map((name) => [name, 'activeLanes']), ['questions', 'unresolved']]);
 });
 
 test("moving a row to the active tasks' category is one word: a Done task's leaves the page and the saved copy, an active one's stays", () => {

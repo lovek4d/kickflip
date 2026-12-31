@@ -1,7 +1,8 @@
 // The hub's one event stream, GET /_hub/stream, which the app shell holds in place of a stream per board
 // (docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md). While any page listens, the hub holds each board server's own
 // api/stream (docs/adr/2026-10-29-1639-the-board-reloads-on-a-change-signal.md) and passes each change on as
-// `event: change` with data {route}. A board whose stream comes back, such as after a restart, gets one change too,
+// `event: change` with data {route}, and each log of a board's that grew as `event: grew` with the same
+// ([What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)). A board whose stream comes back, such as after a restart, gets one change too,
 // since it may have changed while its stream was down. `event: sidebar` carries what /_hub/sidebar.json would answer
 // whenever that differs from the last one sent in more than its stamp: after a board's change; as each of the hub's own passes ends, such as the
 // machine check or a reconcile (docs/adr/2026-12-25-1130-every-change-the-sidebar-draws-is-sent-as-it-is-made.md); when a
@@ -100,6 +101,8 @@ export function hubStream({ targets, watched = () => [], sidebar, pingMs = 25_00
           const block = buf.slice(0, i);
           buf = buf.slice(i + 2);
           if (/^event: ?change$/m.test(block)) changed(route);
+          // Nothing the sidebar draws, so it reads nothing.
+          else if (/^event: ?grew$/m.test(block)) write(event('grew', { route }));
         }
       });
       res.on('close', drop);

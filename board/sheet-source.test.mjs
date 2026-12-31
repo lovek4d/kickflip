@@ -37,7 +37,7 @@ function scenario() {
     const u = new URL(String(url), location.href);
     if (u.pathname.endsWith('/api/board')) return json(board());
     if (u.pathname.endsWith('/api/thread')) return json([]);
-    if (u.pathname.endsWith('/api/try/log')) return json({ text: 'one\ntwo', truncated: false, times: [0, 1], started: Date.now(), last: Date.now(), now: Date.now() });
+    if (u.pathname.endsWith('/api/logs')) return json({ runs: [], scripts: [], builds: JSON.parse(u.searchParams.get('held')).builds.map(() => ({ text: 'one\ntwo', start: 0, line: 4, size: 7, times: [0, 1], started: Date.now(), last: Date.now(), now: Date.now() })) });
     if (u.pathname.endsWith('/api/notes')) { const key = u.searchParams.get('item'); return json({ key, ref: `T-${key.slice(2)}`, title: key, markdown: '# Notes\n\n[Another task](#selectedCard=w%2Ft35)\n' }); }
     if (u.pathname.endsWith('/api/sync')) return json({ threads: {}, notes: {}, questions: {} });
     return json({});

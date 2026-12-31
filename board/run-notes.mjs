@@ -11,8 +11,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fail, needSite } from './checks.mjs';
-import { editJSON, readJSON } from './files.mjs';
+import { editJSON, keeper, readJSON, readKept, replace } from './files.mjs';
 import { builderFile, readRecord } from './runs.mjs';
+import { failedRead } from '../shared/sure-read.mjs';
 
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
 /** @typedef {import('./stored.d.ts').Told} Told */
@@ -31,8 +32,7 @@ export async function builderNotes(site, key, notes, { agent = 'main' }) {
   const record = await readRecord(file);
   if (!record?.started || record.done) fail(`builder notes needs an open builder record on ${key}; run builder start first`);
   const name = `${nameOf(key, record)}.md`;
-  await fs.mkdir(runNotesDir(site), { recursive: true });
-  await fs.writeFile(path.join(runNotesDir(site), name), notes);
+  await replace(path.join(runNotesDir(site), name), notes);
   if (record.notes !== name) await editJSON(file, (r) => { r.notes = name; });
   return { file, lines: [] };
 }
@@ -46,6 +46,15 @@ export async function logLines(site, record) {
 /** What the run was told, oldest first.
  * @param {string} site @param {Partial<RunRecord>} record @returns {Promise<Told[]>} */
 export const toldOf = async (site, record) => (record.told ? (await readJSON(toldFile(site, record.told), {})).entries ?? [] : []);
+
+// The run's notes and what it was told as the board's sync carries them (run-read.mjs taskRuns), frozen and read again only
+// once their files move: {notes, null with none, told, undefined for a run from before the board kept that}.
+const texts = keeper();
+export async function keptNotes(site, record) {
+  const file = record.notes && path.join(runNotesDir(site), path.basename(record.notes));
+  const notes = file ? await texts.read(file, () => fs.readFile(file, 'utf8')).catch((e) => { if (e.code !== 'ENOENT') failedRead(file, e); return null; }) : null;
+  return { notes, told: record.told ? (await readKept(toldFile(site, record.told), {})).entries ?? [] : undefined };
+}
 
 // Whether an entry is news, which the agent's next command or resume gives it; a brief and a cleared pause's words are
 // the prompt of the launch they are written for, and an ask is the agent's own.
@@ -69,7 +78,7 @@ export async function tell(site, key, record, { from, text, at = new Date().toIS
     const entry = { id: Math.max(0, ...kept.map((e) => e.id)) + 1, at, from, text, line, ...(read ? { read } : {}) };
     told.entries = [...kept, entry];
     return entry;
-  }, { told: false });
+  });
 }
 
 // Marks the run's entries read, those of ids or, with none given, all its waiting news. → the ones this call marked, so
@@ -82,11 +91,11 @@ export async function markTold(site, record, ids) {
     const taken = (told.entries ?? []).filter((e) => !e.read && (ids ? ids.includes(e.id) : isNews(e)));
     for (const e of taken) e.read = read;
     return taken;
-  }, { told: false });
+  });
 }
 
 // Takes the news waiting for the run out of what it was told: it goes to another run, or to none.
 export async function dropNews(site, record) {
   if (!record.told) return;
-  await editJSON(toldFile(site, record.told), (told) => { told.entries = (told.entries ?? []).filter((e) => e.read || !isNews(e)); }, { told: false });
+  await editJSON(toldFile(site, record.told), (told) => { told.entries = (told.entries ?? []).filter((e) => e.read || !isNews(e)); });
 }

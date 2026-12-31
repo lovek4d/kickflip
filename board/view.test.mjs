@@ -29,7 +29,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 
 // What the server answers GET /api/sync?cards=… (cards) with for a board whose cards' threads and notes are these, by key.
 const syncOf = (board, cards, threads = {}, notes = {}) => syncAnswer({ owner: [], ...board },
-  { threads: new Map(board.items.map((i) => [i.key, threads[i.key] || []])), notes: new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), prototypes: new Map() }, cards);
+  { threads: new Map(board.items.map((i) => [i.key, threads[i.key] || []])), notes: new Map(board.items.map((i) => [i.key, notes[i.key] ?? null])), prototypes: new Map(), resolved: new Map(), runs: new Map() }, cards);
 
 // app.html's scripts in its order, but for those that need a real page or its server.
 const LEFT_OUT = ['claude.js', 'attach.js', 'col-resize.js', 'jank.js', 'shell.js'];
@@ -3065,10 +3065,14 @@ test("an answer asked before a whole board landed is dropped and asked again, an
   const fetchAll = b.page.win.fetch;
   // Each sync answer as the server had it when asked, held until it is let go.
   const held = [];
+  const run = (notes) => ({ notes, told: [], logs: 0, live: true });
+  const withRuns = (answer, runs) => ({ ...answer, json: async () => ({ ...await answer.json(), runs: { 'w/A1': runs } }) });
   b.page.win.fetch = async (url, opts) => {
     const answer = await fetchAll(url, opts);
-    if (String(url).includes('/api/sync')) await new Promise((resolve) => held.push(resolve));
-    return answer;
+    if (String(url).includes('since=v1')) return withRuns(answer, { r1: run('New') });
+    if (!String(url).includes('/api/sync')) return answer;
+    await new Promise((resolve) => held.push(resolve));
+    return String(url).includes('cards=done') ? answer : withRuns(answer, { r1: run('Old'), r2: run('Other') });
   };
   const { state } = b.view.B;
   await drain(() => held.length === 1, 'the open answer is asked for');
@@ -3086,6 +3090,8 @@ test("an answer asked before a whole board landed is dropped and asked again, an
   held[2]();
   await b.view.B.synced;
   assert.deepEqual([state.threadCache.get('w/A1').map((m) => m.text), state.notesCache.get('w/A1'), [...state.owes]], [['New'], '# New', []]);
+  const runs = Object.entries(state.kept.runs.get('w/A1'));
+  assert.deepEqual(runs.map(([id, { notes }]) => [id, notes]), [['r1', 'New'], ['r2', 'Other']], 'a patch brings only the runs that changed, over the answer’s');
   b.view.unmount();
 });
 
@@ -5621,6 +5627,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
     // A typed outside blocker's check, as board/server.mjs /api/blocker answers it: server.blocker(params) gives the answer.
     if (u.pathname.endsWith('/api/blocker')) { const answer = server.blocker(u.searchParams); return { ok: !answer.error, status: answer.error ? 400 : 200, json: async () => answer }; }
+    // What the logs a page holds gained, as board/logs-since.mjs answers: server.logs(held) gives it.
+    if (u.pathname.endsWith('/api/logs')) return server.logs ? { ok: true, status: 200, json: async () => structuredClone(server.logs(JSON.parse(u.searchParams.get('held')))) } : { ok: false, status: 404 };
     // The board's skills, or why it can't list them, as board/server.mjs /api/skills answers.
     if (u.pathname.endsWith('/api/skills')) return { ok: !server.skills.error, status: server.skills.error ? 409 : 200, text: async () => JSON.stringify(server.skills) };
     // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
@@ -5631,7 +5639,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.BoardView.markup({ title: 'A' });
   let signalled = null;
-  const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a', { signal: (fn) => { signalled = fn; return () => {}; }, ...(streaming ? { streaming: () => streaming.open } : {}), ...(pause ? { pause: () => pause.now } : {}) });
+  let grown = null;
+  const view = page.win.BoardView.create(root, 'https://mac.ts.net/board-a', { signal: (fn) => { signalled = fn; return () => {}; }, grew: (fn) => { grown = fn; return () => {}; }, ...(streaming ? { streaming: () => streaming.open } : {}), ...(pause ? { pause: () => pause.now } : {}) });
   view.mount();
   // open: the cards the owner has already opened in this page.
   for (const key of open) view.B.state.openItems.add(key);
@@ -5639,7 +5648,9 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
   if (filter) view.B.state.boardFilter = filter;
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
   const change = async (next) => { Object.assign(server, next); signalled(); await settle(); };
-  return { page, root, view, settle, change, sent, confirms, confirmLabels, confirmCards, answers, notices, posts, gets, downloads, patched, server, storage, doc: page.win.document };
+  // A log the page holds gained something.
+  const grew = async () => { grown(); await settle(); };
+  return { page, root, view, settle, change, grew, sent, confirms, confirmLabels, confirmCards, answers, notices, posts, gets, downloads, patched, server, storage, doc: page.win.document };
 }
 // The work card an ask became (from_ask; docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
 const askCard = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [] });
@@ -7201,6 +7212,9 @@ test("a Block, Unblock, Done, Reopen or Cancel under the thread box sends the bo
   b.view.unmount();
 });
 
+// An output from the byte `line` on, as shared/run-log.mjs readTail answers a page whose copy's last line begins there.
+const outputFrom = (text, line) => ({ text: text.slice(line ?? 0), start: line ?? 0, line: text.lastIndexOf('\n') + 1, size: text.length });
+
 // The build sheet's output, a line a row, without the counting row.
 const buildText = (sheet) => [...sheet.querySelectorAll('.build-log .tl-row:not(.build-now)')].map((el) => el.textContent).join('\n');
 
@@ -7211,15 +7225,16 @@ async function buildBoardOn(kind, change = {}) {
   const b = boardOnDom({ open: ['w/R1'], board: boardOf([card]), threads: {}, confirm: true });
   const original = b.page.win.fetch;
   const posts = [], sendIds = [];
-  const answer = /** @type {any} */ ({ of: { status: 'started' }, log: 'npm ci\n' });
+  const answer = /** @type {any} */ ({ of: { status: 'started' }, log: 'npm ci\n', reads: 0 });
   b.page.win.fetch = async (url, opts = {}) => {
     if (/\/api\/try(\/kill)?$/.test(url)) { posts.push([url.replace('https://mac.ts.net/board-a', ''), JSON.parse(opts.body)]); sendIds.push(opts.headers['x-kickflip-send']); return { ok: !answer.of.error, status: answer.of.status_code ?? (answer.of.error ? 409 : 200), json: async () => answer.of }; }
-    if (url.includes('/api/try/log')) { posts.push([url.replace('https://mac.ts.net/board-a', '')]); return { ok: true, status: 200, json: async () => ({ text: answer.log, truncated: false, ...answer.timed }) }; }
     return original(url, opts);
   };
+  // The whole output each time, as for a build that began again; reads counts the asks.
+  b.server.logs = ({ builds, scripts }) => { if (builds.length) answer.reads++; return { runs: [], scripts, builds: builds.map(() => ({ ...outputFrom(answer.log, null), ...answer.timed })) }; };
   await b.settle();
   const sheet = b.root.querySelector('#buildSheet');
-  return { ...b, sheet, posts, sendIds, answer, card, shows: (next) => b.change({ board: boardOf([{ ...card, try: { ...card.try, ...next } }]) }),
+  return { ...b, sheet, posts, sendIds, answer, card, read: b.grew, shows: (next) => b.change({ board: boardOf([{ ...card, try: { ...card.try, ...next } }]) }),
     tap: async (host, selector) => { b.page.fire(host, 'click', { target: b.root.querySelector(selector) }); await b.settle(); } };
 }
 
@@ -7283,23 +7298,20 @@ test('each line of the output has its time into the build, and the last row coun
   const text = () => buildText(b.sheet);
   // The next answer: the build started ago seconds ago on the host, and last printed quiet seconds ago.
   const answers = (log, at, ago, quiet) => { b.answer.log = log; b.answer.timed = { times: at, started: HOST - ago * 1000, last: quiet === null ? null : HOST - quiet * 1000, now: HOST }; };
-  const read = async () => { b.page.runTimers(2000); await b.settle(); };
+  const { read } = b;
+  const passes = (seconds) => { b.page.advance(seconds * 1000); b.page.runTimers(1000); };
 
   answers('', [], 20, null);
+  await read();
   await b.tap(b.root, '[data-build-open]');
   assert.deepEqual([times(), row(), text()], [[], ['0:20', 'No output yet'], '']);
-  answers('', [], 135, null);
-  await read();
+  passes(115);
   assert.deepEqual(row(), ['2:15', 'No output yet (2m)']);
   answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 3780, 57);
   await read();
   assert.deepEqual([times(), row(), text()], [['0:03', '6:10', '1:02:03'], ['1:03:00', 'building…'], 'npm ci\n\n<b>done</b>']);
-  answers('npm ci\n\n<b>done</b>\n', [3000, 370_000, 3_723_000], 614, 244);
-  await read();
-  assert.deepEqual(row(), ['10:14', 'no new output (4m)']);
-  b.page.advance(1000);
-  b.page.runTimers(1000);
-  assert.deepEqual(row(), ['10:15', 'no new output (4m)'], 'it counts on between the reads');
+  passes(187);
+  assert.deepEqual(row(), ['1:06:07', 'no new output (4m)'], 'it counts on between the reads');
 
   // The build ends: the row goes at once, and the times stay.
   await b.shows({ state: 'failed', failedAt: 'f1' });
@@ -7315,7 +7327,7 @@ test('each line of the output has its time into the build, and the last row coun
 
   // Output from before the times were kept has none, and no counting row.
   b.answer.timed = {};
-  await read();
+  await b.shows({ state: 'running', since: 's4' });
   assert.deepEqual([times(), row(), text()], [[], null, 'go']);
   b.view.unmount();
 });
@@ -7326,24 +7338,21 @@ test('the build sheet follows its build from its output to Visit or Install, and
     const foot = () => b.sheet.querySelector('.build-foot').textContent;
     await b.tap(b.root, '[data-build-open]');
     assert.equal(b.sheet.open, true);
-    assert.deepEqual(b.posts, [['/api/try/log?key=w%2FR1']]);
     assert.equal(b.sheet.querySelector('.reader-ref').textContent, 'INT-41 · abcdef1');
     assert.equal(buildText(b.sheet), 'npm ci');
     assert.equal(foot(), `Kill${word}`);
     b.answer.log = 'npm ci\n<b>done</b>\n';
-    b.page.runTimers(2000);
-    await b.settle();
-    assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output is read again while it builds');
+    await b.read();
+    assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output grows with its log');
 
     // It fails: the output is read once more, Rebuild takes Kill's place, and starts with no question.
     b.answer.log = 'npm ci\nboom\n';
     await b.shows({ state: 'failed', failedAt: 'f1' });
     assert.equal(buildText(b.sheet), 'npm ci\nboom');
     assert.equal(foot(), `Rebuild${word}`);
-    const reads = b.posts.length;
-    b.page.runTimers(10_000);
-    await b.settle();
-    assert.equal(b.posts.length, reads, 'an ended build is not read again');
+    const { reads } = b.answer;
+    await b.read();
+    assert.equal(b.answer.reads, reads, 'an ended build is not read again');
     await b.tap(b.sheet, '[data-build-rebuild]');
     assert.deepEqual([b.posts.at(-1), b.confirms], [['/api/try', { key: 'w/R1' }], []]);
     assert.equal(b.sheet.querySelector('[data-build-rebuild]').getAttribute('aria-busy'), 'true', 'it spins until the board shows the new build');
@@ -7388,13 +7397,11 @@ test("the base branch's button over the lanes opens the build sheet on its own b
   assert.ok(b.root.innerHTML.indexOf('id="tryMain"') < b.root.innerHTML.indexOf('id="lanes"'));
   await b.tap(b.root, '#tryMain [data-build-open]');
   assert.equal(b.sheet.open, true);
-  assert.deepEqual(b.posts, [['/api/try/log?key=main']]);
   assert.deepEqual([b.sheet.querySelector('#buildTitle').textContent, b.sheet.querySelector('.reader-ref').textContent], ['develop', 'abcdef1 · 1234567 still up']);
   assert.deepEqual([buildText(b.sheet), foot()], ['npm ci', ['Bump', 'Visit (stale)']]);
   b.answer.log = 'npm ci\n<b>done</b>\n';
-  b.page.runTimers(2000);
-  await b.settle();
-  assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output is read again while it builds');
+  await b.read();
+  assert.equal(buildText(b.sheet), 'npm ci\n<b>done</b>', 'its output grows with its log');
 
   // A refusal reads in the sheet, and the next tap clears it.
   b.answer.of = { error: 'The hub is stopping. Try again after it restarts.' };
@@ -11019,7 +11026,22 @@ function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
   const sheet = () => b.root.querySelector('#readerSheet');
   // The card's thread as the board's sync brings it changed.
   const threadIs = (msgs) => { b.view.B.state.threadCache.set('w/A1', msgs); b.view.B.repaintThread('w/A1'); };
-  return { ...b, log, runNotes, launch, script, threadIs, moves, land, ownerBack, tap, sheet, inSheet: (sel) => sheet().querySelector(sel) };
+  // What the logs gained since where the page's copy ends: runNotes.activity is the run's every step and at how many of
+  // them the page has, of which a read brings the newest 200.
+  b.server.logs = ({ runs, scripts }) => ({ builds: [], scripts: scripts.map(([, line]) => outputFrom(log.text, line)), runs: runs.map(([, , at]) => {
+    const known = { logs: 1, live: !runNotes.over };
+    if (runNotes.gone) return { gone: true, ...known };
+    const gained = runNotes.activity.slice(at ?? 0);
+    return { at: runNotes.activity.length, steps: gained.slice(-200), whole: at === null || gained.length > 200, ...known };
+  }) });
+  // The board's sync brings the run, with whether it has a log, and a read of the logs what they gained.
+  const brings = async () => {
+    b.view.B.state.kept.runs.set('w/A1', { r1: { notes: runNotes.markdown, told: [], logs: runNotes.activity ? 1 : 0, live: !runNotes.over } });
+    b.view.B.redraws.runs(['w/A1']);
+    await b.view.B.askLogs();
+    await b.settle();
+  };
+  return { ...b, log, runNotes, launch, script, threadIs, brings, moves, land, ownerBack, tap, sheet, inSheet: (sel) => sheet().querySelector(sel) };
 }
 test('on desktop the reader sheet opens non-modal over the right pane: a click on the left pane leaves it open, and its ✕ and Escape close it; a phone keeps the modal sheet', async () => {
   const r = readerOnDom('plain log text');
@@ -11056,8 +11078,7 @@ test("a denial opened in a run's notes stays open as a running run's notes redra
   assert.equal(fold().open, false, 'closed until tapped');
   fold().setAttribute('open', '');
   r.runNotes.markdown += '- Wrote the test\n';
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.brings();
   assert.match(r.inSheet('.reader-md').textContent, /Wrote the test/, 'the sheet redrew');
   assert.equal(fold().open, true);
   r.view.unmount();
@@ -11067,6 +11088,7 @@ test("a denial opened in a run's notes stays open as a running run's notes redra
 test("a run's notes link opens its notes in the reader sheet: its notes log, then its own lines, following the end while it runs with a dot right of the title; scrolled up it stays and a pill counts the new lines, whose tap returns to the end; a Source toggle; and once it ends a closing line and no more reads", async () => {
   const r = readerOnDom('');
   await r.settle();
+  await r.brings();
   const link = r.root.querySelector('[data-thread="w/A1"] a.run-notes');
   assert.equal(link.getAttribute('href'), 'notes.html?run=r1');
   assert.equal(link.textContent, 'notes');
@@ -11075,7 +11097,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   await r.settle();
   assert.equal(r.sheet().open, true);
   assert.deepEqual(JSON.parse(JSON.stringify(r.moves)), [], 'the sheet makes no history entry');
-  assert.deepEqual(r.gets.filter((g) => /api\/run\b/.test(g)), ['/board-a/api/run?key=w%2FA1&run=r1'], 'it reads the run by card and start');
+  assert.deepEqual(r.gets.filter((g) => /api\/run\b/.test(g)), [], 'it draws the run from the page’s copy');
   assert.deepEqual([...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Notes', 'true'], ['Activity', 'false']], 'a run with notes opens on Notes');
   assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'Claude Sonnet agent notes']);
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
@@ -11088,8 +11110,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   const body = r.inSheet('.reader-body');
   Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
   r.runNotes.markdown += '- Wrote the test\n';
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.brings();
   assert.match(r.inSheet('.reader-md').textContent, /Wrote the test/);
   assert.equal(body.scrollTop, body.scrollHeight);
 
@@ -11098,8 +11119,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   r.page.fire(body, 'scroll', { target: body });
   r.runNotes.markdown += '- Ran it\n\n## Next\n';
   r.threadIs([r.launch, { ts: '2026-10-30T09:02:00.000Z', who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Sonnet agent', text: 'Testing' }, r.script]);
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.brings();
   assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden, r.inSheet('.reader-new').textContent], [0, false, '↓ 3 new lines']);
   assert.match(r.inSheet('.reader-run').textContent, /Testing/);
   assert.doesNotMatch(r.root.querySelector('[data-thread="w/A1"] .msgs').textContent, /Testing/, 'the status line is not in the thread');
@@ -11115,8 +11135,8 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   // The run's end closes its notes, and they are read no more.
   const ended = { ...r.launch, running: false };
   r.threadIs([ended, { ...ended, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet agent finished', finished: true }, r.script]);
-  r.page.runTimers(3000);
-  await r.settle();
+  r.runNotes.over = true;
+  await r.brings();
   assert.equal(r.inSheet('.reader-end').textContent, 'Run finished · notes are complete');
   assert.equal(r.inSheet('.reader-live').hidden, true, 'the dot stops');
   const gets = r.gets.length;
@@ -11210,6 +11230,7 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
   r.runNotes.markdown = null;
   r.runNotes.activity = [{ at: '2026-10-30T09:00:10.000Z', text: 'Reading the notes first.' }, { at: '2026-10-30T09:00:20.000Z', tool: 'Bash', arg: 'npm test <all>' }];
   await r.settle();
+  await r.brings();
   r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
   await r.settle();
   const views = () => [...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
@@ -11222,8 +11243,7 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
   const body = r.inSheet('.reader-body');
   Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
   r.runNotes.activity = [...r.runNotes.activity, { at: '2026-10-30T09:00:30.000Z', tool: 'Read', arg: '/wt/a.mjs' }];
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.brings();
   assert.match([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].at(-1).textContent, /Read \/wt\/a\.mjs/, 'a new step follows at the bottom');
   assert.equal(body.scrollTop, body.scrollHeight);
 
@@ -11233,8 +11253,7 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
   assert.equal(r.inSheet('.reader-empty').textContent, 'Nothing in its notes yet.');
   assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet agent started/);
   r.runNotes.markdown = '# Run notes\n';
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.brings();
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
   r.view.unmount();
 });
@@ -11243,7 +11262,7 @@ test("a run with no notes yet opens on Activity: its latest steps, each tool cal
 test("a run's Activity loads its earlier steps as the reader nears its top, the lines read staying put, down to the first, and keeps them as newer steps come", async () => {
   const r = readerOnDom('');
   const steps = (from, to) => Array.from({ length: to - from }, (_, n) => ({ id: `0:${from + n}:0`, at: null, text: `step ${from + n}` }));
-  Object.assign(r.runNotes, { markdown: null, activity: steps(400, 600), more: true });
+  Object.assign(r.runNotes, { markdown: null, activity: steps(0, 600) });
   // The page of 200 before a step, as GET /api/run?before answers it.
   r.runNotes.earlier = (before) => {
     const to = Number(before.split(':')[1]);
@@ -11251,6 +11270,7 @@ test("a run's Activity loads its earlier steps as the reader nears its top, the 
     return { activity: steps(from, to), more: from > 0 };
   };
   await r.settle();
+  await r.brings();
   r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
   await r.settle();
   const body = r.inSheet('.reader-body');
@@ -11272,19 +11292,17 @@ test("a run's Activity loads its earlier steps as the reader nears its top, the 
   assert.equal(r.inSheet('.reader-new').hidden, true, 'earlier steps are no new lines');
   assert.equal(earlierReads(), 1);
 
-  // The poll's latest 200 slides on: what was loaded stays.
-  r.runNotes.activity = steps(410, 610);
-  r.page.runTimers(3000);
-  await r.settle();
+  // The run goes on: what was loaded stays.
+  r.runNotes.activity = steps(0, 610);
+  await r.brings();
   assert.deepEqual(rows(), range(200, 610));
   assert.equal(body.scrollTop, 2100);
   assert.equal(r.inSheet('.reader-new').textContent, '↓ 10 new lines');
 
-  // More came than one poll holds: the steps between are read, so none is missing.
-  r.runNotes.activity = steps(900, 1100);
-  r.page.runTimers(3000);
-  await r.settle();
-  assert.deepEqual(rows(), range(200, 1100));
+  // More came than one read brings: the steps between are read, so none is missing.
+  r.runNotes.activity = steps(0, 1100);
+  await r.brings();
+  assert.deepEqual(rows(), range(100, 1100));
 
   body.scrollTop = 0;
   r.page.fire(body, 'scroll', { target: body });
@@ -11307,30 +11325,27 @@ test("a run's Activity narrowed to a lane with too few steps to fill the view re
   await r.settle();
   const body = r.inSheet('.reader-body');
   Object.assign(body, { scrollHeight: 100, clientHeight: 500, scrollTop: 0 });
-  r.page.runTimers(3000);
+  r.page.fire(body, 'scroll', { target: body });
   await r.settle();
   assert.deepEqual([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].map((s) => s.textContent), ['first', 'middle', 'newest']);
   r.view.unmount();
 });
 
 test("a run's Activity says when its log has expired or the run keeps none", async () => {
-  const r = readerOnDom('');
-  r.runNotes.markdown = null;
-  r.runNotes.activity = null;
-  r.runNotes.gone = true;
-  await r.settle();
-  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
-  await r.settle();
-  assert.equal(r.inSheet('.reader-empty').textContent, 'Its activity log has expired: run logs are kept 7 days.');
-  r.runNotes.gone = false;
-  r.page.runTimers(3000);
-  await r.settle();
-  assert.equal(r.inSheet('.reader-empty').textContent, 'This run keeps no activity log.');
-  r.runNotes.activity = [];
-  r.page.runTimers(3000);
-  await r.settle();
-  assert.equal(r.inSheet('.reader-empty').textContent, 'No steps yet.');
-  r.view.unmount();
+  for (const [run, words] of /** @type {[object, string][]} */ ([
+    [{ gone: true }, 'Its activity log has expired: run logs are kept 7 days.'],
+    [{ activity: null }, 'This run keeps no activity log.'],
+    [{ activity: [] }, 'No steps yet.'],
+  ])) {
+    const r = readerOnDom('');
+    Object.assign(r.runNotes, { markdown: null, ...run });
+    await r.settle();
+    await r.brings();
+    r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+    await r.settle();
+    assert.equal(r.inSheet('.reader-empty').textContent, words);
+    r.view.unmount();
+  }
 });
 
 test("a script's output log opens in the sheet as its text, read again while it shows, following its end and pausing scrolled up", async () => {
@@ -11344,9 +11359,245 @@ test("a script's output log opens in the sheet as its text, read again while it 
   Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 0 });
   r.page.fire(body, 'scroll', { target: body });
   r.log.text += 'two\nthree\n';
-  r.page.runTimers(3000);
-  await r.settle();
+  await r.grew();
   assert.deepEqual([r.inSheet('.reader-text').textContent, body.scrollTop, r.inSheet('.reader-new').textContent], ['one\ntwo\nthree\n', 0, '↓ 2 new lines']);
+  r.view.unmount();
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+// The host goes out of reach: every request fails, and the board's next load says so. → the way back
+const goOffline = async (r) => {
+  const online = r.page.win.fetch;
+  r.page.win.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await r.change({});
+  assert.equal(r.view.B.state.link, 'offline');
+  return async () => { r.page.win.fetch = online; await r.view.B.loadBoard(); await r.settle(); await r.settle(); };
+};
+
+test("offline, a running run's Activity shows as of its last read and says when, one never read says it comes once online, and back online it asks for only what it missed", async () => {
+  const step = (n) => ({ id: `0:${n}:0`, at: null, text: `step ${n}` });
+  for (const copy of [true, false]) {
+    const r = readerOnDom('');
+    Object.assign(r.runNotes, { markdown: null, activity: [step(0), step(1)] });
+    await r.settle();
+    // Without a copy, the board came and the host went before the logs were read.
+    if (copy) await r.brings(); else r.view.B.state.kept.runs.set('w/A1', { r1: { notes: null, told: [], logs: 1, live: true } });
+    const back = await goOffline(r);
+    r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+    await r.settle();
+    const lines = () => [...r.inSheet('.reader-body').querySelectorAll('p.muted, .act-step')].map((el) => el.textContent);
+    if (!copy) r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="activity"]') });
+    if (copy) { assert.match(lines()[0], /^As of /); assert.deepEqual(lines().slice(1), ['step 0', 'step 1']); }
+    else assert.deepEqual(lines(), ['The activity will show once you’re back online.']);
+
+    r.runNotes.activity.push(step(2));
+    const asks = [];
+    const { logs } = r.server;
+    r.server.logs = (held) => { asks.push(...held.runs); return logs(held); };
+    await back();
+    await r.brings();
+    assert.deepEqual(asks, [['w/A1', 'r1', copy ? 2 : null]]);
+    assert.deepEqual(lines(), ['step 0', 'step 1', 'step 2']);
+    r.view.unmount();
+  }
+});
+
+test("offline, a script's output and a build's show as last read, and one never read says it comes once online", async () => {
+  for (const copy of [true, false]) {
+    const r = readerOnDom('one\n');
+    if (!copy) r.server.logs = null;
+    await r.settle();
+    const back = await goOffline(r);
+    r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
+    await r.settle();
+    const text = () => r.inSheet('.reader-body').textContent;
+    if (copy) assert.match(text(), /^As of .*one\n$/s); else assert.equal(text(), 'The output will show once you’re back online.');
+    if (copy) { await back(); assert.equal(text(), 'one\n'); }
+    r.view.unmount();
+
+    const b = await buildBoardOn('web', { state: 'running', since: 's1' });
+    if (copy) await b.read(); else { b.view.B.state.kept.outputs.clear(); }
+    await goOffline(b);
+    await b.tap(b.root, '[data-build-open]');
+    const body = () => b.sheet.querySelector('.reader-body').textContent;
+    if (copy) { assert.match(body(), /^As of /); assert.equal(buildText(b.sheet), 'npm ci'); } else assert.equal(body(), 'The output will show once you’re back online.');
+    b.view.unmount();
+  }
+});
+
+test("offline, a task's resolved questions open from the page's copy with no request, and with no copy a toast says they come once online", async () => {
+  /** @type {any} */
+  const base = questionsBoard([], []);
+  base.ownerTopics = [{ id: 'item:w/A1', card: 'w/A1', title: 'Topic', state: 'resolved', questions: ['qa'], open: 0, answered: 0, resolved: 1 }];
+  const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 0, resolved: 1, state: 'resolved' } })] };
+  const resolved = openQuestion('qa', 'item:w/A1', { state: 'resolved', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: 'note qa', files: [] }] });
+  for (const copy of [true, false]) {
+    /** @type {any} */
+    const s = sheetOnDom({ board });
+    const toasts = [];
+    s.view.B.toast = (text) => toasts.push(text);
+    await s.settle();
+    if (copy) s.view.B.state.kept.resolved.set('w/A1', [resolved]);
+    await goOffline(s);
+    s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="item:w/A1"]'), button: 0 });
+    await s.settle();
+    assert.deepEqual(s.sheet().querySelectorAll('.qs-row').map((r) => r.dataset.qsRow), copy ? ['qa'] : []);
+    assert.deepEqual(toasts, copy ? [] : ['The answers will show once you’re back online.']);
+    s.view.unmount();
+  }
+});
+
+test("offline, the skill menu lists the skills this device last read, and with none read it says so by its error", async () => {
+  const idb = memoryIndexedDB();
+  /** @type {any} */
+  const b = boardOnDom({ board: boardOf([workCard('A1')]), threads: {}, device: { onPage: (win) => { win.indexedDB = idb; } } });
+  b.server.skills = { skills: ['research'], descriptions: { research: 'Reads.' } };
+  await b.settle();
+  const online = b.page.win.fetch;
+  b.page.win.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  await assert.rejects(b.view.B.describedSkills());
+  b.page.win.fetch = online;
+  await b.view.B.describedSkills();
+  await drain(() => idb.pages?.size === 1, 'the skills are saved');
+  b.page.win.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  assert.deepEqual(JSON.parse(JSON.stringify(await b.view.B.describedSkills())), { skills: ['research'], descriptions: { research: 'Reads.' } });
+  b.view.unmount();
+});
+
+test("offline, an archived task opened here before opens on its thread as of then, one never opened says it comes once online, and back online the live thread takes the copy's place", async () => {
+  const idb = memoryIndexedDB();
+  const old = workCard('D9', { lane: 'done', sortAt: '2026-11-01T10:00:00.000Z' });
+  const threads = { 'w/D9': [{ ts: '2026-11-01T10:00:00.000Z', who: 'claude', text: 'Old news.' }] };
+  const open = async () => {
+    /** @type {any} */
+    const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), doneArchived: 2 }, threads: structuredClone(threads), device: { onPage: (win) => { win.indexedDB = idb; } } });
+    b.server.done = (params) => ({ cards: params.get('key') === old.key ? [old] : [], left: 0 });
+    b.toasts = [];
+    b.view.B.toast = (text) => b.toasts.push(text);
+    await b.settle();
+    return b;
+  };
+  const detail = (b) => b.root.querySelector('details.item[data-key="w/D9"] .detail')?.textContent;
+  const first = await open();
+  first.view.B.focusCard('w/D9');
+  await drain(() => /Old news/.test(detail(first) ?? ''), 'the thread is read from the host');
+  assert.doesNotMatch(detail(first), /As of/);
+  await drain(() => [...(idb.pages?.keys() ?? [])].some((k) => k.endsWith('opened')), 'and kept');
+  first.view.unmount();
+
+  const b = await open();
+  const back = await goOffline(b);
+  b.view.B.focusCard('w/D8');
+  await drain(() => b.toasts.length, 'a task never opened here says so');
+  assert.deepEqual(b.toasts, ['That task will show once you’re back online.']);
+  b.view.B.focusCard('w/D9');
+  await drain(() => /Old news/.test(detail(b) ?? ''), 'the copy shows');
+  assert.match(detail(b), /As of /);
+  b.server.threads['w/D9'].push({ ts: '2026-11-01T11:00:00.000Z', who: 'claude', text: 'Newer news.' });
+  await back();
+  await drain(() => /Newer news/.test(detail(b)), 'the live thread takes its place');
+  assert.doesNotMatch(detail(b), /As of/);
+  b.view.unmount();
+});
+
+test('a board keeps the threads of the last 20 archived tasks opened, the oldest dropped, and none of another shape', async () => {
+  /** @type {any} */
+  const { win } = fakePage(memoryStorage().localStorage);
+  win.indexedDB = memoryIndexedDB();
+  const { save, read } = win.BoardUI.openedThreads;
+  const key = 'https://mac.ts.net/shop/';
+  for (let n = 0; n < 21; n++) await save(key, '1', { key: `w/${n}` }, [{ text: `line ${n}` }]);
+  assert.equal(await read(key, '1', 'w/0'), null);
+  assert.equal((await read(key, '1', 'w/1')).msgs[0].text, 'line 1');
+  assert.equal((await read(key, '1', 'w/20')).msgs[0].text, 'line 20');
+  await save(key, '1', { key: 'w/1' }, [{ text: 'again' }]);
+  await save(key, '1', { key: 'w/21' }, []);
+  assert.deepEqual([(await read(key, '1', 'w/1')).msgs[0].text, await read(key, '1', 'w/2')], ['again', null], 'one opened again counts as new');
+  assert.equal(await read(key, '2', 'w/20'), null);
+});
+
+test("offline, Done shows every task the page holds and one line for the rest in Show more's place, and so does a search for its matches, which come once back online", async () => {
+  const archive = [workCard('Z1', { ref: 'T-901', title: 'Old search', lane: 'done', sortAt: '2026-10-01T10:00:00.000Z' })];
+  const held = Array.from({ length: 12 }, (_, n) => workCard(`D${n}`, { ref: `T-${600 + n}`, title: `Landed ${n}`, lane: 'done', sortAt: '2026-10-20T10:00:00.000Z' }));
+  /** @type {any} */
+  const b = searchOnDom({ board: { ...boardOf(held), doneArchived: 30 } });
+  b.server.done = () => ({ cards: archive, left: 0 });
+  await b.settle();
+  const back = await goOffline(b);
+  const done = () => b.lane('done');
+  const away = () => done().querySelectorAll('.lane-away').map((el) => el.textContent);
+  assert.deepEqual([done().querySelectorAll('details.item').length, away(), done().querySelector('[data-lane-more]')], [12, ['30 older tasks will show once you’re back online.'], null]);
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('#searchOpen') });
+  await b.type('old search');
+  b.page.runTimers(250);
+  await b.settle();
+  assert.deepEqual([done().hasAttribute('open'), away()], [true, ['Matches among older tasks will show once you’re back online.']]);
+  await back();
+  b.page.runTimers(250);
+  await b.settle();
+  assert.deepEqual([away(), done().querySelectorAll('details.item').map((el) => el.dataset.key)], [[], ['w/Z1']]);
+  b.view.unmount();
+});
+
+test("offline, New board's repos and the branch sheet's branches say they come once online, and come by themselves once the host answers", async () => {
+  /** @type {any} */
+  const page = repoPage();
+  const { win, doc } = page;
+  let down = true;
+  win.fetch = async (url) => {
+    if (down) throw new TypeError('Failed to fetch');
+    return repoResponse(url === '/_hub/repos' ? { signedIn: true, repos: repoList } : { defaultBranch: 'main', branches: ['main', 'develop'] });
+  };
+  win.BoardDialogs.repoSheet({ save: async () => {} });
+  await tick();
+  const repos = doc.getElementById('newBoardSheet');
+  assert.match(repos.textContent, /Your repos will show once you’re back online\./);
+  assert.doesNotMatch(repos.textContent, /Failed to fetch|Loading/);
+  win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'develop' }, site: '/orch', save: async () => {} });
+  await tick();
+  const branches = doc.getElementById('branchSheet');
+  assert.match(branches.textContent, /The branches will show once you’re back online\./);
+  down = false;
+  page.runTimers(4000);
+  await tick();
+  assert.ok(repos.querySelector('[data-repo="owner/project"]'));
+  assert.deepEqual(branches.querySelectorAll('option').map((o) => o.getAttribute('value')), ['main', 'develop']);
+  assert.doesNotMatch(repos.textContent + branches.textContent, /back online/);
+});
+
+test('a notes sheet whose own fetch answers after the sync brought its notes keeps the synced ones', async () => {
+  /** @type {any} */
+  const r = readerOnDom('');
+  const fetchAll = r.page.win.fetch;
+  let late = null;
+  r.page.win.fetch = async (url, opts) => {
+    if (String(url).includes('/api/notes?item=')) await new Promise((resolve) => { late = resolve; });
+    return fetchAll(url, opts);
+  };
+  await r.settle();
+  r.view.B.state.notesCache.delete('w/A1');
+  r.view.B.focusNotes('w/A1');
+  await drain(() => late, 'the sheet asks for its notes');
+  r.view.B.state.notesCache.set('w/A1', '# Synced');
+  r.view.B.redraws.notes(['w/A1']);
+  late();
+  await r.settle();
+  assert.equal(r.inSheet('.reader-md').textContent.trim(), 'Synced');
+  r.view.unmount();
+});
+
+test('a log that grew is read with no board load, one read at a time', async () => {
+  const r = readerOnDom('one\n');
+  await r.settle();
+  const loads = () => r.gets.filter((p) => p.endsWith('/api/board')).length;
+  const before = loads();
+  let reads = 0;
+  const { logs } = r.server;
+  r.server.logs = (held) => { reads++; return logs(held); };
+  r.log.text += 'two\n';
+  await Promise.all([r.grew(), r.grew(), r.grew()]);
+  assert.deepEqual([loads(), reads], [before, 2], 'the words that came during a read make one more');
+  assert.equal(r.view.B.state.kept.outputs.get('w/A1').scripts['builder-A1-1.log'].text, 'one\ntwo\n');
   r.view.unmount();
 });
 
@@ -13031,7 +13282,8 @@ test("the exit card lists the task the orchestrator is on and each running helpe
   assert.match((await listed(answer({ busy: true, task: null, helpers: [] })))[0], /<li>Orchestrator<\/li><\/ul>$/);
   const unread = ['<p class="confirm-note">Couldn’t check what’s running.</p>'];
   assert.deepEqual(await listed(answer({ error: 'ps gave no answer' }, false)), unread);
-  assert.deepEqual(await listed(() => Promise.reject(new Error('offline'))), unread);
+  assert.deepEqual(await listed(() => Promise.reject(new Error('cut off'))), unread);
+  assert.deepEqual(await listed(() => Promise.reject(new TypeError('Failed to fetch'))), ['<p class="confirm-note">What this will stop will show once you’re back online.</p>']);
 });
 
 test('an exit the hub never answers, or refuses with no reason, asks whether the host is awake', async () => {
@@ -13693,7 +13945,7 @@ test("the shell keeps every other sidebar board's saved copy current: whole on o
   const saved = () => idb.rows.get('https://mac.ts.net/other/');
   const syncs = () => asked.filter((u) => u.includes('/other/api/board'));
   await drain(() => saved()?.notes['o/A'], "the board the shell isn't showing is saved whole on open");
-  assert.equal(asked.some((u) => u.includes('/shop/api/')), false, 'the open board keeps its own copy');
+  assert.equal(asked.some((u) => u.includes('/shop/api/board') || u.includes('/shop/api/sync')), false, 'the open board keeps its own copy');
   assert.deepEqual([saved().shape, saved().board.version, saved().threads['o/A'].length, saved().notes['o/A']], ['1', 5, 1, '# Notes A']);
   assert.deepEqual(JSON.parse(storage.storage.get('site:other:copyVersion')), { shape: '1', version: 5 }, "app.html's boot asks since this number");
 
@@ -13790,6 +14042,35 @@ test("a catch-up that finds the saved copy replaced meanwhile, by the board's ow
     return { since: 5, version: 6, generatedAt: '2026-11-15T10:05:00.000Z', set: {}, unset: [], lists: {} };
   });
   assert.deepEqual([result, idb.rows.get(key).board.version], [9, 9], "it hears that copy's number");
+});
+
+// [What an open task shows is synced](../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+test("a board not on screen has its copy's runs and logs caught up with its board, asking for only what each gained, and a failed read of the logs still saves the rest", async () => {
+  const idb = memoryIndexedDB();
+  /** @type {any} */
+  const { win } = await shellPage('/shop/', { indexedDB: idb, fetch: () => new Promise(() => {}) });
+  const key = 'https://mac.ts.net/other/';
+  const said = { notes: '# One', told: [], logs: 1, live: true };
+  const { BoardUI } = win;
+  const old = BoardUI.copyOf({ version: 5, items: [workCard('A1', { lane: 'progress' })], owner: [], ownerTopics: [] }, BoardUI.keptMaps({ threads: { 'w/A1': [] },
+    runs: { 'w/A1': { r1: said, r2: said } }, activity: { 'w/A1': { r1: { at: '0:5', steps: [{ id: '0:0:0', text: 'one' }], more: false, live: true, logs: 1 }, r2: { at: '0:5', steps: [], more: false, live: false, logs: 1 } } } }), { shape: '1', savedAt: '2026-12-31T10:00:00.000Z' });
+  await BoardUI.saveBoard(key, old, null);
+  let down = false;
+  const asked = [];
+  const sync = (from, patch) => win.BoardUI.syncCopy(key, '1', async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith('/api/board')) return { since: from, version: from + 1, generatedAt: `2026-12-31T10:00:0${from}.000Z`, set: {}, unset: [], lists: {}, ...patch };
+    asked.push(JSON.parse(u.searchParams.get('held')).runs);
+    if (down) throw new Error('down');
+    return { runs: [{ at: '0:9', steps: [{ id: '0:5:0', text: 'two' }], whole: false, logs: 1, live: true }], builds: [], scripts: [] };
+  });
+  const saved = () => JSON.parse(JSON.stringify(idb.rows.get(key)));
+  await sync(5, { runs: { 'w/A1': { r1: { ...said, notes: '# Two' }, r2: null } } });
+  assert.deepEqual(asked, [[['w/A1', 'r1', '0:5']]]);
+  assert.deepEqual([saved().runs['w/A1'], saved().activity['w/A1'].r1.steps.map((s) => s.text)], [{ r1: { ...said, notes: '# Two' } }, ['one', 'two']]);
+  down = true;
+  await sync(6, {});
+  assert.deepEqual([saved().board.version, saved().activity['w/A1'].r1.at], [7, '0:9']);
 });
 
 // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md

@@ -228,7 +228,7 @@ BoardView.part((B) => {
       ];
       if (!entries.length) return '<p class="confirm-note">Nothing else is running.</p>';
       return `<p class="confirm-list-head" id="confirmListHead">This will stop:</p><ul class="confirm-list" aria-labelledby="confirmListHead">${entries.map((e) => `<li>${e}</li>`).join('')}</ul>`;
-    } catch { return unread; } finally { clearTimeout(late); }
+    } catch (e) { return e.name === 'TypeError' ? `<p class="confirm-note">${globalThis.BoardUI.onceOnline('What this will stop')}</p>` : unread; } finally { clearTimeout(late); }
   }
   let askingExit = false;
   async function exitOrchestrator() {
@@ -320,7 +320,7 @@ BoardView.part((B) => {
     applyControls();
     renderStatus();
     B.renderLate();
-    if ((was === 'online') !== (link === 'online')) B.linkChanged();
+    if ((was === 'online') !== (link === 'online')) { B.linkChanged(); B.archiveLink(); B.renderBuild(); B.refreshLogs(); }
   }
   const linkUp = () => setLink('online');
   const linkDown = () => { if (state.link !== 'reconnecting') setLink('offline'); };

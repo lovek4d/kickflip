@@ -38,7 +38,7 @@
 //                                becomes ui-page-header.js's header({…}), then {{title}} board.json's title).
 //                                A page's relative .js and .css links gain ?v=<version>; a file asked for by its
 //                                current version caches for a year, anything else revalidates by ETag. Every
-//                                text response, the API's included, is gzipped when the request accepts it;
+//                                text response, the API's included, is compressed as the request accepts (compress.mjs);
 //                                API JSON stays no-store
 //   GET  /api/board              the board's title (board.json's, as the page shows it), the hub's reviewer list
 //                                [{id, name, slack_user, github, picked}], picked for this board's picks, the Block sheet's
@@ -288,12 +288,13 @@
 //   POST /api/try                {key}: a card's Build, or main's Rebuild or Bump, to the hub's /_hub/build
 //   POST /api/try/kill           {key, build}: a card's Kill, to /_hub/kill. A card's Build or Kill
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
-//   GET  /api/try/log?key=<card> or main: build-output.mjs readOutput; 404 for none
+//   GET  /api/try/log?key=<card> or main[&before=<byte>]: build-output.mjs readOutput; 404 for none
+//   GET  /api/logs?held=<json>   what the runs' logs and outputs a page holds gained since (logs-since.mjs logsSince)
 //   POST /api/try/main/pull      {}: Main's refresh icon, to the hub's /_hub/pull → {commits, error?}
 //   GET  /api/run?key=<card>&run=<its start>[&before=<step>] {notes, activity, more, activityGone}: an agent run's notes
 //                                and latest steps, or those before one (run-read.mjs readRun); 404 for none such
-//   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
-//                                only; log.html and the reader sheet (app-reader.js) show it and re-read it while it grows
+//   GET  /api/log?file=<name>.log[&before=<byte>] run-log.mjs readTail's of that file in ~/.claude/kickflip/logs, by name
+//                                only: its last 256 KiB, or what came before a byte of it
 
 // data/try.json is the hub's run state; data/main.json holds main's published install link.
 //   GET  /_claude/events         events not hidden, newest first, each with Claude's reply if written
@@ -301,7 +302,8 @@
 //                                one item per Needs you line, a one-line summary, the open cards in each lane and what
 //                                runs (needs.mjs needsAnswer); the hub badges the site's row and writes its line from them
 //   GET  /api/stream             server-sent events: `event: change` shortly after a write the server makes or is told of
-//                                under the item files' folder or data/ (changed). Never gzipped
+//                                under the item files' folder or data/ (changed), and `event: grew` as a log a page
+//                                holds gains something it shows (page-signals.mjs)
 //   POST /_claude/changed        {file}: a store write in another process wrote file, under data/ or the item files'
 //                                folder; signals a change (files.mjs wrote). → 204
 //   GET  /_claude/health
@@ -314,7 +316,10 @@ import { pickedUpAt } from './message-state.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, storedThread, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import * as runs from './runs.mjs';
-import { readRun } from './run-read.mjs';
+import { cardRunsOf, readRun } from './run-read.mjs';
+import { LOG_READS, answerLogs } from './logs-since.mjs';
+import { grownLogs } from './grown-logs.mjs';
+import { pageSignals } from './page-signals.mjs';
 import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
@@ -329,9 +334,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { promisify } from 'node:util';
+import { compressed } from './compress.mjs';
 import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pullOf, refOf } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
@@ -398,11 +402,9 @@ import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
-import { readOutput } from './build-output.mjs';
 import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { startScriptRunner } from './scripts.mjs';
-import { logsDir, readTail } from '../shared/run-log.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
@@ -416,8 +418,8 @@ const template = path.dirname(fileURLToPath(import.meta.url));
 // launches. home is the HOME its own reads use; now its clock, read for each
 // time it stamps or compares; launch starts each agent the board launches, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
 // passes its own); startLand starts a land (land-pass.mjs startLand unless a test passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
-// test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal (a
-// test passes 0). → {server, changed(file), minute(), settled(), close()}:
+// test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal, and
+// signalGap the least time between two signals to the pages (a test passes 0 for both). → {server, changed(file), minute(), settled(), close()}:
 // - changed(file) signals a write to file (a path, relative to site or absolute), or with no file a change it can't
 //   name, as a store write in this process does.
 // - minute() runs the minute's checks.
@@ -427,7 +429,7 @@ const template = path.dirname(fileURLToPath(import.meta.url));
 // node --test, a test opts in, so no test's board files a triage task when its clock is in the night
 // ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startLand = null, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home), onAnswering = (_close) => {} } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startLand = null, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signalGap = 1000, signedIn = (req) => ownerSignedIn(req, home), onAnswering = (_close) => {} } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -455,21 +457,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     '.plist': 'text/xml; charset=utf-8', '.ipa': 'application/octet-stream', '.apk': 'application/vnd.android.package-archive',
   };
 
-  // Text goes gzipped to a browser that accepts it (docs/adr/2026-10-29-1639-the-board-opens-on-the-last-visit.md).
-  const gzip = promisify(zlib.gzip);
-  const COMPRESSIBLE = /^(text\/|application\/json|image\/svg\+xml)/;
   async function send(res, code, headers, body) {
     if (!['GET', 'HEAD'].includes(res.req?.method) && !res.req.boardRead) dataVersion++;
-    const h = { ...headers };
-    let out = Buffer.isBuffer(body) ? body : Buffer.from(body ?? '');
-    if (COMPRESSIBLE.test(h['content-type'] || '')) {
-      h.vary = 'accept-encoding';
-      if (out.length >= 1024 && /\bgzip\b/.test(res.req?.headers['accept-encoding'] || '')) {
-        try { out = await gzip(out); h['content-encoding'] = 'gzip'; } catch {}
-      }
-    }
-    h['content-length'] = out.length;
-    res.writeHead(code, h);
+    const { body: out, headers: how } = await compressed(Buffer.isBuffer(body) ? body : Buffer.from(body ?? ''), headers['content-type'], res.req?.headers['accept-encoding']);
+    res.writeHead(code, { ...headers, ...how, 'content-length': out.length });
     res.end(res.req?.method === 'HEAD' ? undefined : out);
   }
   const json = (res, code, body, headers = {}) => send(res, code, { 'content-type': types['.json'], 'cache-control': 'no-store', ...headers }, JSON.stringify(body));
@@ -563,11 +554,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   let dataVersion = 0;
   const rebuilds = createRebuildStats();
   const buildShared = createSharedBuild({
-    build: (parts) => notedBuild(async () => { const s = await snapshot(parts[1]); return { ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }; }),
+    build: (parts) => notedBuild(async () => {
+      const s = await snapshot(parts[1]);
+      const built = buildBoard(s);
+      const [cardNotes, cardRuns] = await Promise.all([cardNotesOf(s.files), cardRunsOf(here, s.files, built.items.filter((i) => keeps('runs', i)))]);
+      return { ...built, cardNotes, cardRuns };
+    }),
     started: (before, parts, built) => rebuilds.time(built, before, parts),
   });
-  // The build carries cardNotes, each card's notes by key (null for none), for the board's sync
-  // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
+  // The build carries cardNotes, each card's notes by key (null for none), and cardRuns, each open card's runs, for the
+  // board's sync (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
   async function sharedBoard() {
     const outside = await outsideData();
     // A reply is a new file in data/replies, so the folder's own stamp moves with it: one whose change signal was lost
@@ -617,8 +613,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Every page reads the same board at the same change number. → {board, kept}: kept is what sync.mjs keptOf takes of it.
   async function buildPageBoard(req) {
     if (!['GET', 'HEAD'].includes(req.method)) dataVersion++;
-    const { threadViews, cardNotes, ...built } = await board();
+    const { threadViews, cardNotes, cardRuns, ...built } = await board();
     const b = { ...built, doneArchived: await archiveCount(here) };
+    const resolvedOn = Map.groupBy(b.owner.filter((q) => !keeps('questions', q)), (q) => q.topic);
+    const cardResolved = Object.fromEntries(b.ownerTopics.filter((t) => t.card && resolvedOn.has(t.id)).map((t) => [t.card, resolvedOn.get(t.id)]));
     b.owner = b.owner.filter((q) => keeps('questions', q));
     const marks = await readMarks(here);
     // Only the build reads these two.
@@ -627,7 +625,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const shown = new Set(b.items.map((i) => i.key));
     b.ownerTopics = b.ownerTopics.map(({ title, summary, askedAt, ...t }) => (shown.has(t.card) ? t : { ...t, title, summary, ...(askedAt ? { askedAt } : {}) }));
     const cardPrototypes = await cardPrototypesOf(here, b.items.filter((i) => keeps('prototypes', i)));
-    return { board: b, kept: keptOf({ threadViews, cardNotes, cardPrototypes }, b.items) };
+    return { board: b, kept: keptOf({ threadViews, cardNotes, cardPrototypes, cardResolved, cardRuns }, b.items) };
   }
 
   // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md: the change numbers (sync.mjs), kept in data/sync.json,
@@ -713,28 +711,19 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
-  // Each page holds one stream and reloads on its signal (docs/adr/2026-10-29-1639-the-board-reloads-on-a-change-signal.md). It is
-  // written straight to the socket, never through send(): a gzipped event stream waits in the compressor.
-  const streams = new Set();
-  function stream(req, res) {
-    res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive' });
-    res.write('retry: 3000\n\n');
-    streams.add(res);
-    req.on('close', () => streams.delete(res));
-  }
-  // Only the hub holds a board's stream, over localhost, and hears a dead board by its socket closing, so the stream
-  // sends no ping; the hub pings the pages' streams (hub/stream.mjs).
-  const signalPages = () => { for (const res of streams) res.write(`event: change\ndata: {"at":"${now().toISOString()}"}\n\n`); };
+  // The pages' stream and its signals, and the watch on the logs they hold, which ends as the last of them goes.
+  const pages = pageSignals({ gap: signalGap, now, left: () => watching.close() });
+  const watching = grownLogs(() => pages.signal('grew'));
 
-  // A burst of writes, such as a rename after a temp file, sends one signal; a steady stream of them still sends one
+  // A burst of writes, such as a rename after a temp file, runs the passes once; a steady stream of them still runs them
   // every CHANGE_MAX.
   const CHANGE_MAX = 500;
   let changeTimer = null;
   let changeFirst = 0;
   let changeSent = null;
   // A write to file, which the server made itself, a store write told it of (files.mjs wrote), or with no file a change
-  // it can't name: the data version steps at once, and after changeQuiet ms of quiet (100 by default, 500 ms at most) pages get one change
-  // signal and the change passes run. data/sync.json, the server's own record of its change numbers, signals nothing.
+  // it can't name: the data version steps at once, and after changeQuiet ms of quiet (100 by default, 500 ms at most) pages are
+  // signalled, at most once each signalGap (page-signals.mjs), and the change passes run. data/sync.json, the server's own record of its change numbers, signals nothing.
   // changed({ read: true }), the minute's signal for a write no one told the server of, leaves the data version, which
   // the minute stepped already.
   function changed(file) {
@@ -755,7 +744,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // A write made while the server starts signals once the startup passes are done (ready), so no pass reads the
       // board half-migrated.
       ready.then(() => {
-        signalPages();
+        pages.signal('change');
         for (const pass of [...changeChecks, checkActions, checkWaits, checkAuto]) track(pass());
         sent();
       });
@@ -832,7 +821,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try { return json(res, 200, await checkBlocker(here, String(url.searchParams.get('key') || ''), String(url.searchParams.get('dep') || ''))); }
         catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      if (p === '/api/stream' && req.method === 'GET') return stream(req, res);
+      if (p === '/api/stream' && req.method === 'GET') return pages.stream(req, res);
       if (p === '/_claude/needs') {
         return json(res, 200, needsAnswer(await board()));
       }
@@ -955,17 +944,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           return json(res, 200, await permissionsView(folder, here));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      if (p === '/api/log' && req.method === 'GET') {
-        const name = url.searchParams.get('file') || '';
-        if (!/^[\w.-]+\.log$/.test(name) || name.startsWith('.')) return json(res, 400, { error: 'file takes a log file’s name.' });
-        const tail = await readTail(path.join(logsDir(home), name));
-        return tail ? json(res, 200, tail) : json(res, 404, { error: 'No such log.' });
-      }
-      if (p === '/api/try/log' && req.method === 'GET') {
-        const key = url.searchParams.get('key');
-        const tail = (key === 'main' || (await sharedBoard()).items.some((i) => i.key === key)) && await readOutput(here, key);
-        return json(res, tail ? 200 : 404, tail || { error: 'No build output.' });
-      }
+      if (Object.hasOwn(LOG_READS, p) && req.method === 'GET') return json(res, ...await answerLogs(p, url.searchParams, { site: here, home, built: sharedBoard, watching }));
       // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
       // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
       if (p === '/api/run' && req.method === 'GET') {
@@ -1236,7 +1215,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous)) {
       await replaceJSON(file, { waits: step.waits }, { told: false });
       // A signal already due brings these.
-      if (!changeTimer) signalPages();
+      if (!changeTimer) pages.signal('change');
     }
     if (step.waking.length || step.again.length) await appendEvent('orchestrator-waits', { opened: step.waking, again: step.again });
     if (step.quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: step.quiet, cleared: step.cleared });
@@ -1298,6 +1277,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const close = () => (closing ??= (async () => {
     work.stop();
     stopGrants();
+    pages.close();
+    watching.close();
     await work.finished();
     untell();
     leaveTurns({ home, site: here });

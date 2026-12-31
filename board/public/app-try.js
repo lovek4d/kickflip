@@ -5,30 +5,28 @@
 globalThis.BoardView.part((B) => {
   const { $, state } = B;
   const { BoardUI } = /** @type {any} */ (globalThis);
-  const { buildOf, mainBuild, buildFoot, killAsk, changes } = BoardUI;
+  const { buildOf, mainBuild, buildFoot, killAsk, changes, pastNote, onceOnline } = BoardUI;
   const sheet = $('#buildSheet');
   const body = sheet.querySelector('.reader-body');
-  const LOG_MS = 2000;
-  // key: the task the sheet shows, or main. drawn: its build as last drawn, so a build that ended or started again has its
-  // output read once more. following: whether the output keeps to its end, which it does until the reader scrolls up from
-  // it. refusal: why the hub refused the last tap on main's build.
+  // key: the task the sheet shows, or main. drawn: its build as last drawn. following: whether the output keeps to its
+  // end, which it does until the reader scrolls up from it. refusal: why the hub refused the last tap on main's build.
   let key = null;
   let refusal = '';
   let drawn = null;
   let following = true;
-  // output: the build's output as last read (board/build-output.mjs readOutput), and readAt, this device's time then.
+  // output: the build's output as last drawn, from the page's copy (ui-live-logs.js kept.outputs), or null for none yet.
   let output = null;
-  let readAt = 0;
-  let reading = 0;
-  let stopReading = null;
+  let reading = false;
   let stopCounting = null;
+  const offline = () => state.link !== 'online';
   const itemOf = (of) => state.board?.items.find((i) => i.key === of);
   const showing = () => sheet.open && !sheet.classList.contains('closing');
   const close = () => BoardUI.closeSheet(sheet, B.later);
   const toEnd = () => { if (following) body.scrollTop = body.scrollHeight; };
 
-  // The host's time now, by its own clock, whatever this device's says.
-  const hostNow = () => output.now + Date.now() - readAt;
+  // The host's time now, by its own clock, whatever this device's says. Out of reach, it is the time of the copy, so
+  // nothing counts on.
+  const hostNow = () => output.now + (offline() ? 0 : Date.now() - output.readAt);
   // Whether the build is running, past its wait for a turn on the host, and its output says since when.
   const counting = () => drawn.phase === 'building' && !drawn.waits && output.started !== undefined;
   // The output's last row while the build runs: the time so far, and how long nothing new has come once that is a minute.
@@ -44,37 +42,44 @@ globalThis.BoardView.part((B) => {
     row.querySelector('.tl-at').dataset.at = BoardUI.buildClock(Math.max(0, now - output.started));
     row.querySelector('.build-words').dataset.words = output.last === null ? BoardUI.withCount('No output yet', output.started, now)
       : now - output.last < 60_000 ? 'building…' : BoardUI.withCount('no new output', output.last, now);
-    stopCounting = B.later(1000, count); // poll: build-now
+    if (!offline()) stopCounting = B.later(1000, count); // poll: build-now
   }
-  function paintOutput() {
-    const { text, truncated, times, started } = output;
+  // [What an open task shows is synced](../../docs/adr/2026-12-31-1700-what-an-open-task-shows-is-synced.md)
+  // The output as the page's copy has it, drawn as the copy takes on more; an earlier build's is not this one's.
+  // prepended: the new lines are above those shown, which stay where they are.
+  function paintOutput(prepended = false) {
+    const held = state.kept.outputs.get(key)?.build;
+    output = held?.since === drawn.since ? held : null;
+    if (!output) {
+      BoardUI.setHTML(body, offline() ? `<p class="muted">${onceOnline('The output')}</p>` : '');
+      return;
+    }
+    const { text, start, times, started } = output;
+    const fromEnd = body.scrollHeight - body.scrollTop;
     // The newline that ends the output starts no row.
     const rows = text ? BoardUI.outputLines(text.replace(/\n$/, '').split('\n'), times) : counting() ? [] : [{ at: null, html: 'No output yet.' }];
     // The counting row, the last of timed output, which count() fills and shows.
-    if (started !== undefined) rows.push({ at: counting() ? hostNow() - started : 0, cls: 'build-now', html: '<i></i><span class="build-words"></span>' });
-    BoardUI.setHTML(body, `${truncated ? '<p class="muted">The end of the output. The host keeps all of it in the board’s data/try.</p>' : ''}<div class="build-log" aria-label="Build output">${BoardUI.timedLines(rows, { mode: 'wallTime' })}</div>`);
+    if (started !== undefined) rows.push({ at: 0, cls: 'build-now', html: '<i></i><span class="build-words"></span>' });
+    BoardUI.setHTML(body, `${offline() ? pastNote(output.live && output.readAt, start > 0 && 'Earlier output') : ''}<div class="build-log" aria-label="Build output">${BoardUI.timedLines(rows, { mode: 'wallTime' })}</div>`);
     count();
+    if (prepended) body.scrollTop = body.scrollHeight - fromEnd;
     toEnd();
   }
-
-  // The build's output (GET /api/try/log), read again while it builds and after a read that got no answer. One with no output yet answers 404.
-  async function readLog() {
-    const n = ++reading;
-    stopReading?.();
-    let answer = null;
-    try {
-      const r = await fetch(B.site.url(`api/try/log?key=${encodeURIComponent(key)}`), { cache: 'no-store' });
-      if (r.ok) answer = await r.json();
-      else if (r.status === 404) answer = { text: '', truncated: false };
-    } catch {}
-    if (n !== reading || !B.alive() || !showing()) return;
-    if (answer) {
-      output = answer;
-      readAt = Date.now();
-      paintOutput();
-    }
-    if (drawn.phase === 'building' || !answer) stopReading = B.later(LOG_MS, readLog); // poll: build-log
+  // Scrolled up to within a screen of the copy's first line, the output before it is read from the host and drawn above.
+  async function readEarlier() {
+    if (reading || following || !output?.start || offline() || body.scrollTop > body.clientHeight) return;
+    const of = key;
+    reading = true;
+    let more = false;
+    try { more = await B.outputBefore(of); } catch { /* the next scroll asks again */ }
+    reading = false;
+    if (!more || !B.alive() || !showing() || key !== of) return;
+    paintOutput(true);
+    readEarlier();
   }
+  B.repaintBuild = (keys) => { if (showing() && keys.includes(key)) paintOutput(); };
+  // Whether the build sheet is scrolled up in the output of a task or main, so its copy keeps what it holds above its cap.
+  B.buildReadBack = (of) => showing() && key === of && !following;
   // The build the sheet shows for a task or main, or null: none is out, or the task is gone.
   const shownOf = (of) => {
     if (of === 'main') return mainBuild(state.board?.main);
@@ -87,11 +92,10 @@ globalThis.BoardView.part((B) => {
     if (!showing()) return;
     const build = shownOf(key);
     if (!build) { close(); return; }
-    const fresh = !drawn || drawn.phase !== build.phase || drawn.since !== build.since;
-    // A build started again fills the sheet from its first line, once its output is read.
-    if (drawn && drawn.since !== build.since) { following = true; output = null; BoardUI.setHTML(body, ''); }
+    // A build started again fills the sheet from its first line.
+    if (drawn && drawn.since !== build.since) following = true;
     drawn = build;
-    count();
+    paintOutput();
     const main = key === 'main';
     sheet.querySelector('#buildTitle').textContent = main ? state.board.main.branch : 'Build';
     sheet.querySelector('.reader-ref').textContent = [!main && itemOf(key).ref, build.sha?.slice(0, 7), build.older && build.olderSha && `${build.olderSha} still up`].filter(Boolean).join(' · ');
@@ -100,7 +104,6 @@ globalThis.BoardView.part((B) => {
     BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build, refusal));
     changes.draw();
     toEnd();
-    if (fresh) readLog();
   }
   B.renderBuild = renderBuild;
   function open(of) {
@@ -114,6 +117,7 @@ globalThis.BoardView.part((B) => {
     BoardUI.cutClose(sheet);
     BoardUI.openSheet(sheet, { modal: !BoardUI.paneShows() });
     renderBuild();
+    B.askLogs();
   }
   B.keepSheet('build', sheet, () => key, open);
 
@@ -170,7 +174,7 @@ globalThis.BoardView.part((B) => {
     if (!(await B.confirm(killAsk(itemOf(of).ref, drawn), { ok: 'Kill' })) || !B.alive()) return;
     send(of, kill, { kill: named });
   });
-  B.on(body, 'scroll', () => { following = body.scrollHeight - body.scrollTop - body.clientHeight < 40; });
+  B.on(body, 'scroll', () => { following = body.scrollHeight - body.scrollTop - body.clientHeight < 40; readEarlier(); });
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
   B.on(sheet, 'cancel', (ev) => { ev.preventDefault(); close(); });
 });

@@ -1,5 +1,7 @@
 # The device saves only what changed
 
+Amended by [What an open task shows is synced](2026-12-31-1700-what-an-open-task-shows-is-synced.md): each run's activity and each output of an active task has a record of its own too, compared by what it holds, as each read of a log makes it another object.
+
 A board's saved copy was one record with everything in it, 12.7 MB on this board, so one new line in one thread wrote it all again ([the saved copy waits for the page's own check](2026-12-26-1345-the-saved-copy-waits-for-the-pages-own-check.md) made that at most every 15 seconds). The owner, 2026-12-26: "For now, file a task to save only deltas for performance fun".
 
 - **A record for each thread, each task's notes, each task's prototypes and each card**, and one for each other field of the board, in the store `records` (`board/public/ui-snapshot.js` `saveBoard`). A head beside them holds the shape, the change number, the cards' order, what the copy still owes and the name of the save that wrote it.

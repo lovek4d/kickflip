@@ -245,7 +245,7 @@
           }
         } else if (active === 'devices') {
           content.innerHTML = `<div class="group">${hubRows(last)}</div>${devices ? deviceRows(devices, confirming, { hubOn: last.on.on, here: device.state(), turningOn, tested })
-            : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`}`;
+            : `<p class="note">${devicesOffline ? globalThis.BoardUI.onceOnline('The devices') : 'Loading…'}</p>`}`;
         } else if (active === 'closed') {
           content.innerHTML = `<div class="group">${(last.closed || []).length ? last.closed.map(closedRow).join('') : '<p class="note">No closed boards.</p>'}</div>`;
         }
@@ -418,7 +418,8 @@
       // read's answer is drawn.
       async function loadDevices() {
         const ask = ++asked;
-        const out = await fetch('/_hub/devices', { headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        // Out of reach, they are the last answer this device had (shell.js HUB_PAGES).
+        const out = await globalThis.BoardUI.pageCopy.answer('/_hub/devices', document.documentElement.dataset.shape).catch(() => null);
         if (ask !== asked) return;
         if (out) devices = { devices: out.devices, blocked: out.blocked };
         devicesOffline = !out;
