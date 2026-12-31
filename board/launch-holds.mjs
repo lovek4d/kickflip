@@ -7,14 +7,16 @@ const busyWords = (cause) => `Paused: this Mac is busy (${BUSY_CAUSES[cause]}). 
 // Gives each card with a launch due that only the busy host holds its busyHold {words, since}, which the
 // card draws as its live status line: a launch that builds, of a kind hostHold.kinds names (no pause would hold it once
 // the host eases), on a card not on Force run. since is when that launch's wait
-// began, or when the host turned busy if later. A red fault keeps the line. hostHold is snapshot.mjs outsideData's.
+// began, or when the host turned busy if later. A red fault keeps the line. A card whose build's resume is so held is
+// resumeBusy, red fault or not, which its paused footer reads (paused-build.mjs). hostHold is snapshot.mjs outsideData's.
 export function busyHolds(items, { hostHold, due }) {
   if (!hostHold) return;
   const byKey = new Map(items.map((i) => [i.key, i]));
   for (const d of due) {
     const it = byKey.get(d.key);
-    if (it.busyHold || d.forced || d.finishing || !d.builds || !hostHold.kinds.includes(d.kind)) continue;
-    if (it.builder?.loggedOut || it.builder?.failed || it.landLine?.tone === 'danger') continue;
+    if (d.forced || d.finishing || !d.builds || !hostHold.kinds.includes(d.kind)) continue;
+    if (d.run === 'resume' || d.run === 'rerun') it.resumeBusy = true;
+    if (it.busyHold || it.builder?.loggedOut || it.builder?.failed || it.landLine?.tone === 'danger') continue;
     it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, d.from].filter(Boolean).sort().at(-1) };
   }
 }

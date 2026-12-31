@@ -8,6 +8,7 @@ import { at, boardsManifest, lines, onHome, read, site, wave, write } from './bo
 import { setItem } from './cards.mjs';
 import { waitLines } from './finish.mjs';
 import { testReport } from './run-lines.mjs';
+import { markPaused } from './runs.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { drawnRef, taskRef, tasksDrawn, whose } from './task-ref.mjs';
 import { holdingTurn, lineLocked, nameOf, placeEntry, waitingNow } from './turn-line.mjs';
@@ -160,6 +161,12 @@ test('what blocks a task names another board\'s by its board in the footer, the 
   assert.deepEqual(links(ui.workLines(card, { links: ctx })).filter(([, words]) => /1987/.test(words)), [HUB_LINK]);
   assert.deepEqual(thread().map((m) => fillRefs(m.text, m.refs)).filter((s) => /locked by/.test(s)), ['Blocked by Orch #1987', 'Blocked by Orch #1987: its builder pauses at its next stopping point and it stays In Progress']);
   assert.deepEqual(links(await page()).filter(([href]) => href.includes('selectedCard=')), thread().filter((m) => m.refs).map(() => HUB_LINK));
+  // Stopped, the footer's paused words keep the link, beside how long it has been.
+  await markPaused(site('audit'), 'audit/A1');
+  const after = await builtBoard(site('audit'));
+  const stopped = ui.workLines(after.items.find((i) => i.key === 'audit/A1'), { links: ui.linkContext(after.items, 'audit/A1') });
+  assert.match(visible(stopped), /paused · blocked by Orch #1987/);
+  assert.deepEqual(links(stopped).filter(([, words]) => /1987/.test(words)), [HUB_LINK]);
 });
 
 test("outside any board an entry names its board, on its own it doesn't, and one that is no task's never does", (t) => {

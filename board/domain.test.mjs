@@ -2193,7 +2193,7 @@ test('a paused build reads its pause, neither live nor stale once paused', () =>
   const build = (pause, alive) => buildBoard({ fromWaves: false, now, events: [], alive: { 'w/A1': alive },
     files: [{ slug: 'w', agents: record(pause), itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress' }] } }] }).items[0];
   const paused = build({ cause: 'blocked', words: 'blocked by #61', at: '2026-11-09T11:00:00.000Z', paused: '2026-11-09T11:02:00.000Z' }, false);
-  assert.deepEqual([paused.lane, paused.builder.pause, paused.builder.stale, paused.builder.alive, paused.stale], ['progress', { cause: 'blocked', words: 'blocked by #61', paused: true }, false, null, false]);
+  assert.deepEqual([paused.lane, paused.builder.pause, paused.builder.stale, paused.builder.alive, paused.stale], ['progress', { cause: 'blocked', words: 'blocked by #61', paused: true, since: '2026-11-09T11:02:00.000Z' }, false, null, false]);
   const pausing = build({ cause: 'held', words: 'held', at: '2026-11-09T11:59:00.000Z' }, true);
   assert.deepEqual([pausing.builder.pause.paused, pausing.builder.alive], [false, true]);
 });
@@ -3463,10 +3463,12 @@ test("a card's footer is one ordered list of words from the server: the owner's 
 test("a pause stands in for the block that caused it in the footer, and only In Progress shows one", () => {
   const deps = [{ key: 'w/B1', ref: '#61', lane: 'progress' }];
   const base = { lane: 'progress', blockedBy: deps, ownerBlock: { until: null } };
-  const pause = (cause, paused) => ({ builder: { pause: { cause, words: `${cause} words`, paused } } });
+  const since = '2026-12-31T10:00:00.000Z';
+  const pause = (cause, paused, words = `${cause} words`) => ({ builder: { pause: { cause, words, paused, ...(paused && { since }) } } });
   assert.deepEqual(footerOf({ ...base, ...pause('blocked', false) }).map((e) => e.kind), ['owner-block', 'pause']);
   assert.deepEqual(footerOf({ ...base, ...pause('held', true) }).map((e) => e.kind), ['blocked', 'pause']);
-  assert.deepEqual(footerOf({ ...base, ...pause('usage', true) }).slice(-1), [{ kind: 'pause', paused: true, words: 'paused · usage words' }]);
+  assert.deepEqual(footerOf({ ...base, ...pause('usage', true) }).slice(-1), [{ kind: 'pause', paused: true, words: 'paused · usage words', since }]);
+  assert.equal(footerOf({ ...base, ...pause('usage', true, 'hub paused') }).at(-1).words, 'hub paused', 'it says paused once');
   assert.deepEqual(footerOf({ ...base, ...pause('usage', false) }).slice(-1), [{ kind: 'pause', paused: false, words: 'pausing · usage words' }]);
   assert.deepEqual(footerOf({ ...base, lane: 'review', ...pause('usage', true) }).map((e) => e.kind), ['owner-block', 'blocked']);
 });

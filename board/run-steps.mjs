@@ -5,6 +5,7 @@ import { BRIEF_KINDS, beside, briefingWords, builds, kindNow, liveWords, plans, 
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { awaitsCheck, newestBuild } from './land-records.mjs';
 import { VERIFYING } from './landing-line.mjs';
+import { pausedBuild, pauseSays } from './paused-build.mjs';
 import { sectionOf } from './resumed-rows.mjs';
 import { stopOf } from './stop-words.mjs';
 import { saying, withRefs } from '../shared/refs.mjs';
@@ -35,8 +36,16 @@ const PLANNER_PAUSES = { held: 'blocked', usage: 'usage limit' };
 // one only while the task is still being planned.
 const resumes = (it, a) => plans(a) && !stopOf(a) && a.pause?.paused && (beside(a) || (it.lane === 'todo' && !STAGED_PHASES.includes(it.storedPhase)));
 
+// The step of the task's paused build, or null while it isn't paused.
+function pausedStep(it) {
+  const pause = pausedBuild(it);
+  return pause && { state: 'paused', words: pause.why, since: pause.since };
+}
+
 // The newest build once it closed, by the task's land and what the task waits on.
 function closedBuild(it, build) {
+  const paused = pausedStep(it);
+  if (paused) return paused;
   const line = it.landLine;
   if (line) {
     if (line.tone === 'danger') return null;
@@ -47,7 +56,7 @@ function closedBuild(it, build) {
 function openRun(it, a, build) {
   // Stopped, its record left open, or briefed, and its agent not started.
   if (stopOf(a) || (a.unlaunched && plans(a))) return null;
-  if (a.pause?.paused) return { state: 'paused', words: a.pause.words, since: a.pause.paused };
+  if (a.pause?.paused) return (a === build && pausedStep(it)) || { state: 'paused', words: a.pause.words, since: a.pause.paused };
   return a === build && it.builder?.held ? { state: 'paused', since: it.builder.at } : { state: 'working' };
 }
 const closedRun = (it, a, build) => (a === build ? closedBuild(it, build)
@@ -127,6 +136,6 @@ export function liveAgents(it, steps, lines, { plannersHeld = null, forced = {} 
 // are all its row says of it: "verifying · full tests 3/10 files".
 /** @param {any[]} thread @param {RunStep[]} steps */
 export function withSteps(thread, steps) {
-  const of = new Map(steps.map(({ run, state, words, since }) => [run, { state, words: words ? saying(words, (at) => `${state} · ${at}`) : state, since }]));
+  const of = new Map(steps.map(({ run, state, words, since }) => [run, { state, words: !words ? state : state === 'paused' ? pauseSays(words) : saying(words, (at) => `${state} · ${at}`), since }]));
   return of.size ? thread.map((m) => (of.has(m.run) ? { ...m, running: true, step: of.get(m.run) } : m)) : thread;
 }

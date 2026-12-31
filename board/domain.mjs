@@ -50,6 +50,7 @@ import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
 import { liveAgents, reachedPhaseOf, reviewLine, runSteps, stageOf, withSteps } from './run-steps.mjs';
 import { LAND_HOLDS, landWait, shownLand } from './land-step.mjs';
+import { footerOf, resumeWait, stillPaused } from './paused-build.mjs';
 import { reviewed, placeMergeWait, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, fixesDraft, redsOf } from './ci-fix.mjs';
 import { rebasesDue } from './rebases-due.mjs';
@@ -493,24 +494,7 @@ export function undrawnPrototype(questions, key) {
 // In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md). A card whose only open
 // questions are its builder's deferred asks stays where it is
 // (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
-// A work card's footer words between its phase and its bars, in the order they draw: the owner's block, what else blocks it, a
-// stale build, and a paused build's words. The browser draws each entry by its
-// kind and compares none of the card's fields (docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md).
-// A pause stands in for the block that caused it, so its cause's block is left out.
-export function footerOf(it) {
-  const pause = it.lane === 'progress' ? it.builder?.pause ?? null : null;
-  const footer = [];
-  if (it.ownerBlock && pause?.cause !== 'held') {
-    footer.push({ kind: 'owner-block', until: it.ownerBlock.until, then: it.lane === 'todo' ? 'It starts on its own then, once nothing else blocks it.' : 'Claude picks it up again then.' });
-  }
-  if (pause?.cause !== 'blocked') {
-    const tail = it.blockedUntil ? `${it.blockedBy.length ? ' and until' : 'blocked until'} ${it.blockedUntil}` : '';
-    if (it.blockedBy.length || tail) footer.push({ kind: 'blocked', lead: 'blocked by ', deps: it.blockedBy, tail });
-  }
-  if (!it.stalled && it.stale) footer.push({ kind: 'stale', words: 'stale' });
-  if (pause) footer.push({ kind: 'pause', paused: Boolean(pause.paused), words: saying(pause.words, (why) => `${pause.paused ? 'paused' : 'pausing'} · ${why}`) });
-  return footer;
-}
+export { footerOf };
 export { blockWordsOf } from './block-words.mjs';
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md: what a verified built card's land skips for, given
 // landable.mjs's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
@@ -630,22 +614,19 @@ function builderOf(agents, stored, lines = [], now, { alive = null, loggedOut = 
   // The builder line's words (a Said) before its age: a stop's, else stopped (a gone process) and the progress line, or starting.
   const words = loggedOut ? LOGGED_OUT_WORDS : stopped ?? (live === false ? (progress ? saying(progress, (at) => `stopped · ${at}`) : 'stopped') : progress || 'starting');
   return { progress, words, ...(loggedOut ? { loggedOut } : {}), phase: stage === 'verifying' && (land?.failed || stored?.state === 'fixing') ? 'working' : stage, at: land?.at ?? quiet, ...(land ? { word: land.word } : {}), ...(land?.failed ? { failed: true } : {}), kind, planner, silentSince, stale, alive: live, held, stopped, ...(stop?.by && { stoppedBy: stop.by }), ...(gone ? { gone } : {}),
-    ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused) } } : {}) };
+    ...(pause ? { pause: { cause: pause.cause, words: pause.words, paused: Boolean(pause.paused), ...(pause.paused && { since: pause.paused }) } } : {}) };
 }
 
 // How long a build asked to pause may run on without reaching a stopping point before the board stops it.
 export const PAUSE_HARD_STOP = 15 * 60_000;
 // The card's open build, main's or its lander's, that a pause rides on, or null.
 const mainBuild = (it) => (it.agents || []).find((a) => ownsBuild(a.name) && a.started && !a.done && builds(a)) ?? null;
-// Whether anything still pauses the card's build: a block, the owner's included, or a usage pause on its kind
-// (usageHeld(kind, forcedAt)) or a usage limit that hasn't reset.
-const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usageHeld(kind ?? 'claude', it.forcedAt)
-  || Boolean(pause.until && now < Date.parse(pause.until));
 // One pass of the card pauses over built items. → {ask, drop, stop, resume}, lists of keys: ask the
 // running builds a usage pause on their kind holds, neither pausing nor landing; drop
 // pauses whose cause cleared before their builder stopped; stop builds still running PAUSE_HARD_STOP after they were
 // asked; resume paused builds nothing pauses any more, in firstIn's order, oldest pause first. A stopped build is in none.
-export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS }) {
+// full takes the keys the cap alone keeps paused.
+export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEMENTERS, full = [] }) {
   const out = { ask: [], drop: [], stop: [], resume: [] };
   const resumes = [];
   // A build a block paused, on a card that takes a slot, resumes only while the other slot holders are under the cap.
@@ -671,6 +652,7 @@ export function pauseWork(items, { now = Date.now(), usageHeld, cap = MAX_IMPLEM
   for (const { key } of firstIn(items)(resumes.sort((a, b) => String(a.at).localeCompare(String(b.at))))) {
     if (!waits(items.find((i) => i.key === key))) out.resume.push(key);
     else if (held < cap) { held++; out.resume.push(key); }
+    else full.push(key);
   }
   return out;
 }
@@ -913,6 +895,8 @@ export function buildBoard(snapshot) {
     if (it.blocked) it.stale &&= Boolean(it.waitFacts.quiet.length || it.builder?.planner);
     if (it.kind === 'work') {
       if (it.land) Object.assign(it, shownLand(it.land, { ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) }));
+      it.resumeWait = resumeWait(it, it.landFrom);
+      it.heldWords = it.landFrom.held;
       delete it.landFrom;
     }
     // The kind of planner the card is with, which its Start waits for.
@@ -948,12 +932,15 @@ export function buildBoard(snapshot) {
     it.ready = unstarted && it.phase === 'ready' && !it.blocked && !it.action;
     // docs/adr/2026-11-07-0700-staging-then-ready.md
     it.staging = unstarted && it.phase === 'staging';
-    if (it.kind === 'work') it.footer = footerOf(it);
   }
   linkCards(items, byKey, storedLinks, cards);
   for (const [key, softBumps] of softBumpsOf(items)) byKey.get(key).softBumps = softBumps;
-  const due = launchesDue(items, { ...snapshot.launch, now });
+  const full = [];
+  const due = launchesDue(items, { ...snapshot.launch, now, full });
+  for (const key of full) byKey.get(key).slotWait = true;
   busyHolds(items, { hostHold: snapshot.hostHold, due });
+  // After busyHolds: a busy host's hold is why a paused build's footer says (paused-build.mjs).
+  for (const it of items) if (it.kind === 'work') it.footer = footerOf(it);
   for (const it of items) if (it.forcedAt) it.forceLine = forceLine(it, due, snapshot.forced?.runs);
   const starts = buildStarts(due);
   // An event picked up works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
@@ -1153,7 +1140,7 @@ export { needsAnswer };
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
 // Each is {run, key, kind: claude | codex, rank, forced, builds: whether a busy host holds it, its agent writing code,
 // from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
-export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, finishing = [], now = Date.now() } = {}) {
+export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, finishing = [], now = Date.now(), full = [] } = {}) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const first = firstIn(items);
   const marks = (key, i = byKey.get(key)) => ({ rank: i ? rankOf(i) : 0, forced: Boolean(i?.forcedAt) });
@@ -1168,7 +1155,7 @@ export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, base
     ...of('brief', briefsDue(items).map(({ key, kind, skill }) => ({ key, agent: kind, skill })), (d) => ({ builds: builds({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => inQueue(b, d.agent, d.skill) && b.brief).brief.at })),
     ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),
     ...of('fix', fixesDue(items, fixes), () => ({})),
-    ...pauseWork(items, { now, cap, usageHeld: (kind, forced) => Boolean((forced ? pausingForced : pausing)[kind]) }).resume.map((key) => {
+    ...pauseWork(items, { now, cap, full, usageHeld: (kind, forced) => Boolean((forced ? pausingForced : pausing)[kind]) }).resume.map((key) => {
       const run = mainBuild(byKey.get(key));
       return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', ...marks(key), builds: true, from: run.pause.paused, failed: run.pause.failed, finishing: finishing.includes(key) };
     }),

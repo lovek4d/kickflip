@@ -239,13 +239,15 @@ export const tasksInProgressCap = (gate, cap) => (gate.near && !gate.near.going 
 // → the words, or null when heldFor doesn't hold it, builds as it reads it.
 export const launchHeldWords = (gate, kind, builds = false) => {
   const hold = holdOn(gate, kind, builds);
-  return hold && (hold === 'busy' && !gate.manual ? 'host busy' : pausedWords(gate));
+  return hold && (hold === 'busy' && !gate.manual ? HOST_BUSY : pausedWords(gate));
 };
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // Whether gate pauses a running build of kind at its next stopping point: the pause line on its usage, or
 // Pause hub. A busy Mac holds only new work, and lets running work finish. pausedWords names it on the card.
 export const pausesRunning = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
-export const pausedWords = (gate) => (gate.manual ? 'hub paused' : 'usage limit');
+export const HOST_BUSY = 'host busy';
+export const HUB_PAUSED = 'hub paused';
+export const pausedWords = (gate) => (gate.manual ? HUB_PAUSED : 'usage limit');
 // The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words, else the busy host.
 export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate)
   : adapterOf(kind).paused(gate) ? adapterOf(kind).pauseWords(gate) : busyReason(gate));

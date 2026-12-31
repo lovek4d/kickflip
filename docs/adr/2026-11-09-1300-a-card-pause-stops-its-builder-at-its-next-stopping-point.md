@@ -2,6 +2,8 @@
 
 Superseded in part by [only the hub pauses by hand](2026-12-24-0307-only-the-hub-pauses-by-hand.md): Pause board is gone, so no new pause reads "board paused".
 
+Amended by [a paused task's footer says it](2026-12-31-1547-a-paused-tasks-footer-says-it-and-it-draws-no-live-status.md): a paused build's footer says how long, Pause hub's reads "hub paused" alone, and it draws no status line.
+
 Card #432. A blocked card went back to Todo with its builder killed, a held card's builder was killed at once, a bump-out sent the newest build back to Todo, and the pause line let running work run on until the builder hit the hard usage limit. Each threw away the builder's context, and a card that had started read as unstarted. The owner's answers on the card (11/09) replace all four with one mechanism.
 
 **One card pause.** A blocked, held, usage-paused (the pause line, Pause board and Pause hub; a builder at the hard limit takes the same paused state) or bumped-out card's open main build gets a `pause {cause, words, at, by?, until?}` on its builder record, and the card stays In Progress with its worktree, branch and record. A busy host is not a cause: running work still finishes there. A landing card is never paused. `store.mjs` `requestPause` writes it; `domain.mjs` `pauseWork` decides each tick which pauses to ask (the usage pause), drop, force or resume.

@@ -5,6 +5,8 @@ about putting this in the footer for. live status is the perfect place for busy 
 
 Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a bumped card is held too, so it reads this line.
 
+Amended by [a paused task's footer says it](2026-12-31-1547-a-paused-tasks-footer-says-it-and-it-draws-no-live-status.md): a paused build reads "paused · host busy" in its footer instead of this line.
+
 Card #1423. A task whose build a busy host held read plain "ready", or "starting" In Progress, with nothing saying it
 waited or why.
 

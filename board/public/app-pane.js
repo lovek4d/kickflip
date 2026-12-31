@@ -7,7 +7,7 @@
 // Needs app-core.js and app-lanes.js.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, refText, needsAction } = BoardUI;
+  const { esc, refText, needsAction, buildPaused } = BoardUI;
 
   // The chips are the filter's boxes, in its order and with its names (ui-cards.js FILTER_BOXES), coloured by AGENTS.md's priority.
   // A chip glows in its tone while the board's filter shows only its box; a tap on it then clears the filter.
@@ -55,7 +55,7 @@ BoardView.part((B) => {
     const fault = faultOf(it);
     if (fault) return { kind: 'blocked', tone: 'danger', word: fault };
     if (it.blocked) return { kind: 'blocked', tone: blockedTone(it), word: it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked' };
-    if (builder?.pause?.paused) return { kind: 'paused', tone: 'quiet', word: 'Paused' };
+    if (buildPaused(it)) return { kind: 'paused', tone: 'quiet', word: 'Paused' };
     if (it.landLine?.tone === 'quiet') return { kind: 'paused', tone: 'quiet', word: 'Paused' };
     if (it.land?.state === 'fixing' && it.landLine) return { kind: 'working', tone: 'notice', word: 'Working' };
     if (it.waitsOn === 'checking') return { kind: 'verifying', tone: 'notice', word: 'Verifying' };

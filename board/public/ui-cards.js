@@ -137,6 +137,9 @@
   const BUILD_PHASES = PHASES.progress;
   const stepWords = (phase) => `step ${BUILD_PHASES.indexOf(phase) + 1} of ${BUILD_PHASES.length}`;
   const ALL_DONE = `all ${BUILD_PHASES.length} steps done`;
+  // Whether the card's footer says its build is paused (domain.mjs footerOf): the card then draws no line for the
+  // build, and its bars are grey.
+  const buildPaused = (it) => Boolean(it.footer?.some((e) => e.kind === 'pause' && e.paused));
   // A card's progress bar (ui-progress-bar.js), In Progress's phase, or null off In Progress and on a card only a planner
   // works on: how many phases it reached, which of them is running, whether it dims because the card waits on something
   // other than a builder (its questions, a blocker or queue, a reopening), its build is stale or paused, and its label. An install
@@ -145,17 +148,18 @@
   function phaseStrip(it) {
     if (it.lane !== 'progress' || it.builder?.planner) return null;
     const all = BUILD_PHASES.length;
+    const paused = buildPaused(it);
     // The board's quick check, the orchestrator's check and the full tests are one stage, verifying
     // ([One line runs from an agent's brief to its merge](../../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)).
-    if (it.waitsOn === 'checking') return { count: all, done: all, now: all - 1, label: `Verifying, ${stepWords('verifying')}` };
+    if (it.waitsOn === 'checking') return { count: all, done: all, now: all - 1, dim: paused, label: `Verifying, ${stepWords('verifying')}` };
     const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
     const answers = asking ? ', waiting on your answers' : '';
     const name = (phase) => `${phase[0].toUpperCase()}${phase.slice(1)}`;
     if (it.builder && it.builder.kind !== BUILDER_KIND.install) {
       const done = BUILD_PHASES.indexOf(it.builder.phase) + 1;
-      return { count: all, done, now: done ? done - 1 : undefined, dim: asking || Boolean(it.builder.pause?.paused), label: `${done ? `${name(it.builder.phase)}, ${stepWords(it.builder.phase)}` : 'Starting, no step yet'}${answers}` };
+      return { count: all, done, now: done ? done - 1 : undefined, dim: asking || paused, label: `${done ? `${name(it.builder.phase)}, ${stepWords(it.builder.phase)}` : 'Starting, no step yet'}${answers}` };
     }
-    const dim = !it.builder || asking;
+    const dim = !it.builder || asking || paused;
     if (it.reopened) return { count: all, done: all, dim, label: `Reopened, ${ALL_DONE}${answers}` };
     const done = BUILD_PHASES.indexOf(it.reachedPhase) + 1;
     const label = done ? `Stopped at ${it.reachedPhase}, ${stepWords(it.reachedPhase)}` : 'No step yet';
@@ -199,6 +203,14 @@
     if (it.builder.loggedOut || it.builder.failed) return `<div class="line3 sub refused">${builderLine(it.builder, links, '')}</div>`;
     const classes = `line3 sub agent${it.builder.planner ? ' planner' : ''}${tone(it)}`;
     return `<div class="${classes}">${builderLine(it.builder, links, it.builder.stopped ? '' : undefined)}</div>`;
+  }
+  // What a paused build's card says live (docs/adr/2026-12-31-1547-a-paused-tasks-footer-says-it-and-it-draws-no-live-status.md):
+  // nothing of the build, only a planner's line or a red fault.
+  function pausedStatus(it, links) {
+    if (it.planning) return agentStatus(it.planning, links);
+    if (it.landLine?.tone === 'danger') return landStatus(it, links);
+    if (it.builder?.loggedOut || it.builder?.failed) return builderStatus(it, links);
+    return it.refusal ? `<div class="line3 sub refused">${countedText('', it.refusal, it.refusedAt, links, '')}</div>` : '';
   }
   // The words of a planner on the task (run-steps.mjs liveAgents): one working, or whose brief is being written, in blue,
   // and one waiting or paused in grey with no dot, since nothing runs, with when a held one starts.
@@ -255,13 +267,14 @@
   }
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   // A paused build's word and cause, which stand in for the block that caused it: "pausing · blocked by #61" in
-  // orange while its builder runs on to its stopping point, then "paused · blocked by #61" in grey.
+  // orange while its builder runs on to its stopping point, then "paused · blocked by #61" in grey, with how long. The
+  // words link the tasks they name, so the age counts in a span of its own (countedText's words hold no link).
   // A card's footer words, each drawn by its kind from the entry the server sends (domain.mjs footerOf).
   const footerWord = (e, links) => ({
     'owner-block': ownerBlockWords,
     blocked: blockedWords,
     stale: (x) => `<span class="card-stale">${linkText(x.words, links)}</span>`,
-    pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${linkText(x.words, links)}</span>`,
+    pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${linkText(x.words, links)}${x.since ? ` ${counted('', '', x.since, '')}` : ''}</span>`,
   })[e.kind](e, links);
   // A card's last two rows. The footer: when it came into its lane (domain.mjs laneSince), its phase word (phaseWord),
   // the server's footer words (footerWord), then an In Progress card's phase bars
@@ -455,7 +468,9 @@
     // writes; its waiting or waking line is the task's own wait.
     const thinking = it.working && !it.planning?.briefing ? orchestrator : '';
     const wait = it.working ? '' : orchestrator;
-    const status = it.busyHold ? busyStatus(it.busyHold, links)
+    const paused = buildPaused(it);
+    const status = paused ? pausedStatus(it, links)
+      : it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning ? agentStatus(it.planning, links)
       : it.landLine ? landStatus(it, links)
       : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`
@@ -468,7 +483,7 @@
     const force = it.forceLine ? `<div class="line3 sub force-${it.forceLine.state}">${linkText(it.forceLine.words, links)}${it.forceLine.until ? `: ${it.forceLine.agent}’s usage is at 100%, <span class="force-resets">resets ${heldUntilWords(it.forceLine.until)}</span>` : ''}</div>` : '';
     // A row for each other agent, under the status line always.
     const besides = (it.beside || []).map((r) => agentStatus(r, links));
-    const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
+    const eta = it.eta && it.builder && !paused ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;
     const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${linkText(`Check can't run: ${ownerCheck.broken}`, links)}</div>`
@@ -485,5 +500,5 @@
       ${timeLine(it, unread, progressBar(phaseStrip(it)), links, Boolean(orchestrator) && `${status}${thinking}`.endsWith(orchestrator))}`;
   }
 
-  Object.assign(globalThis.BoardUI, { matchesWords, shownWait, markHtml, commitChip, ticketChip, openWords, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
+  Object.assign(globalThis.BoardUI, { matchesWords, buildPaused, shownWait, markHtml, commitChip, ticketChip, openWords, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked });
 })();

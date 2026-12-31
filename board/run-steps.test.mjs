@@ -99,7 +99,7 @@ test('a failed merge whose builder a usage pause holds reads paused, with what h
   const fixing = { land: land('fixing', { from: 'land', reason: 'tests failed' }) };
   const held = shown(fixing, { main: rerun }, worked, { landHeld: { claude: 'usage limit' } });
   assert.deepEqual([held.row, held.building], ['paused · usage limit', false]);
-  assert.match(held.line, /^Builder paused: usage limit/);
+  assert.equal(held.line, '', "the task's footer says it");
   assert.equal(shown(fixing, { main: rerun }).building, true, 'with nothing holding it, the board resumes it');
 });
 

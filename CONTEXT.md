@@ -130,7 +130,7 @@ _Avoid_: out of usage, rate limited, hard limit
 
 **Task pause**:
 How the board stops a running build without moving its task: the builder commits and stops at its next report, and the same session carries on once the cause ends. A block, the owner's included, or a usage pause causes it.
-Rules: [a card pause stops its builder at its next stopping point](docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md), [any block frees the slot](docs/adr/2026-12-18-2330-any-block-frees-the-slot.md), [the implementer limit counts cards In Progress](docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md), [a cold resume past 150k starts a fresh agent with a handoff](docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md), [a status line is one sentence](docs/adr/2026-11-28-2330-a-status-line-is-one-sentence.md).
+Rules: [a card pause stops its builder at its next stopping point](docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md), [any block frees the slot](docs/adr/2026-12-18-2330-any-block-frees-the-slot.md), [the implementer limit counts cards In Progress](docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md), [a cold resume past 150k starts a fresh agent with a handoff](docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md), [a status line is one sentence](docs/adr/2026-11-28-2330-a-status-line-is-one-sentence.md), [a paused task's footer says it](docs/adr/2026-12-31-1547-a-paused-tasks-footer-says-it-and-it-draws-no-live-status.md).
 _Avoid_: stopped, sent back, suspended
 
 **Pause hub**:
