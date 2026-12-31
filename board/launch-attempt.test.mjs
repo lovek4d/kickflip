@@ -161,13 +161,11 @@ for (const [name, kind] of Object.entries(KINDS)) {
     write(machine, { state: 'busy', reason: 'load high' });
     await b.check();
     await b.check();
-    // A start made at once on a task past Todo says it couldn't, naming the busy host.
-    const said = kind.start ? [kind.line] : [];
-    assert.deepEqual([b.launched.length, b.faults()], [builds ? 0 : 1, said]);
+    assert.deepEqual([b.launched.length, b.faults()], [builds ? 0 : 1, []]);
     fs.rmSync(machine);
     await b.check();
     await b.check();
-    assert.deepEqual([b.launched.length, b.faults()], [1, said], 'once, when the host eased if not before');
+    assert.deepEqual([b.launched.length, b.faults()], [1, []], 'once, when the host eased if not before');
   });
 
   // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
@@ -226,6 +224,53 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.deepEqual([b.launched.length, b.faults()], [kind.retried ? 1 : 0, [kind.line]]);
   });
 }
+
+// [A held start is no refusal in any lane](../docs/adr/2026-12-30-2204-a-held-start-is-no-refusal-in-any-lane.md)
+// The record a Block during a land leaves: closed and marked, for the Unblock to restart.
+const stopped = { ...ran, done: LATER, hold_stopped: true };
+const inSettings = (file, value) => () => write(path.join(home, '.claude', 'kickflip', file), value);
+/** @type {Record<string, [() => void, () => void, RegExp]>} */
+const HOLDS = {
+  'a busy host': [inSettings('machine-state.json', { state: 'busy', reason: 'load high' }), inSettings('machine-state.json', { state: 'normal' }), /^Start paused: .*host is busy/],
+  'a pause': [inSettings('settings.json', { paused_until: 'forever' }), inSettings('settings.json', {}), /^Start paused: .*paused the hub/],
+};
+const unblock = (b) => runs.resume(b.site, KEY, { launch: b.launch, stale: () => {} });
+const said = () => fs.readFileSync(threadFile(path.join(home, 'site'), KEY), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+for (const [hold, [begin, lift, words]] of Object.entries(HOLDS)) {
+  // One with a PR owes no Next, so only the block's mark tells the restart to find it.
+  for (const [task, item] of [['a task', building], ['a task with a PR', { ...building, prs: [{ number: 5 }] }]]) {
+    test(`an Unblock on ${task} In Progress under ${hold} says it waits, and starts it once that lifts`, async (t) => {
+      const b = await board(t, { item, record: stopped });
+      begin();
+      assert.equal((await unblock(b)).held, true);
+      await b.check();
+      await b.check();
+      assert.deepEqual([b.launched.length, b.faults()], [0, []]);
+      assert.match(said().at(-1).text, words);
+      assert.deepEqual((await b.waits()).filter((w) => w.owed || w.free), [], 'no one is waited on');
+      lift();
+      await b.check();
+      await b.check();
+      assert.deepEqual([b.launched.length, b.faults()], [1, []]);
+    });
+  }
+}
+
+test('a build a block stopped is not restarted beside a run still open on its task', async (t) => {
+  const b = await board(t, { item: { ...building, prs: [{ number: 5 }] }, record: stopped });
+  const restarts = async () => launchesDue(buildBoard(await readSnapshot(b.site, await outsideData(b.site), { items: true })).items, await runs.launchState(b.site)).filter((d) => d.run === 'restart').length;
+  assert.equal(await restarts(), 1);
+  write(b.data('agents', 'A1@lander.json'), { label: 'Lander', kind: 'claude', started: LATER, ...ran });
+  assert.equal(await restarts(), 0);
+});
+
+test("an Unblock whose start is refused for another reason still reads Couldn't start", async (t) => {
+  const b = await board(t, { item: { ...building, go_ahead: undefined }, record: stopped });
+  assert.equal((await unblock(b)).held, false);
+  assert.deepEqual(b.faults(), ['build-refused']);
+  assert.match(said().at(-1).text, /^Couldn't start: /);
+});
 
 test('a helper a busy host holds keeps back no planner that was opened with it', async (t) => {
   const b = await board(t, KINDS['a planner opened and never launched']);

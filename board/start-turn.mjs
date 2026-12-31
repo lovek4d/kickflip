@@ -39,7 +39,7 @@ export const startingRecord = (file) => {
 // The worktree make() makes for a start on the card, → its answer. One whose task was closed, blocked or,
 // when the start moved it (marked), moved back to Todo meanwhile is taken back (its undo) and refused: no record
 // names the start yet, so what closed or blocked the task found no build to stop. A task that was so before, as a rework's
-// is in Done, starts. A block refuses as a hold, which leaves a Todo task ready for the pull (runs.mjs startBuild);
+// is in Done, starts. A block refuses as a hold, which the server's start waits out (runs.mjs startBuild);
 // a close or move refuses as moved, which the start leaves where that put it. A move to In Review is the board's own
 // settle of a run that shows there, as a rebase run does, and ends nothing.
 export async function unlessEnded(site, key, marked, make) {
@@ -60,7 +60,7 @@ export async function unlessEnded(site, key, marked, make) {
 // The pull leaves a ready Todo task only while a refusal is its newest line (domain.mjs), so a start that is undone
 // writes that line first and moves the task back after it.
 // [A refused start says why before its task goes back](../docs/adr/2026-12-23-1800-a-refused-start-says-why-before-its-task-goes-back.md)
-// → says(e), which writes e's refusal once and marks e said. A hold refuses no Todo task (leaveReady), a stopped start
+// → says(e), which writes e's refusal once and marks e said. A hold refuses no task (leaveReady), a stopped start
 // says so itself (abandonLaunch), and a stopping server refuses nothing.
 export const sayRefusal = (site, key, stopping) => async (e) => {
   if (!(e instanceof BoardError) || /** @type {any} */ (e).hold || /** @type {any} */ (e).stopped || stopping()) return;
@@ -68,8 +68,9 @@ export const sayRefusal = (site, key, stopping) => async (e) => {
   /** @type {any} */ (e).said = true;
 };
 
-// A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
-// hold lifts. hold is what keeps it, 'blocked' or a pause's kind. → {key, waits: why}
+// A start a hold keeps says so on its card, with any earlier refusal cleared. A Todo card reads ready, so the pull takes
+// it once the hold lifts; one past Todo is the restart's (domain.mjs launchesDue). hold is what keeps it, 'blocked' or a
+// pause's kind. → {key, waits: why}
 export async function leaveReady(site, key, why, hold) {
   await editItem(site, key, (item) => { if (item.phase !== 'ready' && !leftTodo(item)) moveTodo(item, 'ready'); });
   await clearRefusal(site, key);

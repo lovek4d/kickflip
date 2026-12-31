@@ -488,7 +488,8 @@ export interface ThreadLine {
   fold?: boolean;
   // Why a fault happened, as text gives it, where detail is a folded error that says more (hub-lines.mjs reasonOf).
   reason?: string;
-  // A build-refused line's: the hold that refused the start (usage-gate.mjs holdKindOf), absent on any other refusal.
+  // A build-refused line's on an older thread: the hold that refused the start, so it stands as no refusal. None is
+  // written now.
   hold?: 'manual' | 'usage' | 'busy';
   // A build-refused line's: BY_OWNER when the owner stopped the build before its builder ran (stop-words.mjs).
   stopped_by?: string;

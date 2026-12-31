@@ -79,7 +79,7 @@ import { boardCap } from './build-turns.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
-import { heldStarts, holdError, refuseHeld, stoppedByHold } from './held-starts.mjs';
+import { heldStarts, refuseHeld, stoppedByHold } from './held-starts.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { cardPRRef } from './card-pr.mjs';
@@ -89,7 +89,7 @@ import { newestBuild, statusToThread } from './run-lines.mjs';
 export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
-import { appendHold, appendRecord, appendStatus, appendThreadLine, cardName, commitRefs, depKey, leftTodo, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendHold, appendRecord, appendStatus, appendThreadLine, cardName, commitRefs, depKey, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
@@ -242,7 +242,11 @@ export async function resume(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
   ioOf(io).log({ call: 'resume', key, result: run.kind, reason: 'A block or pause ended it.', inputs: run });
-  return run.label === 'Builder' ? start(site, key, 'build', io) : { held: false };
+  if (run.label !== 'Builder') return { held: false };
+  const pass = await start(site, key, 'build', io);
+  // A held start keeps the block's mark, by which the restart finds it (domain.mjs stuckSince).
+  if (pass.held) await editRecord(await builderFile(site, key), (record) => { record.hold_stopped = true; });
+  return pass;
 }
 
 // ---- Stopping and finishing a run ----
@@ -921,9 +925,9 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
 // A build the board server starts: the pull's (pull), or a resume's on a card already In Progress. It starts as
 // `builder start --kind build --worktree` does, with the record marked dispatched: 'hub', so the
 // card is In Progress reading "starting" until its builder's first status line. A refusal is a status line
-// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A hold or a block refuses no Todo
-// card: it is left ready, for the pull to take once that lifts (leaveReady,
-// docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). worktree makes the worktree, as
+// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A hold or a block refuses no
+// card: its start waits (leaveReady,
+// docs/adr/2026-12-30-2204-a-held-start-is-no-refusal-in-any-lane.md). worktree makes the worktree, as
 // builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, {key, waits: the hold's
 // words}, or null when refused
 // ([Only the pull starts a ready task](../docs/adr/2026-12-26-0430-only-the-pull-starts-a-ready-task.md)).
@@ -935,23 +939,20 @@ export async function startBuild(site, key, worktree, { pull = false, stopping =
     if (stopping()) return await restarting();
     const waits = await startWaits(site, key);
     if (waits) return await leaveReady(site, key, waits.why, waits.hold);
-    try {
-      const { lane } = (await loadToChange(site, key)).item;
-      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch: 'hub', pull, refused: sayRefusal(site, key, stopping) });
-      // Its move marks any other.
-      if (lane === 'progress') await appendStatus(site, key, 'builder-requested');
-      return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
-    } catch (e) {
-      // A hold that began since startWaits read the gate.
-      if (e.hold && !leftTodo((await loadToChange(site, key)).item)) return await leaveReady(site, key, e.message, e.hold);
-      throw e;
-    }
+    const { lane } = (await loadToChange(site, key)).item;
+    const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch: 'hub', pull, refused: sayRefusal(site, key, stopping) });
+    // Its move marks any other.
+    if (lane === 'progress') await appendStatus(site, key, 'builder-requested');
+    return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     // startInTurn has said why.
     if (/** @type {any} */ (e).said || /** @type {any} */ (e).stopped) return null;
+    // A hold that began since startWaits read the gate.
+    const { hold } = /** @type {any} */ (e);
+    if (hold) return await leaveReady(site, key, e.message, hold);
     if (stopping()) return await restarting();
-    await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief }, { hold: /** @type {any} */ (e).hold });
+    await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
     return null;
   }
 }
@@ -979,15 +980,13 @@ export async function endFixRun(site, key, fields = ['fix_run']) {
 }
 
 // What a build's start waits out rather than being refused for, read before startBuilder makes every check: a block (one
-// made since the pull read the card, or one an Unblock left), or a pause or busy host. A hold refuses a card past Todo.
+// made since the pull read the card, or one an Unblock left), or a pause or busy host.
 // → {why, hold: 'blocked' for a block}, or null
 async function startWaits(site, key) {
-  const gate = await gateOn(site, key);
-  const paused = heldFor(gate, 'claude', true) ? pauseReason(gate) : null;
-  if (paused && leftTodo((await loadToChange(site, key)).item)) throw holdError(paused, gate, 'claude');
   const blocked = blockWordsOf(await shownCard(site, key));
   if (blocked) return { why: `it is blocked ${blocked}`, hold: 'blocked' };
-  return paused ? { why: paused } : null;
+  const gate = await gateOn(site, key);
+  return heldFor(gate, 'claude', true) ? { why: pauseReason(gate) } : null;
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md

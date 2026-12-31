@@ -308,7 +308,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const waits = WAIT_LINES.includes(lastStatus?.line) && atLastPlace(lastStatus, thread);
   const mergingNext = waits ? withRefs(`${OWNER_WORDS.merging} · ${waits.text[0].toLowerCase()}${waits.text.slice(1)}`, waits.refs) : OWNER_WORDS.merging;
   // A refused start: its reason stays on a Todo card while its line is newest. A hold is no refusal
-  // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
+  // (docs/adr/2026-12-30-2204-a-held-start-is-no-refusal-in-any-lane.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort(byTime).at(-1);
   const unstarted = lane === 'todo' && newest?.line === BUILD_REFUSED && !newest.hold;
   // So does GitHub's of a Ready tap, on a draft (ready-tap.mjs).
@@ -878,11 +878,10 @@ export function buildBoard(snapshot) {
       const closed = it.lane === 'done' ? draw({}) : null;
       const card = closed?.lane === 'done' ? closed : draw(runs);
       items.push(card);
-      // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held
-      // by the owner and owing a Next (owesNext), is stuck since the later of its move in and its last record's close,
-      // which launchesDue's restart reads.
+      // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress, unheld, that owes a Next
+      // or has a build a block stopped, is stuck since its move in or last close (launchesDue's restart).
       const recs = Object.values(runs);
-      card.stuckSince = it.lane === 'progress' && !card.finished && !it.held && it.lane_at && owesNext(it, recs)
+      card.stuckSince = it.lane === 'progress' && !card.finished && !it.held && it.lane_at && (runs.main?.hold_stopped && !plans(runs.main) && !card.builder || owesNext(it, recs))
         ? [String(it.lane_at), ...recs.map((r) => r?.done).filter(Boolean).map(String)].sort().at(-1) : null;
       // An offered script waits on the owner's Run or Decline (actionOf).
       card.archivedTags = card.tags.filter((t) => archivedTags.has(t.toLowerCase()));
