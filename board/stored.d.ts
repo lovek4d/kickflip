@@ -455,7 +455,10 @@ export interface MessagesFile {
 // A line of a card's thread, data/threads/<key>.jsonl (cards.mjs appendThreadLine, readThreadLog). A message has who
 // and text; a status line kind and phase; a button's line command; an audit record call, result and reason.
 export interface ThreadLine {
+  /** when the board got it */
   ts: string;
+  /** on the owner's: when they wrote it, by their device's clock, earlier than ts (made.mjs) */
+  made?: string;
   who?: string;
   /** who acted (actor.mjs) */
   actor?: { role: string; run?: { key: string; agent: string; label: string } };

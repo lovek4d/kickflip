@@ -5,7 +5,8 @@
 //   x-kickflip-send      its send id. One already taken answers {already: 'sent'} and changes nothing.
 //   x-kickflip-setting   what it sets. Two changes to one setting run one after the other.
 //   x-kickflip-made      when the owner made it, by the page's clock. One older than the last taken for its setting
-//                        answers {already: 'changed'} and changes nothing.
+//                        answers {already: 'changed'} and changes nothing. A board's send says it too, and the events
+//                        and lines it writes keep it (made.mjs).
 // x-kickflip-changed on every answer to a page is the latest time taken, which a page whose clock is behind stamps past.
 // A setting changed any other way, such as by a command, records its time here too (savedSettings).
 // Kept as {sends: {<send id>: ISO time taken}, made: {<setting>: ISO time made}}, each for KEPT_DAYS.
@@ -14,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
+import { writtenAt } from './made.mjs';
 import { fileMark } from '../shared/file-mark.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 
@@ -85,15 +87,16 @@ export function pageChanges(file, { now = Date.now } = {}) {
   /** @param {any} req @param {any} res @param {() => Promise<any>} run */
   async function take(req, res, run) {
     const id = header(req, 'send');
+    const asked = Date.parse(header(req, 'made') ?? '');
+    const runs = Number.isNaN(asked) ? run : () => writtenAt(new Date(asked).toISOString(), run);
     if (!id) {
       const told = latestTaken();
       if (told) res.setHeader('x-kickflip-changed', told);
-      return run();
+      return runs();
     }
     const setting = kept(header(req, 'setting'));
     return inLine(setting ?? id, async () => {
       const held = await sure();
-      const asked = Date.parse(header(req, 'made') ?? '');
       const made = new Date(Math.min(Number.isNaN(asked) ? now() : asked, now())).toISOString();
       const already = held.sends[id] ? 'sent' : setting && made < (held.made[setting] ?? '') ? 'changed' : null;
       const told = [...Object.values(held.made), ...(already ? [] : [made])].sort().at(-1);
@@ -109,7 +112,7 @@ export function pageChanges(file, { now = Date.now } = {}) {
       res.end = (...args) => { answer = args; return res; };
       const own = { open: true };
       try {
-        const out = await taking.run(own, run);
+        const out = await taking.run(own, runs);
         if (answer && res.statusCode < 400) await record(id, setting, made);
         return out;
       } finally {

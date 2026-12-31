@@ -9,7 +9,8 @@ import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, liveTags, nextLeft, stateOf } from './domain.mjs';
 import { endsAsk } from './owner-ask.mjs';
-import { entriesOf, filedFromOf } from './ask-from.mjs';
+import { entriesOf, filedFromOf, threadLines } from './ask-from.mjs';
+import { asWritten } from './made.mjs';
 import { builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -284,7 +285,7 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 export async function appendThreadLine(site, key, line, { marked, ...options } = {}) {
   if (!marked && endsAsk(line)) await clearOwnerWait(site, key);
   const file = threadFile(site, key);
-  await handBack(site, key, line, (answers) => appendLine(file, { ...line, ...answers, actor: actorNow() }, options));
+  await handBack(site, key, line, (answers) => appendLine(file, asWritten({ ...line, ...answers, actor: actorNow() }), options));
 }
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadToChange(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs.
@@ -441,14 +442,13 @@ async function cardThread(site, key) {
   await readItem(site, key);
   return withoutRecords(await storedThread(site, key));
 }
-// The card's thread in order, one "<time> <who>: <text>" line per message and reply, the owner's own with its event id
-// after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
+// The card's thread as item thread prints it (ask-from.mjs threadLines).
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // The orchestrator's read here hands the owner's words over, as inbox read does: a line written after it answers them.
   // Any other agent's hands nothing over.
   if (actorNow().role === 'orchestrator') await handOver(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
-  return entriesOf(thread).map((m) => `${m.ts} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}: ${m.whole ?? m.text}`);
+  return threadLines(thread);
 }
 // The card's thread in order (ask-from.mjs entriesOf), handing nothing over.
 export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));

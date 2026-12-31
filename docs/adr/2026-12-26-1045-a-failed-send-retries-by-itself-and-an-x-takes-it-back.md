@@ -18,8 +18,8 @@ questions sheet's answers and requests, and a script's Run and Decline.
 - **Slow is not failed.** Red starts at the first try that failed. A try with no answer in 15 seconds has failed only
   once the board says it holds nothing under its send id
   ([a send is not sent only once the board holds nothing under its send id](2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md)).
-- **One send's retry holds no other**, except one that needs it: a Start waits for the message written before it, two taps
-  on the same part of a task go in order, and a New task's Start and Delete wait for the task.
+- **A task's sends go in turn** ([A task's sends go in the order written](2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)),
+  and a New task's Start and Delete wait for the task. No send of another task holds it.
 - **A repeat applies once**, by its send id, a script's Run included.
 
 ## Refusals

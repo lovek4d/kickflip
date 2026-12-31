@@ -22,13 +22,15 @@
 // it was.
 // BoardQuestionsSheet(dialog, deps) makes one: the board's (the part below), opened by a thread's "N questions added"
 // line, a card's Questions and a question link (shell.js, app-pane.js).
-// deps: board() the board shown; threads(key) a card's thread held, or none; send(kind, data, signal) the board's send, which
-// has landed the board it answers by the time it resolves; unreachable() to call when a send got no answer at all
+// deps: board() the board shown; threads(key) a card's thread held, or none; send(kind, data, signal, made) the board's
+// send, made when the owner sent it, which has landed the board it answers by the time it resolves; waits(entry) whether an
+// answer goes only after another send, keepQueued(list) keeps the answer outbox and tryNow(sendId) tries a send from its red
+// mark, the board's across both outboxes; unreachable() to call when a send got no answer at all
 // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md); clock, heldUrl(m), takeBack(m, tap, signal)
 // and shown(m), the board's own for its outboxes (app-outbox.js); toast(text); siteRoot, where its attachments upload; store,
 // the board's own keys, which hold the answer outbox; changed(entry, {sent, gone, why}) after an answer outbox entry changes, sent
 // once the board has it, gone once its X took it out, with why when it stays; fetchResolved(topic) the topic's resolved questions, as GET api/questions answers; on, atUnmount and alive, the view's own.
-globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unreachable, clock, heldUrl, takeBack, shown, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
+globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unreachable, clock, heldUrl, takeBack, shown, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved, waits, keepQueued, tryNow }) => {
   const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, linkText, refText, ANSWER_OUTBOX, idsOf, answerBox, sendNth, REQUEST_BUTTON } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
@@ -81,7 +83,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   // goes through it too, as {sendId, id, topic, key?, ts, text, request: {kind, said, data}}: it sends its kind
   // with data, its footer reads said, and text is its line in the card's thread, in the board's words.
   const queued = () => store.get(ANSWER_OUTBOX, []);
-  const setQueued = (list) => { store.set(ANSWER_OUTBOX, list); BoardUI.outboxChanged(); };
+  const setQueued = (list) => { if (keepQueued) keepQueued(list); else store.set(ANSWER_OUTBOX, list); BoardUI.outboxChanged(); };
   const entryOf = (id) => queued().find((m) => idsOf(m).includes(id));
 
   // A question's attached files, up or not: a set takes each answer's into that answer's own box (answerBox), kept
@@ -346,8 +348,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   // open again with their picks, notes and files, and one refused says why in place.
   const sends = BoardUI.outboxSends({
     clock, alive, unreachable, heldUrl, entries: queued, save: setQueued, laneOf: () => 'answers', next: (lane, fresh) => queued().filter(fresh).slice(0, 1),
-    ready: (m) => (m.uploads ? filesUp(m) : null),
-    post: (m, signal) => (m.request ? send(m.request.kind, m.request.data, signal) : send('owner-answers', { answers: m.answers }, signal)),
+    waits, ready: (m) => (m.uploads ? filesUp(m) : null),
+    post: (m, signal) => (m.request ? send(m.request.kind, m.request.data, signal, m.ts) : send('owner-answers', { answers: m.answers }, signal, m.ts)),
     takeBack: (m, signal) => takeBack(m, m.request && { kind: m.request.kind, ...m.request.data }, signal),
     sent(m) {
       if (m.request) kept.delete(m.id);
@@ -530,7 +532,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
     if (ev.target.closest?.('[data-qs="below"]')) { show(body.querySelector('section.q.q-new')); return; }
     if (ev.target.closest?.('[data-qs="next"]')) { nextUnanswered(); return; }
     const mark = ev.target.closest?.('section.q [data-try], section.q [data-unsend]');
-    if (mark) { if (mark.dataset.try) sends.tryNow(mark.dataset.try); else sends.dismiss(mark.dataset.unsend); return; }
+    if (mark) { if (mark.dataset.try) (tryNow ?? sends.tryNow)(mark.dataset.try); else sends.dismiss(mark.dataset.unsend); return; }
     const request = ev.target.closest?.(`section.q ${REQUEST_BUTTON}`);
     if (!request || request.disabled) return;
     const q = questionsOf(topic).find((x) => x.id === request.closest('section.q').dataset.q);
@@ -564,10 +566,10 @@ BoardQuestionsSheet.markup = (attrs = '') => `<dialog class="sheet reader-sheet 
 // answer outbox's lines (B.answerChanged).
 BoardView.part((B) => {
   const { $, state } = B;
-  const { clock, heldUrl, takeBack, shown } = B.outbox;
+  const { clock, heldUrl, takeBack, shown, waits, keep } = B.outbox;
   const qs = BoardQuestionsSheet($('#questionsSheet'), {
-    board: () => state.board, threads: (key) => state.threadCache.get(key), send: (kind, data, signal) => B.send(kind, data, null, { signal }),
-    clock, heldUrl, takeBack, shown, unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
+    board: () => state.board, threads: (key) => state.threadCache.get(key), send: (kind, data, signal, made) => B.send(kind, data, null, { signal, made }),
+    clock, heldUrl, takeBack, shown, waits, keepQueued: (list) => keep(globalThis.BoardUI.ANSWER_OUTBOX, list), tryNow: (sendId) => B.trySend(sendId), unreachable: () => B.linkDown(), toast: (text) => B.toast(text),
     fetchResolved: (topic) => globalThis.BoardUI.resolvedQuestions(B.site, topic),
     on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, how) => B.answerChanged(m, how), siteRoot: B.site.root,
   });

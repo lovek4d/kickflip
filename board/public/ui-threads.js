@@ -75,7 +75,8 @@
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
   // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
   // docs/adr/2026-12-21-1820-a-message-stays-in-the-thread-where-it-was-read.md
-  // The order lines draw in, each keeping its own ts: an owner message the orchestrator hasn't picked up (a PICK_UP state
+  // [A task's sends go in the order written](../../docs/adr/2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)
+  // The order lines draw in, each keeping its own time, the one it was written at: an owner message the orchestrator hasn't picked up (a PICK_UP state
   // but working) is last, under everything; from then on, thinking or answered, it is where it was taken up (takenAtOf);
   // every other line is at its ts. Each line's place, a string that sorts in that order, is what the window's top edge is
   // kept as.
@@ -93,7 +94,9 @@
   const placeOf = (edge) => (edge.includes(' ') ? edge : `${edge} ${edge}`);
   // The message a tap's line came with (saidWith on either names the tap), while that draws last: the line draws under it.
   const above = (msgs, m) => (m.request ? msgs.findIndex((o) => !o.request && isUnseen(o) && ((o.saidWith && o.saidWith === m.sendId) || (m.saidWith && m.saidWith === o.sendId))) : -1);
-  const withReplies = (msgs) => {
+  const withReplies = (arrived) => {
+    // One the owner wrote before the board got it shows and draws by when they wrote it.
+    const msgs = arrived.map((m) => (m.made ? { ...m, ts: m.made } : m));
     // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {

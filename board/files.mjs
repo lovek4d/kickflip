@@ -17,6 +17,7 @@ import { dayFile, dayFiles } from '../shared/retention.mjs';
 import { recordBoardFile } from '../shared/setting-audit.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { fail } from './checks.mjs';
+import { madeBefore } from './made.mjs';
 import { withSlackThreads } from './slack-threads.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
@@ -331,7 +332,8 @@ export async function readEvents(site) {
 // each write does; a waits record tells none, since no build reads their log
 // ([A change to the waits tells the pages and builds nothing](../docs/adr/2026-12-24-2225-a-change-to-the-waits-tells-the-pages-and-builds-nothing.md)).
 export async function appendEvents(site, list, at = new Date()) {
-  const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data: withSlackThreads(kind, data) }));
+  const ts = at.toISOString();
+  const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts, ...(WAITS_KINDS.includes(kind) ? {} : madeBefore(ts)), kind, data: withSlackThreads(kind, data) }));
   await fs.mkdir(path.join(site, 'data'), { recursive: true });
   for (const base of [eventsLog(site), waitsLog(site)]) {
     const mine = lines.filter((e) => WAITS_KINDS.includes(e.kind) === (base === waitsLog(site)));

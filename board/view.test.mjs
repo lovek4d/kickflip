@@ -459,7 +459,7 @@ test('offline, the board stays readable with no toast and nothing held: the head
   b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
   await b.settle();
   assert.deepEqual(threadLines(b, 'w/T1'), ['Bumped to top of lane', 'While away (retrying…)']);
-  assert.deepEqual([b.sent.length, b.root.querySelectorAll('.toast').length], [2, 0], 'each had its first try, and neither toasts');
+  assert.deepEqual([b.sent.length, b.root.querySelectorAll('.toast').length], [1, 0], 'the bump had its first try, the message waits for it, and neither toasts');
   assert.equal(b.root.querySelectorAll('[data-thread="w/T1"] .retrying[data-try]').length, 1, "the bump's icon is what says it retries");
   const refresh = b.root.querySelector('#refresh');
   assert.equal(refresh.disabled, false);
@@ -469,7 +469,7 @@ test('offline, the board stays readable with no toast and nothing held: the head
   down = false;
   B.linkUp();
   await b.settle();
-  assert.deepEqual(sentNoIds(b).slice(2).map(([k]) => k).sort(), ['card-bump', 'item-message']);
+  assert.deepEqual(sentNoIds(b).slice(1).map(([k]) => k), ['card-bump', 'item-message'], 'in the order tapped');
   assert.deepEqual(outboxStates(b), []);
   b.view.unmount();
 });
@@ -502,12 +502,12 @@ test("a send that gets no answer at all marks the board out of reach and reads r
   await reply('First');
   await reply('Second');
   assert.equal(b.view.B.state.link, 'offline');
-  assert.deepEqual([threadLines(b, 'w/T1'), b.sent.length], [['First (retrying…)', 'Second (retrying…)'], 2]);
+  assert.deepEqual([threadLines(b, 'w/T1'), b.sent.length], [['First (retrying…)', 'Second (retrying…)'], 1], 'the second waits for the first');
 
   send = (kind, data, server) => ({ id: 'e1', board: structuredClone(server.board) });
   b.view.B.linkUp();
   await b.settle();
-  assert.deepEqual([outboxStates(b), b.sent.slice(2).map(([, d]) => d.text)], [[], ['First', 'Second']]);
+  assert.deepEqual([outboxStates(b), b.sent.slice(1).map(([, d]) => d.text)], [[], ['First', 'Second']]);
 
   send = () => new Promise(() => {});
   await reply('Third');
@@ -6103,7 +6103,7 @@ function threadLines(b, key) {
     return `${el.querySelector('.body').textContent.trim()} (${dotted(el.querySelector('.msg-foot').textContent).slice(1).join(' · ')})`;
   });
 }
-test("Reply clears the box and shows the message at once as sending…, its button never waiting; messages go one at a time in order, a failed one reads retrying… and goes again under the same send id while the ones behind it go on, and its X puts its text back in the box once the board says it is gone", async () => {
+test("Reply clears the box and shows the message at once as sending…, its button never waiting; messages go one at a time in order, a failed one reads retrying… and goes again under the same send id while the ones behind it wait, and its X puts its text back in the box once the board says it is gone", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send: sends.send, confirm: true });
   await b.settle();
@@ -6136,10 +6136,7 @@ test("Reply clears the box and shows the message at once as sending…, its butt
   assert.deepEqual(queued(), [['Second', 'retrying…']]);
   assert.ok(failed().querySelector(`button[data-try="${secondId}"]`) && failed().querySelector(`button[data-unsend="${secondId}"]`));
   await send('Third');
-  assert.deepEqual([queued(), b.sent.length], [[['Second', 'retrying…'], ['Third', 'sending…']], 3], 'a message behind a failed one goes on');
-  sends.answer(false);
-  await b.settle();
-  assert.deepEqual(queued(), [['Second', 'retrying…'], ['Third', 'retrying…']]);
+  assert.deepEqual([queued(), b.sent.length], [[['Second', 'retrying…'], ['Third', 'retrying…']], 2], 'a message behind a failed one waits for it');
 
   b.page.fire(b.root, 'click', { target: failed().querySelector('button[data-try]') });
   await b.settle();
@@ -6147,7 +6144,9 @@ test("Reply clears the box and shows the message at once as sending…, its butt
   b.server.threads['w/T1'] = [mine(1, 'First'), mine(2, 'Second')];
   sends.answer();
   await b.settle();
-  assert.deepEqual(posted().map(([, text]) => text), ['First', 'Second', 'Third', 'Second']);
+  assert.deepEqual(posted().map(([, text]) => text), ['First', 'Second', 'Second', 'Third']);
+  sends.answer(false);
+  await b.settle();
   assert.deepEqual(queued(), [['Third', 'retrying…']]);
   box().value = 'Draft';
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/T1"] button[data-unsend]') });
@@ -11046,16 +11045,14 @@ test("Prototype, Grill and Visual show their line at once, each button disabled 
   assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · retrying…)', 'Visual requested']);
   assert.deepEqual([waitState(button('button[data-grill]')), waitState(button('button[data-visual]'))], [PENDING, PENDING]);
   assert.equal(b.root.querySelector('.toast'), null);
-  assert.equal(b.sent.length, 3, 'the Visual behind the failed Grill goes on');
-  sends.answer();
-  await b.settle();
+  assert.equal(b.sent.length, 2, 'the Visual waits for the failed Grill');
   const grillId = b.sent[1][1].sendId;
   await retried(b);
   assert.deepEqual([b.sent.at(-1)[0], b.sent.at(-1)[1].sendId], ['grill-more', grillId]);
   sends.refuse(REFUSED);
   await b.settle();
   assert.deepEqual(waitState(button('button[data-grill]')), IDLE, 'a refusal frees it');
-  assert.deepEqual(sentNoIds(b).map(([kind]) => kind), ['prototype-request', 'grill-more', 'visual-request', 'grill-more']);
+  assert.deepEqual(sentNoIds(b).map(([kind]) => kind), ['prototype-request', 'grill-more', 'grill-more', 'visual-request'], 'and lets the Visual go');
   b.view.unmount();
 });
 
@@ -14270,7 +14267,7 @@ async function unanswered(b) {
   }
 }
 
-test("a reply or a Start with no answer in 15 s that the board holds ends as sent, never red; one it doesn't hold retries, and clears once a load of its thread shows its sendId, the send behind it going out meanwhile", async () => {
+test("a reply or a Start with no answer in 15 s that the board holds ends as sent, never red; one it doesn't hold retries, and clears once a load of its thread shows its sendId, the send behind it waiting until then", async () => {
   let send = () => new Promise(() => {});
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: (...args) => send(...args) });
   await b.settle();
@@ -14292,10 +14289,10 @@ test("a reply or a Start with no answer in 15 s that the board holds ends as sen
   await late();
   assert.deepEqual([unsentTaps(b, 'w/T2'), red('w/T2')], [[['Marked as staged', 'retrying']], true], 'the board holds nothing under it yet');
   await tap('w/T2', 'Behind', 'reply');
-  assert.deepEqual([outbox(), b.sent.at(-1)[1].text], [[['build', 'retrying'], ['Behind', 'sending']], 'Behind'], 'the reply goes out behind the failed Start');
+  assert.deepEqual([outbox(), b.sent.at(-1)[1].sendId], [[['build', 'retrying'], ['Behind', 'retrying']], staged], 'the reply waits behind the failed Start');
 
   await b.change({ threads: { ...b.server.threads, 'w/T2': [{ ts: '2026-10-30T10:06:00.000Z', who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', sendId: staged }] } });
-  assert.deepEqual([outbox(), red('w/T2')], [[['Behind', 'sending']], false], "the thread's staged line clears it");
+  assert.deepEqual([outbox(), b.sent.at(-1)[1].text, red('w/T2')], [[['Behind', 'sending']], 'Behind', false], "the thread's staged line clears it, and the reply goes");
   b.view.unmount();
 });
 

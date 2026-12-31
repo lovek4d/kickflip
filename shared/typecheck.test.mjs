@@ -248,7 +248,7 @@ const CEILINGS = {
   'shared/test-helpers.mjs': 27,
   'shared/usage-gate.mjs': 7,
   'shared/usage-gate.test.mjs': 1,
-  'starter/public/claude.js': 3,
+  'starter/public/claude.js': 2,
   'tickets/github-comments.mjs': 1,
   'tickets/github-comments.test.mjs': 3,
   'tickets/issue-pull.test.mjs': 1,

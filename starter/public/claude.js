@@ -2,12 +2,13 @@
 // relative path, e.g. <script src="claude.js"></script> or "../claude.js":
 // its own URL tells it the site's root, so links survive the /<route> prefix.
 //   ClaudeSite.url('notes.html')        absolute URL under the site root
-//   await ClaudeSite.send(kind, data, {signal, keepalive})
+//   await ClaudeSite.send(kind, data, {signal, keepalive, made})
 //                                       sends same-origin application/json, records an event and wakes the owning session → {id};
 //                                       a refusal throws with .status and .reason, the server's {error} or '', and no
 //                                       answer at all (the host out of reach) throws with .unreachable, and one turned away
 //                                       before anything was done, as the board restarts, with .restarting; signal aborts it,
-//                                       and keepalive lets a small one outlive the page
+//                                       keepalive lets a small one outlive the page, and made is when the user wrote it,
+//                                       an ISO time, which a board keeps beside its arrival
 //   await ClaudeSite.events({kind})     events newest first, each with .reply ({html} or {json}) or null
 //   ClaudeSite.watch(fn, {kind})        calls fn(events) now and on change; polls every 10 s while
 //                                       any event waits for a reply, else every 60 s; returns stop()
@@ -20,8 +21,9 @@ window.ClaudeSite = (function () {
     const root = new URL(base, location.href).href.replace(/\/+$/, '');
     const url = (p) => root + '/' + String(p).replace(/^\/+/, '');
 
-    async function send(kind, data, { signal, keepalive = false } = {}) {
-      const r = await fetch(url('_claude/events'), { method: 'POST', mode: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(data || {}), kind }), signal, keepalive })
+    /** @param {string} kind @param {any} data @param {{signal?: AbortSignal, keepalive?: boolean, made?: string}} [options] */
+    async function send(kind, data, { signal, keepalive = false, made } = {}) {
+      const r = await fetch(url('_claude/events'), { method: 'POST', mode: 'same-origin', headers: { 'content-type': 'application/json', ...(made ? { 'x-kickflip-made': made } : {}) }, body: JSON.stringify({ ...(data || {}), kind }), signal, keepalive })
         .catch((e) => { throw signal?.aborted ? e : Object.assign(e, { unreachable: true }); });
       if (!r.ok) {
         // A 5xx that isn't JSON is the hub's own page while a board restarts, so the board is out of reach, not refusing.

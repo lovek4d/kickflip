@@ -50,6 +50,8 @@
     }
     return {
       add: (source) => { sources.push(source); },
+      // A send left an outbox, so one that waited for it may be free to try again.
+      wake: () => { if (waiting().length) wind(); },
       // How long after its start m's tries-th failed try is followed by the next, which the clock then watches for.
       // The first look at m is the next one, since a line can draw what shows it is on screen only once its try failed.
       gap(m, tries) { if (seen.has(m.sendId)) cameOn(m); wind(); return retryGap(tries, shown(m)); },
@@ -80,7 +82,7 @@
     const lanes = new Set();
     const find = (sendId) => entries().find((m) => m.sendId === sendId);
     const edit = (sendId, fields) => save(entries().map((m) => (m.sendId === sendId ? { ...m, ...fields } : m)));
-    const drop = (sendId) => save(entries().filter((m) => m.sendId !== sendId));
+    const drop = (sendId) => { save(entries().filter((m) => m.sendId !== sendId)); clock.wake(); };
     const fresh = (m) => !m.tries && !m.back && !m.refused && !trying.has(m.sendId) && !waits(m);
     const idle = (m) => (m.back ? !leaving.has(m.sendId) : !trying.has(m.sendId) && !waits(m));
     const go = (m) => (m.back ? leave(m.sendId) : attempt(m.sendId));
@@ -154,10 +156,8 @@
         for (const m of entries()) if ((m.tries || m.back) && idle(m)) go(m);
         for (const lane of new Set(entries().map(laneOf))) flush(lane);
       },
-      // One that waits behind a failed send tries that one.
       tryNow(sendId) {
-        const tapped = find(sendId);
-        const m = tapped?.behind ? find(tapped.behind) : tapped;
+        const m = find(sendId);
         if (m?.tries && idle(m)) go(m);
       },
       // The X on m's line. One the board refused is nowhere but here.
@@ -172,6 +172,8 @@
           leave(sendId);
         }
         changed(m);
+        // What waited for it goes.
+        flush(laneOf(m));
       },
       // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a retrying send
       // whose sendId the board turns out to hold (have) reached it after all, its answer lost.

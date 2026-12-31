@@ -24,7 +24,16 @@ globalThis.BoardView.part((B) => {
   // kept for a reload (attach.js saved); the send goes once every file is up, with them as its files, and an upload
   // that fails goes again with the send's next try. A reply's line draws the box's tiles meanwhile, as the New strip's row does.
   const outbox = () => store.get('outbox', []);
-  const save = (list) => store.set('outbox', marked(list));
+  const answers = () => store.get(BoardUI.ANSWER_OUTBOX, []);
+  // The sends of both outboxes, the thread's and the questions sheet's answers, in the order written.
+  const written = (lists) => lists.flat().sort((a, b) => a.ts.localeCompare(b.ts));
+  // Keeps list as the outbox stored under name, and marks both over the two (marked).
+  function keep(name, list) {
+    const lists = { outbox: outbox(), [BoardUI.ANSWER_OUTBOX]: answers(), [name]: list };
+    const behind = marked(written(Object.values(lists)));
+    for (const [n, l] of Object.entries(lists)) store.set(n, l.map(({ behind: _, ...m }) => (behind.has(m.sendId) ? { ...m, behind: behind.get(m.sendId) } : m)));
+  }
+  const save = (list) => keep('outbox', list);
   const setOutbox = (list) => { save(list); BoardUI.outboxChanged(); };
   const sendBox = (m) => `send:${m.sendId}`;
   // key's taps on their way to the board, a held one not yet among them.
@@ -39,25 +48,30 @@ globalThis.BoardView.part((B) => {
   const PARTS = { 'card-bump': () => 'bump', 'card-unbump': () => 'bump', 'card-bell': () => 'bell', 'card-force': () => 'force','card-tag': (f) => `tag ${f.tag}`, 'tag-archive': (f) => `archive ${f.tag}`,
     'card-reviewer': (f) => `reviewer ${f.reviewer}`, 'card-relate': (f) => `relate ${f.other}`, 'card-block': (f) => (f.until === undefined ? `blocker ${f.dep}` : 'state') };
   const partOf = (m) => (m.intent === 'build' ? 'state' : !m.kind?.startsWith('card-') && m.kind !== 'tag-archive' ? null : PARTS[m.kind]?.(m.fields) ?? 'state');
-  // The entries before m in all that the board has neither taken nor refused and m goes only after: its ask, an earlier
-  // tap of the same part, or, for a tap of the card's state, an earlier message, which a Start would read too late.
+  // [A task's sends go in the order written](../../docs/adr/2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)
+  // The sends before m in all, in the order written, that m goes only after: its ask, and each on its task that the board
+  // has neither taken nor refused. One being taken back holds only a tap that needs it: of the same part, or, for a
+  // message, a tap of the card's state, which a Start would read too late. Only what needs it holds a tap let go as the
+  // owner leaves (atOnce), since nothing would send it later.
   function ahead(m, all) {
     const part = partOf(m);
+    const needs = (o) => part !== null && (partOf(o) === part || (part === 'state' && partOf(o) === null));
     const before = all.slice(0, all.findIndex((o) => o.sendId === m.sendId)).filter((o) => !o.refused && !o.heldUntil);
-    return before.filter((o) => isOnAsk(m, o) || (Boolean(m.key) && part !== null && o.key === m.key && (partOf(o) === part || (part === 'state' && partOf(o) === null))));
+    return before.filter((o) => isOnAsk(m, o) || (Boolean(m.key) && o.key === m.key && ((!o.back && !m.atOnce) || needs(o))));
   }
-  const waits = (m) => ahead(m, outbox()).length > 0;
+  const waits = (m) => ahead(m, written([outbox(), answers()])).length > 0;
   // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
-  // all with behind on each entry that waits for one that has failed a try, directly or through others that wait: the
-  // sendId of the failed one, which it reads as (app-sends.js stateOf) and a tap on it tries.
+  // By sendId, each entry of all that waits for one that has failed a try, directly or through others that wait: the
+  // sendId of the failed one, which it reads as (app-sends.js stateOf) and a tap on it tries (app-threads.js trySend).
   function marked(all) {
-    const stuck = new Map();
-    return all.map(({ behind, ...m }) => {
+    const stuck = new Map(), behind = new Map();
+    for (const m of all) {
       const own = !m.tries && !m.back && !m.refused && !m.heldUntil;
       const at = m.tries ? m.sendId : own ? ahead(m, all).map((o) => stuck.get(o.sendId)).find(Boolean) : undefined;
       if (at) stuck.set(m.sendId, at);
-      return at && !m.tries ? { ...m, behind: at } : m;
-    });
+      if (at && !m.tries) behind.set(m.sendId, at);
+    }
+    return behind;
   }
   // What key sends next of its fresh taps (app-sends.js): the first, with those after it while all are atOnce.
   function nextOf(key, fresh) {
@@ -114,6 +128,6 @@ globalThis.BoardView.part((B) => {
   const clock = BoardUI.retryClock({ later: B.later, online: () => state.link === 'online', shown });
   B.on(document, 'visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
 
-  B.outbox = { outbox, setOutbox, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
+  B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed };
   Object.assign(B, { sendHeld, dropHeld, holdOn });
 });

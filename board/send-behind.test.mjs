@@ -1,6 +1,8 @@
 // [A send waiting behind a failed one reads retrying](../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
-// The page's own outbox, thread and banner code over a board the test answers: what a send that waits behind a failed
-// one reads, how a tap with words draws as its message and its line, and what one X takes back.
+// [A task's sends go in the order written](../docs/adr/2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)
+// The page's own outbox, thread and banner code over a board the test answers: what goes before what, what a send that
+// waits behind a failed one reads, how a tap with words draws as its message and its line, what one X takes back, and
+// where a line with its written time draws.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,11 +15,13 @@ const offline = fails({ unreachable: true });
 const KEY = 'w/A1';
 
 // A page with card w/A1 in lane, its thread open. board.answer(kind, data) answers each send, by returning, throwing or
-// never settling; board.posts lists them.
-function pageOf({ lane = 'review', answer = /** @type {(kind: string, data: any) => any} */ (offline) } = {}) {
+// never settling; board.posts lists them, and board.made the time each said it was written. sheet: with the board's
+// questions sheet, whose answers have an outbox of their own.
+function pageOf({ lane = 'review', sheet = false, answer = /** @type {(kind: string, data: any) => any} */ (offline) } = {}) {
   let now = Date.parse('2026-12-30T12:00:00Z');
   class PageDate extends Date { constructor(/** @type {number | string} */ at = now) { super(at); } static now() { return now; } }
-  const board = { answer, posts: /** @type {[string, any][]} */ ([]), back: /** @type {string[]} */ ([]) };
+  const board = { answer, posts: /** @type {[string, any][]} */ ([]), made: /** @type {string[]} */ ([]), back: /** @type {string[]} */ ([]) };
+  const dialog = { open: false, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
   const handlers = [];
   const msgs = { html: '' };
   const banner = { hidden: true };
@@ -33,16 +37,21 @@ function pageOf({ lane = 'review', answer = /** @type {(kind: string, data: any)
     BoardAttach: { onChange: () => () => {}, list: () => [], files: () => [], saved: () => [], move() {}, clear() {}, restore() {}, settled: async () => true }, BoardDialogs: { hold: () => {} },
     fetch: async () => ({ ok: true, json: async () => [] }),
   });
-  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-threads.js', 'ui-markdown.js', 'ui-questions.js', 'ui-snapshot.js', 'app-sends.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-threads.js', 'ui-markdown.js', ...(sheet ? ['drafts.js', 'draft-box.js'] : []), 'ui-questions.js', 'ui-snapshot.js', 'app-sends.js']) vm.runInContext(read(file), context);
   const ui = context.BoardUI;
   ui.setHTML = (el, html) => { el.html = html; };
+  // The sheet's own gestures, which this dialog has none of.
+  ui.swipeToDismiss = () => {};
+  ui.wireAnswerForm = () => {};
+  ui.onBackdrop = () => false;
   const drafts = new Map();
   const state = { board: { items: [{ key: KEY, id: 'A1', kind: 'work', lane, title: 'Ship it', ref: 'T-1' }], ownerTopics: [] }, threadCache: new Map([[KEY, []]]), archived: { cards: [], linked: [] }, found: { cards: [] }, openItems: new Set([KEY]), link: 'online' };
   const parts = {
-    state, root: { style: { removeProperty() {}, setProperty() {} } }, seen: {}, seenBefore: new Map(), answerSends: { held() {} },
+    state, root: { style: { removeProperty() {}, setProperty() {} } }, seen: {}, seenBefore: new Map(), answerSends: { held() {}, flush() {} },
     store: { get: (name, or) => stored.get(name) ?? or, set: (name, value) => { stored.set(name, value); } },
     site: { root: '/', url: (path) => path, send: null },
-    $: (sel) => (sel.startsWith('[data-thread=') ? thread : sel === '#lateBanner' ? banner : sel === '#lateBanner .late-card' ? box : null),
+    atUnmount: () => {}, keepSheet: () => {},
+    $: (sel) => (sel.startsWith('[data-thread=') ? thread : sel === '#lateBanner' ? banner : sel === '#lateBanner .late-card' ? box : sel === '#questionsSheet' ? dialog : null),
     $$: () => [onScreen],
     on: (_, type, fn) => handlers.push([type, fn]),
     later: () => () => {},
@@ -53,25 +62,37 @@ function pageOf({ lane = 'review', answer = /** @type {(kind: string, data: any)
     sentHere: (_, fn) => fn(),
     steady: (fn) => fn(),
     drafts: { text: (id) => drafts.get(id) ?? '', put: (id, text) => { drafts.set(id, text); } },
-    send: async (kind, data) => {
+    send: async (kind, data, _answered, { made } = /** @type {{made?: string}} */ ({})) => {
       if (kind === 'take-back') { board.back.push(data.send); return board.answer(kind, data); }
       board.posts.push([kind, data]);
+      board.made.push(made);
       return board.answer(kind, data);
     },
   };
   const B = /** @type {any} */ (new Proxy(parts, { get: (target, name) => (name in target ? target[name] : () => {}) }));
   context.BoardView = { part: (fn) => fn(B) };
-  for (const file of ['app-outbox.js', 'app-threads.js', 'app-banner.js']) vm.runInContext(read(file), context);
+  for (const file of ['app-outbox.js', 'app-threads.js', 'app-banner.js', ...(sheet ? ['app-questions-sheet.js'] : [])]) vm.runInContext(read(file), context);
 
   const entries = () => stored.get('outbox') ?? [];
+  const answers = () => stored.get(ui.ANSWER_OUTBOX) ?? [];
   const click = async (mark) => {
     const target = { closest: (sel) => (sel === '[data-try], [data-unsend]' ? { dataset: mark, closest: () => true, matches: () => true } : null) };
     for (const [type, fn] of handlers) if (type === 'click') fn({ target, preventDefault() {} });
     await settle();
   };
   return {
-    B, ui, board, seen, msgs, box, drafts, click, entries, state,
-    async send(tap) { now += 1000; const id = B.enqueue(KEY, tap); await settle(); return id; },
+    B, ui, board, seen, msgs, box, drafts, click, entries, answers, state,
+    async send(tap, key = KEY) { now += 1000; const id = B.enqueue(key, tap); await settle(); return id; },
+    // A set of answers on the task as the sheet's Send leaves it in the answer outbox.
+    async answer(sendId) {
+      now += 1000;
+      B.outbox.keep(ui.ANSWER_OUTBOX, [...answers(), { sendId, topic: `item:${KEY}`, key: KEY, ts: new PageDate().toISOString(), text: 'Question 1 · Which?\n→ Yes', answers: [{ id: 'q1', choice: 'A', sendId }] }]);
+      B.resendAnswers();
+      await settle();
+    },
+    // The board is back in reach.
+    async online() { state.link = 'online'; B.linkChanged(); await settle(); },
+    said: () => board.posts.map(([kind, data]) => data.text ?? kind),
     pass(seconds) { now += seconds * 1000; },
     states: () => Array.from(entries(), (m) => ui.stateOf(m).state),
     footer: () => ui.outgoing([{ key: KEY }], { outbox: entries(), sets: [], threads: new Map() })[0].outgoing?.state,
@@ -118,7 +139,7 @@ test('a tap on the red mark of a waiting send tries the one it waits for, and th
   page.board.answer = () => ({});
   const before = page.board.posts.length;
   await page.click({ try: tap });
-  assert.deepEqual(page.board.posts.slice(before).map(([kind, data]) => [kind, data.text]), [['item-message', 'Test'], ['card-done', 'Looks good']]);
+  assert.deepEqual(page.board.posts.slice(before).map(([kind, data]) => [kind, data.text]), [['item-message', 'Test'], ['card-done', 'Looks good'], ['item-message', 'One more']]);
 });
 
 test('the X on the waiting pair takes back both its parts, and leaves the others', async () => {
@@ -205,4 +226,75 @@ test('a send in a shut fold is not on screen', () => {
   assert.equal(page.B.outbox.shown({ sendId: 'a', key: KEY }), true);
   page.seen.visible = false;
   assert.equal(page.B.outbox.shown({ sendId: 'a', key: KEY }), false);
+});
+
+test('sends written offline on a task go once the one before has landed, each once, in the order and with the times written', async () => {
+  const page = pageOf();
+  const ids = [await page.send(message('Test')), await page.send(message('Mostly works')), await page.send({ kind: 'card-bump' }), await page.send(message('Lastly'))];
+  assert.deepEqual(page.said(), ['Test'], 'only the first has tried');
+  const written = Array.from(page.entries(), (m) => m.ts);
+  page.board.answer = () => ({});
+  await page.online();
+  assert.deepEqual(page.board.posts.slice(1).map(([, data]) => data.sendId), ids);
+  assert.deepEqual(page.board.made, [written[0], ...written]);
+  assert.equal(page.entries().length, 0);
+});
+
+test("another task's sends never wait", async () => {
+  const page = pageOf({ answer: (_, data) => (data.key === KEY ? offline() : {}) });
+  await page.send(message('Stuck here'));
+  await page.send(message('Behind it'));
+  await page.send(message('Elsewhere'), 'w/A2');
+  assert.deepEqual(page.said(), ['Stuck here', 'Elsewhere']);
+});
+
+test('one taken back lets the rest go while its take-back is still on its way', async () => {
+  const page = pageOf();
+  const first = await page.send(message('Test'));
+  await page.send(message('One more'));
+  assert.deepEqual(page.said(), ['Test']);
+  page.board.answer = (kind) => (kind === 'take-back' ? new Promise(() => {}) : {});
+  await page.click({ unsend: first });
+  assert.deepEqual(page.said(), ['Test', 'One more']);
+  assert.deepEqual(Array.from(page.entries(), (m) => [m.text, m.back]), [['Test', true]]);
+});
+
+test('chips let go as the owner leaves go side by side, as nothing would send them later', async () => {
+  const page = pageOf({ answer: () => new Promise(() => {}) });
+  const held = (tag) => ({ kind: 'card-tag', fields: { tag, remove: true }, heldUntil: Date.parse('2026-12-30T13:00:00Z') });
+  const ids = [await page.send(held('one')), await page.send(held('two'))];
+  page.B.sendHeld(ids, { atOnce: true });
+  await settle();
+  assert.deepEqual(page.board.posts.map(([, data]) => data.tag), ['one', 'two']);
+});
+
+test('an answer on a task waits for the message before it, reading as it does, and a later message waits for the answer', async () => {
+  const page = pageOf({ sheet: true });
+  await page.send(message('Test'));
+  await page.answer('set-1');
+  await page.send(message('After'));
+  assert.deepEqual(page.said(), ['Test']);
+  assert.deepEqual(Array.from(page.answers(), (m) => page.ui.stateOf(m).state), ['retrying']);
+  assert.deepEqual(page.states(), ['retrying', 'retrying']);
+  page.board.answer = () => ({});
+  await page.online();
+  assert.deepEqual(page.said(), ['Test', 'Test', 'owner-answers', 'After']);
+  assert.equal(page.board.made[2], '2026-12-30T12:00:02.000Z');
+  assert.deepEqual([page.entries().length, page.answers().length], [0, 0]);
+});
+
+test('a tap on the red mark of an answer waiting for a message tries the message', async () => {
+  const page = pageOf({ sheet: true });
+  await page.send(message('Test'));
+  await page.answer('set-1');
+  page.board.answer = () => ({});
+  await page.click({ try: 'set-1' });
+  assert.deepEqual(page.said(), ['Test', 'Test', 'owner-answers']);
+});
+
+test('a line draws where and when it was written, not when it arrived', () => {
+  const { ui } = pageOf();
+  const line = (at, text, fields = {}) => ({ ts: `2026-12-30T${at}:00.000Z`, who: 'claude', kind: 'status', text, ...fields });
+  const msgs = [line('12:00', 'Meanwhile'), line('18:51', 'Marked done', { who: 'love', kind: 'command', request: true, made: '2026-12-30T10:46:00.000Z' })];
+  assert.deepEqual(Array.from(ui.withReplies(msgs), (m) => [m.text, m.ts]), [['Marked done', '2026-12-30T10:46:00.000Z'], ['Meanwhile', '2026-12-30T12:00:00.000Z']]);
 });

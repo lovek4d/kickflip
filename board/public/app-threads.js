@@ -208,6 +208,8 @@ BoardView.part((B) => {
   function answerChanged(m, { sent = false, gone = false, why = null }) {
     if (gone) leftBoard(m, why);
     if (!m.key) return;
+    // A send of the thread's may have waited for it.
+    outgoing.flush(m.key);
     if (sent && !(state.threadCache.get(m.key) || []).some((x) => x.sendId === m.sendId)) landed.set(m.sendId, { m, line: answerLine(m, true), at: seq });
     B.repaintThread(m.key);
     if (sent) loadThread(m.key, { force: true });
@@ -403,10 +405,12 @@ BoardView.part((B) => {
   // patchedAt: by sendId, the last thread patch of its card when a send's try went.
   const patchedAt = new Map();
   const wiring = {
-    clock, laneOf: (m) => m.key, heldUrl, alive: B.alive, unreachable: () => B.linkDown(), changed: (m) => repaint(m.key), sent, gone, refused,
+    clock, laneOf: (m) => m.key, heldUrl, alive: B.alive, unreachable: () => B.linkDown(), sent, gone, refused,
+    // An answer may have waited for it.
+    changed: (m) => { repaint(m.key); B.answerSends.flush('answers'); },
     post(m, signal) {
       patchedAt.set(m.sendId, patched.get(m.key));
-      const send = () => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce && !m.tries) });
+      const send = () => B.send(eventOf(m), bodyOf(m), null, { signal, keepalive: Boolean(m.atOnce && !m.tries), made: m.ts });
       return m.key ? B.sentHere(m.key, send) : send();
     },
     takeBack: (m, signal) => takeBack(m, { kind: eventOf(m), ...bodyOf(m) }, signal),
@@ -587,13 +591,18 @@ BoardView.part((B) => {
     ev.preventDefault();
     mark.click();
   });
+  const outboxOf = (sendId) => (solo.some((m) => m.sendId === sendId) ? soloTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends);
+  // A tap on the red mark of the send sendId, in whichever outbox: one that waits behind a failed send tries that one.
+  function trySend(sendId) {
+    const at = [...outbox(), ...store.get(BoardUI.ANSWER_OUTBOX, [])].find((m) => m.sendId === sendId)?.behind ?? sendId;
+    outboxOf(at).tryNow(at);
+  }
   B.on(B.root, 'click', (ev) => {
     const b = tryMark(ev);
     if (!b) return;
     ev.preventDefault();
     const sendId = b.dataset.try || b.dataset.unsend;
-    const from = solo.some((m) => m.sendId === sendId) ? soloTaps : outbox().some((m) => m.sendId === sendId) ? outgoing : B.answerSends;
-    if (b.dataset.try) from.tryNow(sendId); else B.drawTap(outbox().find((m) => m.sendId === sendId)?.key, () => from.dismiss(sendId));
+    if (b.dataset.try) trySend(sendId); else B.drawTap(outbox().find((m) => m.sendId === sendId)?.key, () => outboxOf(sendId).dismiss(sendId));
   });
 
   // Sends the composer's draft through the outbox, as a request when flag names one, as a skill's run when its words
@@ -681,7 +690,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, forgetThread, takeThreads, threadsFill, resendOutbox, linkChanged, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    thread, renderThread, loadThread, forgetThread, takeThreads, threadsFill, resendOutbox, linkChanged, trySend, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
     soloSends: () => solo,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },

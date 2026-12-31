@@ -677,10 +677,10 @@ window.BoardView = (function () {
     // before that answer. answered() runs once it comes, before its board lands. A refusal throws, carrying the
     // server's reason for failed. signal aborts it (ui.js sendWithin), and
     // is an outbox's, which sends one a restart turned away again itself; any other goes again here. keepalive lets it
-    // outlive the page.
-    /** @param {string} kind @param {any} data @param {(() => void) | null} [answered] @param {{signal?: AbortSignal, keepalive?: boolean}} [options] */
-    async function send(kind, data, answered = null, { signal, keepalive } = {}) {
-      const post = () => B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal, keepalive });
+    // outlive the page. made: when the owner made it, which its line in a thread keeps.
+    /** @param {string} kind @param {any} data @param {(() => void) | null} [answered] @param {{signal?: AbortSignal, keepalive?: boolean, made?: string}} [options] */
+    async function send(kind, data, answered = null, { signal, keepalive, made } = {}) {
+      const post = () => B.site.send(kind, { ...data, ...(state.view === 'fresh' ? { since: state.board.version } : {}) }, { signal, keepalive, made });
       const out = await (signal ? post() : globalThis.BoardUI.throughRestart(post));
       if (!B.alive()) return out;
       answered?.();
