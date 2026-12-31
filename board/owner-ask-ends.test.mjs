@@ -8,10 +8,11 @@ import { READER } from './agent-kinds.mjs';
 import { board, boardWith, home, lines, question, read, site, write } from './board-fixture.mjs';
 import { appendCommand, appendMessage, appendStatus, appendThreadLine, moveCard, recordOwnerTap, tagItem } from './cards.mjs';
 import { buildBoard, movesOf } from './domain.mjs';
+import { editItem } from './edit-item.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { endsAsk } from './owner-ask.mjs';
 import { startBeside } from './planner-runs.mjs';
-import { addQuestions, appendNotes, discuss, resolveQuestion } from './questions.mjs';
+import { addQuestions, appendNotes, resolveQuestion } from './questions.mjs';
 import { recommendReply } from './recommend.mjs';
 import { moveTodo } from './todo-phase.mjs';
 
@@ -64,7 +65,7 @@ const ENDS = {
     }
   },
   "someone's comment brought in": () => appendMessage(audit(), KEY, { text: 'Is this still on?', who: 'Maya', via: 'slack' }),
-  'a move to another phase': () => cli('item', 'set', KEY, '--phase', 'grilling'),
+  'a move to another phase': () => editItem(audit(), KEY, (item) => { moveTodo(item, 'staging', { by: 'tap' }); }),
   'a move to another lane': () => moveCard(audit(), KEY, 'progress', 'a build started', 'reading'),
   'a move to another phase of its lane': async () => {
     asked({ lane: 'review', phase: 'draft', waits_on_owner: ask('close') });
@@ -102,12 +103,12 @@ test('the kind of a line decides, never its words', () => {
   assert.deepEqual([endsAsk({ ts: AT, kind: 'hub', line: 'questions-added' }), endsAsk({ ts: AT, kind: 'hub', line: 'unblocked' })], [true, false]);
 });
 
-test('Start asked, then a grill that ends with nothing new asked, shows no Start ask', async () => {
+test('Start asked, then a grill briefed that ends with nothing new asked, shows no Start ask', async () => {
   asked();
   const shown = () => buildBoard({ now: Date.parse(AT), threads: {}, working: {}, prs: {}, owner: {}, events: [], files: [{ slug: 'audit', agents: {}, itemFile: { items: [a1()] } }] }).items[0];
   assert.equal(shown().action?.kind, 'implement');
-  await cli('item', 'set', KEY, '--phase', 'grilling');
-  await discuss(audit(), KEY, 'grilling');
+  await cli('item', 'brief', KEY, '--kind', 'grill', '--file', draft('Ask.'));
+  await editItem(audit(), KEY, (item) => { delete item.briefs; });
   assert.deepEqual([shown().phase, shown().ownerWait, shown().action], ['discussing', null, null]);
 });
 
@@ -151,7 +152,7 @@ test('a phase a task is already in, and Backlog read as Discussing, keep its ask
   const item = { id: 'T1', lane: 'todo', phase: 'backlog', waits_on_owner: ask() };
   moveTodo(item, 'discussing');
   assert.deepEqual([item.phase, item.waits_on_owner], ['backlog', ask()]);
-  moveTodo(item, 'grilling');
+  moveTodo(item, 'staging', { by: 'tap' });
   assert.equal(item.waits_on_owner, undefined);
 });
 

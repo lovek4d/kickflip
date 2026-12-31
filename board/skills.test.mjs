@@ -62,7 +62,7 @@ test('a skill run is a reader that names the skill: it goes beside the work in a
   const due = skillEntry({ skill: 'grill-me', text: '', files: [] }, at(1));
   assert.deepEqual([due.kind, due.skill], [READER, 'grill-me']);
   assert.equal(Object.hasOwn(AGENT_KINDS, 'skill'), false, 'it is no kind of its own');
-  assert.equal(runsBeside(READER, { lane: 'todo', storedPhase: 'reading' }, true), true, 'in Reading too');
+  assert.equal(runsBeside(READER, { lane: 'todo', briefs: [{ kind: READER, at: at(1), own: true }] }, true), true, 'on a task filed for a reader too');
   const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [due], ...more });
   const running = (kind, skill) => ({ kind, skill, started: at(3), done: null });
   const read = { kind: READER, at: at(1), brief: { heading: 'h', text: 't', at: at(1) } };
@@ -74,7 +74,7 @@ test('a skill run is a reader that names the skill: it goes beside the work in a
     card('w/S5', { lane: 'done' }),
     card('w/S6', { agents: [running(SKILL, 'teach')] }),
     card('w/S7', { agents: [running(READER, 'teach')], briefs: [read, due] }),
-    card('w/S8', { lane: 'todo', storedPhase: 'reading', agents: [running(READER)] }),
+    card('w/S8', { lane: 'todo', storedPhase: 'discussing', agents: [running(READER)] }),
   ]).map((d) => [d.key, Boolean(d.skill)]), [['w/S1', true], ['w/S2', true], ['w/S3', true], ['w/S7', false], ['w/S8', true]], 'one at a time on a task, and none on a Done one');
 });
 

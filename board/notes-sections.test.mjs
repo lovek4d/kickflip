@@ -108,7 +108,7 @@ test('item notes appends a sub-section to the end of Working notes, its headings
 test("a brief lands under Working notes and is counted there, and a fold's headings nest below its sub-section", async () => {
   auditEvents(ask('a1', 'Fix the header'));
   const key = await fileAsk('a1');
-  assert.equal((await board('item', 'triage', key, '--title', 'fix(board): the header jumps', '--phase', 'grilling', '--summary', 'Grill it.', '--site', 'audit')).code, 0);
+  assert.equal((await board('item', 'triage', key, '--title', 'fix(board): the header jumps', '--phase', 'discussing', '--summary', 'Grill it.', '--site', 'audit')).code, 0);
   for (const n of [1, 2]) {
     const r = await board('item', 'brief', key, '--kind', 'grill', '--file', draft(`Round ${n}.`), '--site', 'audit');
     assert.deepEqual([r.code, r.err], [0, ''], `round ${n}`);

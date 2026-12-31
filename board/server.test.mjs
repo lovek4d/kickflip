@@ -142,20 +142,20 @@ const pushes = () => (fs.existsSync(path.join(home, 'push-calls.jsonl')) ? fs.re
 const flag = (call, name) => (call.includes(`--${name}`) ? call[call.indexOf(`--${name}`) + 1] : undefined);
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test("the owner's last answer on a grilling card leaves it discussing, held or blocked too, and wakes no session to start it", async () => {
+test("the owner's last answer to a grill leaves its card discussing, held or blocked too, and wakes no session to start it", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const ask = (id, key) => ({ id, topic: `item:${key}`, question: 'Which?', options: [{ id: 'A', label: 'This' }] });
   const answer = (id) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice: 'A' }) });
   const unblocked = () => eventLogText(site).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key);
   // The board's settle pass writes a card's phase new once it has seen the item file, so a card with none reads new.
   const states = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.map((i) => i.phase ?? 'new');
-  await putWave(JSON.stringify({ items: [{ id: 'S1', title: 'Two questions', phase: 'grilling' }, { id: 'S2', title: 'Blocked', deps: ['S3'], phase: 'grilling' }, { id: 'S3', title: 'Dep' }, { id: 'S4', title: 'Held', held: true, phase: 'grilling' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'S1', title: 'Two questions', phase: 'discussing' }, { id: 'S2', title: 'Blocked', deps: ['S3'], phase: 'discussing' }, { id: 'S3', title: 'Dep' }, { id: 'S4', title: 'Held', held: true, phase: 'discussing' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('s1a', 't/S1'), ask('s1b', 't/S1'), ask('s2', 't/S2'), ask('s4', 't/S4')] }));
   const before = unblocked().length;
   try {
     for (const id of ['s1a', 's2', 's4']) await ok200(answer(id));
     await board.settled();
-    assert.deepEqual(states(), ['grilling', 'discussing', 'new', 'discussing']);
+    assert.deepEqual(states(), ['discussing', 'discussing', 'new', 'discussing']);
     await ok200(answer('s1b'));
     await board.settled();
     assert.deepEqual(states(), ['discussing', 'discussing', 'new', 'discussing']);
@@ -195,7 +195,7 @@ test("an owner answer opens no confirm: a pick settles its round, with a note or
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
 test("an answer to a card's prototype with only a note leaves the card discussing, owing the orchestrator's reply and no brief, and a Prototype tap is what asks for another round", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Moon', phase: 'prototyping' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Moon', phase: 'discussing' }] }));
   const drawn = { id: 'moon', topic: 'item:t/P1', question: 'Which?', url: 'prototype-moon.html?q=moon', options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] };
   const plain = { id: 'keep', topic: 'item:t/P1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] };
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [drawn, plain] }));
@@ -248,7 +248,7 @@ test("a prototype request on a question keeps its note and pick on the event and
     assert.deepEqual([b.owner.map((q) => [q.id, q.state]), b.ownerTopics.find((t) => t.id === 'item:t/R1').open], [[['where', 'requested']], 0]);
     assert.deepEqual(b.ownerTopics.find((t) => t.id === 'item:t/R1').round, { n: 1, state: 'making' });
     const card = b.items.find((i) => i.key === 't/R1');
-    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype']);
+    assert.deepEqual([card.phase, card.next], ['discussing', 'Prototype']);
 
     // The round drawn for it still links back to the question it was asked on.
     const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', options: ['A:Above'] });
@@ -270,9 +270,9 @@ test("a prototype request on a question keeps its note and pick on the event and
 });
 
 // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-test("a visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still waiting to be shown", async () => {
+test("a visual request from a question settles it at once, noted with the request, pick and note, and a card it leaves with nothing open stays discussing, still waiting to be shown", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'RV1', title: 'Search', phase: 'grilling' }, { id: 'RV2', title: 'Filter' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'RV1', title: 'Search', phase: 'discussing' }, { id: 'RV2', title: 'Filter' }] }));
   const ask = (id, key) => ({ id, topic: `item:t/${key}`, question: `${id}?`, options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }] });
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('audit', 'RV1'), ask('look', 'RV2')] }));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -317,7 +317,7 @@ test("the owner's Review or Research, from a task, a question or a New task, is 
 // docs/adr/2026-12-06-1130-a-grill-more-request-is-not-an-unpicked-prototype.md
 test("a task that has only had a Grill more request from a question waits on no prototype",async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'GU1', title: 'Search', phase: 'grilling' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'GU1', title: 'Search', phase: 'discussing' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'deeper', topic: 'item:t/GU1', question: 'deeper?', options: [{ id: 'A', label: 'This' }] }] }));
   try {
     const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'grill-more', key: 't/GU1', question: 'deeper', note: 'More', choice: 'A' }) });
@@ -329,9 +329,9 @@ test("a task that has only had a Grill more request from a question waits on no 
 });
 
 // docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
-test("a Grill more or prototype request hands its question over:a Send on it is refused, in one answer or a batch, and a grilling card stays grilling", async () => {
+test("a Grill more or prototype request hands its question over: a Send on it is refused, in one answer or a batch, and its card stays discussing", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'GM1', title: 'Search', phase: 'grilling' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'GM1', title: 'Search', phase: 'discussing' }] }));
   const ask = (id) => ({ id, topic: 'item:t/GM1', question: `${id}?`, options: [{ id: 'A', label: 'This' }] });
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('deeper'), ask('proto')] }));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -349,7 +349,7 @@ test("a Grill more or prototype request hands its question over:a Send on it is 
     assert.match((await batch.json()).error, /proto waits on the prototype/);
     assert.equal(log().filter((e) => e.kind === 'owner-answer').length, before);
     const items = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items;
-    assert.equal(items.find((i) => i.id === 'GM1').phase, 'grilling');
+    assert.equal(items.find((i) => i.id === 'GM1').phase, 'discussing');
     const b = (await (await send({ kind: 'item-message', key: 't/GM1', text: 'hi' })).json()).board;
     assert.deepEqual(b.owner.map((q) => [q.id, q.state, q.request.kind]), [['deeper', 'requested', 'grill-more'], ['proto', 'requested', 'prototype-request']]);
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
@@ -386,7 +386,7 @@ test("one owner-answers request records every answer as one-by-one answers would
   const ask = (id, key) => ({ id, topic: `item:${key}`, question: `${id}?`, options: [{ id: 'A', label: 'This' }] });
   const batch = (answers) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answers', answers }) });
   const lines = () => eventLog(site);
-  await putWave(JSON.stringify({ items: [{ id: 'B1', title: 'Two questions', phase: 'grilling' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'B1', title: 'Two questions', phase: 'discussing' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('b1a', 't/B1'), ask('b1b', 't/B1')] }));
   try {
     const untouched = [fs.readFileSync(ownerFile, 'utf8'), lines().length];
@@ -421,7 +421,7 @@ test("Send answers once the answers are written and their questions resolved: th
   const ownerFile = path.join(site, 'data', 'owner.json');
   const itemsFile = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  await putWave(JSON.stringify({ items: [{ id: 'FAST1', title: 'Fast', phase: 'grilling' }] }));
+  await putWave(JSON.stringify({ items: [{ id: 'FAST1', title: 'Fast', phase: 'discussing' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'fast', topic: 'item:t/FAST1', question: 'fast?', options: [{ id: 'A', label: 'This' }] }] }));
   const card = () => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === 'FAST1');
   try {
@@ -591,7 +591,7 @@ test("the pull starts a ready task's build in the board server, moving the task 
   await putWave(JSON.stringify({ items: [
     { id: 'B1', title: 'feat: pulled', lane: 'todo', next: 'Start' }, { id: 'B2', title: 'feat: held', lane: 'todo', held: true, block_time:'2099-01-01T00:00:00.000Z' }, { id: 'B3', title: 'feat: blocked', lane: 'todo', deps: ['B4'] }, { id: 'B4', title: 'feat: dep', lane: 'todo' },
     { id: 'B6', title: 'feat: leftover worktree', lane: 'todo' }, { id: 'B7', title: 'feat: leftover work', lane: 'todo' }, { id: 'B10', title: 'Held and grilled', lane: 'todo', held: true },
-    { id: 'B11', title: 'Ready', lane: 'todo', phase: 'ready' }, { id: 'B12', title: 'Grilling', lane: 'todo', phase: 'grilling', unfiled: true }, { id: 'B13', title: 'Leftover work, prototyping', lane: 'todo', phase: 'prototyping' },
+    { id: 'B11', title: 'Ready', lane: 'todo', phase: 'ready' }, { id: 'B12', title: 'Grilling', lane: 'todo', phase: 'discussing', unfiled: true }, { id: 'B13', title: 'Leftover work, prototyping', lane: 'todo', phase: 'discussing' },
     { id: 'B14', title: 'feat: waits for a slot', lane: 'todo' },
   ] }));
   const wave = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8'));
@@ -671,7 +671,7 @@ test("the pull starts a ready task's build in the board server, moving the task 
     }
 
     // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: an empty Start on a card
-    // still grilling writes its keyed status line and stages the card, with no event and no build.
+    // still discussing writes its keyed status line and stages the card, with no event and no build.
     const events = log().length;
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: on a ready card,
     // which has had its Start, it answers 409 and the card stays ready.
@@ -699,9 +699,9 @@ test("the pull starts a ready task's build in the board server, moving the task 
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test("a Start message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a message moves no card, and a request takes a staged or ready one to its own phase", async () => {
+test("a Start message stages a Todo card where it is, its words left out of the notes and its open questions skipped; a message moves no card, and a request takes a staged or ready one back to its conversation", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Start', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'grilling' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready', held: true }, { id: 'IMPR3', title: 'Staged reply', phase: 'staging' },
+  await putWave(JSON.stringify({ items: [{ id: 'IMP1', title: 'Start', held: true }, { id: 'IMPR1', title: 'Reply', phase: 'discussing' }, { id: 'IMPR2', title: 'Ready reply', phase: 'ready', held: true }, { id: 'IMPR3', title: 'Staged reply', phase: 'staging' },
     ...['staging', 'ready'].flatMap((phase) => ['grill-more', 'prototype-request', 'visual-request'].map((kind) => ({ id: `${phase}-${kind}`, title: 'Asked', phase, held: true }))) ] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'impq1', topic: 'item:t/IMP1', question: 'Which?', options: [{ id: 'A', label: 'This' }] }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -727,7 +727,7 @@ test("a Start message stages a Todo card where it is, its words left out of the 
     assert.equal(item('IMP1').plan, undefined, 'the owner\'s words are in the thread, never copied into notes');
 
     const replied = await post({ kind: 'item-message', key: 't/IMPR1', text: 'Why blue?', intent: 'reply' });
-    assert.deepEqual([replied.board.items.find((i) => i.id === 'IMPR1').lane, item('IMPR1').phase], ['todo', 'grilling']);
+    assert.deepEqual([replied.board.items.find((i) => i.id === 'IMPR1').lane, item('IMPR1').phase], ['todo', 'discussing']);
     assert.deepEqual(await footer('t/IMPR1'), [['Why blue?', undefined]]);
     // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md: the message waits on the orchestrator.
     for (const [id, phase] of [['IMPR2', 'ready'], ['IMPR3', 'staging']]) {
@@ -735,9 +735,9 @@ test("a Start message stages a Todo card where it is, its words left out of the 
       assert.equal(item(id).phase, phase);
       assert.ok(board.items.find((i) => i.id === id).waits.some((w) => w?.kind === 'reply'), id);
     }
-    // A request drops the staged or ready mark and owes its brief. A visual owes none and has no phase of its own: the
-    // card is back in its conversation, which reads backlog while the owner wrote nothing on it.
-    for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'grilling', 'grill'], ['prototype-request', 'prototyping', 'prototype'], ['visual-request', 'backlog', null]]) {
+    // A request drops the staged or ready mark and owes its brief. A visual owes none and talks nothing over: the card is
+    // back in its conversation, which reads backlog while the owner wrote nothing on it.
+    for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'discussing', 'grill'], ['prototype-request', 'discussing', 'prototype'], ['visual-request', 'backlog', null]]) {
       const id = `${from}-${kind}`;
       const { id: event } = await post({ kind, key: `t/${id}` });
       assert.deepEqual([item(id).phase, item(id).staged_at, item(id).ready_at, item(id).briefs?.map((b) => [b.kind, b.tap]), item(id).visual_requests?.map((r) => r.id)],
@@ -750,7 +750,7 @@ test("a Start message stages a Todo card where it is, its words left out of the 
 test("a Start tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const kinds = { IWG: 'grill', IWP: 'prototype', IWV: 'visual' };
-  await putWave(JSON.stringify({ items: Object.keys(kinds).map((id) => ({ id, title: id, phase: { grill: 'grilling', prototype: 'prototyping', visual: 'discussing' }[kinds[id]] })) }));
+  await putWave(JSON.stringify({ items: Object.keys(kinds).map((id) => ({ id, title: id, phase: 'discussing' })) }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const item = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
   const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };

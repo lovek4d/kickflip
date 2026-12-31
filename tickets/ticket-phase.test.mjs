@@ -108,18 +108,18 @@ test('a ticket put back in Backlog leaves a task past Discussing where it is, an
 
 test('only Backlog and Todo move: a ticket in any other state, and a task not sorted or past Todo, stay', async (t) => {
   const b = await ticketBoard(t, 'only', [
-    { id: 'T-1', phase: 'discussing', ticket: 'ENG-1' }, { id: 'T-2', phase: 'backlog', ticket: 'ENG-2' }, { id: 'T-3', phase: 'grilling', ticket: 'ENG-3' },
+    { id: 'T-1', phase: 'discussing', ticket: 'ENG-1' }, { id: 'T-2', phase: 'backlog', ticket: 'ENG-2' }, { id: 'T-3', phase: 'staging', ticket: 'ENG-3' },
     { id: 'T-4', ticket: 'ENG-4' }, { id: 'T-5', lane: 'progress', phase: 'building', ticket: 'ENG-5' }, { id: 'T-6', phase: 'discussing', ticket: 'ENG-6' }]);
   const states = { 'ENG-1': 's-prog', 'ENG-2': 's-rev', 'ENG-3': 's-done', 'ENG-4': 's-todo', 'ENG-5': 's-back', 'ENG-6': 's-triage' };
   b.world.teams[0].states.push({ id: 's-triage', name: 'Triage', type: 'triage', position: -1 });
   for (const [id, state] of Object.entries(states)) b.ticket(id, state);
   assert.deepEqual(await b.poll(), []);
   assert.deepEqual(Object.fromEntries(Object.keys(states).map((id) => [id, b.world.issues[id].state])), states);
-  assert.deepEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6'].map((id) => b.item(id).phase), ['discussing', 'backlog', 'grilling', undefined, 'building', 'discussing']);
+  assert.deepEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6'].map((id) => b.item(id).phase), ['discussing', 'backlog', 'staging', undefined, 'building', 'discussing']);
 });
 
 test("an unassigned ticket moves and stays unassigned; someone else's is left, said once", async (t) => {
-  const b = await ticketBoard(t, 'whose', [{ id: 'T-1', phase: 'grilling', ticket: 'ENG-1' }, { id: 'T-2', phase: 'discussing', talked_at: AT, ticket: 'ENG-2' }]);
+  const b = await ticketBoard(t, 'whose', [{ id: 'T-1', phase: 'discussing', talked_at: AT, ticket: 'ENG-1' },{ id: 'T-2', phase: 'discussing', talked_at: AT, ticket: 'ENG-2' }]);
   b.ticket('ENG-1', 's-back', null);
   b.ticket('ENG-2', 's-back', 'someone-else');
   await b.poll();
@@ -145,11 +145,11 @@ test("a failed move is said once and retried by the hub's check, and dropped onc
 
 test('a ticket kickflip makes starts in the place its task stands for', async (t) => {
   const b = await ticketBoard(t, 'made', []);
-  const make = async (phase) => {
-    const { key } = await addItem(b.dir, 'made', { title: `feat: ${phase}`, phase, newTicket: true, notes: 'Why.' });
+  const make = async (phase, how = {}) => {
+    const { key } = await addItem(b.dir, 'made', { title: `feat: ${phase}`, phase, newTicket: true, notes: 'Why.', ...how });
     return b.world.issues[b.item(key.split('/')[1]).ticket].state;
   };
-  assert.deepEqual([await make('discussing'), await make('grilling')], ['s-back', 's-todo']);
+  assert.deepEqual([await make('discussing'), await make('staging', { upstreamMerge: 'v1' })], ['s-back', 's-todo']);
 });
 
 test('a GitHub board asks Linear nothing and moves nothing', async (t) => {

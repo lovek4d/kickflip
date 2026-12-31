@@ -80,7 +80,7 @@ export const EVENT_KINDS = {
   // The owner's words and answers.
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
   'item-message': { wakes: true, opens: ['reply', 'slack'], line: (e, c) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Start asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
-    : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
+    : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase discussing and brief a grill or prototype` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
   'owner-answer': { wakes: true, opens: ['answer'], came: (e) => `answer received to question ${e.data?.id}`, line: (e) => `answer received to question ${e.data?.id}: act on it on its task` },
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board
@@ -90,14 +90,14 @@ export const EVENT_KINDS = {
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.
   // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md: a reader ask is sorted as it is filed.
   ask: { wakes: true, opens: ['intake'], came: (e, c) => (e.data?.skill || kindNow(e.data?.request) === READER ? null : newTask(e, c)), line: (e, c) => (kindNow(e.data?.request) === READER
-    ? `new task ${e.id} received as ${c}, a reader ask: the board filed it reading and launches its reader from its words; nothing to triage`
+    ? `new task ${e.id} received as ${c}, a reader ask: the board filed it discussing and launches its reader from its words; nothing to triage`
     : e.data?.skill
     ? `new task ${e.id} received as ${c}, which the owner filed with /${e.data.skill}: the board runs that skill on it and its report waits on you once it ends, so triage it as any task, fold it into none while the skill runs, and leave the question it was asked to the skill`
     : e.data?.asked?.by === 'schedule'
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
       ? `${newTask(e, c)}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|reading --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
+      : `${newTask(e, c)}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reader first (item_brief <its key> --kind reader)' : ''}`) },
   'ask-edited': { wakes: true, line: (e, c) => `${c} edited: use the new text, and say what changed if you had started` },
   'ask-withdrawn': { wakes: true, line: (e, c) => `${c} deleted: drop it` },
   // [A failed send retries by itself, and an X takes it back](../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)

@@ -124,8 +124,8 @@ test('every launch due reads the hold on its card exactly when only the busy hos
   const items = [
     readyItem('R1'), readyItem('R2'),
     { id: 'F1', title: 'feat: F1', prs: [{ number: 1 }] }, { id: 'C1', title: 'feat: C1', prs: [{ number: 2 }] },
-    { id: 'G1', title: 'feat: G1', phase: 'grilling', briefs: [{ kind: 'grill', at: at(1), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(2) } }] },
-    { id: 'Q1', title: 'feat: Q1', phase: 'prototyping' },
+    { id: 'G1', title: 'feat: G1', phase: 'discussing', briefs: [{ kind: 'grill', at: at(1), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(2) } }] },
+    { id: 'Q1', title: 'feat: Q1', phase: 'discussing' },
     ...['P1', 'P2', 'H1', 'L1', 'L2'].map(progressItem), { ...progressItem('S1'), lane_at: at(5) },
   ];
   const agents = {
@@ -938,7 +938,7 @@ test("a card's own ask reads answered once the card has a phase, so a readied Qu
   assert.equal(card(unsorted).working, true, 'a New task keeps working');
   const ready = built([ask], 'ready', null);
   assert.deepEqual([card(ready).working, pullOf(ready.items).pullable.includes('w/T-1')], [false, true]);
-  assert.equal(card(built([ask], 'grilling', null)).working, false);
+  assert.equal(card(built([ask], 'discussing', null)).working, false);
   assert.equal(pullOf(built([ask], 'ready').items).pullable.includes('w/T-1'), true, 'the topic pulls once ready');
   const both = built([ask, msg], 'ready');
   // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: T-175 sat ready behind a message worked on.
@@ -1354,7 +1354,7 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   const plain = { id: 'q0', topic: 'item:w/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }] };
   const request = { id: 'r4', ts: '2026-10-23T10:04:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'q0', note: 'on a phone', choice: 'A' }, reply: null };
   const asked = one(card({ item: { phase: 'ready' }, owner: { items: [plain] }, events: [request] }));
-  assert.deepEqual([asked.undrawn, asked.next, asked.phase], [true, 'Prototype', 'prototyping']);
+  assert.deepEqual([asked.undrawn, asked.next, asked.phase], [true, 'Prototype', 'discussing']);
   // Drawn, its round is the owner's to answer; asked for again from that round, Next reads the same word.
   const drawn = { ...plain, resolved: 'Followed by prototype round 1', resolved_at: '2026-10-23T10:05:00Z' };
   const round = { ...lean,round_of: 'q0', round: 1 };
@@ -1362,7 +1362,7 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   assert.deepEqual([back.undrawn, back.action.kind], [false, 'pick']);
   const more = { ...request, id: 'r6', ts: '2026-10-23T10:06:00Z', data: { key: 'w/A1', question: 'p1', note: 'bolder', choice: null } };
   const again = one(card({ owner: { items: [drawn, round] }, events: [request, more] }));
-  assert.deepEqual([again.undrawn, again.next, again.phase], [true, 'Prototype', 'prototyping']);
+  assert.deepEqual([again.undrawn, again.next, again.phase], [true, 'Prototype', 'discussing']);
 });
 
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
@@ -2104,7 +2104,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
-  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or reading for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead\. Where something goes wrong and why isn't confirmed, send a reader first: /);
+  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead\. Where something goes wrong and why isn't confirmed, send a reader first: /);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
   assert.equal('starts' in pullOf(b.items), false);
@@ -2115,11 +2115,11 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
 test("briefsDue names each open card's agent due from a written brief: a grill or prototype on a Todo card nothing but a reader runs on or beside the build past Todo, a reader beside anything but another reader, and nothing from an owed brief", () => {
   const at = (m) => `2026-11-12T10:${String(m).padStart(2, '0')}:00.000Z`;
   const briefed = (kind) => ({ kind, at: at(1), brief: { heading: `Brief for ${kind} round 1`, text: 'What to cover', at: at(2) } });
-  const card = (key, briefs, more = {}) => ({ key, lane: 'todo', kind: 'work', phase: 'grilling', agents: [], briefs, ...more });
+  const card = (key, briefs, more = {}) => ({ key, lane: 'todo', kind: 'work', phase: 'discussing', agents: [], briefs, ...more });
   const running = (kind) => ({ kind, started: at(3), done: null });
   const items = [
     card('w/G1', [briefed('grill')]),
-    card('w/P1', [briefed('prototype')], { phase: 'prototyping', agents: [{ ...running('reader'), beside: true }] }),
+    card('w/P1', [briefed('prototype')], { agents: [{ ...running('reader'), beside: true }] }),
     card('w/O1', [{ kind: 'grill', at: at(1) }]),
     card('w/B1', [briefed('grill')], { agents: [running('grill')] }),
     card('w/B2', [briefed('prototype')], { agents: [running('claude')] }),
@@ -2144,7 +2144,7 @@ test("a card owing a brief reads briefing and what, and waits on the orchestrato
     assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
-  const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
+  const written = one({ phase: 'discussing', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
   assert.deepEqual([drawing.planning, drawing.builder, drawing.beside], [null, null, [{ since: at(7), words: 'reading…' }]]);
@@ -2233,7 +2233,7 @@ test('a paused build reads its pause, neither live nor stale once paused', () =>
 });
 
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
-test("a card made from an ask reads New until its session sets ready, grilling or prototyping, and only a Ready card the owner owes nothing reads ready and is pullable", () => {
+test("a card made from an ask reads New until its session sorts it, and only a Ready card the owner owes nothing reads ready and is pullable", () => {
   const q = { id: 'q1', topic: 'item:w/A1', question: 'Which way?', options: [{ id: 'A', label: 'One' }] };
   const card = ({ item = {}, owner = {}, agents = {}, dep, events = [] } = {}) => buildBoard({
     fromWaves: false, events, owner, prs: {},
@@ -2261,13 +2261,13 @@ test("a card made from an ask reads New until its session sets ready, grilling o
   assert.equal(card({ item: { phase: 'ready', deps: ['A2'] }, dep: 'building' }).ready, false);
   assert.equal(card({ item: { phase: 'ready' }, owner: { items: [q] } }).ready, false);
   assert.equal(card({ item: { phase: 'ready', lane: 'progress' } }).ready, false);
-  for (const state of ['grilling', 'prototyping']) {
-    const c = card({ item: { phase: state } });
+  for (const phase of ['backlog', 'discussing']) {
+    const c = card({ item: { phase } });
     assert.deepEqual([c.unsorted, c.ready], [false, false]);
     assert.deepEqual(pullOf([c]).pullable, []);
   }
-  // A grill is under way while a grill agent runs and while a Grill tap waits on its reply, not because the card says grilling.
-  assert.deepEqual([card({ item: { phase: 'grilling' } }).grilling, card({ item: { phase: 'grilling' }, owner: { items: [q] } }).grilling], [false, false]);
+  // A grill is under way while a grill agent runs and while a Grill tap waits on its reply, not because a question is open.
+  assert.deepEqual([card({ item: { phase: 'discussing' } }).grilling, card({ item: { phase: 'discussing' }, owner: { items: [q] } }).grilling], [false, false]);
   const grill = { kind: 'grill', started: '2026-10-23T10:00:00Z' };
   assert.equal(card({ item: { state: 'ready' }, agents: { A1: { main: grill } } }).grilling, true);
   assert.equal(card({ item: { state: 'ready' }, agents: { A1: { main: { ...grill, done: '2026-10-23T10:30:00Z' } } } }).grilling, false);
@@ -2501,7 +2501,7 @@ test('every card In Progress takes one task slot until it lands, whatever runs o
     progress('w/P6', { stalled: 'Crashed twice', agents: [run('claude', { stopped: { run: 'build', at } })] }),
     progress('w/P7', { agents: [run('claude', { waits: 'tests' }), { name: 'tests', kind: 'helper', writes: true, started: at, done: null }] }),
   ];
-  const others = [card('w/R1', { lane: 'review', buildable: false, agents: [run('claude', { label: 'Rebase' })] }), card('w/G1', { phase: 'grilling', grilling: true, agents: [{ kind: 'grill', started: at, done: null }] })];
+  const others = [card('w/R1', { lane: 'review', buildable: false, agents: [run('claude', { label: 'Rebase' })] }), card('w/G1', { phase: 'discussing', grilling: true, agents: [{ kind: 'grill', started: at, done: null }] })];
   const full = pullOf([...lane, ...others, ...todo, bumped], { cap: 7 });
   assert.deepEqual([full.free, full.pulls], [0, []], 'building, checking, landing, waiting on the owner, paused, stalled or helped: each task In Progress is one slot');
   assert.deepEqual(pullOf([...lane, ...others, ...todo, bumped], { cap: 9 }).pulls, ['w/T4', 'w/T1'], 'a task In Review or Todo takes none, and the bumped task goes first');
@@ -2696,7 +2696,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   const at = (m) => `2026-11-06T10:${String(m).padStart(2, '0')}:00Z`;
   const ask = (id, m, extra = {}) => ({ id, ts: at(m), kind: 'ask', data: { text: `Task ${id}` }, reply: null, ...extra });
   const added = { id: 'c1', ts: at(3), kind: 'card-added', data: { key: 'w/A2', title: 'Follow-up' }, reply: null };
-  const items = [{ id: 'A1', title: 'Filed', phase: 'grilling' }, { id: 'A2', title: 'Follow-up', unfiled: true }];
+  const items = [{ id: 'A1', title: 'Filed', phase: 'discussing' }, { id: 'A2', title: 'Follow-up', unfiled: true }];
   const asked = (id, extra = {}) => ({ id: `T-${id.slice(1)}`, title: `Task ${id}`, from_ask: id, ...extra });
   const built = (events, { waveItems = items, delivered = {}, messages = {} } = {}) => buildBoard({ now: Date.parse(at(59)), events, delivered, messages, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: waveItems } }] });
   const waits = (events, options) => orchestratorWaits(built(events, options)).map(({ key, kind, since, picked, next }) => [key, kind, since, picked, next]);
@@ -2705,7 +2705,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
     return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. ${kickflipTask} Then investigate: item notes, questions, a reply ${key}.`;
   };
   const kickflipTask = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
-  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
+  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });
@@ -2720,27 +2720,30 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   const edited = { since: at(0), messages: { e1: { read: at(4), taken: null, answered: null, text_read: at(6) } } };
   assert.equal(waits([ask('e1', 1)], { ...read, messages: edited }).find((w) => w[1] === 'intake')[3], at(6), 'and again when its new text was');
   assert.equal(waits([added], { ...read, waveItems: items })[0][3], null, "an agent-added card's handover picks up nothing");
-  assert.deepEqual(waits([ask('e1', 1)], { waveItems: [asked('e1', { phase: 'grilling' })] }), [], 'a sorted task is sorted');
+  assert.deepEqual(waits([ask('e1', 1)], { waveItems: [asked('e1', { phase: 'discussing' })] }), [], 'a sorted task is sorted');
   assert.deepEqual(waits([added]), [['w/A2', 'intake', at(3), null, `Triage the task an agent added, from what you know of the board: ${triage('w/A2')}. ${kickflipTask} Then investigate: item notes.`]]);
-  assert.deepEqual(waits([added], { waveItems: [{ id: 'A2', title: 'Follow-up', phase: 'grilling' }] }), [], 'a filed task is sorted');
+  assert.deepEqual(waits([added], { waveItems: [{ id: 'A2', title: 'Follow-up', phase: 'discussing' }] }), [], 'a filed task is sorted');
   // A message on a work card's thread is no intake.
   const message = { id: 'm1', ts: at(4), kind: 'item-message', data: { key: 'w/A1', text: 'x' }, reply: null };
   assert.deepEqual(waits([message]).filter((w) => w[1] === 'intake'), []);
 });
 
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
-test("a planner's unasked line is an orchestrator wait on a card still in its phase, held until a question, a planner of its kind, or a new phase", () => {
+test("a planner's unasked line is an orchestrator wait on a card still in conversation, by its ended record alone, held until a planner of its kind, the orchestrator's words or a new phase", () => {
   const at = '2026-11-04T10:00:00Z';
+  const said = { ts: '2026-11-04T10:20:00Z', who: 'claude', kind: 'message', text: 'It needs no round' };
   const line = (kind) => ({ ts: at, who: 'claude', kind: 'hub', line: 'planner-unasked', text: `Its ${kind} planner ended without posting a question, so it waits on the orchestrator`, detail: kind });
-  const waits = ({ phase, kind, agents = {}, owner = {} }) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner, events: [], threads: { 'w/A1': [line(kind)] }, working: {},
+  const waits = ({ phase = 'discussing', kind, agents = {}, lines = [] }) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': [line(kind), ...lines] }, working: {},
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase }] } }] })).map(({ kind: k, since, next }) => [k, since, next]);
-  for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping']]) {
+  const asks = (options) => waits(options).some((w) => w[0] === 'unasked');
+  for (const kind of ['grill', 'prototype']) {
     const ended = { A1: { planner: { kind, started: '2026-11-04T09:00:00Z', done: '2026-11-04T09:59:00Z' } } };
-    assert.deepEqual(waits({ phase, kind, agents: ended }), [['unasked', at, `Its ${kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase`]]);
+    assert.deepEqual(waits({ kind, agents: ended }), [['unasked', at, `Its ${kind} planner ended without its question: read its log, then post the question, start the planner again, or say in the thread why it needs none`]]);
     assert.deepEqual(waits({ phase: 'ready', kind, agents: ended }), [], 'a new phase clears it');
-    assert.equal(waits({ phase, kind, agents: { A1: { planner: { ...ended.A1.planner, started: '2026-11-04T10:30:00Z', done: undefined } } } }).some((w) => w[0] === 'unasked'), false, 'a planner running again clears it');
+    assert.equal(asks({ kind, agents: { A1: { planner: { ...ended.A1.planner, started: '2026-11-04T10:30:00Z', done: undefined } } } }), false, 'a planner running again clears it');
+    assert.equal(asks({ kind, agents: ended, lines: [said] }), false, "the orchestrator's words clear it");
+    assert.equal(asks({ kind }), false, 'no ended record of its kind, no wait');
   }
-  assert.equal(waits({ phase: 'prototyping', kind: 'grill' }).some((w) => w[0] === 'unasked'), false, 'another phase than its planner kind');
 });
 
 // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md
@@ -2992,7 +2995,7 @@ test("a visual request is a request line, or the owner's message with visual req
 test("a visual agent is a planner beside the card's work: its card shows the build, not the visual", () => {
   const visual = { kind: 'visual', model: 'sonnet', started: '2026-10-23T10:00:00Z' };
   const build = { kind: 'claude', model: 'opus', started: '2026-10-23T09:00:00Z' };
-  const board = (agents, items = [{ id: 'A1', title: 'One', phase: 'grilling' }]) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse('2026-10-23T10:01:00Z'), files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items } }] });
+  const board = (agents, items = [{ id: 'A1', title: 'One', phase: 'discussing' }]) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse('2026-10-23T10:01:00Z'), files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items } }] });
   const one = (b) => b.items.find((i) => i.id === 'A1');
   assert.equal(one(board({ A1: { 'visual-v1': visual } })).builder, null, 'a visual alone gives the task no status');
   const both = one(board({ A1: { main: build, 'visual-v1': visual } }, [{ id: 'A1', title: 'One', lane: 'progress' }]));
@@ -3543,10 +3546,10 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
     [tapCard(), 'card-done', { version: 'todo/discussing' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: 'and add a test' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { text: '' }, null],
-    // A Start drawn before a prototype pick moved the card on, to discussing or back to prototyping: it has had
-    // no Start yet, so the tap stands.
+    // A Start drawn before the card's prototype ended, or before one was asked for: it has had no Start yet, so the
+    // tap stands.
     [tapCard(), 'item-message', { intent: 'build', version: 'todo/prototyping' }, null],
-    [tapCard({ storedPhase: 'prototyping', version: 'todo/prototyping' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, null],
+    [tapCard({ heldBy: 'prototype', version: 'todo/prototyping' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, null],
     [tapCard({ version: 'todo/discussing' }), 'card-hold', { hold: true }, null],
     [undefined, 'card-done', { key: 'w/A1', version: 'todo/new' }, null],
     // Only a card tap or a Start carries a version.
@@ -3563,7 +3566,7 @@ test("tapPlan stages a Todo card on a Start alone, a message moving none, and an
     // [card, body, effects]
     // A bare Start on a Todo card, or a ready card, is staged as it is, with no event.
     [tapCard(), { intent: 'build' }, [{ do: 'stage', as: 'asIs' }]],
-    [tapCard({ phase: 'grilling', storedPhase: 'grilling', version: 'todo/grilling' }), { intent: 'build', files: [] }, [{ do: 'stage', as: 'asIs' }]],
+    [tapCard({ heldBy: 'grill', version: 'todo/grilling' }), { intent: 'build', files: [] }, [{ do: 'stage', as: 'asIs' }]],
     [tapCard({ lane: 'progress', ready: true, version: 'progress/new' }), { text: '' }, [{ do: 'stage', as: 'asIs' }]],
     // A Start with words is recorded, then staged.
     [tapCard(), { intent: 'build', text: 'go' }, [EVENT, { do: 'stage', as: 'implement' }]],

@@ -14,7 +14,7 @@ const card = (id) => {
 // The owner's message on card id waits on the orchestrator's reply, as the board server lists it.
 const awaiting = (id, since = '2026-11-16T09:00:00.000Z') => write(site('audit', 'data', 'orchestrator-waits.json'), { waits: [{ key: `audit/${id}`, ref: id, title: id, kind: 'reply', since }] });
 const cli = (...args) => board(...args, '--site', 'audit');
-const FOLLOW_UP = ['item', 'add', 'audit', '--title', 'feat: a follow-up', '--notes', 'Notes.', '--phase', 'grilling'];
+const FOLLOW_UP = ['item', 'add', 'audit', '--title', 'feat: a follow-up', '--notes', 'Notes.', '--phase', 'discussing', '--text', 'First.'];
 const add = async (...args) => {
   const r = await cli(...FOLLOW_UP, ...args);
   assert.equal(r.code, 0, r.err);
@@ -38,7 +38,7 @@ test('a link onto a card awaiting a reply is refused without --reply-on, naming 
   card('W2');
   fs.appendFileSync(site('audit', 'data', 'events.jsonl'), `${JSON.stringify({ id: 'o1', ts: new Date().toISOString(), kind: 'ask', data: { text: 'Fix it' } })}\n`);
   const fresh = await store.fileAsk(site('audit'), 'o1');
-  for (const args of [['item', 'set', 'audit/W2', '--relate', 'W1'], ['item', 'set', 'audit/W2', '--blocked-by', 'W1'], ['item', 'triage', fresh, '--title', 'feat: child', '--phase', 'grilling', '--relate', 'W1']]) {
+  for (const args of [['item', 'set', 'audit/W2', '--relate', 'W1'], ['item', 'set', 'audit/W2', '--blocked-by', 'W1'], ['item', 'triage', fresh, '--title', 'feat: child', '--phase', 'discussing', '--relate', 'W1']]) {
     const r = await cli(...args);
     assert.equal(r.code, 1, args.join(' '));
     assert.match(r.err, /audit\/W1 waits on your reply to the owner: pass --reply-on/, args.join(' '));
@@ -69,7 +69,7 @@ test("a land's fix reads Filed on the task that was landing and Related to on an
   const posted = () => [thread('F1'), thread('F2'), thread(child)].map((m) => m.map(said));
   const want = [[`filed audit/${child}`], [`related audit/${child}`], ['related audit/F2']];
   assert.deepEqual(posted(), want);
-  assert.equal((await cli('item', 'triage', key, '--title', 'fix: main', '--phase', 'grilling')).code, 0);
+  assert.equal((await cli('item', 'triage', key, '--title', 'fix: main', '--phase', 'discussing')).code, 0);
   assert.deepEqual(posted(), want);
 });
 

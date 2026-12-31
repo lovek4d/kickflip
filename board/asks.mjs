@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
 import { filedFromOf, fromPerson, keptAsked, sortedPhase, takesWords, TRIAGING } from './ask-from.mjs';
-import { PLANNER_PHASE, READER, builds } from './agent-kinds.mjs';
+import { READER, builds } from './agent-kinds.mjs';
 import { showing } from './visual-answers.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
@@ -25,7 +25,7 @@ import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn,
 import { placeBrief } from './written-briefs.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
-import { moveTodo, oweRequest, requestOf } from './todo-phase.mjs';
+import { moveTodo, oweRequest, refuseAgentPhase, requestOf } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
 import { askedOriginal } from './lead-notes.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
@@ -208,7 +208,7 @@ export async function askFile(site, slug) {
 }
 // What createItem writes in the notes of ask's card: who asked with its words, and the notes it came with.
 const askNotes = (ask, events) => ({ from: askSource(ask, askText(ask, events)), working: ask.data?.notes });
-// The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask goes straight to reading, owing its
+// The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask is discussing at once, owing its
 // brief (fileAsk writes it). A skill's owes its run.
 async function askItemOf(site, { source }, ask, title, events, vetted) {
   const created = new Date().toISOString();
@@ -218,8 +218,7 @@ async function askItemOf(site, { source }, ask, title, events, vetted) {
   const words = askText(ask, events);
   oweRequest(item, ask, words);
   if (ask.data?.skill) item.briefs = [skillEntry(ask.data, undefined, ask.id)];
-  if (requestOf(ask) === READER) moveTodo(item, PLANNER_PHASE[READER], { at: created });
-  else if (!fromPerson(ask)) moveTodo(item, TRIAGING);
+  if (!fromPerson(ask) && requestOf(ask) !== READER) moveTodo(item, TRIAGING);
   await takeStart(item, ask, vetted);
   return item;
 }
@@ -370,7 +369,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
 // The orchestrator's first move on a card still in intake (New or Triaging, or one an agent added unfiled): one call
 // sets its title, phase and links, which sorts it and ends its intake wait, and posts nothing in its thread, whose ask
 // reads thinking until the first real reply. foldInto, for a duplicate, merges the card into that task.
-export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'reading'];
+const TRIAGE_PHASE ='discussing';
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
 // Every command that writes to a card in intake refuses until item triage sorts it. A name without a "/" is an ask's
 // event id, for the card it became, if it has one.
@@ -379,7 +378,7 @@ export async function refuseInIntake(site, keys) {
     const card = name.includes('/') ? { key: name, ...(await loadToChange(site, name)) } : await askCardOf(needSite(site), name);
     if (!card) continue;
     const { key, item } = card;
-    if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Start (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
+    if (inIntake(item)) fail(`${key} is still ${item.phase ? 'Triaging' : 'in New'}: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASE} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Start (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
   }
 }
 // refs are the agent's --ref values: the fold's line keeps them, and the summary, a notes section, has each placeholder
@@ -399,8 +398,9 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: an ask that came with its Start is only staged.
   const implement = Boolean(item.go_ahead);
   if (implement && ((phase ?? 'staging') !== 'staging' || title === undefined)) fail(IMPLEMENT_STAGES(key));
-  if (!implement && (title === undefined || phase === undefined)) fail(`item triage needs --title "<type>(<scope>): <summary>" and --phase ${TRIAGE_PHASES.join('|')}, or --fold-into <task> for a duplicate`);
-  if (!implement && !TRIAGE_PHASES.includes(phase)) fail(`item triage --phase takes ${TRIAGE_PHASES.join(', ')}; ready follows the investigation, with item set ${key} --phase ready`);
+  if (!implement && (title === undefined || phase === undefined)) fail(`item triage needs --title "<type>(<scope>): <summary>" and --phase ${TRIAGE_PHASE}, or --fold-into <task> for a duplicate`);
+  if (!implement) refuseAgentPhase(phase, key);
+  if (!implement && phase !== TRIAGE_PHASE) fail(`item triage --phase takes ${TRIAGE_PHASE}; ready follows the investigation, with item set ${key} --phase ready`);
   if (said !== undefined) fail('item triage --text goes only with --fold-into, whose line it joins; a triaged task shows no Triaged line, so put what you know in its notes (item notes)');
   if (summary === undefined) fail('item triage needs --summary "<your understanding of the task>": a few lines that head its notes as Orchestrator triage');
   text(summary, '--summary');
@@ -449,7 +449,7 @@ export const askNotNew = (site, eventId, events) => sureRead(`what became of ask
     const itemFile = await readJSON(s.file, null);
     for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) if (it.from_ask === eventId) items.push({ key: `${s.slug}/${it.id}`, it });
   }
-  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || CONVERSATION.includes(it.phase));
+  const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || (CONVERSATION.includes(it.phase) && !it.briefs?.some((b) => b.own)));
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
 });

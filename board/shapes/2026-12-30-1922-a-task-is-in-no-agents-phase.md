@@ -1,0 +1,1 @@
+A Todo task's `phase` is never grilling, prototyping or reading, which the page draws no word for. A copy saved before would show such a task with no phase word and leave it out of the discussing count.

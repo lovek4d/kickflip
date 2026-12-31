@@ -20,8 +20,8 @@ function built({ item = {}, events = [], threads = {} } = {}) {
 const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 const reply = { ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'Here is what I understand…' };
 
-test("discussing is Todo's phase after new, triaging and backlog, before grilling", async () => {
-  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready']);
+test("discussing is Todo's phase after new, triaging and backlog, before staging", async () => {
+  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'staging', 'ready']);
 });
 
 test("a discussing card stays in Todo, never goes to In Review, and reads the owner's turn after the orchestrator's reply", async () => {
@@ -41,10 +41,10 @@ test("an owner's message on a discussing card makes it the orchestrator's turn, 
 });
 
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a reader, linking a ticket it names, then to discuss it by reply", async () => {
+test("a New task's intake wait says to triage it first into discussing, linking a ticket it names, then to discuss it by reply", async () => {
   const next = card(built()).waits[0].next;
   assert.match(next, /^Triage the new task first/);
-  assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|reading --summary/);
+  assert.match(next, /item triage hub\/T-1 .*--phase discussing --summary/);
   assert.match(next, /--ticket/);
   assert.match(next, /reply hub\/T-1/);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: only staging goes ready.
@@ -60,7 +60,7 @@ async function store() {
   return import('./store.mjs');
 }
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: a New card is sorted by item triage.
-const triage = (key, phase = 'discussing') => board('item', 'triage', key, '--title', 'fix(board): the footer', '--phase', phase, '--site', 'audit');
+const triage = (key) => board('item', 'triage', key, '--title', 'fix(board): the footer', '--phase', 'discussing', '--site', 'audit');
 
 test('reply on a triaged card is a message in its thread, the card in Backlog until the owner writes; a later reply goes on with it', async () => {
   auditEvents(ask);
@@ -73,22 +73,38 @@ test('reply on a triaged card is a message in its thread, the card in Backlog un
   const again = await board('reply', 'audit/T-1', '--text', 'Or stay as it is on desktop.', '--site', 'audit');
   assert.deepEqual([again.code, again.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).filter((m) => !m.kind).map((m) => m.text), ['The footer could fold into the sidebar.', 'Or stay as it is on desktop.']);
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
-  assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted \(grilling\)/);
+  await s.stageImplement(audit(), 'audit/T-1', { text: '' }, 'tap');
+  assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted \(staging\)/);
 });
 
-test("item triage --phase discussing files a card in Backlog, and leaving it for grilling or prototyping owes the orchestrator's brief for the round", async () => {
+// [A task's agents say who it is with, and no phase does](../docs/adr/2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md)
+test("item triage --phase discussing files a card in Backlog, and only its brief written for a round takes it to Discussing, owing no second one", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   const r = await triage('audit/T-1');
   assert.deepEqual([r.code, r.err], [0, '']);
-  assert.equal(t1().phase, 'backlog');
-  const before =new Date().toISOString();
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'prototyping', '--site', 'audit')).code, 0);
-  assert.deepEqual([t1().phase, t1().briefs.map((b) => b.kind), t1().briefs[0].at >= before, t1().round_at], ['prototyping', ['prototype'], true, undefined]);
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'prototyping', '--site', 'audit')).code, 0);
-  assert.equal(t1().briefs.length, 1, 'staying in the phase owes no second brief');
+  assert.deepEqual([t1().phase, t1().briefs], ['backlog', undefined]);
+  const draft = path.join(home, 'brief.md');
+  fs.writeFileSync(draft, 'Two layouts.');
+  const written = () => t1().briefs.map((b) => [b.kind, Boolean(b.brief)]);
+  const run = async (...args) => { const did = await board('item', ...args, '--site', 'audit'); assert.deepEqual([did.code, did.err], [0, '']); };
+  await run('brief', 'audit/T-1', '--kind', 'prototype', '--file', draft);
+  assert.deepEqual([t1().phase, written()], ['discussing', [['prototype', true]]]);
+  await run('set', 'audit/T-1', '--phase', 'discussing');
+  assert.deepEqual([t1().phase, written()], ['discussing', [['prototype', true]]], 'it stays so, and owes no second brief');
+});
+
+test("the owner's tap beside a brief already written owes a brief of its own", async () => {
+  auditEvents(ask);
+  const s = await store();
+  await s.fileAsk(audit(), 'a1');
+  await triage('audit/T-1');
+  const draft = path.join(home, 'brief.md');
+  fs.writeFileSync(draft, 'Two layouts.');
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
+  await s.planAgain(audit(), 'audit/T-1', 'prototype', { text: 'A third one' });
+  assert.deepEqual(t1().briefs.map((b) => [b.kind, Boolean(b.brief), b.tap]), [['prototype', true, undefined], ['prototype', false, true]]);
 });
 
 test('item add --phase discussing files a card in Backlog; ready still comes only from staging', async () => {
@@ -101,16 +117,19 @@ test('item add --phase discussing files a card in Backlog; ready still comes onl
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("item brief writes the orchestrator's brief into the notes as \"Brief for <kind> round N\" and onto what the card owes; a grill or prototype brief moves the card to that phase, a reader's leaves it", async () => {
+test("item brief writes the orchestrator's brief into the notes as \"Brief for <kind> round N\" and onto what the card owes; a grill or prototype brief moves a Backlog card to discussing, a reader's leaves it", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
-  await s.planAgain(audit(), 'audit/T-1', 'grill', { text: 'Ask about mobile' });
-  assert.equal(t1().phase, 'grilling');
-  assert.deepEqual(t1().briefs.map(({ kind, ask: asked, brief }) => [kind, asked, brief]), [['grill', { text: 'Ask about mobile' }, undefined]]);
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Settled: the footer folds into the sidebar.\nOpen: how it reads on a phone.\n');
+  assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit')).code, 0);
+  assert.equal(t1().phase, 'backlog');
+  await startBeside(audit(), 'audit/T-1', 'reader');
+  await s.planAgain(audit(), 'audit/T-1', 'grill', { text: 'Ask about mobile' });
+  assert.equal(t1().phase, 'discussing');
+  assert.deepEqual(t1().briefs.map(({ kind, ask: asked, brief }) => [kind, asked, brief]), [['grill', { text: 'Ask about mobile' }, undefined]]);
   const r = await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', draft, '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.match(r.out, /"Brief for grill round 1" added to its notes; the board launches its grill planner from it/);
@@ -122,11 +141,9 @@ test("item brief writes the orchestrator's brief into the notes as \"Brief for <
   // A brief nobody asked for: the orchestrator's own reader, the phase left as it is; the next of a kind is its round 2.
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--file', draft, '--site', 'audit')).code, 0);
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'reader', '--format', 'page', '--file', draft, '--site', 'audit')).code, 0);
-  assert.deepEqual(t1().briefs.map((b) => [b.kind, b.brief.heading, b.brief.report, 'ask' in b]), [['grill', 'Brief for grill round 1', undefined, true], ['reader', 'Brief for reader round 1', undefined, false], ['reader', 'Brief for reader round 2', 'page', false]]);
-  assert.equal(t1().phase, 'grilling');
-  await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit');
+  assert.deepEqual(t1().briefs.map((b) => [b.kind, b.brief.heading, b.brief.report, 'ask' in b]), [['grill', 'Brief for grill round 1', undefined, true], ['reader', 'Brief for reader round 2', undefined, false], ['reader', 'Brief for reader round 3', 'page', false]]);
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
-  assert.equal(t1().phase, 'prototyping');
+  assert.equal(t1().phase, 'discussing');
 
   for (const kind of ['build', 'visual']) assert.match((await board('item', 'brief', 'audit/T-1', '--kind', kind, '--file', draft, '--site', 'audit')).err, /--kind grill, prototype or reader/);
   assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--site', 'audit')).err, /--file <draft.md>/);
@@ -192,14 +209,13 @@ test("a planner's record is written once, so no read of it shows a kind without 
   assert.ok(reader.every(Boolean), 'the reader record always has its brief');
 });
 
-test("the owner's Grill or Prototype tap on a discussing card moves it to that planner's phase; a Start stages it", async () => {
+test("the owner's Grill tap on a Backlog card moves it to Discussing; a Start stages it", async () => {
   auditEvents(ask);
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await s.planAgain(audit(), 'audit/T-1', 'grill');
-  assert.equal(t1().phase, 'grilling');
-  await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit');
+  assert.deepEqual([t1().phase, t1().briefs.map((b) => b.kind)], ['discussing', ['grill']]);
   await s.stageImplement(audit(), 'audit/T-1', { text: 'Go with the sidebar.' }, 'tap');
   assert.equal(t1().phase, 'staging');
   assert.doesNotMatch(fs.readFileSync(path.join(audit('data'), t1().plan), 'utf8'), /Go with the sidebar\./, 'the owner\'s words stay in the thread');
@@ -259,8 +275,6 @@ test("triage and a reply keep the brief an ask's request owes, whatever the phas
   assert.deepEqual([t1().phase, owed()], ['backlog', [['grill', true, undefined]]]);
   assert.equal((await board('reply', 'audit/T-1', '--text', 'Here is what I understand.', '--implement', '--site', 'audit')).code, 0);
   assert.deepEqual([t1().phase, owed()], ['backlog', [['grill', true, undefined]]]);
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
-  assert.deepEqual(owed(), [['grill', true, undefined]], 'the phase owes the same brief once');
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
   assert.deepEqual(owed(), []);
 });
@@ -275,6 +289,6 @@ test("item add --phase discussing writes --text as the card's first thread line,
   const r = await board('item', 'add', 'audit/D2', '--parent', 'audit/A1', '--title', 'feat: talk it', '--phase', 'discussing', '--text', 'Opening message.', '--site', 'audit');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__D2.jsonl')).filter((l) => !l.command).map((l) => [l.who, l.text]), [['claude', 'Opening message.']]);
-  assert.match((await board('item', 'add', 'audit/D3', '--parent', 'audit/A1', '--title', 'feat: grill', '--phase', 'grilling', '--text', 'x', '--site', 'audit')).err, /--text goes with/);
+  assert.match((await board('item', 'add', 'audit/D3', '--parent', 'audit/A1', '--title', 'feat: later', '--blocked-until', 'the release ships', '--text', 'x', '--site', 'audit')).err, /--text goes with/);
 });
 

@@ -36,8 +36,7 @@ function face(board) {
 const stageOf = (snapshot) => { const { stage, tone } = face(built(snapshot)); return [stage, tone]; };
 
 test('each stored phase of Todo reads as its stage', () => {
-  const stages = { backlog: 'backlog', discussing: 'discussing', grilling: 'discussing', prototyping: 'discussing', reading: 'discussing' };
-  for (const [phase, stage] of Object.entries(stages)) assert.deepEqual(stageOf({ item: { phase } }), [stage, 'quiet'], phase);
+  for (const phase of ['backlog', 'discussing']) assert.deepEqual(stageOf({ item: { phase } }), [phase, 'quiet']);
   assert.deepEqual(stageOf({ item: STAGED }), ['staged', 'notice']);
   assert.deepEqual(stageOf({ item: READY }), ['ready', 'success']);
 });

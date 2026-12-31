@@ -25,7 +25,7 @@ function world(t, { board = {}, hub } = {}) {
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
     { id: 'A1', title: 'feat(board): the whole', lane: 'todo', phase: 'staging', staged_at: new Date().toISOString(), plan: 'notes.md', gates: { prototype: 'no' } },
-    { id: 'B1', title: 'feat(board): still grilling', lane: 'todo', phase: 'grilling', plan: 'notes.md' },
+    { id: 'B1', title: 'feat(board): still discussing', lane: 'todo', phase: 'discussing', plan: 'notes.md' },
   ] }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), '');

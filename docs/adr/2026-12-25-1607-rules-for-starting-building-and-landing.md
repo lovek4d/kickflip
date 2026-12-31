@@ -40,4 +40,4 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Blocked
 
-- While a task is blocked, these waits on the orchestrator are kept off its list and owed from the block's end: unplanned, refused, resuming, unblocked, unowned, calls, checking and land-fix (`holds: ['block']` in `board/wait-kinds.mjs`). What the owner wrote or tapped is owed all the same.
+- While a task is blocked, these waits on the orchestrator are kept off its list and owed from the block's end: refused, resuming, unblocked, unowned, calls, checking and land-fix (`holds: ['block']` in `board/wait-kinds.mjs`). What the owner wrote or tapped is owed all the same.

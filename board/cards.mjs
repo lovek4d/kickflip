@@ -62,7 +62,7 @@ import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
 import { closeCard } from './close.mjs';
 import { storeClose } from './close-cause.mjs';
-import { dropOwed, moveTodo } from './todo-phase.mjs';
+import { dropOwed, moveTodo, refuseAgentPhase } from './todo-phase.mjs';
 import { handBack } from './hand-back.mjs';
 import { askSourceOf, createItem } from './create-item.mjs';
 import { readItem, restoreArchived } from './done-archive.mjs';
@@ -611,14 +611,15 @@ export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-07-0700-staging-then-ready.md,
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
 // card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest.
-const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'reading'];
-const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or reading';
-function checkPhase(phase, state) {
+const AGENT_PHASES = ['ready', 'discussing'];
+const AGENT_PHASE_LIST = 'ready or discussing';
+function checkPhase(phase, state, key) {
+  refuseAgentPhase(phase ?? state, key);
   if (state !== undefined) fail(`--state is now --phase: pass --phase ${AGENT_PHASES.includes(state) ? state : AGENT_PHASE_LIST}`);
   if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split; pass ${AGENT_PHASE_LIST}`);
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
-const PHASE_OR_LATER = 'pass --phase discussing, grilling, prototyping or reading, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later';
+const PHASE_OR_LATER = 'pass --phase discussing, or --blocked-until "<condition>"|<time> or --blocked-by to file it for later';
 export const FROM_ASK_PHASE = `--from-ask files a task, which reads New until it has a phase: ${PHASE_OR_LATER}`;
 export const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Start";
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
@@ -710,7 +711,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   let done = close !== undefined;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
   // Staging is the board's: here, item triage keeping the owner's Start (triageItem).
-  checkPhase(triaged && phase === 'staging' ? undefined : phase, state);
+  checkPhase(triaged && phase === 'staging' ? undefined : phase, state, key);
   if (splitInto !== undefined && said !== undefined) fail('--split-into writes the closing line; drop --text');
   const split = splitInto === undefined ? null : await splitPlan(site, key, splitInto);
   if (split) said = `Split into ${split.words}`;
@@ -1535,7 +1536,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (ask) await refuseStarted(site, ask);
   if (ask && phase === undefined && !later) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
-  if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or reading; ${NOT_STAGED}`);
+  if (phase === 'ready') fail(`item add files a task discussing; ${NOT_STAGED}`);
   if (intake && site && phase === undefined && !later) fail(`item add files a task on a board: ${PHASE_OR_LATER}`);
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
@@ -1583,7 +1584,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (upstreamMerge) item.upstream_merge = upstreamMerge;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, owes: true, by: phase === 'staging' ? (upstreamMerge ? 'switch' : 'split') : undefined });
+  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, by: phase === 'staging' ? (upstreamMerge ? 'switch' : 'split') : undefined });
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);

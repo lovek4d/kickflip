@@ -256,9 +256,9 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'items.json'), 'utf8')).title, 'My app');
   // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: the board's start files them in Todo.
   assert.deepEqual(onboardingOf('my-app').map((it) => [it.id, it.title, it.lane, it.phase, it.briefs.map((b) => b.kind)]), [
-    ['T-1', 'chore(kickflip): test script for My app', 'todo', 'grilling', ['grill']],
-    ['T-2', 'chore(kickflip): build script for My app', 'todo', 'grilling', ['grill']],
-    ['T-3', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
+    ['T-1', 'chore(kickflip): test script for My app', 'todo', 'discussing', ['grill']],
+    ['T-2', 'chore(kickflip): build script for My app', 'todo', 'discussing', ['grill']],
+    ['T-3', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'discussing', ['grill']],
   ]);
   assert.deepEqual(eventLog(path.join(state, 'sites', 'my-app')).map((e) => e.kind), ['ping'], 'the handshake, and no ask waiting on triage');
   assert.ok(JSON.parse(fs.readFileSync(path.join(state, 'github-state.json'), 'utf8')).lastCheck.boards.includes('my-app'), 'the hub polled GitHub for it at once');

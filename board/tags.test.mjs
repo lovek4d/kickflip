@@ -16,7 +16,7 @@ const thread = (id) => {
 };
 const card = (id, extra = {}) => {
   const file = site('audit', 'data', 'items.json');
-  write(file, { ...read(file), items: [...read(file).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'grilling', ...extra }] });
+  write(file, { ...read(file), items: [...read(file).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'discussing', ...extra }] });
 };
 const set = (id, ...args) => board('item', 'set', `audit/${id}`, '--site', 'audit', ...args);
 

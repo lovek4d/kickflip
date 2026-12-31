@@ -51,7 +51,7 @@ async function board(t, items) {
 }
 
 test("an Auto check whose read of the items failed once launches what was due at the next minute's check", async (t) => {
-  const task = { id: 'G1', title: 'feat: one', lane: 'todo', phase: 'grilling' };
+  const task = { id: 'G1', title: 'feat: one', lane: 'todo', phase: 'discussing' };
   const b = await board(t, [task]);
   const at = '2026-12-01T10:00:00.000Z';
   await b.change([{ ...task, briefs: [{ kind: 'grill', at, brief: { text: 'Do the grill.', at } }] }]);

@@ -1,6 +1,6 @@
 # Every lane has phases
 
-Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): grilling, prototyping and reading read discussing, and a staged task reads briefing while the orchestrator prepares it.
+Amended by [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md): grilling, prototyping and reading read discussing, and a staged task reads briefing while the orchestrator prepares it. Then by [a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md): those three are no longer stored, and `--phase` takes only ready or discussing.
 
 A work card stores a `phase` beside its `lane`, and the store writes both in one move (the owner's model A, #382). Each lane has its own phases, shared by the page and the domain in `ui-enums.js` `PHASES`:
 

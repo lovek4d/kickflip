@@ -17,7 +17,7 @@ const CARD = Object.keys(WAIT_KINDS).filter((kind) => !OFF_CARD.includes(kind));
 // Someone waits on the orchestrator's answer to these, so nothing on the card takes them off it.
 const ANSWERS = ['reply', 'slack', 'answer', 'staging', 'brief', 'grill', 'prototype', 'visual', 'pr-comment', 'stopped'];
 const WORK = CARD.filter((kind) => !ANSWERS.includes(kind));
-const BLOCKED = ['unplanned', 'refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix', 'pr-state'];
+const BLOCKED = ['refused', 'resuming', 'unblocked', 'unowned', 'calls', 'checking', 'land-fix', 'pr-state'];
 const RESTARTED = ['unowned', 'stale', 'calls', 'checking'];
 
 const facts = (more = {}) => ({ writes: [], unblockedAt: null, resumedAt: null, blockEndedAt: null, unblockCheck: null, ...more });
@@ -121,7 +121,7 @@ test('a Start and an answer are reminded of a minute on, and a task an agent fil
   assert.deepEqual(remindedAt(started, 2), [1, 2]);
 
   const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: iso(-5) };
-  const answered = waitsOf({ phase: 'grilling' }, { owner: { items: [question] }, events: [{ id: 'a1', ts: iso(0), kind: 'owner-answer', data: { id: 'q1', choice: 'a' }, reply: null }] })
+  const answered = waitsOf({ phase: 'discussing' }, { owner: { items: [question] }, events: [{ id: 'a1', ts: iso(0), kind: 'owner-answer', data: { id: 'q1', choice: 'a' }, reply: null }] })
     .filter((w) => w.kind === 'answer');
   assert.deepEqual(answered.map((w) => w.request), [true]);
   assert.deepEqual(remindedAt(answered, 2), [1, 2]);

@@ -20,19 +20,15 @@ test('a sorted Todo card that owes nobody anything opens no wait', () => {
 });
 
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
-test('a grilling or prototyping card with no brief, planner, request or open question waits as unplanned', () => {
-  for (const [phase, kind] of [['grilling', 'grill'], ['prototyping', 'prototype']]) {
-    const next = `A1 is ${phase} with no brief, planner or question: item_brief w/A1 --kind ${kind} --file <draft.md>, or move its phase with item set`;
-    assert.deepEqual(waits({ items: [card({ phase })] }), [['w/A1', 'unplanned', at(0), next]]);
-    const kinds = (snapshot) => waits(snapshot).map((w) => w[1]);
-    assert.deepEqual(kinds({ items: [card({ phase, briefs: [{ kind, at: at(4) }] })] }), ['brief'], 'a brief owed');
-    assert.deepEqual(kinds({ items: [card({ phase, briefs: [{ kind, at: at(4), brief: { heading: 'Brief', text: 'x', at: at(5) } }] })] }), [], 'a brief written, its planner about to launch');
-    assert.deepEqual(kinds({ items: [card({ phase })], agents: { A1: { [kind]: { kind, started: at(58) } } } }), [], 'a planner running');
-    const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: at(3) };
-    assert.deepEqual(kinds({ items: [card({ phase })], owner: { items: [question] } }), [], 'an open question');
-    assert.ok(!kinds({ items: [card({ phase })], events: [{ id: 'g1', ts: at(6), kind: { grill: 'grill-more', prototype: 'prototype-request' }[kind], data: { key: 'w/A1' }, reply: null }] }).includes('unplanned'), 'a request');
-    assert.deepEqual(kinds({ items: [card({ phase, held: true })] }), [], 'blocked');
-  }
+test('a card its grill or prototype has waits on the orchestrator for its brief alone, and one just triaged for its investigation', () => {
+  const kinds = (snapshot) => waits(snapshot).map((w) => w[1]);
+  assert.deepEqual(kinds({ items: [card({ triaged: { at: at(2), phase: 'discussing' } })] }), ['investigate'], 'nothing done on it since');
+  for (const kind of ['grill', 'prototype']) {
+    assert.deepEqual(kinds({ items: [card({ briefs: [{ kind, at: at(4) }] })] }), ['brief'], 'a brief owed');
+    assert.deepEqual(kinds({ items: [card({ briefs: [{ kind, at: at(4), brief: { heading: 'Brief', text: 'x', at: at(5) } }] })] }), [], 'a brief written, its planner about to launch');
+    assert.deepEqual(kinds({ items: [card()], agents: { A1: { [kind]: { kind, started: at(58) } } } }), [], 'a planner running');  }
+  const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: at(3) };
+  assert.deepEqual(kinds({ items: [card()], owner: { items: [question] } }), [], 'an open question');
 });
 
 test("a card whose newest thread message is the owner's waits on the orchestrator in every lane but Done, whatever its marks, until any line of the orchestrator's", () => {
@@ -68,16 +64,14 @@ test("a reply answers its message whatever its handed stamp, a line or action on
 });
 
 // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md
-test('unplanned goes only on a card nothing else waits on: not beside a reply, not on a blocked card, not while a planner or visual agent runs', () => {
-  const grilling = (more = {}) => card({ phase: 'grilling', ...more });
-  assert.deepEqual(waits({ items: [grilling()] }).map((w) => w[1]), ['unplanned']);
-  assert.deepEqual(waits({ items: [grilling()], events: [said(5)] }).map((w) => w[1]), ['reply']);
+test('a discussed card lists only what is owed: a reply, nothing while blocked or while a planner or visual agent runs', () => {
+  assert.deepEqual(waits({ items: [card()], events: [said(5)] }).map((w) => w[1]), ['reply']);
   // A card blocked by another task owes its blocker.
   const blocker = { id: 'B1', title: 'Blocker', created: at(0), lane: 'progress', phase: 'ready' };
-  assert.equal(waits({ items: [grilling({ deps: ['B1'] }), blocker] }).some((w) => w[0] === 'w/A1'), false, 'blocked by a task');
-  assert.deepEqual(waits({ items: [grilling({ blocked_until: '2026-12-01' })] }), [], 'blocked until a date');
+  assert.equal(waits({ items: [card({ deps: ['B1'] }), blocker] }).some((w) => w[0] === 'w/A1'), false, 'blocked by a task');
+  assert.deepEqual(waits({ items: [card({ blocked_until: '2026-12-01' })] }), [], 'blocked until a date');
   for (const kind of ['grill', 'prototype', 'visual']) {
-    assert.deepEqual(waits({ items: [grilling()], agents: { A1: { [kind]: { kind, started: at(58) } } } }), [], `a ${kind} agent running`);
+    assert.deepEqual(waits({ items: [card()], agents: { A1: { [kind]: { kind, started: at(58) } } } }), [], `a ${kind} agent running`);
   }
   // A freshly triaged card waits on its investigation alone.
   const triaged = card({ phase: 'new', sorted_at: at(2), triaged: { at: at(2), phase: 'new' } });

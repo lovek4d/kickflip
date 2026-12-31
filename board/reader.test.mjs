@@ -1,5 +1,5 @@
 // docs/adr/2026-12-23-0100-research-and-review-are-one-reader-agent.md: the orchestrator's brief has a reader answer a
-// question or find faults; it writes one markdown report, moves nothing, and is the task's own work only in Reading.
+// question or find faults; it writes one markdown report, moves nothing, and is the task's own work only on a task filed for one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,12 +33,14 @@ const report = (agent, words) => boardWith(['report', 'post', 'audit/A1', '--fil
 const done = (agent) => board('builder', 'done', 'audit/A1', ...(agent === 'main' ? [] : ['--agent', agent]), '--site', 'audit');
 const useHome = () => { process.env.HOME = home; };
 
-test('a reader is a planner kind, the task\'s work only on a Todo task in Reading: the lane and phase decide, never the word alone', () => {
+test("a reader is a planner kind, the task's work only on a Todo task filed for one: the lane and its oldest reader's brief decide", () => {
   assert.equal(plans({ kind: READER }), true);
-  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready']);
-  const beside = (lane, storedPhase, kind = READER) => runsBeside(kind, { lane, storedPhase });
-  assert.deepEqual([beside('todo', 'reading'), beside('todo', 'discussing'), beside('progress', 'reading'), beside('review', 'draft')], [false, true, true, true]);
-  assert.equal(beside('todo', 'discussing', 'grill'), false, 'any other planner is a Todo task\'s work, whose brief moves it');
+  assert.deepEqual([...PHASES.todo], ['new', 'triaging', 'backlog', 'discussing', 'staging', 'ready']);
+  const own = { kind: READER, at: at(1), own: true };
+  const more = { kind: READER, at: at(2) };
+  const beside = (lane, briefs, kind = READER) => runsBeside(kind, { lane, briefs });
+  assert.deepEqual([beside('todo', [own]), beside('todo', [own, more]), beside('todo', [more]), beside('todo'), beside('progress', [own]), beside('review')], [false, false, true, true, true, true]);
+  assert.equal(beside('todo', undefined, 'grill'), false, "any other planner is a Todo task's work");
 });
 
 // [Agents have a model setting, and every run a thinking level](../docs/adr/2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md)
@@ -98,18 +100,15 @@ test('a reader on a Todo task, on a build and on a task in review runs beside it
   assert.equal(thread().some((l) => l.line === 'planner-unasked'), false);
 });
 
-test('on a task in Reading the reader is its work: its report takes the task back to discussing, and with none it waits on the orchestrator', async () => {
+test('on a task filed for a reader it is its work: its report leaves the task discussing, and with none it waits on the orchestrator', async () => {
   useHome();
-  put({ lane: 'todo', phase: 'discussing' });
-  const set = await board('item', 'set', 'audit/A1', '--phase', 'reading', '--site', 'audit');
-  assert.deepEqual([set.code, set.err], [0, '']);
-  assert.deepEqual(a1().briefs.map((b) => [b.kind, Boolean(b.brief)]), [['reader', false]], 'it owes the brief');
+  put({ lane: 'todo', phase: 'discussing', briefs: [{ kind: 'reader', at: at(1), tap: true, own: true }] });
   assert.equal((await brief()).code, 0);
-  assert.equal(a1().phase, 'reading');
+  assert.deepEqual(a1().briefs.map((b) => [b.kind, Boolean(b.brief), b.own]), [['reader', true, true]]);
   assert.equal((await startPlanner(audit(), 'audit/A1', READER)).kind, 'reader');
   const bare = await done('main');
   assert.match(bare.out, /Its reader ended without posting its report, so it waits on the orchestrator/);
-  assert.equal(a1().phase, 'reading');
+  assert.deepEqual([a1().phase, a1().briefs], ['discussing', undefined]);
 
   assert.equal((await board('builder', 'start', 'audit/A1', '--kind', 'reader', '--site', 'audit')).code, 0);
   assert.equal((await report('main', '# 80 ms\n')).code, 0);
@@ -146,14 +145,14 @@ test('report post keeps the markdown with the run and writes one line that opens
   assert.match((await report('reader-1', 'See /tmp/out.md')).err, /names a path the owner can't open/);
 });
 
-test('an ask for a reader is filed in Reading with its words as the brief, and one still queued under an old name is too', async () => {
+test('an ask for a reader is filed discussing, the read its own work with its words as the brief, and one still queued under an old name is too', async () => {
   useHome();
   for (const [n, request] of ['reader', 'research', 'reviewer'].entries()) {
     const ask = { id: `a${n}`, ts: at(1), kind: 'ask', data: { text: 'How slow is the CLI?', request, asked: { by: 'session' } } };
     fs.appendFileSync(audit('data', 'events.jsonl'), `${JSON.stringify(ask)}\n`);
     const key = await fileAsk(audit(), ask.id);
     const filed = read(itemsFile()).items.find((i) => `audit/${i.id}` === key);
-    assert.deepEqual([filed.phase, filed.briefs.map((b) => [b.kind, b.brief.text])], ['reading', [['reader', 'How slow is the CLI?']]], request);
+    assert.deepEqual([filed.phase, filed.briefs.map((b) => [b.kind, b.own, b.brief.text])], ['discussing', [['reader', true, 'How slow is the CLI?']]], request);
   }
 });
 
@@ -161,30 +160,32 @@ const built = (item, agents, threads = {}) => buildBoard({ fromWaves: false, eve
   files: [{ slug: 'w', agents: agents ? { A1: agents } : {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress', ...item }] } }] }).items[0];
 const READING = { kind: 'reader', model: 'opus', started: at(20), beside: true };
 
-test("a running reader leaves the task's status line to its work and shows as a row of its own; in Reading the task reads reading", () => {
+test("a running reader leaves the task's status line to its work and shows as a row of its own; on a task filed for one it is the status line", () => {
   const both = built({}, { main: { kind: 'claude', model: 'opus', started: at(4) }, 'reader-1': READING });
   assert.deepEqual([both.beside, both.builder.planner, both.planning], [[{ since: at(20), words: 'reading…' }], false, null]);
   assert.deepEqual(built({}, { 'reader-1': { ...READING, done: at(25) } }).beside, []);
-  const own = built({ lane: 'todo', phase: 'reading' }, { main: { ...READING, beside: undefined } });
-  assert.deepEqual([own.beside, own.phase, own.builder.words], [[], 'reading', 'reading…']);
+  const own = built({ lane: 'todo', phase: 'discussing' }, { main: { ...READING, beside: undefined } });
+  assert.deepEqual([own.beside, own.phase, own.builder.words], [[], 'discussing', 'reading…']);
 });
 
 test('once a reader says what it is doing, its row and its own line read its word and that, with no ellipsis', () => {
   const said = { ts: at(22), who: 'claude', kind: 'status', run: at(20), planner: true, phase: 'reading', text: 'Reading: Setting up a simulated iPhone' };
   const words = 'Reading · Setting up a simulated iPhone';
   assert.deepEqual(built({}, { 'reader-1': READING }, { 'w/A1': [said] }).beside, [{ since: at(20), words }]);
-  assert.equal(built({ lane: 'todo', phase: 'reading' }, { main: { ...READING, beside: undefined } }, { 'w/A1': [said] }).builder.words, words);
+  assert.equal(built({ lane: 'todo', phase: 'discussing' }, { main: { ...READING, beside: undefined } }, { 'w/A1': [said] }).builder.words, words);
 });
 
-test('a brief owed waits on the orchestrator in any open lane, and is the status line only in Reading', () => {
+test('a brief owed waits on the orchestrator in any open lane, and is the status line only on a task filed for a reader', () => {
   const owed = { briefs: [{ kind: 'reader', at: at(5) }] };
   const review = built({ lane: 'review', ...owed });
   assert.match(review.waits.find((w) => w.kind === 'brief').next, /item_brief w\/A1 --kind reader --file <draft\.md>.*what the report should cover/);
   const briefing = { since: at(5), words: 'briefing reader…', briefing: true };
   assert.deepEqual([review.planning, review.beside], [null, [briefing]], 'beside the work, a row of its own');
   assert.equal(built({ phase: 'reading', ...owed }).planning, null, "a build's reading step is no planned read");
-  const todo = built({ lane: 'todo', phase: 'reading', ...owed });
+  const todo = built({ lane: 'todo', phase: 'discussing', briefs: [{ ...owed.briefs[0], own: true }] });
   assert.deepEqual([todo.planning, todo.beside], [briefing, []]);
+  const asked = built({ lane: 'todo', phase: 'discussing', ...owed });
+  assert.deepEqual([asked.planning, asked.beside], [null, [briefing]], 'one asked for on a task under discussion is beside it');
 });
 
 test("a finished reader waits on the orchestrator to read the report, by its file, and act on it", () => {
@@ -193,15 +194,17 @@ test("a finished reader waits on the orchestrator to read the report, by its fil
   assert.match(next({}), /ended without its report: read its log/);
 });
 
-test('briefsDue launches one reader at a time beside other work, and in Reading once nothing else works there', () => {
-  const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [{ kind: 'reader', at: at(1), brief: { heading: 'h', text: 't', at: at(2) } }], ...more });
+test('briefsDue launches one reader at a time beside other work, and on a task filed for one once nothing else works there', () => {
+  const written = { kind: 'reader', at: at(1), brief: { heading: 'h', text: 't', at: at(2) } };
+  const card = (key, more) => ({ key, kind: 'work', lane: 'progress', agents: [], briefs: [written], ...more });
+  const own = { lane: 'todo', storedPhase: 'discussing', briefs: [{ ...written, own: true }] };
   const running = (kind, more) => ({ kind, started: at(3), done: null, ...more });
   assert.deepEqual(briefsDue([
     card('w/build', { agents: [running('claude'), running('grill', { beside: true })] }),
     card('w/busy', { agents: [running('reader', { beside: true })] }),
     card('w/talk', { lane: 'todo', storedPhase: 'discussing', agents: [running('grill')] }),
-    card('w/read', { lane: 'todo', storedPhase: 'reading' }),
-    card('w/read-busy', { lane: 'todo', storedPhase: 'reading', agents: [running('grill')] }),
+    card('w/read', own),
+    card('w/read-busy', { ...own, agents: [running('grill')] }),
     card('w/ready', { lane: 'todo', storedPhase: 'ready' }),
   ]).map((d) => d.key), ['w/build', 'w/talk', 'w/read']);
 });
@@ -241,6 +244,8 @@ test("the migration moves each task in Researching to Reading with its briefs an
   assert.deepEqual(read(audit('data', 'agents', 'A1.json')), running, "a running agent's record is its own");
   assert.deepEqual(await migrate(), []);
 
+  await MIGRATIONS.find((m) => m.id === 'agent-phases').run({ site: audit() });
+  assert.deepEqual([a1().phase, a1().briefs.map((b) => b.own)], ['discussing', [true, true]]);
   const posted = await boardWith(['answer', 'post', 'audit/A1', '--text', 'It takes 80 ms.', '--site', 'audit'], stampEnv('planner', { key: 'audit/A1', agent: 'main', label: 'Research planner' }));
   assert.equal(posted.code, 0, posted.err);
   assert.deepEqual(await closeGonePlanners(audit(), { alive: () => false, failure: () => null }), [{ key: 'audit/A1', kind: 'research', failed: null }]);

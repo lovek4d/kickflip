@@ -50,8 +50,8 @@ export const ITEM_COMMANDS = {
       title: words('its title, Conventional'),
       notes: words('its triage notes, in place of notes-from', { more: 'One of the two is required on a board, except with --from-ask.' }),
       'notes-from': path("a draft of its triage notes, outside the board's data", { value: '<draft.md>', more: "Refuses a draft that is any task's notes file, live, done or archived, naming that task." }),
-      phase: value('discussing, grilling, prototyping or reading (staging only for a split while Auto start is on); never ready', {
-        value: 'discussing|grilling|prototyping|reading',
+      phase: value('discussing (staging only for a split while Auto start is on); never ready', {
+        value: 'discussing',
         more: 'As item set\'s --phase, discussing in backlog. A task goes ready only from staging.',
       }),
       text: words("with phase discussing, its first thread line, required; with from-ask, the item's first line", { to: 'owner', more: "It comes after Created from, in the same write, and the task reads the owner's turn." }),
@@ -192,7 +192,7 @@ export const ITEM_COMMANDS = {
     args: [KEY],
     flags: {
       title: words('its title, Conventional'),
-      phase: value('discussing, grilling, prototyping or reading', { value: '<phase>' }),
+      phase: value('discussing; a task that needs a grill, prototype or reader gets its brief next (item_brief)', { value: 'discussing' }),
       summary: words('a summary line'),
       relate: RELATE,
       parent: PARENT,

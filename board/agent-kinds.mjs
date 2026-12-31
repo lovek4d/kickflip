@@ -31,10 +31,12 @@ export const REBASE_LABEL = 'Rebase';
  *   code, so it never starts a card or puts it in In Progress, and its lines are the owner's blue
  *   (docs/adr/2026-11-03-0202-a-card-moves-to-in-progress-only-once-building-starts.md,
  *   docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md)
- * @property {string} [phase] the Todo phase it works its card in, which its brief moves the card to
+ * @property {string} [doing] a planner's word for what it does, never a builder phase: its card reads it before the
+ *   planner's first line and leads each line with it
+ *   (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md)
  * @property {true} [beside] it always runs beside its card's work rather than as it (beside, below)
  * @property {string} [owed] the board launches it only from the orchestrator's brief, and this is the card's status word
- *   while that is owed, a reader's only for a card in Reading
+ *   while that is owed, a reader's only where it is the card's own work (runsBeside)
  *   (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)
  */
 /** @type {Record<string, AgentKind>} */
@@ -43,9 +45,9 @@ export const AGENT_KINDS = {
   [HELPER]: { name: 'helper', title: 'Helper', log: 'helper', role: 'builder', writes: 'if asked' },
   lander: { name: 'lander', title: 'Lander', log: 'lander', role: 'builder', writes: true },
   rebase: { name: 'rebase run', title: 'Rebase run', log: 'rebase', role: 'builder', writes: true },
-  grill: { name: 'grill', title: 'Grill planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'grilling', owed: 'briefing grill' },
-  prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, phase: 'prototyping', owed: 'briefing prototype' },
-  [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, phase: 'reading', owed: 'briefing reader' },
+  grill: { name: 'grill', title: 'Grill planner', log: 'planner', role: 'planner', writes: false, plans: true, doing: 'grilling', owed: 'briefing grill' },
+  prototype: { name: 'prototype', title: 'Prototype planner', log: 'planner', role: 'planner', writes: false, plans: true, doing: 'prototyping', owed: 'briefing prototype' },
+  [READER]: { name: 'reader', title: 'Reader', log: 'reader', role: 'reading', writes: false, plans: true, doing: 'reading', owed: 'briefing reader' },
 };
 
 // The kinds a reader replaced, which the board launches no more: the records and thread lines written then keep them, a
@@ -99,9 +101,11 @@ export const movesCard = (agent) => { const { writes } = rowOf(agent); return wr
 // reader is one as it was launched (runsBeside), which its record keeps as beside: true
 // ([A planner past Todo runs beside the build](../docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md)).
 export const beside = (agent) => Boolean(rowOf(agent).beside || agent.beside);
-// Whether a run of kind goes beside the work on a card (inPhaseOf's): any past Todo, a reader wherever the card isn't in
-// Reading, Todo's phase, and one running the owner's skill always.
-export const runsBeside = (kind, card, skill = false) => skill || beside({ kind }) || card.lane !== 'todo' || (kind === READER && !inPhaseOf(READER, card));
+// Whether a run of kind goes beside the work on a card ({lane, briefs}, as it is drawn): any past Todo, one running the
+// owner's skill always, and a reader unless the card was filed for one, which its oldest reader's briefs entry says (own).
+/** @param {string} kind @param {{lane?: string | null, briefs?: import('./stored.d.ts').ItemBrief[]}} card @param {boolean} [skill] */
+export const runsBeside = (kind, card, skill = false) => skill || beside({ kind }) || card.lane !== 'todo'
+  || (kind === READER && !card.briefs?.find((b) => inQueue(b, READER))?.own);
 // docs/adr/2026-12-22-0015-a-slash-name-runs-a-claude-code-skill-beside-the-work.md
 // The owner's /name is a reader whose briefs entry names the skill. Those take turns among themselves, apart from the
 // readers the orchestrator briefs, so one of each may run at once. Whether run, a briefs entry or a card's agent
@@ -123,17 +127,7 @@ export const ANSWER = 'agent-answer';
 
 // What each kind whose row has field says there, by kind.
 const said = (field) => Object.fromEntries(Object.entries(AGENT_KINDS).filter(([, row]) => row[field]).map(([kind, row]) => [kind, row[field]]));
-export const PLANNER_PHASE = said('phase');
-// The planner whose Todo phase phase is, or undefined for any other phase.
-export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) => PLANNER_PHASE[kind] === phase);
-// Whether a card is in the Todo phase that a planner of kind works in: lane the lane it shows in, storedLane the one its
-// storedPhase is a phase of. In Progress has a reading step too, which a started card the owner blocked keeps while it
-// shows in Todo, so the phase never decides alone.
-/** @param {string} kind @param {{lane?: string | null, storedLane?: string | null, storedPhase?: string | null}} card */
-export const inPhaseOf = (kind, { lane, storedLane, storedPhase }) => lane === 'todo' && (storedLane ?? 'todo') === 'todo' && storedPhase === PLANNER_PHASE[kindNow(kind)];
-// A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with it
-// (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
-export const plannerWord = (kind) => rowOf({ kind }).phase;
+export const plannerWord = (kind) => rowOf({ kind }).doing;
 // The kinds the orchestrator briefs, and the card's word while each brief is owed.
 export const BRIEF_WORD = said('owed');
 export const BRIEF_KINDS = Object.keys(BRIEF_WORD);

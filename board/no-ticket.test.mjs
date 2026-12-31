@@ -105,9 +105,9 @@ test('--phase ready --no-ticket marks and readies in one command, and --allow-ti
 test('item add --no-ticket files a marked task, and refuses one that would make or link a ticket', async (t) => {
   const errors = quiet(t);
   const b = await board('added', { source: 'github' }, [staged('T-1', 'feat: first')]);
-  assert.equal(await cli('added', 'item', 'add', 'added/quiet', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore(kickflip): settings', '--no-ticket'), 0, errors.at(-1));
+  assert.equal(await cli('added', 'item', 'add', 'added/quiet', '--phase', 'discussing', '--text', 'First.', '--parent', 'T-1', '--title', 'chore(kickflip): settings', '--no-ticket'), 0, errors.at(-1));
   assert.equal(b.item('quiet').no_ticket, true);
-  assert.equal(await cli('added', 'item', 'add', 'added/loud', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore(kickflip): more', '--no-ticket', '--new-ticket'), 1);
+  assert.equal(await cli('added', 'item', 'add', 'added/loud', '--phase', 'discussing', '--text', 'First.', '--parent', 'T-1', '--title', 'chore(kickflip): more', '--no-ticket', '--new-ticket'), 1);
   assert.equal(errors.at(-1), REFUSED);
   assert.equal(b.item('loud'), undefined);
 });
@@ -115,8 +115,8 @@ test('item add --no-ticket files a marked task, and refuses one that would make 
 test("a split's part takes its Parent's mark, and a follow-up doesn't", async (t) => {
   quiet(t);
   const b = await board('parts', { source: 'github' }, [staged('T-1', 'chore: onboard', { no_ticket: true })]);
-  assert.equal(await cli('parts', 'item', 'add', 'parts/part', '--phase', 'grilling', '--parent', 'T-1', '--split', '--title', 'chore: part'), 0);
-  assert.equal(await cli('parts', 'item', 'add', 'parts/after', '--phase', 'grilling', '--parent', 'T-1', '--title', 'chore: follow-up'), 0);
+  assert.equal(await cli('parts', 'item', 'add', 'parts/part', '--phase', 'discussing', '--text', 'First.', '--parent', 'T-1', '--split', '--title', 'chore: part'), 0);
+  assert.equal(await cli('parts', 'item', 'add', 'parts/after', '--phase', 'discussing', '--text', 'First.', '--parent', 'T-1', '--title', 'chore: follow-up'), 0);
   assert.deepEqual(['part', 'after'].map((id) => b.item(id).no_ticket), [true, undefined]);
 });
 

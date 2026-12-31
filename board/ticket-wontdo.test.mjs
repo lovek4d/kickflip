@@ -12,7 +12,7 @@ async function pulledBoard(t) {
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [] };
-  assert.equal(await cli('item', 'add', 'audit/GH-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', '#61', '--relate', 'audit/A1'), 0, err.join('\n'));
+  assert.equal(await cli('item', 'add', 'audit/GH-61', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: crash on start', '--ticket', '#61', '--relate', 'audit/A1'), 0, err.join('\n'));
   const file = read(waveFile);
   file.items.find((it) => it.id === 'GH-61').ticket_pulled = true;
   write(waveFile, file);
@@ -43,7 +43,7 @@ test('a pulled Linear task closed Done with no build cancels its issue', async (
   const { saveBoardSettings, world, linear, cli } = await ticketCli(t);
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null };
-  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61'), 0);
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: crash on start', '--ticket', 'ENG-61'), 0);
   const waveFile = site('audit', 'data', 'items.json');
   const file = read(waveFile);
   file.items.find((it) => it.id === 'ENG-61').ticket_pulled = true;

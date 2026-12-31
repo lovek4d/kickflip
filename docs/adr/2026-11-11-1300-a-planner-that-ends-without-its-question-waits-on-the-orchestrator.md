@@ -1,5 +1,7 @@
 # A planner that ends without its question waits on the orchestrator
 
+Amended by [a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md): the wait ends on the orchestrator's words on the task, where it ended on a new phase.
+
 Card #521, split from #504. Case: T-74's prototype planner ended with its question post failed and denied, and the board showed nothing waiting. Owner's answers: the wait holds until the card's state changes; the fault line reads "Its <kind> planner ended without posting a question, so it waits on the orchestrator."; ticket yes; no prototype round.
 
 ## Decision

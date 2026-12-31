@@ -7,7 +7,7 @@ import { buildBoard, PHASES, tapPlan } from './domain.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { recordEvents } from './talked.mjs';
 import { recordOwnerTap } from './cards.mjs';
-import { discuss, planAgain } from './questions.mjs';
+import { planAgain } from './questions.mjs';
 import { fileAsk } from './store.mjs';
 
 const AT = '2026-12-21T10:00:00.000Z';
@@ -78,17 +78,19 @@ test('a cancelled Start goes back to the phase it came from, its Start owed agai
   }
 });
 
-test('a planner starts from Backlog, and its finished round reads Discussing from then on', async () => {
-  put({ id: 'B1', phase: 'backlog' });
+test("a grill or prototype asked for or briefed on a Backlog task moves it to Discussing, where it stays; a reader's brief leaves it there", async () => {
+  put({ id: 'B1', phase: 'backlog' }, { id: 'B2', phase: 'backlog' }, { id: 'B3', phase: 'backlog' });
   process.env.HOME = home;
   await planAgain(dir(), 'audit/B1', 'grill');
-  assert.equal(item('B1').phase, 'grilling');
-  await discuss(dir(), 'audit/B1', 'grilling');
-  assert.deepEqual([item('B1').phase, Boolean(item('B1').talked_at)], ['discussing', true]);
+  const draft = `${home}/draft.md`;
+  fs.writeFileSync(draft, 'What to cover.');
+  await run('item', 'brief', 'audit/B2', '--kind', 'prototype', '--file', draft);
+  await run('item', 'brief', 'audit/B3', '--kind', 'reader', '--file', draft);
+  assert.deepEqual(['B1', 'B2', 'B3'].map((id) => [item(id).phase, Boolean(item(id).talked_at)]), [['discussing', true], ['discussing', true], ['backlog', false]]);
 });
 
 test('item set --phase discussing never puts a task the owner has said nothing on in Discussing', async () => {
-  put({ id: 'B1', phase: 'grilling' }, { id: 'B2', phase: 'grilling', talked_at: AT });
+  put({ id: 'B1', phase: 'staging', go_ahead: { by: 'tap', at: AT } }, { id: 'B2', phase: 'staging', go_ahead: { by: 'tap', at: AT }, talked_at: AT });
   for (const id of ['B1', 'B2']) await run('item', 'set', `audit/${id}`, '--phase', 'discussing');
   assert.deepEqual([item('B1').phase, item('B2').phase], ['backlog', 'discussing']);
 });

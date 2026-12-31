@@ -23,29 +23,30 @@ test('a blocked Todo card owing Start or Done keeps its action', () => {
 });
 
 // docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md,
-// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block holds the unplanned and past-Todo unblocked waits, never
+// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block holds the unowned and past-Todo unblocked waits, never
 // a staged card's staging wait.
 const waitsOf = (item, { threads = {}, events = [], delivered = {} } = {}) => orchestratorWaits(buildBoard({ now: Date.parse(at(59)), owner: {}, events, threads,
-  delivered, prs: {}, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card(item)] } }] }));
-const held = [['unplanned', { phase: 'grilling' }], ['unblocked', { lane: 'review', unblocked_at: at(3), unblock_check: '#9' }]];
+  delivered, prs: {}, files: [{ slug: 'w', agents: item.lane === 'progress' ? { A1: { main: { kind: 'claude', started: at(1), done: at(2) } } } : {}, itemFile: { internal: true, items: [card(item)] } }] }));
+const UNOWNED = { lane: 'progress', phase: 'ready' };
+const held = [['unowned', UNOWNED], ['unblocked', { lane: 'review', unblocked_at: at(3), unblock_check: '#9' }]];
 
-test('an unplanned wait, or one to check the task still applies, drops while its card is blocked', () => {
+test('an unowned wait, or one to check the task still applies, drops while its card is blocked', () => {
   for (const [kind, item] of held) {
     assert.equal(waitsOf(item).some((w) => w.kind === kind), true, kind);
     assert.equal(waitsOf({ ...item, blocked_until: 'the API ships' }).some((w) => w.kind === kind), false, `${kind} blocked`);
   }
 });
 
-test('an unplanned wait picked up, blocked and unblocked comes back unpicked, owed from the unblock', () => {
+test('an unowned wait picked up, blocked and unblocked comes back unpicked, owed from the unblock', () => {
   const pickup = { 'w/A1': [{ ts: at(4), who: 'claude', text: 'Picked up.' }] };
-  const item = { phase: 'grilling' };
-  const before = waitsOf(item, { threads: pickup }).filter((w) => w.kind === 'unplanned');
+  const item = UNOWNED;
+  const before = waitsOf(item, { threads: pickup }).filter((w) => w.kind === 'unowned');
   assert.equal(before[0].picked, at(4));
-  const after = waitsOf({ ...item, unblocked_at: at(30) }, { threads: pickup }).filter((w) => w.kind === 'unplanned');
+  const after = waitsOf({ ...item, unblocked_at: at(30) }, { threads: pickup }).filter((w) => w.kind === 'unowned');
   assert.deepEqual([after[0].since, after[0].picked], [at(30), null]);
   const again = waitsOf({ ...item, unblocked_at: at(30) }, { threads: { 'w/A1': [...pickup['w/A1'], { ts: at(32), who: 'claude', text: 'On it.' }] } });
-  assert.equal(again.find((w) => w.kind === 'unplanned').picked, at(32), 'a pickup after the unblock stands');
-  assert.equal(waitsOf({ ...item, unblocked_at: '2026-11-16T09:00:00.000Z' }, { threads: pickup }).find((w) => w.kind === 'unplanned').since, at(0), 'an unblock before the wait changes nothing');
+  assert.equal(again.find((w) => w.kind === 'unowned').picked, at(32), 'a pickup after the unblock stands');
+  assert.equal(waitsOf({ ...item, unblocked_at: '2026-11-16T09:00:00.000Z' }, { threads: pickup }).find((w) => w.kind === 'unowned').since, at(2), 'an unblock before the wait changes nothing');
 });
 
 test("a staging wait stays open while its card is blocked, its pickup kept through the block's end", () => {

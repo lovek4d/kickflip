@@ -32,7 +32,7 @@ const slackAsk = async (route) => {
 };
 // The moved ask's card on audit, which the running board would file.
 const fileOn = async (route, ask) => {
-  const r = await board('item', 'set', 'audit/T-1', '--from-ask', ask.id, '--phase', 'grilling', '--site', route, '--text', 'Filed.');
+  const r = await board('item', 'set', 'audit/T-1', '--from-ask', ask.id, '--phase', 'discussing', '--site', route, '--text', 'Filed.');
   assert.equal(r.code, 0, r.err);
 };
 

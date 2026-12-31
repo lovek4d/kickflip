@@ -21,7 +21,7 @@ const look = (min, agents, { item = {}, thread = [], ...more } = {}) => {
 };
 const run = (kind, log = `${kind}.log`) => ({ kind, started: iso(0), session: { id: log, pid: 7, log } });
 const session = (movedAt, gone = false) => ({ movedAt: movedAt === null ? null : ms(movedAt), gone });
-const grilling = { lane: 'todo', phase: 'grilling' };
+const grilling = { lane: 'todo', phase: 'discussing' };
 const LIVE = { 'w/A1': true };
 
 test('a planner whose log moves is no wait however long since its last line, and one quiet for 10 minutes is', () => {

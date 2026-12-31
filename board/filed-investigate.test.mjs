@@ -41,6 +41,16 @@ test('a reply in its thread ends it, and a running reader has it', async () => {
   assert.deepEqual([r.code, r.err, investigate('F2')], [0, '', undefined]);
 });
 
+test("a planner's brief, whose words the notes hold, ends it", async () => {
+  const draft = path.join(home, 'brief.md');
+  fs.writeFileSync(draft, 'Which phones?');
+  for (const [id, kind] of [['K1', 'grill'], ['K2', 'prototype'], ['K3', 'reader']]) {
+    await filed(id);
+    const r = await board('item', 'brief', `audit/${id}`, '--kind', kind, '--file', draft,'--site', 'audit');
+    assert.deepEqual([r.code, r.err, investigate(id)], [0, '', undefined], kind);
+  }
+});
+
 test('a task with nothing to investigate yet owes none', async () => {
   const none = async (id, ...rest) => {
     const r = await add(id, ...rest);
@@ -48,9 +58,6 @@ test('a task with nothing to investigate yet owes none', async () => {
     assert.equal(investigate(id), undefined, id);
   };
   const parented = ['--parent', 'audit/A1'];
-  await none('N1', ...parented, '--phase', 'grilling');
-  await none('N2', ...parented, '--phase', 'prototyping');
-  await none('N3', ...parented, '--phase', 'reading');
   await none('N4', ...parented, '--phase', 'discussing', '--text', 'Later.', '--blocked-by', 'ENG-1');
   await none('N5', ...parented, '--phase', 'discussing', '--text', 'Later.', '--blocked-until', 'the release ships');
   await none('N6', ...parented, '--blocked-until', 'the release ships');

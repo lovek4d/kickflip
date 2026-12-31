@@ -11,7 +11,7 @@ const zoe = { name: 'Zoe', slack_user: 'U7', dm: 'D7', github: 'zoe' };
 // The fixture makes a new home for each test, so the file is named as it is read.
 const audit = () => site('audit', 'data', 'items.json');
 const item = (id) => read(audit()).items.find((it) => it.id === id);
-const card = (id, extra = {}) => write(audit(), { ...read(audit()), items: [...read(audit()).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'grilling', ...extra }] });
+const card = (id, extra = {}) => write(audit(), { ...read(audit()), items: [...read(audit()).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'discussing', ...extra }] });
 const thread = (id) => {
   const file = site('audit', 'data', 'threads', `audit__${id}.jsonl`);
   return fs.existsSync(file) ? lines(file) : [];

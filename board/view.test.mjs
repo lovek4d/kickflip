@@ -7685,7 +7685,7 @@ test("a link to a task still in New opens its row in the New strip, tinted, and 
   assert.deepEqual([scrolled, row.classList.contains('tint')], [['new:a1'], true]);
   assert.equal(b.view.B.state.openItems.has('w/a1'), false, 'no card opens for it');
   scrolled.length = 0;
-  await b.change({ board: boardOf([{ ...newAsk('a1', '2026-10-30T09:00:00.000Z'), isNew: false, phase: 'grilling' }, workCard('T1')]) });
+  await b.change({ board: boardOf([{ ...newAsk('a1', '2026-10-30T09:00:00.000Z'), isNew: false, phase: 'discussing' }, workCard('T1')]) });
   await follow('#selectedCard=w%2FT1');
   await follow('#selectedCard=w%2Fa1');
   assert.deepEqual(scrolled, ['w/T1', 'w/a1']);
@@ -9871,7 +9871,7 @@ test("the archive pages Done's Show more loaded are kept over a switch, with not
 });
 
 test("a board left with its address naming a card returns to its scroll and sheets, and asks nothing when the filter hides that card; a fresh link still lands on its card", async () => {
-  const s = await twoBoards({ shop: boardOf([workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'grilling' })]) });
+  const s = await twoBoards({ shop: boardOf([workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'discussing' })]) });
   await s.link('/shop/#selectedCard=w%2FH1');
   s.page.fire(s.$('#compose'), 'click', { target: s.$('#compose') });
   await s.click('[data-pane-show="ready"]');
@@ -12606,7 +12606,7 @@ test("the board menu's Filters row picks one box to show: only its cards stay, i
   const owner = { ownerBlock: { until: null }, blocked: true };
   const cards = [
     workCard('R1', { phase: 'ready', ready: true }), workCard('R2', { phase: 'staging' }), workCard('D1', { phase: 'discussing', turn: 'owner' }), workCard('D2', { phase: 'new' }),
-    workCard('P1', { phase: 'grilling' }), workCard('P2', { phase: 'prototyping' }), workCard('B1', { phase: 'ready', blocked: true }), workCard('H1', { phase: 'grilling', ...owner }),
+    workCard('P1', { phase: 'backlog' }), workCard('P2', { phase: 'discussing' }), workCard('B1', { phase: 'ready', blocked: true }), workCard('H1', { phase: 'discussing',...owner }),
     workCard('Q1', { phase: 'discussing', questions: { topic: 'item:w/Q1', first: 'q1', open: 1, state: 'open' } }),
     workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#' } }), workCard('W1', { lane: 'progress' })];
   const b = boardOnDom({ board: { ...boardOf(cards), actionNeeded: 1 }, threads: {} });
@@ -12669,7 +12669,7 @@ test("the Show level stays through the menu's live repaint, Escape closes it, an
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md: the filter is kept until reload.
 test('the board filter is kept while the page lives, across a move to another board and back, and a reload shows every box', async () => {
-  const cards = [workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'grilling', ownerBlock: { until: null }, blocked: true })];
+  const cards = [workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'discussing', ownerBlock: { until: null }, blocked: true })];
   const first = boardOnDom({ board: boardOf(cards), threads: {} });
   await first.settle();
   await showMenu(first).pick('ready');
@@ -12705,7 +12705,7 @@ test("the header's magnifier matches refresh's size, no line under the board's n
 });
 
 test('a #show= link, as a needs-you push opens, shows only the boxes it names and leaves the address', async () => {
-  const cards = [workCard('R1', { phase: 'ready' }), workCard('Q1', { phase: 'grilling', questions: { topic: 'item:w/Q1', first: 'q1', open: 1, state: 'open' } }), workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#' } })];
+  const cards = [workCard('R1', { phase: 'ready' }), workCard('Q1', { phase: 'discussing', questions: { topic: 'item:w/Q1', first: 'q1', open: 1, state: 'open' } }), workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#' } })];
   const b = boardOnDom({ board: boardOf(cards), threads: {} });
   await b.settle();
   b.page.win.location.hash = '#show=action,questions';

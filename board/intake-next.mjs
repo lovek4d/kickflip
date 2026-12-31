@@ -7,7 +7,7 @@ import { STAGING_CHECKS } from './staging-next.mjs';
 
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
-const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|reading ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
+const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
 // [One stored mark keeps a task off the tracker](../docs/adr/2026-12-25-1340-one-stored-mark-keeps-a-task-off-the-tracker.md)
 const KICKFLIP_TASK = "On a board whose repo isn't kickflip's own, a task about kickflip itself (its scripts, settings, rules or how agents work there), titled with the scope kickflip, takes --no-ticket.";
 // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: the default next step for a
@@ -22,7 +22,7 @@ const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.dat
 // Per intake event kind, the wait's Next for card key; hints are the likely related tasks and the board's tags.
 export const INTAKE_NEXT = {
   ask: (key, hints, e, goAhead) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (goAhead
-    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. ${KICKFLIP_TASK} Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why. ${CAUSE_FIRST}${hints}`
+    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Start'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. ${KICKFLIP_TASK} Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase discussing with a thread line saying why, then a grill's or prototype's brief (item_brief). ${CAUSE_FIRST}${hints}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. ${KICKFLIP_TASK} Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. ${KICKFLIP_TASK} Then investigate: item notes.${hints}`,
 };

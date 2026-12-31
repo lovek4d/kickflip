@@ -8,9 +8,8 @@
 // what they wrote, which inbox read hands over, or 'tap', an answer, a Start, or a planner or visual they asked for.
 // holds: who else can have the wait, beside a pause of the task's own build: 'block', any block on its task; 'restart',
 // the board, about to start the task's build again; 'planner', a planner or reader running on the task.
-// alone: it goes only on a card nothing else waits on.
 // once: it wakes the session as it opens and never reminds, since leaving it be is an answer.
-/** @type {Record<string, {step: string, wakes: 'at once' | 'if it lasts', request?: 'words' | 'tap', holds?: ('block' | 'restart' | 'planner')[], alone?: true, once?: true}>} */
+/** @type {Record<string, {step: string, wakes: 'at once' | 'if it lasts', request?: 'words' | 'tap', holds?: ('block' | 'restart' | 'planner')[], once?: true}>} */
 export const WAIT_KINDS = {
   intake: { step: 'sort the new task', wakes: 'at once', request: 'words' },
   reply: { step: "act on the owner's reply", wakes: 'at once', request: 'words' },
@@ -19,7 +18,6 @@ export const WAIT_KINDS = {
   ask: { step: 'answer the ask', wakes: 'at once' },
   staging: { step: 'look over the staged task', wakes: 'at once', request: 'tap' },
   investigate: { step: 'investigate the task', wakes: 'if it lasts', holds: ['planner'] },
-  unplanned: { step: 'brief its planner or move its phase', wakes: 'at once', holds: ['block'], alone: true },
   brief: { step: 'write the planner brief', wakes: 'at once', request: 'tap' },
   grill: { step: 'start the grill', wakes: 'at once', request: 'tap' },
   prototype: { step: 'draw the prototype', wakes: 'at once', request: 'tap' },

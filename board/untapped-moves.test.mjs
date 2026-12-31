@@ -15,7 +15,7 @@ const card = (fields) => write(at('waves', 'w', 'wave.json'), { ...wave(), items
 
 test('every build start refuses a Todo task that is not ready, saying what makes it so, and leaves it where it was', async () => {
   const starts = [['--dispatch'], ['--dispatch', '--kind', 'build'], ['--dispatch', '--kind', 'claude'], ['--agent', 'two', '--kind', 'build', '--dispatch'], ['--agent', 'bench', '--kind', 'bench'], ['--label', 'Notes'], []];
-  for (const phase of [undefined, 'discussing', 'grilling', 'staging']) {
+  for (const phase of [undefined, 'discussing', 'staging']) {
     card({ phase });
     const before = itemOf();
     for (const flags of starts) {

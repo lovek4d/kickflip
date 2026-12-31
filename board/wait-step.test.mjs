@@ -20,7 +20,7 @@ test('a checking or land-fix wait in the board\'s hands wakes nobody, and one ow
     const step = waitsStep([], [wait({ kind, owed: null })], at(0));
     assert.deepEqual([kinds(step.waking), kinds(step.quiet)], [[], [kind]], kind);
   }
-  for (const kind of ['calls', 'staging', 'reply', 'unplanned']) {
+  for (const kind of ['calls', 'staging', 'reply', 'unasked']) {
     const step = waitsStep([], [wait({ kind })], at(0));
     assert.deepEqual([kinds(step.waking), kinds(step.quiet)], [[kind], []], kind);
   }

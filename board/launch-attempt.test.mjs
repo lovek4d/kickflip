@@ -32,12 +32,12 @@ const entry = { kind: 'claude', bumped: false, builds: true, key: KEY, pr: 5, br
 // minute: the minute's relaunches make it, not a launch pass.
 /** @type {Record<string, {item: any, record?: any, files?: any, ask?: (site: string) => any, due?: {file: string, entry: any}, start?: string, agent?: string, line: string, retried?: boolean, minute?: boolean}>} */
 const KINDS = {
-  'a planner': { item: { lane: 'todo', phase: 'grilling', briefs: [brief('grill')] }, line: 'planner-failed' },
-  'a queued planner': { item: { lane: 'todo', phase: 'grilling', briefs: [brief('grill')] }, files: { 'queued-planners.json': { [`${KEY}#grill`]: { kind: 'grill' } } }, line: 'planner-failed' },
-  'a stopped planner': { item: { lane: 'todo', phase: 'grilling' }, record: { kind: 'grill', done: LATER, brief: brief('grill'), worktree: undefined, ...ran, pause: { cause: 'held', at: LATER, paused: LATER } }, line: 'planner-failed' },
+  'a planner': { item: { lane: 'todo', phase: 'discussing', briefs: [brief('grill')] }, line: 'planner-failed' },
+  'a queued planner': { item: { lane: 'todo', phase: 'discussing', briefs: [brief('grill')] }, files: { 'queued-planners.json': { [`${KEY}#grill`]: { kind: 'grill' } } }, line: 'planner-failed' },
+  'a stopped planner': { item: { lane: 'todo', phase: 'discussing' }, record: { kind: 'grill', done: LATER, brief: brief('grill'), worktree: undefined, ...ran, pause: { cause: 'held', at: LATER, paused: LATER } }, line: 'planner-failed' },
   'an agent beside the work': { item: { lane: 'todo', phase: 'discussing', briefs: [brief('reader')] }, agent: `reader-${Date.parse(AT)}`, line: 'planner-failed' },
   'a helper': { item: { lane: 'todo', phase: 'discussing' }, ask: (site) => requestHelper(site, KEY, { name: 'scan', task: 'Scan the files.' }), agent: 'scan', line: 'helper-failed' },
-  'a planner opened and never launched': { item: { lane: 'todo', phase: 'grilling' }, record: { label: 'Builder', kind: 'grill', dispatched: 'hub', brief: brief('grill'), worktree: undefined }, line: 'planner-failed' },
+  'a planner opened and never launched': { item: { lane: 'todo', phase: 'discussing' }, record: { label: 'Builder', kind: 'grill', dispatched: 'hub', brief: brief('grill'), worktree: undefined }, line: 'planner-failed' },
   'a build': { item: building, start: 'build', line: 'build-refused' },
   'a fix run': { item: { prs: [{ number: 5 }] }, record: { done: LATER }, due: { file: 'fixes.json', entry: { ...entry, run: 'fix', failing: ['unit'], fix: `${HEAD}:unit`, ran: { head: HEAD, base: 'b1' } } }, line: 'build-refused' },
   'a rebase run': { item: { prs: [{ number: 5 }] }, record: { done: LATER, ...ran }, due: { file: 'rebases.json', entry: { ...entry, run: 'rebase', base: 'main', conflict: `${HEAD}@main` } }, line: 'rebase-launch-failed' },

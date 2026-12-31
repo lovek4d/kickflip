@@ -9,13 +9,13 @@ import { addQuestions, closeGonePlanners } from './store.mjs';
 import { logExitSignal, runFailure } from '../shared/run-log.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-function world(phase = 'grilling') {
+function world() {
   const site = tempDir('gone-');
   const data = path.join(site, 'data');
   fs.mkdirSync(path.join(data, 'agents'), { recursive: true });
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase, size: 'small', plan: 'notes.md' }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase: 'discussing', size: 'small', plan: 'notes.md' }] }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), '');
   const open = (kind, file = 'A1.json', session = { id: 's', pid: 4242, log: 'x.log', at: new Date().toISOString() }) =>
@@ -36,7 +36,7 @@ test('a planner whose process is gone with its record open closes, and its card 
 });
 
 test('a planner that exited non-zero closes with planner-ended, how long it ran and the error, not the unasked line', async () => {
-  const w = world('prototyping');
+  const w = world();
   w.open('prototype');
   const closed = await closeGonePlanners(w.site, { alive: () => false, failure: () => 'its command was refused' });
   assert.deepEqual(closed, [{ key: 't/A1', kind: 'prototype', failed: 'its command was refused' }]);
@@ -92,8 +92,8 @@ test('a gone visual agent, still running when readers took its work, closes quie
 
 test('a planner or visual agent the usage limit stopped closes paused until the reset, with no line, for the server to resume', async () => {
   const until = new Date(Date.now() + 3600e3).toISOString();
-  for (const [kind, file, phase] of [['grill', 'A1.json', 'grilling'], ['visual', 'A1@visual-1.json', 'grilling']]) {
-    const w = world(phase);
+  for (const [kind, file] of [['grill', 'A1.json'], ['visual', 'A1@visual-1.json']]) {
+    const w = world();
     w.open(kind, file);
     const rec = w.record(file);
     fs.writeFileSync(path.join(w.data, 'agents', file), JSON.stringify({ ...rec, brief: { kind, at: 'b', brief: { heading: 'h' } } }));

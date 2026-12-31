@@ -31,6 +31,8 @@ export interface ItemBrief {
   at: string;
   tap?: boolean;
   skill?: string;
+  // The task was filed for this reader, so its report is the task's own work, not a read beside it (agent-kinds.mjs runsBeside).
+  own?: boolean;
   ask?: { text?: string; files?: unknown[] };
   asks?: unknown[];
   // The owner's requests its agent answers, which what it hands back ends (hand-back.mjs), oldest first.
@@ -650,7 +652,7 @@ export interface RunRecord {
   report?: string;
   // A reader that ended with none (planner-runs.mjs stopPlanner).
   no_report?: boolean;
-  // A grill or prototype launched past Todo, or a reader anywhere but on a task in Reading (agent-kinds.mjs runsBeside).
+  // A grill or prototype launched past Todo, or a reader on a task that wasn't filed for it (agent-kinds.mjs runsBeside).
   beside?: boolean;
   task?: string;
   writes?: boolean;

@@ -15,7 +15,7 @@ const moveLines = (id) => auditThread(id).filter((m) => m.kind === 'move').map((
 // [One line runs from an agent's brief to its merge](../docs/adr/2026-12-26-0430-one-line-runs-from-an-agents-brief-to-its-merge.md)
 test("each lane's phases, in order: Todo's, a build's stages, In Review's and Done's", async () => {
   assert.deepEqual(JSON.parse(JSON.stringify(PHASES)), {
-    todo: ['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready'],
+    todo: ['new', 'triaging', 'backlog', 'discussing', 'staging', 'ready'],
     progress: ['reading', 'working', 'verifying'],
     review: ['draft', 'reviewers', 'merge'],
     done: ['merged', 'closed'],
@@ -23,24 +23,25 @@ test("each lane's phases, in order: Todo's, a build's stages, In Review's and Do
 });
 
 test('item add and item set take --phase, store it as phase, and refuse --state naming --phase', async () => {
-  const added = await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'grilling');
+  const added = await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'First.');
   assert.equal(added.code, 0, added.err);
-  assert.deepEqual([auditItem('B2').phase, 'state' in auditItem('B2')], ['grilling', false]);
-  for (const args of [['item', 'set', 'audit/B2', '--state', 'prototyping'], ['item', 'add', 'audit/B3', '--title', 'feat: three', '--state', 'grilling']]) {
+  assert.deepEqual([auditItem('B2').phase, 'state' in auditItem('B2')], ['backlog', false]);
+  for (const args of [['item', 'set', 'audit/B2', '--state', 'discussing'], ['item', 'add', 'audit/B3', '--title', 'feat: three', '--state', 'discussing']]) {
     const r = await board(...args, '--site', 'audit');
     assert.equal(r.code, 1);
     assert.match(r.err, /^--state is now --phase/);
   }
-  assert.equal((await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'prototyping')).code, 0);
-  assert.equal(auditItem('B2').phase, 'prototyping');
+  readied('audit/B2');
+  assert.equal((await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'discussing')).code, 0);
+  assert.equal(auditItem('B2').phase, 'backlog');
 });
 
 test("--phase sets only a Todo card's phase", async () => {
-  assert.equal((await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'grilling')).code, 0);
+  assert.equal((await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'First.')).code, 0);
   readied('audit/B2');
   launched('audit', 'audit/B2');
   assert.equal((await board('builder', 'start', 'audit/B2', '--site', 'audit', '--kind', 'claude')).code, 0);
-  const r = await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'grilling');
+  const r = await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'discussing');
   assert.equal(r.code, 1);
   assert.match(r.err, /--phase sets a Todo task's phase; audit\/B2 is In Progress/);
 });
@@ -89,7 +90,7 @@ test("the board gives each card its lane's phase: Todo's stored, the build's ste
   const checked = { started: '2026-11-04T09:00:00Z', done: '2026-11-04T10:00:00Z', handed_back: '2026-11-04T10:00:00Z', kind: 'claude' };
   const b = built([
     { id: 'N1', title: 'New', lane: 'todo' },
-    { id: 'G1', title: 'Grilling', lane: 'todo', phase: 'grilling' },
+    { id: 'G1', title: 'Grilling', lane: 'todo', phase: 'discussing' },
     { id: 'S1', title: 'Staging', lane: 'todo', phase: 'staging' },
     { id: 'P1', title: 'Building', lane: 'progress', phase: 'reading' },
     { id: 'C1', title: 'Checking', lane: 'progress', phase: 'building' },
@@ -100,7 +101,7 @@ test("the board gives each card its lane's phase: Todo's stored, the build's ste
     { id: 'D2', title: 'Closed', lane: 'done', phase: 'closed', closed_at: '2026-11-04T08:00:00Z' },
   ], { P1: { main: open }, C1: { main: checked } }, { 'o/r#1': pr({ isDraft: true }), 'o/r#2': pr({ reviewDecision: 'REVIEW_REQUIRED' }), 'o/r#3': pr({ reviewDecision: 'APPROVED' }) });
   assert.deepEqual(phases(b), {
-    N1: ['todo', 'new'], G1: ['todo', 'grilling'], S1: ['todo', 'staging'],
+    N1: ['todo', 'new'], G1: ['todo', 'discussing'], S1: ['todo', 'staging'],
     P1: ['progress', 'reading'], C1: ['progress', 'verifying'],
     R1: ['review', 'draft'], R2: ['review', 'reviewers'], R3: ['review', 'merge'],
     D1: ['done', 'merged'], D2: ['done', 'closed'],
@@ -158,7 +159,6 @@ const phaseWord = (html) => [...html.matchAll(/<span class="card-phase ph-(\w+)"
 test("Todo, In Review and Done end a card's last line with its phase word, toned by who acts next; In Progress shows only its bar", async () => {
   const words = [
     ['todo', 'new', 'new', 'info'], ['todo', 'discussing', 'discussing', 'quiet'],
-    ['todo', 'grilling', 'discussing', 'quiet'], ['todo', 'prototyping', 'discussing', 'quiet'], ['todo', 'reading', 'discussing', 'quiet'],
     ['todo', 'staging', 'staged', 'notice'], ['todo', 'ready', 'ready', 'success'],
     ['review', 'draft', 'draft', 'quiet'],
     ['done', 'merged', 'merged', 'merged'], ['done', 'closed', 'closed', 'quiet'],
@@ -175,7 +175,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
   assert.match(progress, /phase-bars/);
 });
 
-test('a blocked ready card shows ready, then its block; a grilling card reads discussing, with no dashes', async () => {
+test('a blocked ready card shows ready, then its block; a card on its grill reads discussing, with no dashes', async () => {
   const footerWords = (html) => html.match(/<div class="line6 sub card-time">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '');
   const blockedBy = [{ key: 'w/B1', ref: '#2' }];
   const blockedReady = card({ lane: 'todo', phase: 'ready', ready: false, blocked: true, blockedBy });
@@ -183,17 +183,17 @@ test('a blocked ready card shows ready, then its block; a grilling card reads di
   assert.match(footerWords(blockedReady), / · ready · blocked by #2$/);
   assert.match(footerWords(card({ lane: 'todo', phase: 'ready', ready: false, ownerBlock: { until: null } })), / · ready · blocked$/);
   assert.match(footerWords(card({ lane: 'todo', phase: 'staging', staging: true, blocked: true, blockedBy })), / · staged · blocked by #2$/);
-  const grilling = card({ lane: 'todo', phase: 'grilling', builder: { planner: true, kind: 'grill', progress: 'Reading', at: '2020-01-01T10:00:00.000Z', alive: true } });
+  const grilling = card({ lane: 'todo', phase: 'discussing', builder: { planner: true, kind: 'grill', progress: 'Reading', at: '2020-01-01T10:00:00.000Z', alive: true } });
   assert.deepEqual(phaseWord(grilling), [['discussing', 'quiet']]);
   assert.doesNotMatch(grilling, /phase-bars/);
 });
 
 test("questions and a pick read their open questions on the card's footer row, every other owner action Action needed", async () => {
-  const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
+  const actionOf = (kind) => card({ lane: 'todo', phase: 'discussing', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
   for (const kind of ['questions', 'pick']) assert.deepEqual(actionOf(kind), ['card-action card-open-items', '1 open question'], kind);
   // An owed action keeps Action needed, and the open questions beside it keep their open questions.
   assert.deepEqual(actionOf('implement'), ['card-action card-open-items', '1 open question']);
-  const owed = card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind: 'implement', url: '#x', label: 'Answer' } });
+  const owed = card({ lane: 'todo', phase: 'discussing', questions: { open: 1, first: 'q1' }, action: { kind: 'implement', url: '#x', label: 'Answer' } });
   assert.match(owed, /<a class="card-action" [^>]*>Action needed<\/a>/);
 });
 

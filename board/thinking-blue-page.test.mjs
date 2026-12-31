@@ -34,7 +34,7 @@ const body = [
   `<div data-case="a kept line">${message({ who: 'claude', keptAt: SINCE })}</div>`,
   `<div data-case="a board's row" class="sidebar">${siteRow}</div>`,
   `<div data-briefing="a staged task's stage">${card('todo', { phase: 'staging' })}</div>`,
-  `<div data-briefing="a task's live status">${card('todo', { phase: 'prototyping', planning: { words: 'briefing prototype…', since: SINCE, briefing: true } })}</div>`,
+  `<div data-briefing="a task's live status">${card('todo', { phase: 'discussing', planning: { words: 'briefing prototype…', since: SINCE, briefing: true } })}</div>`,
   `<div data-briefing="a builder's line">${message({ who: 'claude', kind: 'agent', text: 'Builder briefing', agent: 'Builder', run: 'b', running: true, brief: 'briefing' })}</div>`,
 ].join('');
 const styles = ['../../shared/colors.css', 'base.css', 'cards.css', 'threads.css', 'sheets.css', 'sidebar.css'].map((f) => `<link rel="stylesheet" href="${pathToFileURL(path.resolve(pub, f)).href}">`).join('');

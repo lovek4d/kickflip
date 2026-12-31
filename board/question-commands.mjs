@@ -53,7 +53,7 @@ export const QUESTION_COMMANDS = {
       'On a task\'s topic, each other question answered and still waiting on Claude is resolved, noting "Followed by <new id>", and printed as "resolved: <old id>". Any other unresolved question on the same topic that links the same prototype is resolved, noting "Replaced by <new id>", and printed as "replaced: <old id>".',
       'round_of names the question on the same topic this is the next prototype round of; the question needs a prototype url and takes the next round number. It resolves nothing by itself: what an agent hands back ends the owner\'s request it was briefed for, and question resolve ends any other. reask_of names a resolved question on the same topic that the owner asked to ask again (reask-request): it resolves that one again, noting "Asked again as <new id>", printed as "resolved: <old id>".',
       'No question offers Start: an option with id implement, or labelled just "Start", is refused. Start is only the task\'s tap; end a round with thread <task> --implement.',
-      'prototype_gate: true marks an older task\'s closing "Prototype round first?" question (options yes, no): once no question on the task is left open the board moves it to prototyping on yes, and on no returns it to discussing waiting on the task\'s Start tap. The answer stays on the task as its gates.prototype, so a regrill never asks it again.',
+      'prototype_gate: true marks an older task\'s closing "Prototype round first?" question (options yes, no): once no question on the task is left open the task owes your prototype brief on yes, and your review of the answers on no. The answer stays on the task as its gates.prototype, so a regrill never asks it again.',
       "ask names a builder ask the session deferred on the item (builder defer): the question puts it to the owner, and while a task's only open questions are such, it waits on them with no Action needed.",
     ].join(' '),
     flags: { file: path('the JSON file: one question or an array of them', { required: true, value: '<json>' }), ref: REF },
@@ -72,7 +72,7 @@ export const QUESTION_COMMANDS = {
   },
   'question resolve': {
     says: "Resolves a question with a note; on a prototype question nobody answered, the note says why it is moot and ends the round. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Start.",
-    more: 'A prototyping task left with nothing open goes back to discussing. A question already resolved, such as one an answer with a note and no option resolved, is left as it is. The note and the mark are one write, so no state between reads Start.',
+    more: 'A question already resolved, such as one an answer with a note and no option resolved, is left as it is. The note and the mark are one write, so no state between reads Start.',
     args: [QUESTION],
     flags: {
       note: words('why it is resolved', { required: true }),

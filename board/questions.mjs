@@ -1,27 +1,26 @@
 // Questions and notes: a card's questions to the owner (owner.json), posted as they are added, their gates, answers and
 // resolution, the prototypes they point at, the card's notes file, and the
-// planner work around them: staging, discussing, briefs owed and grill rounds (a written brief is
+// planner work around them: staging, briefs owed and grill rounds (a written brief is
 // written-briefs.mjs). Written through files.mjs
 // (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, OWES_IMPLEMENT, stateOf } from './domain.mjs';
-import { PICK_URL, roundOf, roundSettledBy } from './prototype-rounds.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, stateOf } from './domain.mjs';
+import { PICK_URL, roundOf } from './prototype-rounds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
-import { plans, PLANNER_PHASE, beside, runsBeside } from './agent-kinds.mjs';
+import { plans, READER, runsBeside } from './agent-kinds.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
-import { CONVERSATION, talk } from './lane-of.mjs';
+import { CONVERSATION } from './lane-of.mjs';
 import { LINE_LENGTH } from './line-length.mjs';
-import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
 import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
-import { moveTodo, owe } from './todo-phase.mjs';
+import { moveTodo, owe, talkOver } from './todo-phase.mjs';
 import { askEnded } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
@@ -186,7 +185,7 @@ export async function publishQuestions(site, questions) {
   });
   for (const key of new Set(questions.map((q) => cardOfTopic(q.topic)).filter(Boolean))) {
     await addedLine(site, key, questions.filter((q) => cardOfTopic(q.topic) === key).map((q) => q.id));
-    await grillAgain(site, key);
+    await askAgain(site, key);
   }
   return { file: ownerFile(site), lines: [...replaced.map((id) => `replaced: ${id}`), ...resolved.map((id) => `resolved: ${id}`)] };
 }
@@ -203,8 +202,8 @@ function checkGate(flag, q, field) {
 }
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md
 // A gate question's flag, the fact on the card it decides, gates.<kind>, and what each of its options keeps in gates:
-// the owner's answer, kept so no later grill asks it again. A prototype yes becomes ran once the board moves the card to
-// prototyping on it (moveOnAnswered).
+// the owner's answer, kept so no later grill asks it again. A prototype yes becomes ran once the card owes the prototype's
+// brief for it (moveOnAnswered).
 const GATES = {
   prototype_gate: { kind: 'prototype', keeps: { yes: { prototype: 'yes' }, no: { prototype: 'no' } } },
 };
@@ -233,8 +232,8 @@ async function resolveGate(site, key, kind, note) {
 // docs/adr/2026-11-07-0700-staging-then-ready.md, docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md
 // The owner's Send acted on with no orchestrator step. A gate question resolves and its answer becomes the card's gate
 // fact (keepGate). A prototype yes while another of its card's questions is open has a thread line say the card waits
-// for them. A no marks the card waiting on its Start ask. The answers stay in the thread (docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md),
-// and the card moves on once nothing is left open (moveOnAnswered).
+// for them. The answers stay in the thread (docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md),
+// and wait on the orchestrator's review once nothing is left open (moveOnAnswered).
 // → {prototype: [keys]}: the cards whose prototype planner the server starts.
 export async function settleAnswers(site, answers) {
   const asked = new Map(((await readOwner(site, { items: [] })).items || []).map((q) => [q.id, q]));
@@ -248,50 +247,51 @@ export async function settleAnswers(site, answers) {
     const card = await loadToChange(site, key).catch(() => null);
     if (!card) continue;
     await keepGate(site, key, flag, a.choice, said);
-    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Start; the card goes back to
-    // discussing once nothing is open (moveOnAnswered), owing the orchestrator's review.
-    if (GATES[flag].keeps[a.choice].prototype === 'yes' && card.item.phase === 'grilling' && await hasOpenQuestion(site, key)) {
+    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Start; the card owes the orchestrator's
+    // review once nothing is open.
+    if (GATES[flag].keeps[a.choice].prototype === 'yes' && inConversation(card.item) && await hasOpenQuestion(site, key)) {
       await appendStatus(site, key, 'prototype-after');
     }
   }
-  const answered = new Set(answers.map((a) => cardOfTopic(asked.get(String(a.id))?.topic)).filter(Boolean));
+  const answered = new Map();
+  for (const q of answers.map((a) => asked.get(String(a.id)))) {
+    const key = cardOfTopic(q?.topic);
+    if (key) answered.set(key, answered.get(key) || byPlanner(q));
+  }
   const prototype = [];
-  for (const key of answered) {
+  for (const [key, planned] of answered) {
     if (!(await loadToChange(site, key).catch(() => null))) continue;
     await followUp(site, key, 'moving the card on', async () => {
-      const moved = await moveOnAnswered(site, key);
-      if (moved === 'prototyping') prototype.push(key);
+      if ((await moveOnAnswered(site, key, planned))?.prototype) prototype.push(key);
     });
   }
   return { prototype };
 }
+// Whether raw item is in Todo's conversation, neither staged nor started.
+const inConversation = (item) => !leftTodo(item) && CONVERSATION.includes(item.phase);
+const byPlanner = (q) => q.asked_by?.role === 'planner';
 
 // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md
-// A card moves on once none of its questions is open: a grilling card whose gates.prototype is yes to prototyping, with
-// a thread line, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md); a
-// grilling, prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md),
-// its answers, a prototype's with a pick or none among them, waiting on the orchestrator's review with no Start ask, and
-// never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md,
-// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md). The move to prototyping owes the
-// orchestrator's prototype brief. → 'prototyping', 'discussing' or null when the card stays.
-export async function moveOnAnswered(site, key) {
-  const { item } = await loadToChange(site, key);
+// Once none of a card's questions is open, one in conversation whose gates.prototype is yes owes the orchestrator's
+// prototype brief, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md). The answers, a
+// prototype's with a pick or none among them, wait on the orchestrator's review, which offers Start or asks more, and never
+// stage the card (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md,
+// docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md): with planned, a planner's question
+// among those just answered, an ask for the owner's Start or Done made before them ends. The card keeps its phase.
+// → {prototype}, whether it owes that brief, or null while a question is open or the card is staged or past Todo.
+/** @param {string} site @param {string} key @param {boolean} [planned] @returns {Promise<{prototype: boolean} | null>} */
+export async function moveOnAnswered(site, key, planned = false) {
   const { asked } = await cardQuestions(site, key);
-  // A requested question is handed to a prototype or the grill, whose end decides the phase.
+  // A requested question is handed to a prototype or the grill, whose hand-back settles it.
   if (asked.some((q) => q.state === 'open' || q.state === 'requested')) return null;
-  if (item.phase === 'grilling' && item.gates?.prototype === 'yes') {
-    await setItem(site, key, { phase: 'prototyping' });
-    await editItem(site, key, (moved) => {
-      moved.gates = { ...moved.gates, prototype: 'ran' };
-      owe(moved, 'prototype');
-    });
-    return 'prototyping';
-  }
-  if (!(await stageable(site, key))) return null;
-  if (!['grilling', 'prototyping', 'discussing'].includes(item.phase)) return null;
-  // The answers wait on the orchestrator's review, which offers Start or asks more.
-  await discuss(site, key, item.phase);
-  return 'discussing';
+  return editItem(site, key, (now) => {
+    if (!inConversation(now)) return null;
+    if (planned) delete now.waits_on_owner;
+    if (now.gates?.prototype !== 'yes') return { prototype: false };
+    now.gates = { ...now.gates, prototype: 'ran' };
+    owe(now, 'prototype');
+    return { prototype: true };
+  });
 }
 
 // docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md
@@ -446,14 +446,6 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
 
-// Whether the card is stageable: unstarted, with no PR, planner or build running and no question open.
-async function stageable(site, key) {
-  const { source, item } = await readItem(site, key);
-  if (leftTodo(item) || hasPR(item) || item.pushed) return false;
-  const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
-  if (records.some((r) => r?.started && !r.done && !beside(r))) return false;
-  return !(await cardQuestions(site, key)).asked.some((q) => q.state === 'open');
-}
 // Stages the card, with a "Marked as staged" status line; one staged already stays as it is.
 async function stage(site, key, by, sendId) {
   // The line and the wait share one moment, so the line's footer finds its wait by it.
@@ -464,17 +456,6 @@ async function stage(site, key, by, sendId) {
     return true;
   });
   if (staged) await appendCommand(site, key, { command: 'staged', sendId, ts: at });
-}
-// Returns the card to discussing from the phase its caller read, with a "Marked as discussing" line when it newly moves
-// there. One in another phase by now, such as staged by the owner's Start, stays in it.
-export async function discuss(site, key, from) {
-  const moved = await editItem(site, key, (item) => {
-    if (item.phase === 'discussing' || item.phase !== from) return false;
-    talk(item);
-    moveTodo(item, 'discussing');
-    return true;
-  });
-  if (moved) await appendCommand(site, key, { command: 'discussing' });
 }
 // A thread message's text then attached files, as one notes body, or ''.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
@@ -548,31 +529,31 @@ export function readiedText(said) {
   if (words.includes('\n')) fail(`--text is the status line "${READIED_LEAD}<text>", one line; rewrite it as one`);
   return READIED_LEAD + words;
 }
-// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a Todo
-// card in conversation, staged or ready moves to a planner's phase. One beside the card's work (agent-kinds.mjs
-// runsBeside) only takes a staged or ready card back to its conversation
+// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a grill or
+// prototype on a Todo card in conversation, staged or ready has it talked over. A reader only takes a staged or ready
+// card back to its conversation
 // (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md). event is the request's, by its id.
 /** @param {string} site @param {string} key @param {string} kind @param {any} [ask] @param {string} [event] */
 export async function planAgain(site, key, kind, ask = {}, event) {
   const card = await shownCard(site, key);
   if (card.lane === 'done') return;
-  const own = !runsBeside(kind, card);
+  const talksOver = kind !== READER && !runsBeside(kind, card);
+  const at = new Date().toISOString();
   await editItem(site, key, (item) => {
-    if (own && [...CONVERSATION, ...STAGED_PHASES].includes(item.phase)) moveTodo(item, PLANNER_PHASE[kind]);
+    if (talksOver && [...CONVERSATION, ...STAGED_PHASES].includes(item.phase)) talkOver(item, at);
     else if (card.lane === 'todo' && STAGED_PHASES.includes(item.phase)) moveTodo(item, 'discussing');
-    owe(item, kind, ask, undefined, { event, ...(ask.question ? { question: ask.question } : {}) });
+    owe(item, kind, ask, at, { event, ...(ask.question ? { question: ask.question } : {}) });
   });
 }
 // The board's own call for a planner, a card arriving in Todo with no planner yet: it owes the brief, its phase as it is.
 export async function oweBrief(site, key, kind) {
   await editItem(site, key, (item) => owe(item, kind));
 }
-// A question published on a staged or ready card leaves the owner something to decide, so the card is grilling until
-// the answer's Send returns it to discussing, its Start ask waiting.
-async function grillAgain(site, key) {
+// A question published on a staged or ready card leaves the owner something to decide, so the card is discussing again.
+async function askAgain(site, key) {
   if (!(await loadToChange(site, key).catch(() => null))) return;
   await editItem(site, key, (item) => {
-    if (STAGED_PHASES.includes(item.phase) && !leftTodo(item)) moveTodo(item, 'grilling');
+    if (STAGED_PHASES.includes(item.phase) && !leftTodo(item)) talkOver(item);
   });
 }
 
@@ -627,22 +608,17 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
     const now = toClose(asked);
     if (!now || (skipAnswered && now.answers.length > q.answers.length)) return null;
     refuseAnswered(now, q);
-    // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
-    const moot = Boolean(pickTopic(now.url)) && !roundSettled(asked, now);
     if (waitsOn) await markWaiting(site, key, waitsOn);
     setResolved(owner, [id], said, at);
-    return { moot };
+    return true;
   });
   if (!closed) return ownerFile(site);
   if (waitsOn) await appendMessage(site, key, { text: said, marked: true });
   else if (key && !shown) await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question closed here counts as
-  // answered: a grilling card with none left open moves on, as does a prototyping one whose round is moot.
-  const phase = key && (await loadToChange(site, key).catch(() => null))?.item.phase;
-  const moved = phase === 'grilling' || (closed.moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
-  // The move ended the ask, so a card that moved on is marked again: a Start only where it is owed.
-  if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
+  // answered. An ask this close makes stands.
+  if (key && await loadToChange(site, key).catch(() => null)) await moveOnAnswered(site, key, byPlanner(q) && !waitsOn);
   return ownerFile(site);
 }
 
@@ -708,10 +684,6 @@ export async function resolveSentAnswers(site, answers) {
   const sent = new Set(answers.map((a) => String(a.id)));
   await resolveAsked(site, (asked) => asked.filter((q) => sent.has(q.id) && q.state === 'answered' && cardOfTopic(q.topic) && !Object.keys(GATES).some((f) => q[f])).map((q) => q.id), 'Answered', { resolved_as: RESOLVED_AS.sent });
 }
-
-// docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// Whether an answer settles q's round.
-const roundSettled = (asked, q) => Boolean(roundSettledBy(asked.filter((x) => x.topic === q.topic), roundOf(q)));
 
 // The owner's answers, each with whether it has a reply, and prototype requests, from the event log: what
 // domain.mjs ownerQuestion reads a question's state from. → {answers, requests}

@@ -67,7 +67,7 @@ test('item add, item triage and builder resume take --ref with their words, and 
   const added = lines(site('orch', 'data', 'threads', `${key.replace('/', '__')}.jsonl`)).find((m) => m.refs);
   assert.deepEqual([added.text, added.refs[0].id], ['Follows {ref1}.', 1478]);
   refused(await board('item', 'add', 'w', '--site', 'orch', '--by', 'builder', '--parent', 'A1', '--ask', 'Redo #12'), /pass #12 as --ref/);
-  refused(await board('item', 'triage', 'w/A1', '--site', 'orch', '--title', 'feat: x', '--phase', 'grilling', '--summary', 'Like #12'), /pass #12 as --ref/);
+  refused(await board('item', 'triage', 'w/A1', '--site', 'orch', '--title', 'feat: x', '--phase', 'discussing', '--summary', 'Like #12'), /pass #12 as --ref/);
   refused(await board('builder', 'resume', 'w/A1', '--site', 'orch', '--text', 'Rebase on #12'), /pass #12 as --ref/);
 });
 
@@ -82,10 +82,10 @@ test('item set --text and item add --notes take --ref: the notes get links, the 
   assert.equal(thread().at(-1).text, 'Marked as ready · Not lovek4d/other#7.');
   assert.match(fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8'), /Not \[lovek4d\/other#7\]\(https:\/\/github.com\/lovek4d\/other\/issues\/7\)\./);
 
-  refused(await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: b', '--parent', 'A1', '--phase', 'grilling', '--notes', 'After #12.'), /pass #12 as --ref/);
+  refused(await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: b', '--parent', 'A1', '--phase', 'discussing', '--text', 'First.', '--notes', 'After #12.'), /pass #12 as --ref/);
   const draft = path.join(home, 'draft.md');
   write(draft, '# feat: c\n\nAfter {ref1}.\n');
-  const added = await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: c', '--parent', 'A1', '--phase', 'grilling', '--notes-from', draft, '--ref', PR);
+  const added = await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: c', '--parent', 'A1', '--phase', 'discussing', '--text', 'First.', '--notes-from', draft, '--ref', PR);
   assert.equal(added.code, 0, added.err);
   const plan = read(at('waves', 'w', 'wave.json')).items.find((it) => it.title === 'feat: c').plan;
   assert.match(fs.readFileSync(at('waves', 'w', plan), 'utf8'), /After \[lovek4d\/kickflip#1478\]\(https:\/\/github.com\/lovek4d\/kickflip\/pull\/1478\)\./);
@@ -116,5 +116,5 @@ test('a task named through --ref by its ticket on the board repo is related by i
   const r = await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Read', '--file', draft, '--ref', TICKET);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /related: w\/B5/);
-  refused(await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: d', '--parent', 'A1', '--phase', 'grilling', '--notes', 'Like {ref1}.', '--ref', TICKET), /names o\/r#5 \(w\/B5\) without linking it/);
+  refused(await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: d', '--parent', 'A1', '--phase', 'discussing', '--text', 'First.', '--notes', 'Like {ref1}.', '--ref', TICKET), /names o\/r#5 \(w\/B5\) without linking it/);
 });

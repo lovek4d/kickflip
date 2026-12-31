@@ -133,9 +133,9 @@ test("the staging re-judge answers a stale question again with question settle, 
 });
 
 test('an unblock outside ready leaves the phase, and records when the block ended', async () => {
-  write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two', phase: 'grilling', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
+  write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two', phase: 'discussing', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
   assert.equal((await closeTask('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
-  assert.equal(itemOf('A2').phase, 'grilling', 'its grill goes on; staging judges it after');
+  assert.equal(itemOf('A2').phase, 'discussing', 'its conversation goes on; staging judges it after');
   assert.ok(itemOf('A2').unblocked_at);
 });
 

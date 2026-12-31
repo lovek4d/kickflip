@@ -107,11 +107,11 @@ test("the wait after the owner's stop ends once the orchestrator writes, and the
   assert.deepEqual((await card()).waits, []);
 });
 
-for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping'], ['reader', 'reading']]) {
+for (const kind of ['grill', 'prototype', 'reader']) {
   test(`a tap on a ${kind} ends it, owes nobody its brief, and leaves its task discussing`, async (t) => {
     const pid = await agent(t);
     const started = ago(5);
-    boardOf(t, { lane: 'todo', phase }, { main: { kind, started, dispatched: 'hub', brief: brief(kind), ...session(pid) } });
+    boardOf(t, { lane: 'todo', phase: 'discussing' }, { main: { kind, started, dispatched: 'hub', brief: brief(kind), ...session(pid) } });
     await tap(started);
     assert.equal(alive(pid), false);
     assert.deepEqual([record().stopped.run, record().stopped.by, record().stopped.at], [kind, BY_OWNER, record().done]);
@@ -137,12 +137,11 @@ const draftOf = async (id = 'q1') => {
 async function planning(t, kind, { events: log = [tapped(kind, 'r1', 'q1')], requests = [{ event: 'r1', question: 'q1' }], tap: theirs = true, ...item } = {}) {
   const pid = await agent(t);
   const started = ago(5);
-  const phase = kind === 'grill' ? 'grilling' : 'prototyping';
-  boardOf(t, { lane: 'todo', phase, ...item }, { main: { kind, started, dispatched: 'hub', brief: { ...brief(kind), ...(theirs ? { tap: true } : {}), requests }, ...session(pid) } });
+  boardOf(t, { lane: 'todo', phase: 'discussing', ...item }, { main: { kind, started, dispatched: 'hub', brief: { ...brief(kind), ...(theirs ? { tap: true } : {}), requests }, ...session(pid) } });
   write(site('orch', 'data', 'owner.json'), { topics: [], items: [asking('q1')] });
   write(events(), log.map((e) => `${JSON.stringify(e)}\n`).join(''));
   fs.rmSync(site('orch', 'data', 'drafts.json'), { force: true });
-  return { started, phase };
+  return { started };
 }
 
 for (const kind of ['grill', 'prototype']) {
@@ -162,12 +161,12 @@ for (const kind of ['grill', 'prototype']) {
 
 test('a question asked for again since the run started still waits, on the newer request alone', async (t) => {
   const owed = { kind: 'prototype', at: ago(2), tap: true, requests: [{ event: 'r2', question: 'q1' }] };
-  const { started, phase } = await planning(t, 'prototype', { events: [tapped('prototype', 'r1', 'q1'), { ...tapped('prototype', 'r2', 'q1'), ts: ago(2) }], briefs: [owed] });
+  const { started } = await planning(t, 'prototype', { events: [tapped('prototype', 'r1', 'q1'), { ...tapped('prototype', 'r2', 'q1'), ts: ago(2) }], briefs: [owed] });
   await tap(started);
   const { state, request } = await questionNow();
   assert.deepEqual([state, request.id], ['requested', 'r2']);
   assert.deepEqual(await draftOf(), { text: undefined, choice: undefined });
-  assert.deepEqual([itemOf('A1').phase, itemOf('A1').briefs], [phase, [owed]]);
+  assert.deepEqual([itemOf('A1').phase, itemOf('A1').briefs], ['discussing', [owed]]);
 });
 
 test("a request the run didn't hold stays, and no earlier one of the run's comes back once a later one ends", async (t) => {

@@ -17,7 +17,7 @@ import { editItem } from './edit-item.mjs';
 import { rerunTriageTask } from './overnight-triage.mjs';
 import { breakOwnerCheck } from './owner-step.mjs';
 import { queuePRComment, skipPRComment } from './pr-comments.mjs';
-import { appendNotes, clearNext, clearOwnerWait, discuss, leadNotes, markWaiting, planAgain, publishQuestions, resolveAnswered, settleAnswers } from './questions.mjs';
+import { appendNotes, clearNext, clearOwnerWait, leadNotes, markWaiting, moveOnAnswered, planAgain, publishQuestions, resolveAnswered, settleAnswers } from './questions.mjs';
 import { clearRecommends, dismissRecommend, recommendReply } from './recommend.mjs';
 import { abandonLaunch, clearStall, closeRecord, endFixRun, markStalled, stopHeldMerge, verifyCalls } from './runs.mjs';
 import { recordRebase } from './rebase-run.mjs';
@@ -75,12 +75,12 @@ const SAVES = {
   'a PR comment skipped': { of: { pr_comments: [comment] }, save: () => skipPRComment(orch(), KEY, '7', 'Thanks'), then: (it) => assert.equal(it.pr_comments, undefined) },
   'a recommended reply': { given: () => events(slackMessage), save: () => recommendReply(orch(), KEY, 'm1', 'Yes.'), then: (it) => assert.deepEqual([it.recommends[0].message, Boolean(it.no_reply.m1)], ['m1', true]) },
   'a recommended reply skipped': { of: { recommends: [recommend] }, save: () => dismissRecommend(orch(), KEY, 'r1'), then: (it) => assert.equal(it.recommends, undefined) },
-  'a gate answer': { of: { phase: 'grilling' }, given: () => owner(gate()), save: () => settleAnswers(orch(), [{ id: 'q1', choice: 'no' }]), then: (it) => assert.equal(it.gates.prototype, 'no') },
-  "a ready card's new question": { of: { phase: 'ready' }, save: () => publishQuestions(orch(), [question('q1', { topic: `item:${KEY}` })]), then: (it) => assert.equal(it.phase, 'grilling') },
-  "a planner's end": { of: { phase: 'grilling' }, save: () => discuss(orch(), KEY, 'grilling'), then: (it) => assert.equal(it.phase, 'discussing') },
+  'a gate answer': { of: { phase: 'discussing' }, given: () => owner(gate()), save: () => settleAnswers(orch(), [{ id: 'q1', choice: 'no' }]), then: (it) => assert.equal(it.gates.prototype, 'no') },
+  "a ready card's new question": { of: { phase: 'ready' }, save: () => publishQuestions(orch(), [question('q1', { topic: `item:${KEY}` })]), then: (it) => assert.equal(it.phase, 'discussing') },
+  "a prototype yes once nothing is open": { of: { phase: 'discussing', gates: { prototype: 'yes' } }, save: () => moveOnAnswered(orch(), KEY), then: (it) => assert.deepEqual([it.gates.prototype, it.briefs[0].kind], ['ran', 'prototype']) },
   'its first notes': { of: { triaged: { at: TS } }, save: () => appendNotes(orch(), KEY, 'Found', 'Words.'), then: (it) => assert.deepEqual([it.plan, Boolean(it.triaged.investigated_at)], ['a1-notes.md', true]) },
   "its notes' lead": { save: () => leadNotes(orch(), KEY, { original: 'Words.' }), then: (it) => assert.equal(it.plan, 'a1-notes.md') },
-  "a request on a ready card": { of: { lane: 'todo', phase: 'ready', ready_at: TS }, save: () => planAgain(orch(), KEY, 'grill'), then: (it) => assert.deepEqual([it.phase, it.ready_at], ['grilling', undefined]) },
+  "a request on a ready card": { of: { lane: 'todo', phase: 'ready', ready_at: TS }, save: () => planAgain(orch(), KEY, 'grill'), then: (it) => assert.deepEqual([it.phase, it.ready_at], ['discussing', undefined]) },
   "the owner's wait ended": { of: { waits_on_owner: { on: 'implement' } }, save: () => clearOwnerWait(orch(), KEY), then: (it) => assert.equal(it.waits_on_owner, undefined) },
   "a wait on the owner's Done": { save: () => markWaiting(orch(), KEY, 'close'), then: (it) => assert.equal(it.waits_on_owner.on, 'close') },
   'a Next cleared': { of: { next: 'Old', next_at: TS }, save: () => clearNext(orch(), KEY), then: (it) => assert.equal(it.next, undefined) },
@@ -111,11 +111,12 @@ for (const [name, { of, others = [], given, save, then }] of Object.entries(SAVE
 // The task as another save left it while this one waited for the lock.
 const waited = (save, fields) => atOnce(file(), [save], () => seed(fields));
 
-test("a planner's move back to discussing leaves a task the owner staged meanwhile staged", async (t) => {
+test("a prototype yes owes a task the owner staged meanwhile nothing", async (t) => {
   onHome(t);
-  seed({ phase: 'grilling' });
-  await waited(() => discuss(orch(), KEY, 'grilling'), { phase: 'staging', staged_at: LATER });
-  assert.deepEqual([stored().phase, stored().staged_at], ['staging', LATER]);
+  const yes = { gates: { prototype: 'yes' } };
+  seed({ phase: 'discussing', ...yes });
+  await waited(() => moveOnAnswered(orch(), KEY), { phase: 'staging', staged_at: LATER, ...yes });
+  assert.deepEqual([stored().phase, stored().gates, stored().briefs], ['staging', yes.gates, undefined]);
 });
 
 test('a settle move leaves a task a tap moved meanwhile', async (t) => {

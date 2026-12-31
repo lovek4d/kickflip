@@ -33,7 +33,7 @@ beforeEach(() => {
   write(audit('data', 'new.md'), notes('Typing on an iPhone: the keyboard covers the sheet.'));
 });
 
-const add = (title, words) => cli('item', 'add', 'audit', '--phase', 'grilling', '--parent', 'audit/FAR', '--title', title, '--notes', words);
+const add = (title, words) => cli('item', 'add', 'audit', '--phase', 'discussing', '--text', 'First.', '--parent', 'audit/FAR', '--title', title, '--notes', words);
 
 test('item add names the open tasks most like the new one, and none when nothing is close', async () => {
   const out = await add('fix(board): typing covers sheets', 'The iPhone keyboard hides a sheet.');

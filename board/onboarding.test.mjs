@@ -18,12 +18,12 @@ const titles = (cards) => cards.map((c) => c.title);
 const has = (repo = {}, kickflip = {}) => ({ ...NONE, glossary: 'CONTEXT.md', adr: true, ...repo, kickflip: { ...NONE, ...kickflip } });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test('a new board files its onboarding tasks straight into Todo, grilling and owing a grill brief, each with notes led by its title and where it came from', async () => {
+test('a new board files its onboarding tasks straight into Todo, discussing and owing a grill brief, each with notes led by its title and where it came from', async () => {
   const folder = dir();
   const at = new Date('2026-12-08T02:00:00.000Z');
   const cards = onboardingCards({ ...has(), glossary: null, adr: false }, 'My app');
   const items = await onboardingItems(cards, folder, at);
-  assert.deepEqual(items.map((it) => [it.id, it.title, it.lane, it.phase, it.briefs]), cards.map((c, i) => [`T-${i + 1}`, c.title, 'todo', 'grilling', [{ kind: 'grill', at: at.toISOString() }]]));
+  assert.deepEqual(items.map((it) => [it.id, it.title, it.lane, it.phase, it.briefs]), cards.map((c, i) => [`T-${i + 1}`, c.title, 'todo', 'discussing', [{ kind: 'grill', at: at.toISOString() }]]));
   assert.deepEqual(items.map((it) => [it.type, it.onboarding]), cards.map((c) => ['chore', c.onboarding]));
   assert.ok(cards.every((c) => c.onboarding));
   assert.ok(items.every((it) => it.no_ticket === true), 'every onboarding task stays off the tracker');

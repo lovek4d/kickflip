@@ -29,10 +29,10 @@ const NOT_A_PERSON = {
 };
 const PERSON = { owner: {}, slack: routed('slack'), hub: routed('hub'), quick: { quick: true } };
 
-test("a person's ask is filed New, anyone else's Triaging, and a reader ask goes straight to reading whoever sent it", async () => {
+test("a person's ask is filed New, anyone else's Triaging, and a reader ask goes straight to discussing whoever sent it", async () => {
   for (const [id, data] of Object.entries(NOT_A_PERSON)) assert.equal(item(await file1(ask(id, data))).phase, 'triaging', id);
   for (const [id, data] of Object.entries(PERSON)) assert.equal(item(await file1(ask(id, data))).phase, undefined, id);
-  assert.equal(item(await file1(ask('read', { ...HANDOFF, request: 'reader' }))).phase, 'reading');
+  assert.equal(item(await file1(ask('read', { ...HANDOFF, request: 'reader' }))).phase, 'discussing');
 });
 
 test('a handoff and a nightly failure are Todo rows naming who filed them, never New, and wait to be sorted; the owner\'s and Slack\'s stay New', () => {
@@ -56,13 +56,12 @@ test('no planner starts on a Triaging task, whatever brief it owes', () => {
 
 test('nothing writes to a Triaging task until item triage sorts it into its phase, and it is never set by hand', async () => {
   const keys = [await file1(ask('handoff', HANDOFF)), await file1(ask('nightly', NIGHTLY))];
-  for (const [n, key] of keys.entries()) {
+  for (const key of keys) {
     const refused = await board('thread', key, '--text', 'On it.', '--site', 'audit');
     assert.match(refused.err, /is still Triaging: sort it first with item triage/);
-    const phase = ['discussing', 'grilling'][n];
-    const r = await board('item', 'triage', key, '--title', 'fix(board): sorted', '--phase', phase, '--site', 'audit');
+    const r = await board('item', 'triage', key, '--title', 'fix(board): sorted', '--phase', 'discussing', '--site', 'audit');
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual([item(key).phase, Boolean(item(key).sorted_at)], [['backlog', 'grilling'][n], true]);
+    assert.deepEqual([item(key).phase, Boolean(item(key).sorted_at)], ['backlog', true]);
     assert.match((await board('item', 'triage', key, '--title', 'fix(board): again', '--phase', 'discussing', '--site', 'audit')).err, /is sorted/);
   }
   assert.notEqual((await board('item', 'set', keys[0], '--phase', 'triaging', '--site', 'audit')).code, 0);

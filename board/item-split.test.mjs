@@ -27,7 +27,7 @@ function world(t, { board = { auto_start: true, auto_close: true }, phase = 'sta
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: [
     { id: 'A1', title: 'feat(board): the whole', lane: 'todo', phase, staged_at: new Date().toISOString(), plan: 'notes.md', gates: { prototype: 'no' }, ...whole },
-    { id: 'W1', title: 'feat(board): waits on the whole', lane: 'todo', phase: 'grilling', plan: 'notes.md', deps: ['A1'] },
+    { id: 'W1', title: 'feat(board): waits on the whole', lane: 'todo', phase: 'discussing', plan: 'notes.md', deps: ['A1'] },
   ] }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), '');
@@ -86,7 +86,7 @@ for (const start of [true, false]) for (const close of [true, false]) {
 }
 
 test('with Auto start on, the parts of an original that was never staged are staged too', async (t) => {
-  const w = await splitTwo(t, { board: { auto_start: true }, phase: 'grilling' });
+  const w = await splitTwo(t, { board: { auto_start: true }, phase: 'discussing' });
   assert.deepEqual(w.ids.map((id) => w.read(id).phase), ['staging', 'staging']);
 });
 

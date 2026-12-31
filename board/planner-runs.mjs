@@ -6,13 +6,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { agentModel } from '../shared/hub-settings.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, cardName, loadToChange, parseKey, shownCard } from './cards.mjs';
-import { beside, besideAgent, inPhaseOf, inQueue, kindNow, plans, READER, rowOf } from './agent-kinds.mjs';
-import { editRecord } from './edit-item.mjs';
+import { appendStatus, cardName, leftTodo, loadToChange, parseKey, shownCard } from './cards.mjs';
+import { beside, besideAgent, inQueue, kindNow, plans, READER, rowOf } from './agent-kinds.mjs';
+import { STAGED_PHASES } from './briefs-due.mjs';
+import { editItem, editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { endRequests, handedBack } from './hand-back.mjs';
 import { ranFor } from './hub-lines.mjs';
-import { discuss, hasOpenQuestion, moveOnAnswered } from './questions.mjs';
+import { hasOpenQuestion, moveOnAnswered } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
 import { briefOn, dropBrief } from './written-briefs.mjs';
 
@@ -73,12 +74,13 @@ export async function startBeside(site, key, kind, skill = false, kept = null) {
 }
 
 // A planner's `builder done`: closeRecord, then what is left of the requests it answered ends with whatever it handed back
-// (hand-back.mjs), and its card goes back to discussing, unless a question it asked is open. One that handed back nothing
-// leaves a fault line (domain.mjs orchestratorWaitOf reads it as a wait) and its requests open. A grill on a card that keeps
-// its prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A planner
-// beside the card's work reads and moves no phase: its end waits on the orchestrator as any run's does (domain.mjs
-// runWaits), and only a reader's, one running the owner's skill among them, leaves the fault. A reader that handed back
-// nothing keeps that on its record (no_report), so its row reads failed.
+// (hand-back.mjs). Its card keeps its phase, and unless a question is open, an ask for the owner's Start or Done made
+// while it ran ends, since the orchestrator reads what it handed back first. One that handed back nothing leaves a fault
+// line (domain.mjs orchestratorWaitOf reads it as a wait) and its requests open. A grill on a card that keeps its
+// prototype answer (gates.prototype) may have nothing to ask (moveOnAnswered). The end of a planner beside the card's
+// work waits on the orchestrator as any run's does (domain.mjs runWaits), and only a reader's, one running the owner's
+// skill among them, leaves the fault. A reader that handed back nothing keeps that on its record (no_report), so its row
+// reads failed.
 // → {file, lines}
 export async function stopPlanner(site, key, flags) {
   const record = await readRecord(await builderFile(site, key, undefined, flags.agent));
@@ -94,13 +96,13 @@ export async function stopPlanner(site, key, flags) {
   if (gave.length) await endRequests(site, key, record.brief, gave, { done: true });
   if (skill || (record && beside(record))) return (skill || kind === READER) && !record.done && !gave.length ? unasked() : { file, lines: [] };
   const { item } = await loadToChange(site, key);
-  const { phase, gates } = item;
-  if (!inPhaseOf(kind, { lane: item.lane, storedPhase: phase })) return { file, lines: [] };
-  // A reader's report moves the card on whatever else is open on it.
+  if (leftTodo(item) || STAGED_PHASES.includes(item.phase)) return { file, lines: [] };
+  // A reader's report is the card's answer whatever else is open on it.
   const waits = await hasOpenQuestion(site, key) && !(kindNow(kind) === READER && gave.length);
-  if (waits || (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key))) return { file, lines: [] };
-  if (!gave.length) return unasked();
-  await discuss(site, key, phase);
+  if (waits) return { file, lines: [] };
+  const settled = kind === 'grill' && item.gates?.prototype && await moveOnAnswered(site, key);
+  if (!settled && !gave.length) return unasked();
+  await editItem(site, key, (now) => { delete now.waits_on_owner; });
   return { file, lines: [] };
 }
 

@@ -13,7 +13,7 @@ const setState = (fields, id = 'A1') => {
 };
 
 test('only the board stages a card: item set and item add refuse --phase staging', async () => {
-  const refused = '--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split; pass ready, discussing, grilling, prototyping or reading\n';
+  const refused = '--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split; pass ready or discussing\n';
   assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'staging'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/B1', '--site', 'orch', '--parent', 'w/A1', '--title', 'B', '--phase', 'staging'), { code: 1, out: '', err: refused });
   assert.equal(item().phase, 'ready', 'left as it was');
@@ -24,7 +24,7 @@ test('ready comes only from staging, or a card already ready; staging to ready c
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   setState({ plan: 'a1.md' });
   const ready = () => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', ...(item().phase === 'staging' ? [] : ['--size', 'small']), ...(item().phase === 'staging' ? ['--text', 'No other task covers it.'] : []));
-  for (const from of [undefined, 'grilling', 'prototyping']) {
+  for (const from of [undefined, 'backlog', 'discussing']) {
     setState({ phase: from });
     assert.deepEqual(await ready(), { code: 1, out: '', err: `w/A1 reads ${from || 'new'}, not staging; a task goes ready only from staging, which the board sets on the owner's Start\n` });
     assert.equal(item().phase, from);
@@ -67,16 +67,16 @@ test('staging to ready refuses a --text of several lines and changes nothing, an
 
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a filing goes ready from no phase, and a Quick build
 // ask's card is staged by item triage alone.
-test('item add files a card discussing, grilling or prototyping, never ready, with --from-ask too', async () => {
+test('item add files a card discussing, never ready, with --from-ask too', async () => {
   addEvents({ id: 'ed', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Rethink the footer' } });
-  const refused = "item add files a task discussing, grilling, prototyping or reading; a task goes ready only from staging, which the board sets on the owner's Start\n";
+  const refused = "item add files a task discussing; a task goes ready only from staging, which the board sets on the owner's Start\n";
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--parent', 'w/A1', '--title', 'fix: quick', '--phase', 'ready', '--size', 'small'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'ready', '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused });
   assert.equal(item('Q1'), undefined);
-  assert.equal((await board('item', 'add', 'w/Q1', '--site', 'orch', '--parent', 'w/A1', '--title', 'fix: quick', '--phase', 'grilling')).code, 0);
-  const discuss = await board('item', 'add', 'w/D1', '--site', 'orch', '--title', 'feat: d1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'grilling');
+  assert.equal((await board('item', 'add', 'w/Q1', '--site', 'orch', '--parent', 'w/A1', '--title', 'fix: quick', '--phase', 'discussing', '--text', 'First.')).code, 0);
+  const discuss = await board('item', 'add', 'w/D1', '--site', 'orch', '--title', 'feat: d1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'discussing');
   assert.equal(discuss.code, 0, discuss.err);
-  assert.deepEqual([item('D1').phase, item('D1').from_ask], ['grilling', 'ed']);
+  assert.deepEqual([item('D1').phase, item('D1').from_ask], ['backlog', 'ed']);
   assert.ok(lines(site('orch', 'data', 'threads', 'w__D1.jsonl')).some((m) => m.text === 'Filed.'));
 });
 
@@ -86,7 +86,7 @@ test("item add and item set --from-ask refuse a Quick build ask, or one with a S
     { id: 'eb', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Fix the footer' } },
     { id: 'ei', ts: '2026-11-06T10:02:00Z', kind: 'item-message', data: { key: 'ask:eb', text: '', intent: 'build' } });
   const refused = (ask) => `ask "${ask}" came with the owner's Start, which stages its task: item triage stages its New card, never a --from-ask filing\n`;
-  for (const phase of ['ready', 'grilling']) {
+  for (const phase of ['ready', 'discussing']) {
     assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'eq', '--text', 'Filed.', '--phase', phase, '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused('eq') });
     assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--from-ask', 'eb', '--text', 'Filed.', '--phase', phase, '--size', 'small'), { code: 1, out: '', err: refused('eb') });
   }
@@ -112,30 +112,29 @@ test('an ask routed from a Slack @kickflip always discusses first, even with a S
 });
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-test("leaving staging or ready for grilling or prototyping owes the orchestrator the round's brief", async () => {
-  setState({ phase: 'staging', staged_at: '2026-11-06T10:00:00.000Z' });
-  const before = new Date().toISOString();
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'grilling')).code, 0);
-  assert.deepEqual([item().phase, item().staged_at, item().briefs.map((b) => [b.kind, b.at >= before, b.brief])], ['grilling', undefined, [['grill', true, undefined]]]);
-  setState({ phase: 'ready', briefs: undefined });
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
-  assert.deepEqual([item().phase, item().briefs.map((b) => b.kind)], ['prototyping', ['prototype']]);
-  setState({ phase: 'grilling', briefs: undefined });
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
-  assert.deepEqual(item().briefs.map((b) => b.kind), ['prototype'], 'a grill handing on to its prototype owes its round');
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
-  assert.equal(item().briefs.length, 1, 'set to the phase it is in, it owes no other');
+test("a staged or ready card takes a round's brief once it is discussing again, and that move owes none itself", async () => {
+  const draft = path.join(home, 'brief.md');
+  write(draft, 'Which phones?');
+  const brief = (kind) => board('item', 'brief', 'w/A1', '--site', 'orch', '--kind', kind, '--file', draft);
+  for (const [phase, kind] of [['staging', 'grill'], ['ready', 'prototype']]) {
+    setState({ phase, staged_at: phase === 'staging' ? '2026-11-06T10:00:00.000Z' : undefined, briefs: undefined });
+    assert.notEqual((await brief(kind)).code, 0, `refused while ${phase}`);
+    assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing')).code, 0);
+    assert.deepEqual([item().staged_at, item().briefs], [undefined, undefined]);
+    assert.equal((await brief(kind)).code, 0);
+    assert.deepEqual([item().phase, item().briefs.map((b) => [b.kind, b.brief.text])], ['discussing', [[kind, 'Which phones?']]]);
+  }
 });
 
 // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md
-test('a question added on a staged or ready card moves it to grilling, where it waits on the answer', async () => {
+test('a question added on a staged or ready card moves it to discussing, where it waits on the answer', async () => {
   for (const [n, from] of [[1, 'staging'], [2, 'ready']]) {
     setState({ phase: from, staged_at: from === 'staging' ? '2026-11-06T10:00:00.000Z' : undefined });
     write(path.join(home, 'q.json'), question(`q${n}`, { topic: 'item:w/A1' }));
     const r = await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'));
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual([item().phase, item().staged_at, item().briefs], ['grilling', undefined, undefined]);
-    // Going back to grilling is silent: the thread holds only the questions-added line.
+    assert.deepEqual([item().phase, item().staged_at, item().briefs], ['discussing', undefined, undefined]);
+    // Going back to discussing is silent: the thread holds only the questions-added line.
     assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.line).slice(-1), ['questions-added']);
   }
 });

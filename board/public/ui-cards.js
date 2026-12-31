@@ -225,12 +225,11 @@
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
   // A Todo, In Review or Done card's phase as a word: blue for a New card, grey until the owner's Start, orange once
-  // staged, green once it can go, purple once merged. The stored phases that say which agent a task is for, grilling,
-  // prototyping and reading, read discussing: the live status says what an agent does.
+  // staged, green once it can go, purple once merged. The live status says what an agent does.
   // In Progress shows its phase only as its progress bar, and In Review only draft: its reviewer chips and
   // Next line say what else it waits on. A card's block follows it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], grilling: ['discussing', 'quiet'], prototyping: ['discussing', 'quiet'], reading: ['discussing', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], triaging: ['triaging', 'quiet'], backlog: ['backlog', 'quiet'], discussing: ['discussing', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };

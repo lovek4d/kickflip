@@ -4,7 +4,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Brief
 
-- A task that newly enters grilling, prototyping or reading, as it is filed, sorted with `item triage` or moved with `item set --phase`, owes that agent's brief (`moveTodo` in `board/todo-phase.mjs`).
+- Only the owner's request owes an agent's brief; moving, filing or sorting a task owes none ([a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md)).
 
 ### Reader
 

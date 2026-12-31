@@ -28,7 +28,7 @@ test('item set refuses --status and --clear-status, and a close puts the card in
 });
 
 test('a new card starts in Todo; a build start moves it to In Progress and a PR to In Review, each with a move line', async () => {
-  assert.equal((await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'grilling')).code, 0);
+  assert.equal((await board('item', 'add', 'audit/B2', '--site', 'audit', '--parent', 'audit/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'First.')).code, 0);
   const added = auditItem('B2');
   assert.equal(added.lane, 'todo');
   assert.equal(added.lane_at, added.created);
@@ -102,11 +102,11 @@ test("a settle move made from a snapshot is skipped once the card's file reads a
   const [first, second] = movesOf(buildBoard({ fromWaves: true, files: [{ slug: 'audit', agents: {}, itemFile: read(site('audit', 'data', 'items.json')) }], prs: {}, owner: {}, events: [] }));
   assert.deepEqual([first.key, first.to, first.phase, first.from], ['audit/T1', 'todo', 'ready', { lane: null, phase: 'ready' }]);
   // The owner's Grill tap lands on T1 after the snapshot, so its move is skipped; T2's file still matches, so it moves.
-  write(site('audit', 'data', 'items.json'), { ...wave(), items: [{ id: 'T1', title: 'Ready', phase: 'grilling' }, { id: 'T2', title: 'Ready too', phase: 'ready' }] });
+  write(site('audit', 'data', 'items.json'), { ...wave(), items: [{ id: 'T1', title: 'Ready', phase: 'discussing' }, { id: 'T2', title: 'Ready too', phase: 'ready' }] });
   assert.equal(await moveCard(dir, first.key, first.to, first.why, first.phase, first.from), null);
   assert.equal(await moveCard(dir, second.key, second.to, second.why, second.phase, second.from), null);
   const items = read(site('audit', 'data', 'items.json')).items;
-  assert.deepEqual([items[0].phase, items[0].lane], ['grilling', undefined]);
+  assert.deepEqual([items[0].phase, items[0].lane], ['discussing', undefined]);
   assert.deepEqual([items[1].phase, items[1].lane], ['ready', 'todo']);
 });
 

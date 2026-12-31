@@ -131,7 +131,7 @@ test('a request taken back leaves the brief the others it answers, each with its
   await b.send(grill('s2', 'What does it cost?'));
   assert.equal(owed('grill').requests.length, 2);
   assert.deepEqual(await b.takeBack('s2'), ['removed']);
-  assert.deepEqual([owed('grill').requests.length, owed('grill').ask, b.item().phase], [1, { text: 'How does it fold?' }, 'grilling']);
+  assert.deepEqual([owed('grill').requests.length, owed('grill').ask, b.item().phase], [1, { text: 'How does it fold?' }, 'discussing']);
   assert.deepEqual(await b.takeBack('s1'), ['removed']);
   assert.deepEqual([owed('grill'), b.item().phase], [undefined, 'backlog']);
 
@@ -139,6 +139,25 @@ test('a request taken back leaves the brief the others it answers, each with its
   for (const [id, text] of [['s3', 'The menu'], ['s4', 'The sheet'], ['s5', 'The menu']]) await b.send(draw(id, text));
   assert.deepEqual(await b.takeBack('s3'), ['removed']);
   assert.deepEqual([owed('prototype').requests.length, owed('prototype').asks.map((a) => a.text)], [2, ['The sheet', 'The menu']]);
+});
+
+test("a Grill or Prototype taken back leaves the task where it was: in Backlog with its investigation owed again, or in the owner's conversation", async (t) => {
+  const TRIAGED = '2026-12-26T08:00:00.000Z';
+  const TALKED = '2026-12-26T08:30:00.000Z';
+  const b = await board(t, [
+    task('A1', { phase: 'backlog', triaged: { at: TRIAGED, phase: 'backlog' } }),
+    task('A2', { talked_at: TALKED, triaged: { at: TRIAGED, phase: 'discussing', investigated_at: TALKED } }),
+  ]);
+  for (const [n, kind] of ['grill-more', 'prototype-request'].entries()) {
+    for (const id of ['A1', 'A2']) {
+      const { briefs: _, ...before } = b.item(id);
+      await b.send({ kind, key: `t/${id}`, sendId: `${id}-${n}` });
+      assert.deepEqual([b.item(id).phase, b.item(id).briefs.length, Boolean(b.item(id).triaged.investigated_at)], ['discussing', 1, true], `${kind} on ${id}`);
+      assert.deepEqual(await b.takeBack(`${id}-${n}`, { key: `t/${id}` }), ['removed']);
+      const { briefs = [], ...after } = b.item(id);
+      assert.deepEqual([after, briefs], [before, []], `${kind} on ${id} taken back`);
+    }
+  }
 });
 
 test('a Done taken back puts the task back as it was, its question open', async (t) => {

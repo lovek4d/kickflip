@@ -12,7 +12,7 @@ import { editJSON, itemSources, readEvents } from './files.mjs';
 import { fromPerson, TRIAGING } from './ask-from.mjs';
 import { inIntake } from './asks.mjs';
 import { enlistReviewers } from '../shared/reviewer-list.mjs';
-import { PAST_READERS, PLANNER_PHASE, READER, queuedPlannerCard, queuedPlannerKey } from './agent-kinds.mjs';
+import { PAST_READERS, READER, queuedPlannerCard, queuedPlannerKey } from './agent-kinds.mjs';
 import { BoardError } from './checks.mjs';
 import { archiveFile, archiveWrite, cardName, readThreadLog, threadFile } from './cards.mjs';
 import { clearReady } from './blockers.mjs';
@@ -25,6 +25,7 @@ import { outsideData, readSnapshot, shownEvents } from './snapshot.mjs';
 import { ownerTalk } from './talked.mjs';
 import { storeCloses } from './close-migration.mjs';
 import { storeStarts } from './go-ahead-migration.mjs';
+import { dropAgentPhases } from './agent-phases-migration.mjs';
 import { runningLand } from './land-marker.mjs';
 import { waitsToLand } from './land-records.mjs';
 import { moveLand } from './land-state.mjs';
@@ -114,6 +115,8 @@ export const MIGRATIONS = [
   { id: 'dated-blocks', scope: 'board', run: ({ site }) => timeBlocks(site) },
   // After dated-blocks, which makes a stored date a time.
   { id: 'one-block', scope: 'board', run: ({ site }) => oneBlock(site) },
+  // After skill-to-reader, which stores the phase reading, and before reply-times.
+  { id: 'agent-phases', scope: 'board', run: ({ site }) => dropAgentPhases(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];
@@ -341,7 +344,7 @@ async function toReader(site) {
     const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
     if (!cardsOf(now).some(due)) return;
     const moved = await editJSON(file, (value) => cardsOf(value).filter(due).map((item) => {
-      for (const [holder, field] of phases(item)) holder[field] = PLANNER_PHASE[READER];
+      for (const [holder, field] of phases(item)) holder[field] = 'reading';
       for (const brief of briefs(item)) brief.kind = READER;
       return item.id;
     }), { told: false });

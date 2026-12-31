@@ -170,12 +170,11 @@ test('Start is owed only from new or discussing', () => {
   assert.equal(card(built({ phase: 'staging', waits_on_owner: mark('close') })).action.kind, 'close');
 });
 
-// OWES_IMPLEMENT and HAD_IMPLEMENT aren't each other's rest: a task being sorted, or on a planner's round, has had no
-// Start and waits on none, so a grilling task shows its questions and not Start.
-test('each phase and lane waits on a Start, has had one, or waits on triage or a planner first, and only one of these', () => {
+// OWES_IMPLEMENT and HAD_IMPLEMENT aren't each other's rest: a task being sorted has had no Start and waits on none.
+test('each phase and lane waits on a Start, has had one, or waits on triage first, and only one of these', () => {
   const mark = { on: 'implement', at: '2026-11-09T11:00:00Z' };
   const first = PHASES.todo.filter((phase) => !OWES_IMPLEMENT.includes(phase) && !hadImplement({ phase }));
-  assert.deepEqual([...first], ['triaging', 'grilling', 'prototyping', 'reading']);
+  assert.deepEqual([...first], ['triaging']);
   assert.deepEqual(OWES_IMPLEMENT.filter((phase) => hadImplement({ phase })), []);
   assert.deepEqual(OWES_IMPLEMENT.filter((phase) => !PHASES.todo.includes(phase)), []);
   for (const lane of ['progress', 'review', 'done']) assert.ok(hadImplement({ lane }), lane);

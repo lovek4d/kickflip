@@ -205,10 +205,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   /** @type {any[]} */
   const offBriefs = [];
   if (phase !== undefined) {
-    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
-    // planner's phase (grilling, prototyping, reading), or sorted into one from New, the card owes the orchestrator's
-    // brief for its round, which the planner launches from.
-    left = moveTodo(item, phase, { owes: true, dropAsked: !triaged, dropped: offBriefs });
+    left = moveTodo(item, phase, { dropAsked: !triaged, dropped: offBriefs });
     if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.

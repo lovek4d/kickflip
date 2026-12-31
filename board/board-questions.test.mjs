@@ -127,11 +127,12 @@ test('prototype rm refuses while an open question links the prototype', async ()
 });
 
 // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
-test("question resolve ends a prototype round nobody answered: the prototyping card goes back to discussing", async () => {
+test("question resolve ends a prototype round nobody answered, on a card that stays discussing", async () => {
   await recordPrototype();
   const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
   assert.equal((await add(question('r1', { topic: 'item:w/A1', url: 'prototype-site.html?q=r1' }))).code, 0);
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
+  write(path.join(home, 'brief.md'), 'Draw it.');
+  assert.equal((await board('item', 'brief', 'w/A1', '--site', 'orch', '--kind', 'prototype', '--file', path.join(home, 'brief.md'))).code, 0);
   assert.equal((await board('question', 'resolve', 'r1', '--site', 'orch', '--note', 'Moot: you chose another shape.')).code, 0);
   assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, 'Moot: you chose another shape.');
   assert.equal(itemOf().phase, 'discussing');
@@ -180,7 +181,7 @@ test('question resolve --close or --implement resolves the question, writes the 
   assert.equal((await board('question', 'resolve', 'qc', '--site', 'orch', '--note', 'Close it.', '--close')).code, 0);
   assert.deepEqual(resolved(), ['Close it.']);
   assert.equal(itemOf().waits_on_owner.on, 'close');
-  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Close it.', 'Marked as discussing']);
+  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Close it.']);
   await add('qi');
   assert.equal((await board('question', 'resolve', 'qi', '--site', 'orch', '--note', 'Build it.', '--implement')).code, 0);
   assert.equal(itemOf().waits_on_owner.on, 'implement');
@@ -389,8 +390,8 @@ test('resolving a question leaves a missing or empty push queue alone', async ()
 test('question move puts a merged question on one card, resolves the duplicates there, and blocks and relates the other cards in order', async () => {
   const ok = async (...args) => assert.equal((await board(...args, '--site', 'orch')).code, 0);
   const move = (...args) => board('question', 'move', ...args, '--site', 'orch');
-  await ok('item', 'add', 'w/B2', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: two');
-  await ok('item', 'add', 'w/C3', '--phase', 'grilling', '--parent', 'w/A1', '--title', 'feat: three');
+  await ok('item', 'add', 'w/B2', '--phase', 'discussing', '--text', 'First.', '--parent', 'w/A1', '--title', 'feat: two');
+  await ok('item', 'add', 'w/C3', '--phase', 'discussing', '--text', 'First.', '--parent', 'w/A1', '--title', 'feat: three');
   const file = site('orch', 'data', 'owner.json');
   write(file, { topics: [], items: ['A1', 'B2', 'C3'].map((c, i) => question(`q${i + 1}`, { topic: `item:w/${c}` })) });
   assert.equal((await move('q9', '--to', 'w/A1')).err, 'no question "q9" in owner.json\n');

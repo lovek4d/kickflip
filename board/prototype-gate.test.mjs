@@ -11,7 +11,7 @@ const yesNo = [{ id: 'yes', label: 'Yes', recommended: true }, { id: 'no', label
 const other = { id: 'q-other', topic: 'item:t/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }] };
 const gate = { id: 'q-gate', topic: 'item:t/A1', question: 'Prototype round first?', options: yesNo, prototype_gate: true };
 
-function world(phase = 'grilling') {
+function world(phase = 'discussing') {
   const site = tempDir('gate-');
   const data = path.join(site, 'data');
   fs.mkdirSync(data);
@@ -28,6 +28,7 @@ function world(phase = 'grilling') {
   const read = () => JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items[0];
   const item = (fields) => fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ ...read(), ...fields }] }));
   const card = () => read().phase;
+  const owes = () => (read().briefs ?? []).map((b) => b.kind);
   const notes = (file) => fs.readFileSync(path.join(data, file), 'utf8');
   const thread = () => fs.readFileSync(path.join(data, 'threads', 't__A1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const resolved = (id) => JSON.parse(fs.readFileSync(path.join(data, 'owner.json'), 'utf8')).items.find((q) => q.id === id).resolved ?? null;
@@ -36,7 +37,7 @@ function world(phase = 'grilling') {
     const owner = JSON.parse(fs.readFileSync(path.join(data, 'owner.json'), 'utf8'));
     fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ ...owner, items: [...owner.items, q] }));
   };
-  return { site, answer, read, item, card, notes, thread, resolved, put };
+  return { site, answer, read, item, card, owes, notes, thread, resolved, put };
 }
 
 test('a prototype_gate question takes exactly yes and no, on a card', async () => {
@@ -48,40 +49,39 @@ test('a prototype_gate question takes exactly yes and no, on a card', async () =
   await addQuestions(site, gate);
 });
 
-test('yes moves a grilling card to prototyping and asks for its prototype planner, resolving the question', async () => {
-  const { site, answer, card, resolved } = world();
+test("yes owes the card its prototype's brief and asks for its planner, resolving the question", async () => {
+  const { site, answer, card, owes, resolved } = world();
   await addQuestions(site, [other, gate]);
   assert.deepEqual(await settleAnswers(site, [answer('q-other', 'a'), answer('q-gate', 'yes')]), { prototype: ['t/A1'] });
-  assert.equal(card(), 'prototyping');
+  assert.deepEqual([card(), owes()], ['discussing', ['prototype']]);
   assert.match(resolved('q-gate'), /^Prototype round: yes/);
 });
 
 // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md
-test('yes waits for every question: the card stays grilling while another is open and moves to prototyping on the Send that answers the last, in either order', async () => {
+test("yes waits for every question: the prototype's brief is owed on the Send that answers the last, in either order", async () => {
   const first = world();
   await addQuestions(first.site, [other, gate]);
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-gate', 'yes')]), { prototype: [] });
-  assert.equal(first.card(), 'grilling', 'q-other is still open');
+  assert.deepEqual(first.owes(), [], 'q-other is still open');
   assert.match(first.resolved('q-gate'), /^Prototype round: yes/);
-  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered');
+  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it starts once every question is answered');
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-other', 'a')]), { prototype: ['t/A1'] });
-  assert.equal(first.card(), 'prototyping');
-  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered', 'moving to prototyping writes no line');
+  assert.deepEqual(first.owes(), ['prototype']);
+  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it starts once every question is answered', 'the round that starts writes no line');
 
   const last = world();
   await addQuestions(last.site, [other, gate]);
   await settleAnswers(last.site, [last.answer('q-other', 'a')]);
-  assert.equal(last.card(), 'grilling');
+  assert.deepEqual(last.owes(), []);
   assert.deepEqual(await settleAnswers(last.site, [last.answer('q-gate', 'yes')]), { prototype: ['t/A1'] });
-  assert.equal(last.card(), 'prototyping');
+  assert.deepEqual(last.owes(), ['prototype']);
 });
 
-test("a remaining question the orchestrator resolves counts as answered: the grilling card moves on as a Send would, and owes the orchestrator's prototype brief", async () => {
+test("a remaining question the orchestrator resolves counts as answered: the card owes the orchestrator's prototype brief as after a Send", async () => {
   const yes = world();
   await addQuestions(yes.site, [other, gate]);
   await settleAnswers(yes.site, [yes.answer('q-gate', 'yes', 'Show it as a badge, so Which? is settled')]);
   await resolveQuestion(yes.site, 'q-other', 'Settled by your note on q-gate');
-  assert.equal(yes.card(), 'prototyping');
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches its planner from the brief.
   assert.deepEqual(yes.read().briefs.map((b) => [b.kind, b.brief]), [['prototype', undefined]]);
 
@@ -89,21 +89,15 @@ test("a remaining question the orchestrator resolves counts as answered: the gri
   await addQuestions(no.site, [other, gate]);
   await settleAnswers(no.site, [no.answer('q-gate', 'no')]);
   await resolveQuestion(no.site, 'q-other', 'Settled by your note');
-  assert.equal(no.card(), 'discussing');
+  assert.deepEqual([no.card(), no.owes()], ['discussing', []]);
   assert.equal(no.read().waits_on_owner, undefined);
-
-  const prototyping = world('prototyping');
-  await addQuestions(prototyping.site, other);
-  await resolveQuestion(prototyping.site, 'q-other', 'Not needed');
-  assert.equal(prototyping.card(), 'prototyping', 'a task not grilling keeps its phase');
 });
 
 // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no is not Start; the card goes back to discussing owing the orchestrator's review.
-test("no returns the card to discussing owing the review once its other questions are answered, in either order, unstaged", async () => {
+test("no leaves the card discussing, owing the review once its other questions are answered, in either order, unstaged", async () => {
   const first = world();
   await addQuestions(first.site, [other, gate]);
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-gate', 'no')]), { prototype: [] });
-  assert.equal(first.card(), 'grilling', 'q-other is still open');
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-other', 'a')]), { prototype: [] });
   assert.equal(first.card(), 'discussing');
   assert.equal(first.read().waits_on_owner, undefined);
@@ -113,7 +107,6 @@ test("no returns the card to discussing owing the review once its other question
   const last = world();
   await addQuestions(last.site, [other, gate]);
   await settleAnswers(last.site, [last.answer('q-other', 'a')]);
-  assert.equal(last.card(), 'grilling');
   await settleAnswers(last.site, [last.answer('q-gate', 'no')]);
   assert.equal(last.card(), 'discussing');
   assert.equal(last.read().waits_on_owner, undefined);
@@ -121,7 +114,7 @@ test("no returns the card to discussing owing the review once its other question
   assert.ok(!last.thread().some((l) => l.command === 'staged'));
 });
 
-test('a gate asked alone, answered no, returns the card to discussing owing the review; yes leaves a card no longer grilling alone', async () => {
+test('a gate asked alone, answered no, leaves the card discussing, owing the review; yes leaves a staged card alone', async () => {
   const alone = world();
   await addQuestions(alone.site, gate);
   await settleAnswers(alone.site, [alone.answer('q-gate', 'no')]);
@@ -129,48 +122,32 @@ test('a gate asked alone, answered no, returns the card to discussing owing the 
   assert.equal(alone.read().waits_on_owner, undefined);
   assert.deepEqual(alone.read().gates, { prototype: 'no' });
 
-  const moved = world('prototyping');
-  await addQuestions(moved.site, [other, gate]);
+  const moved = world();
+  await addQuestions(moved.site, gate);
+  moved.item({ phase: 'staging' });
   assert.deepEqual(await settleAnswers(moved.site, [moved.answer('q-gate', 'yes')]), { prototype: [] });
-  assert.equal(moved.card(), 'prototyping');
+  assert.deepEqual([moved.card(), moved.owes()], ['staging', []]);
 });
 
-test('a Send that leaves an unstarted grilling card with nothing open sends it to discussing, a note-only answer included, as it does a prototyping card, an option picked or not; a running planner or a started card leaves it', async () => {
-  const noted = world();
-  await addQuestions(noted.site, other);
-  await settleAnswers(noted.site, [noted.answer('q-other', null, 'Neither, follow the nightly time')]);
-  assert.equal(noted.card(), 'discussing', 'a note-only answer leaves the card discussing, never staged');
-  assert.equal(noted.read().waits_on_owner, undefined);
+test("a Send that answers a planner's last question ends the ask for the owner's tap made before it, a note-only answer included, with an option picked or not; another's question and a started card keep it", async () => {
+  const waits_on_owner = { on: 'implement', at: '2026-12-01T00:00:00.000Z' };
+  const planners = { ...other, asked_by: { role: 'planner', run: { key: 't/A1', agent: 'main', label: 'Grill planner' } } };
+  const round = { ...planners, id: 'q-look', url: 'prototype-look.html?q=q-look', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
+  for (const [q, choice, note] of /** @type {[any, string | null, string][]} */ ([[planners, 'a', ''], [planners, null, 'Neither, follow the nightly time'], [round, 'B', ''], [round, null, 'Neither']])) {
+    const w = world();
+    w.item({ waits_on_owner });
+    w.put(q);
+    assert.deepEqual(await settleAnswers(w.site, [w.answer(q.id, choice, note)]), { prototype: [] });
+    assert.deepEqual([w.card(), w.owes(), w.read().waits_on_owner], ['discussing', [], undefined], `${q.id} ${choice}`);
+  }
 
-  // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a prototype round's answer goes back to the conversation.
-  const talked = world('prototyping');
-  await addQuestions(talked.site, other);
-  assert.deepEqual(await settleAnswers(talked.site, [talked.answer('q-other', 'a')]), { prototype: [] });
-  assert.equal(talked.card(), 'discussing');
-  assert.equal(talked.thread().at(-1).text, 'Marked as discussing');
-  const discussing = world('discussing');
-  await addQuestions(discussing.site, other);
-  await settleAnswers(discussing.site, [discussing.answer('q-other', 'a')]);
-  assert.equal(discussing.card(), 'discussing', "a discussion's own question keeps it discussing");
-
-  const round = { id: 'q-look', topic: 'item:t/A1', question: 'Which option?', url: 'prototype-look.html?q=q-look', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
-  const none = world('prototyping');
-  none.put(round);
-  assert.deepEqual(await settleAnswers(none.site, [none.answer('q-look', null, 'Neither')]), { prototype: [] });
-  assert.equal(none.card(), 'discussing', 'a note with no pick goes back to the conversation as a pick does');
-
-  const running = world();
-  await addQuestions(running.site, other);
-  fs.mkdirSync(path.join(running.site, 'data', 'agents'), { recursive: true });
-  fs.writeFileSync(path.join(running.site, 'data', 'agents', 'A1.json'), JSON.stringify({ kind: 'prototype', started: new Date().toISOString() }));
-  await settleAnswers(running.site, [running.answer('q-other', 'a')]);
-  assert.equal(running.card(), 'grilling', 'a planner still runs on it');
-
-  const started = world();
-  await addQuestions(started.site, other);
-  started.item({ lane: 'progress' });
-  await settleAnswers(started.site, [started.answer('q-other', 'a')]);
-  assert.equal(started.card(), 'grilling');
+  for (const [q, fields] of /** @type {[any, {lane?: string}][]} */ ([[other, {}], [planners, { lane: 'progress' }]])) {
+    const w = world();
+    w.item({ waits_on_owner, ...fields });
+    w.put(q);
+    await settleAnswers(w.site, [w.answer(q.id, 'a')]);
+    assert.deepEqual([w.card(), w.read().waits_on_owner], ['discussing', waits_on_owner], fields.lane ?? "the orchestrator's own question");
+  }
 });
 
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
@@ -190,28 +167,29 @@ test('an answer on a card stays out of its notes, which item thread still shows 
 });
 
 test("a follow-up that fails, whatever the error, posts its reason to its card as a fault line", async () => {
-  const w = world('grilling');
+  const w = world();
   await followUp(w.site, 't/A1', 'moving the card on', async () => { throw new Error('boom'); });
   assert.match(w.thread().at(-1).text, /^Answers recorded, but moving the card on failed: boom/);
 });
 
-test('answers on two cards each move their card on', async () => {
-  const w = world('grilling');
+test("answers on two cards each owe their card's prototype", async () => {
+  const w = world();
+  w.item({ gates: { prototype: 'yes' } });
   const wave = JSON.parse(fs.readFileSync(path.join(w.site, 'data', 'items.json'), 'utf8'));
-  fs.writeFileSync(path.join(w.site, 'data', 'items.json'), JSON.stringify({ items: [wave.items[0], { id: 'A2', title: 'Second', phase: 'grilling', size: 'small', plan: 'notes.md' }] }));
+  fs.writeFileSync(path.join(w.site, 'data', 'items.json'), JSON.stringify({ items: [wave.items[0], { id: 'A2', title: 'Second', phase: 'discussing', gates: { prototype: 'yes' }, size: 'small', plan: 'notes.md' }] }));
   await addQuestions(w.site, other);
   await addQuestions(w.site, { ...other, id: 'q-second', topic: 'item:t/A2' });
   const result = await settleAnswers(w.site, [w.answer('q-other', 'a'), w.answer('q-second', 'a')]);
-  assert.equal(result.prototype.length, 0);
-  const phases = JSON.parse(fs.readFileSync(path.join(w.site, 'data', 'items.json'), 'utf8')).items.map((i) => i.phase);
-  assert.deepEqual(phases, ['discussing', 'discussing']);
+  assert.deepEqual(result.prototype, ['t/A1', 't/A2']);
+  const owed = JSON.parse(fs.readFileSync(path.join(w.site, 'data', 'items.json'), 'utf8')).items.map((i) => [i.phase, i.briefs.map((b) => b.kind)]);
+  assert.deepEqual(owed, [['discussing', ['prototype']], ['discussing', ['prototype']]]);
 });
 
 // docs/adr/2026-12-24-0815-a-prototype-of-several-takes-asks-which-way-you-lean.md
 test("an answer to a prototype, a pick or only a note, leaves its card discussing, owes no brief and writes no design into the notes", async () => {
   const round = { id: 'q-look', topic: 'item:t/A1', question: 'Which way do you lean?', url: 'prototype-look.html?q=q-look', options: [{ id: 'A', label: 'Badge' }, { id: 'B', label: 'Dot' }] };
   for (const [choice, note] of [['B', 'Round the corners'], [null, "A's badge in B's place"]]) {
-    const w = world('prototyping');
+    const w = world();
     fs.writeFileSync(path.join(w.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', options: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }] }] }));
     w.put(round);
     const before = w.notes('notes.md');

@@ -113,7 +113,7 @@ test("a planner's done beside a finished build needs no Next, asks for no phase,
   const w = world({ lane: 'progress' }, { A1: { ...build, done: at(4) }, 'A1@grill-1': planner('grill') });
   await finish(w.site, 't/A1', { agent: 'grill-1' });
   assert.ok(w.record('A1@grill-1').done);
-  const back = world({ lane: 'todo', phase: 'grilling' }, { 'A1@grill-1': planner('grill') });
+  const back = world({ lane: 'todo', phase: 'discussing' }, { 'A1@grill-1': planner('grill') });
   assert.deepEqual((await stopPlanner(back.site, 't/A1', { agent: 'grill-1' })).lines, []);
 });
 

@@ -23,10 +23,9 @@
   // Each lane's phases, in order, which a card stores beside its lane (docs/adr/2026-11-11-1200-every-lane-has-phases.md).
   // In Progress's are the stages of a build its progress bar draws, a builder's own tests being part of working and
   // everything from the board's quick check to the merge verifying (run-steps.mjs stageOf);
-  // a review's "reviewers" and "merge" draw no word on the card (ui-cards.js PHASE_LOOK). Todo and In Progress each have a
-  // reading, a reader's and a builder's, so a phase is read with its lane.
+  // a review's "reviewers" and "merge" draw no word on the card (ui-cards.js PHASE_LOOK).
   const PHASES = Object.freeze({
-    todo: Object.freeze(['new', 'triaging', 'backlog', 'discussing', 'grilling', 'prototyping', 'reading', 'staging', 'ready']),
+    todo: Object.freeze(['new', 'triaging', 'backlog', 'discussing', 'staging', 'ready']),
     progress: Object.freeze(['reading', 'working', 'verifying']),
     review: Object.freeze(['draft', 'reviewers', 'merge']),
     done: Object.freeze(['merged', 'closed']),

@@ -60,8 +60,8 @@ function board(item) {
 
 /** @type {[string, any, (b: any) => any, RegExp][]} */
 const agents = [
-  ['a planner', { lane: 'todo', phase: 'grilling', briefs: [brief('grill')] }, () => {}, /Do the grill\./],
-  ['a queued planner', { lane: 'todo', phase: 'grilling', briefs: [brief('grill')] }, (b) => fs.writeFileSync(b.data('queued-planners.json'), JSON.stringify({ 't/G1#grill': { kind: 'grill' } })), /Do the grill\./],
+  ['a planner', { lane: 'todo', phase: 'discussing', briefs: [brief('grill')] }, () => {}, /Do the grill\./],
+  ['a queued planner', { lane: 'todo', phase: 'discussing', briefs: [brief('grill')] }, (b) => fs.writeFileSync(b.data('queued-planners.json'), JSON.stringify({ 't/G1#grill': { kind: 'grill' } })), /Do the grill\./],
   ['an agent beside the work', { lane: 'todo', phase: 'discussing', briefs: [brief('reader')] }, () => {}, /Do the reader\./],
   ['a helper', { lane: 'todo', phase: 'discussing' }, (b) => requestHelper(b.site, 't/G1', { name: 'scan', task: 'Scan the files.' }), /Scan the files\./],
 ];

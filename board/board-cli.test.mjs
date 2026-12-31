@@ -74,12 +74,12 @@ test("script set --help carries the release script's contract", () => {
   assert.match(help, /<release> status <version> <commit>.*settings set release-status on/);
 });
 
-test('item set --help says what a block, ready, a planner phase and a New task do', () => {
+test('item set --help says what a block, ready, an agent and a New task do', () => {
   const help = words('item', 'set');
   assert.match(help, /Every block says what ends it: this, or blocked-by\. On a task In Progress it asks the running build to pause at its next stopping point/);
   assert.doesNotMatch(help, /sends it back to Todo|each answered question in that file|on the owner's Send|which reply on a New task also sets/);
   assert.match(help, /a New task is refused until item triage sorts it/);
-  assert.match(help, /grilling, prototyping or reading on a discussing, staging or ready task owes your brief for that round's planner/);
+  assert.match(help, /No phase says which agent a task is with: for a grill, prototype or reader write its brief \(item_brief\), a staging or ready task going to discussing first/);
 });
 
 test('reply --help says a New task is triaged before it takes a reply', () => {

@@ -18,7 +18,7 @@ function world(fields = {}, more = []) {
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase: 'grilling', size: 'small', plan: 'notes.md', ...fields }, ...more] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase: 'discussing', size: 'small', plan: 'notes.md', ...fields }, ...more] }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), '');
   const answer = (id, choice) => {
@@ -49,7 +49,7 @@ test("the owner's answer to the prototype question becomes the card's gates.prot
   assert.equal((await briefFacts(world().site, 't/A1')).prototype, null);
 });
 
-test('a decided no sends a regrill to discussing once its own questions are answered, no Start ask, with no prototype question', async () => {
+test('a decided no leaves a regrill discussing once its own questions are answered, no Start ask, with no prototype question', async () => {
   const w = world({ gates: { prototype: 'no' } });
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
@@ -57,16 +57,16 @@ test('a decided no sends a regrill to discussing once its own questions are answ
   assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test('a yes is spent once its round runs: the move to prototyping marks it ran, and a later regrill goes to discussing', async () => {
+test("a yes is spent once its round runs: the prototype's brief owed marks it ran, and a later regrill owes none", async () => {
   const w = world();
   await addQuestions(w.site, gate());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-gate', 'yes')]), { prototype: ['t/A1'] });
-  assert.equal(w.read().phase, 'prototyping');
+  assert.deepEqual(w.read().briefs.map((b) => b.kind), ['prototype']);
   assert.deepEqual(w.read().gates, { prototype: 'ran' });
-  w.set({ phase: 'grilling' });
+  w.set({ briefs: undefined });
   await addQuestions(w.site, other('q-again'));
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-again', 'a')]), { prototype: [] });
-  assert.equal(w.read().phase, 'discussing');
+  assert.deepEqual([w.read().phase, w.read().briefs], ['discussing', undefined]);
 
   const decided = world({ gates: { prototype: 'yes' } });
   await addQuestions(decided.site, other());
@@ -75,24 +75,23 @@ test('a yes is spent once its round runs: the move to prototyping marks it ran, 
 });
 
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
-test("a grill that ends asking nothing on a card whose prototype answer is kept moves the card on, with no fault line; an unanswered one still faults", async () => {
-  for (const [prototype, phase] of [['no', 'discussing'], ['yes', 'prototyping'], ['ran', 'discussing']]) {
+test("a grill that ends asking nothing on a card whose prototype answer is kept leaves no fault line; an unanswered one still faults", async () => {
+  for (const { prototype, owed } of [{ prototype: 'no' }, { prototype: 'yes', owed: ['prototype'] }, { prototype: 'ran' }]) {
     const w = world({ gates: { prototype } });
     w.grill();
     await stopPlanner(w.site, 't/A1', { note: 'Nothing left to ask' });
-    assert.equal(w.read().phase, phase, prototype);
+    assert.deepEqual([w.read().phase, w.read().briefs?.map((b) => b.kind)], ['discussing', owed], prototype);
     assert.equal(w.thread().some((l) => l.line === 'planner-unasked'), false, prototype);
-    if (prototype === 'yes') assert.deepEqual(w.read().briefs.map((b) => b.kind), ['prototype'], 'the task owes the orchestrator its prototype brief');
   }
   const unset = world();
   unset.grill();
   await stopPlanner(unset.site, 't/A1', { note: 'Asked nothing' });
-  assert.equal(unset.read().phase, 'grilling');
+  assert.equal(unset.read().phase, 'discussing');
   assert.ok(unset.thread().some((l) => l.line === 'planner-unasked'));
 });
 
 test('item add --parent --split sets the Parent and copies its gates; --split needs --parent', async () => {
-  const w = world({ gates: { prototype: 'no' } }, [{ id: 'B1', title: 'Bare', lane: 'todo', phase: 'grilling' }]);
+  const w = world({ gates: { prototype: 'no' } }, [{ id: 'B1', title: 'Bare', lane: 'todo', phase: 'discussing' }]);
   const split = (title, links) => addItem(w.site, 't', { title, notes: 'Its slice.', split: true, phase: 'discussing', intake: true, filed: true, ...links });
   const id = (await split('feat: slice one', { parent: 't/A1' })).key.split('/')[1];
   assert.deepEqual([w.read(id).parent, w.read(id).gates], ['t/A1', { prototype: 'no' }]);

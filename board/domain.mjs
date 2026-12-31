@@ -36,7 +36,8 @@ import { agentName } from './agent-names.mjs';
 import { briefNext } from './brief-next.mjs';
 import { investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
-import { ANSWER, BRIEF_KINDS, HELPER, READER, REPORT, beside, builds, inPhaseOf, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { ANSWER, BRIEF_KINDS, HELPER, READER, REPORT, beside, builds, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerWord, plans, queuedPlannerCard, runsBeside } from './agent-kinds.mjs';
+import { plannerOn } from './planner-turn.mjs';
 import { PICK_URL, prototypesOf, roundState } from './prototype-rounds.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
@@ -328,7 +329,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const rebaseCall = rebasing && waitsOn === 'checking' ? agents.flatMap((a) => a.calls).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1) : null;
   // A reader beside the work leaves the card's status line what its work says: its owed brief is the orchestrator's wait
   // alone, and its run a row of its own.
-  const reads = inPhaseOf(READER, { lane, storedLane, storedPhase: it.phase });
+  const reads = !runsBeside(READER, { lane, briefs: it.briefs });
   const owed = BRIEF_KINDS.filter((k) => k !== READER || reads).map((k) => it.briefs?.find((b) => b.kind === k && !b.brief)).find(Boolean);
   const briefing = owed?.kind ?? null;
   // What holds the card's land (land-step.mjs shownLand), from the snapshot's landers, landHeld ({<kind>: words}), landSkips and landSessions. buildBoard takes it once it has the card's block.
@@ -384,7 +385,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
-    grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt), reading: planningOf(READER, events, allRuns, askedAt),
+    grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, and the kind whose brief the orchestrator owes (briefing).
     briefs: it.briefs || [], briefing, visualRequests: it.visual_requests || [],
@@ -417,10 +418,10 @@ const unverifiedOf = (it, agents) => !it.land?.check && agents.some((a) => unver
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // What a card's wait on the orchestrator is read from (orchestratorWaitOf), kept on the item only until buildBoard places
 // it: when its build started waiting on the orchestrator's check (checkingAt) and its stored Next, its oldest builder ask with no answer, its newest grill and
-// prototype requests, when the pull refused it, the owner's word it waits on (ownerWord), when the card last changed state
-// (settledAt), when the orchestrator wrote on it last (left-idle.mjs wroteLast), whether its records hold unverified calls, and the session's writes on it: a thread line of the
-// orchestrator's own (orchestrator-words.mjs picksUp) other than a status, agent, move, refusal or board command line,
-// a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
+// prototype requests, when the pull refused it, the owner's word it waits on (ownerWord), when the orchestrator wrote on
+// it last (left-idle.mjs wroteLast), whether its records hold unverified calls, and the session's writes on it: a thread
+// line of the orchestrator's own (orchestrator-words.mjs picksUp) other than a status, agent, move, refusal or board
+// command line, a verify and a builder start. wroteAt is the orchestrator's own last word. closed is when the card last closed.
 function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed, now }) {
   const ask = openAsk(thread);
   const requestAt = (kind) => events.filter((e) => isRequest(e, kind)).pop()?.ts || null;
@@ -450,12 +451,7 @@ function waitFactsOf(it, { quiet, agents, checkingAt, thread, events, scriptEven
     now,
     // When the newest script run ended or was declined: the orchestrator owes its next line on it.
     scriptAt: scriptEvents.filter((e) => e.kind !== SCRIPT_EVENTS.run).map((e) => String(e.ts)).sort().pop() || null,
-    // A lapsed mark, a planner's end, a board or command line (a phase change, a question added) or an owner's answer
-    // changes the card's state; chat doesn't.
     wroteLast: wroteLast(thread, repliedAt(events)),
-    settledAt: [it.created, it.sorted_at, it.waits_on_owner?.at, ...agents.map((a) => a.done),
-      ...thread.filter((m) => m.command || m.kind === HUB).map((m) => m.ts), ...said.filter((m) => m.kind === 'owner-answer').map((m) => m.ts)]
-      .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(it, agents),
     // The planner runs still waiting on the orchestrator's answer (runWaits), oldest first.
     runs: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events), closedAt(it))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a), skill: a.skill, report: a.report, drew: a.page && !a.no_report })).sort((a, b) => a.at.localeCompare(b.at)),
@@ -475,7 +471,7 @@ function installOf(install, pr) {
 }
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
-// The Todo phases that wait on a Start: triage's and a planner's wait on those first.
+// The Todo phases that wait on a Start: triage's waits on that first, and a card with a planner on it (heldBy).
 export const OWES_IMPLEMENT = ['new', ...CONVERSATION];
 // The phase and lane raw item is in: one with none yet reads new in Todo.
 export const stateOf = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
@@ -495,7 +491,7 @@ function actionOf(it, questionById, autoMerge) {
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: OWNER_WORDS.script };
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: OWNER_WORDS.merge } : null;
-  if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: OWNER_WORDS.start };
+  if (it.ownerWait === 'implement' && it.lane === 'todo' && !it.heldBy && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: OWNER_WORDS.start };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits until the card's questions settle.
   if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
@@ -997,6 +993,8 @@ export function buildBoard(snapshot) {
       if (it.land) Object.assign(it, shownLand(it.land, { ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) }));
       delete it.landFrom;
     }
+    // The kind of planner the card is with, which its Start waits for.
+    if (it.kind === 'work') it.heldBy = plannerOn(it, questionsOn.get(`item:${it.key}`) ?? []);
     placeOwnerWait(it, questionById, autoMerge);
     it.ownerNext = ownerNextOf(it, autoMerge);
     delete it.doneWait;
@@ -1004,8 +1002,8 @@ export function buildBoard(snapshot) {
     it.undrawn = it.kind === 'work' && it.lane === 'todo' && Boolean(undrawnPrototype(questions, it.key));
     if (it.kind === 'work') it.phase = phaseOf(it);
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the card's version, its
-    // lane and stored phase, which an owner tap carries. Backlog reads discussing: only the owner's words move it there.
-    it.version = `${it.lane}/${it.storedPhase === 'backlog' ? 'discussing' : it.storedPhase || 'new'}`;
+    // lane and what it is at, which an owner tap carries. Backlog reads discussing: a tap on either means the same.
+    it.version = `${it.lane}/${it.storedPhase === 'backlog' && !it.heldBy ? 'discussing' : atOf(it)}`;
     if (it.undrawn && !it.action) it.next = 'Prototype';
     it.buildable = buildableOf(it);
     // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md: an unstarted card from an ask, or one an agent
@@ -1095,7 +1093,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.blockCheckAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, startFailed, hands })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.blockCheckAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1394,9 +1392,9 @@ function markWaitStarts(thread, waits, topic) {
 }
 // The wait a card shows: its first, but for a PR comment's, which its status line never says.
 export const shownWait = (it) => it.waits?.[0]?.kind === PR_COMMENT ? null : it.waits?.[0] || null;
-// Puts wait on the card ahead of the waits it already has, which stay on its list, but for one that goes only alone.
+// Puts wait on the card ahead of the waits it already has, which stay on its list.
 function waitFirst(it, wait) {
-  it.waits = [wait, ...(it.waits || []).filter((w) => !waitKind(w.kind).alone)];
+  it.waits = [wait, ...(it.waits || [])];
 }
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
@@ -1442,14 +1440,14 @@ export function archivedOf(built, keep = DONE_KEPT) {
 
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
 // A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card with a
-// prototype asked for and not drawn reads prototyping, and one stored in another lane its todoPhase. In Progress's is
+// prototype asked for and not drawn reads discussing, and one stored in another lane its todoPhase. In Progress's is
 // the step its build reached, its check being checking. In Review's is what the review waits on: the
 // draft, the reviewers, or the merge, a pushed branch's included; a card there for another owner wait has none. Done's
 // is how it closed, which a card not yet moved there reads from its PRs.
 const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merge: 'merge' };
 function phaseOf(it) {
   if (it.lane === 'todo') {
-    if (it.undrawn) return 'prototyping';
+    if (it.undrawn) return 'discussing';
     return (it.storedLane ?? 'todo') === 'todo' && PHASES.todo.includes(it.storedPhase) ? it.storedPhase : it.todoPhase;
   }
   if (it.lane === 'progress') return it.waitsOn === 'checking' ? 'verifying' : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
@@ -1457,6 +1455,8 @@ function phaseOf(it) {
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';
 }
+// What a card is at: its planner's word while it is with one (heldBy), else its stored phase.
+const atOf = (it) => (it.heldBy ? plannerWord(it.heldBy) : it.storedPhase || 'new');
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // The moves the board server's settle pass makes after a build (cards.mjs moveCard): each work card whose built lane
@@ -1520,7 +1520,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
     const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
     const stale = body.version !== undefined && String(body.version) !== card.version && (!implement || had);
     if (stale || (kind === 'item-message' && bare && card.lane === 'todo' && ['staging', 'ready'].includes(card.storedPhase))) {
-      return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${card.storedPhase || 'new'} now`}, so nothing changed.` } };
+      return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${atOf(card)} now`}, so nothing changed.` } };
     }
   }
   const event = { do: 'event' };
@@ -1622,11 +1622,15 @@ export function ownerActions(built) {
 const STALL_NEXT = "item stall it with the reason when it can't go on";
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
-const UNPLANNED_NEXT =(it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item_brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
-// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
-// carries: no planner asked for or running, no question open or being written, and nothing else the owner acts on.
-const unplanned = (it, questioned) => it.lane === 'todo' && Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.reading && !questioned
-  && !it.unsorted && !it.action && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
+// docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
+// The end of a Todo card's own planner {at, kind} with no question or report: held until the card has a question (the
+// owner's answer it owes), a planner of that kind started since, the orchestrator writes on it, or it leaves its
+// conversation.
+function unaskedOf(it, { unasked, writes }) {
+  if (!unasked || it.lane !== 'todo' || !CONVERSATION.includes(it.storedPhase) || writes.some((t) => t > String(unasked.at))) return null;
+  const last = it.agents.filter((a) => inQueue(a, kindNow(unasked.kind)) && a.started).sort((a, b) => String(a.started).localeCompare(String(b.started))).at(-1);
+  return last?.done && !beside(last) && String(last.started) <= unasked.at ? unasked : null;
+}
 // docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
 // When the card came into the lane it shows in, which its time line reads, or null. movedIn is its move into that lane
 // where it is the stored one (cards.mjs placeIn). Todo: the later of that and its making. In Progress: its reopening or
@@ -1645,14 +1649,13 @@ function staleOf({ key, builder: b, agents }) {
   if (b.alive) return liveStale(key, b);
   return { kind: 'stale', since: b.silentSince, next: b.stopped ? `${b.stopped}: ${RESTART_NEXT}, or drop the task` : `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` };
 }
-function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, hands }) {
+function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === READER && !b.brief) ?? null;
   const briefed = (kind) => it.briefs.some((b) => b.kind === kind);
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
-  const unasked = facts.unasked && inPhaseOf(facts.unasked.kind, it)
-    && !it.agents.some((a) => inQueue(a, kindNow(facts.unasked.kind)) && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
+  const unasked = unaskedOf(it, facts);
   const idle = Boolean(it.builder?.stale && !it.builder.alive);
   // The owner stopped its build, theirs to restart.
   const halted = facts.ownerStop?.build;
@@ -1704,18 +1707,14 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, startFailed, h
       landing,
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
-      // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md: held until the card
-      // has a question (the owner's answer it owes, above), a planner of that kind running or started since, or a new phase.
       unasked && { kind: 'unasked', since: unasked.at, next: kindNow(unasked.kind) === READER
-        ? "Its reader ended without its report: read its log, then brief the reader again, or move the task's phase"
-        : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
+        ? 'Its reader ended without its report: read its log, then brief the reader again, or say in the thread why it needs none'
+        : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or say in the thread why it needs none` },
       !halted && it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it) },
-      unplanned(it, questioned) && { kind: 'unplanned', since: facts.settledAt, next: UNPLANNED_NEXT(it) },
     ]),
   ];
-  const open = waits.filter((wait) => wait?.since && !blockKeeps(it, wait));
-  return (open.length > 1 ? open.filter((wait) => !waitKind(wait.kind).alone) : open).map((wait) => cardWait(it, facts, wait, hands));
+  return waits.filter((wait) => wait?.since && !blockKeeps(it, wait)).map((wait) => cardWait(it, facts, wait, hands));
 }
 
 // An overnight triage the session hasn't replied to, as an orchestrator wait: key is the event id the reply names,

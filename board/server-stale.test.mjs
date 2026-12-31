@@ -282,7 +282,7 @@ test('a starting server starts nothing for a staging task, and launches the brie
   put(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   put(waveFile, JSON.stringify({ items: [
     { id: 'Q1', title: 'Asked', phase: 'staging', staged_at: iso(now - 60000) },
-    { id: 'G1', title: 'Again', phase: 'grilling', briefs: [{ kind: 'grill', at: iso(now - 30000), brief: { heading: 'Brief for grill round 2', text: 'Ask about the edge.', at: iso(now - 20000) } }] },
+    { id: 'G1', title: 'Again', phase: 'discussing', briefs: [{ kind: 'grill', at: iso(now - 30000), brief: { heading: 'Brief for grill round 2', text: 'Ask about the edge.', at: iso(now - 20000) } }] },
   ] }));
   put(path.join(dataDir, 'agents', 'G1.json'), JSON.stringify({ kind: 'grill', started: iso(now - 120000), done: iso(now - 90000) }));
   const { claude, launched } = launchingBoard(dir, siteDir, { stays: true });

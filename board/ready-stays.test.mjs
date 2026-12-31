@@ -30,7 +30,7 @@ test("a close names the open ready or staged tasks related to it, by its relates
     { id: 'T3', title: 'feat: blocked by it, staged', lane: 'todo', phase: 'staging', deps: ['T1'] },
     { id: 'T4', title: 'feat: it blocks this one', lane: 'todo', phase: 'ready' },
     { id: 'T5', title: 'feat: unrelated, ready', lane: 'todo', phase: 'ready' },
-    { id: 'T6', title: 'feat: related, grilling', lane: 'todo', phase: 'grilling', related: ['T1'] },
+    { id: 'T6', title: 'feat: related, discussing', lane: 'todo', phase: 'discussing', related: ['T1'] },
   ] });
   const items = read(file());
   items.items[0].deps = ['T4'];

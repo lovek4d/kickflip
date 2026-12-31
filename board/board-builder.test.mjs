@@ -372,9 +372,9 @@ test("a card's --size and --model feed builder pick's Claude model, and builder 
   // docs/adr/2026-11-07-0700-staging-then-ready.md: item add never files a card ready; it reaches ready through staging.
   const count = () => read(at('waves', 'w', 'wave.json')).items.length;
   const before = count();
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready, discussing, grilling, prototyping or reading/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready or discussing/);
   write(at('waves', 'w', 'q1.md'), '# Quick\n');
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing, grilling, prototyping or reading/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing;/);
   assert.equal(count(), before, 'a refused add writes no task');
 
   write(at('kickflip', 'settings.json'), { claudeModel: 'sonnet' });
@@ -1150,9 +1150,10 @@ test("builder done on a planner run takes no --text and posts no thread line; a 
 });
 
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
-test("a grill or prototype planner's builder done leaves a fault line when the card is still in its phase with no question open, and prints it", async () => {
+test("a grill or prototype planner's builder done leaves a fault line when the card is still in conversation with no question open, and prints it", async () => {
   const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
-  for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping']]) {
+  const phase = 'discussing';
+  for (const kind of ['grill', 'prototype']) {
     write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'todo', phase }] });
     fs.rmSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), { force: true });
     fs.rmSync(site('orch', 'data', 'owner.json'), { force: true });
@@ -1162,7 +1163,7 @@ test("a grill or prototype planner's builder done leaves a fault line when the c
     assert.match(done.out, new RegExp(`Its ${kind} planner ended without posting a question, so it waits on the orchestrator`));
     const fault = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).find((l) => l.line === 'planner-unasked');
     assert.equal(fault.detail, kind);
-    // A card already past the phase, or with a question it posted while it ran, gets no fault.
+    // A card already past its conversation, or with a question it posted while it ran, gets no fault.
     fs.rmSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), { force: true });
     write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready' }] });
     assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', kind)).code, 0);

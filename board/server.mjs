@@ -144,7 +144,7 @@
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running or due (prototype-waits.mjs).
 //                                A visual waits on the orchestrator (visual-answers.mjs). A grill or prototype owes
-//                                its brief and moves a Todo card to its phase (questions.mjs planAgain). Once it is
+//                                its brief and has a Todo card talked over (questions.mjs planAgain). Once it is
 //                                written, the server launches the agent, a Todo card's planner once no build or
 //                                planner runs, any other beside the build once none of its kind runs
 //                                (runs.mjs tick; docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md)

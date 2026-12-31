@@ -720,7 +720,7 @@ test("one send makes one wake: its wait's own record wakes nobody, before or aft
   }
   // The same moment on another kind of wait, one no event told of, and a reminder each wake.
   const reminder = { key: 'w/A1', ref: 'A1', kind: 'reply', since: '2026-12-22T10:00:00.000Z', next: 'Reply' };
-  for (const { kind, since, again } of [{ kind: 'unplanned', since: '2026-12-22T10:00:01.000Z' }, { kind: 'calls', since: '2026-12-22T10:01:00.000Z' }, { kind: 'reply', since: reminder.since, again: [reminder] }]) {
+  for (const { kind, since, again } of [{ kind: 'unasked', since: '2026-12-22T10:00:01.000Z' }, { kind: 'calls', since: '2026-12-22T10:01:00.000Z' }, { kind: 'reply', since: reminder.since, again: [reminder] }]) {
     wait(kind, since, again);
     const w = inProcess(t, home, { pid: 900200 });
     await w.pass();

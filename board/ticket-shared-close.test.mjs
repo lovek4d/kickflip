@@ -18,9 +18,9 @@ test('a done card leaves a ticket another open card shares, and the last card to
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  assert.equal(await cli('item', 'add', 'audit/S1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: S1', '--ticket', '#50'), 0);
+  assert.equal(await cli('item', 'add', 'audit/S1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: S1', '--ticket', '#50'), 0);
   // A link is refused while another open task holds the ticket, so S2 shares it as a card from before that did.
-  write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'S2', title: 'feat: S2', lane: 'todo', phase: 'grilling', ticket: '#50' }] });
+  write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'S2', title: 'feat: S2', lane: 'todo', phase: 'discussing', ticket: '#50' }] });
   const closes = () => issueEdits(gh);
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? ''));
   assert.equal(await close('S1', 'Done.'), 0);
@@ -36,7 +36,7 @@ test("a card whose PR closed unmerged leaves its ticket open while it waits, and
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  assert.equal(await cli('item', 'add', 'audit/U1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: U1', '--ticket', '#51'), 0);
+  assert.equal(await cli('item', 'add', 'audit/U1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: U1', '--ticket', '#51'), 0);
   const lane = () => read(waveFile).items.find((it) => it.id === 'U1').lane;
   await waitForDone(site('audit'), 'audit/U1', ['prs-unmerged', { prs: '#9' }]);
   assert.deepEqual([lane(), issueEdits(gh)], ['review', []]);

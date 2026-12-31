@@ -29,8 +29,8 @@ const HOUR = 3600_000;
 const brief = (kind) => ({ kind, at: AT, brief: { heading: `Brief for ${kind} round 1`, text: `Cover the ${kind}.`, at: AT } });
 // Each kind on a card where it launches from its brief, and the words that brief hands it.
 const KINDS = {
-  grill: { item: { phase: 'grilling', briefs: [brief('grill')] }, says: /Cover the grill\./ },
-  prototype: { item: { phase: 'prototyping', briefs: [brief('prototype')] }, says: /Cover the prototype\./ },
+  grill: { item: { phase: 'discussing', briefs: [brief('grill')] }, says: /Cover the grill\./ },
+  prototype: { item: { phase: 'discussing', briefs: [brief('prototype')] }, says: /Cover the prototype\./ },
   'page reader': { item: { phase: 'discussing', visual_requests: [{ id: 'e1', at: AT, readers: [AT] }], briefs: [{ ...brief('reader'), brief: { ...brief('reader').brief, model: 'sonnet', report: 'page' } }] }, says: /Cover the reader\./ },
   reader:{ item: { phase: 'discussing', briefs: [brief('reader')] }, says: /Cover the reader\./ },
   skill: { item: { phase: 'discussing', briefs: [skillEntry({ skill: 'tidy', text: 'Look at the footer', files: undefined }, AT)] }, says: /^\/tidy Look at the footer/ },
@@ -293,7 +293,7 @@ test('a brief written after the stop starts a fresh round of its own, and the st
 const agent = (more = {}) => ({ name: 'main', kind: 'grill', started: AT, done: AT, pause: { cause: 'held', paused: AT }, ...more });
 test('a stopped planner is due once its pause runs out, nothing blocks it by the owner and no other run is in its place', () => {
   const now = Date.parse(AT) + HOUR;
-  const due = (agents, more = {}) => resumesDue([{ key: 't/P1', kind: 'work', lane: 'todo', storedPhase: 'grilling', ownerBlock: null, agents, ...more }], now).map((d) => d.name);
+  const due = (agents, more = {}) => resumesDue([{ key: 't/P1', kind: 'work', lane: 'todo', storedPhase: 'discussing', ownerBlock: null, agents, ...more }], now).map((d) => d.name);
   const limited = (at) => ({ pause: { cause: 'usage', paused: AT, until: new Date(at).toISOString() } });
   assert.deepEqual(due([agent()]), ['main']);
   assert.deepEqual(due([agent({ pause: undefined })]), []);

@@ -30,13 +30,11 @@ test('the run waits begin at RUN_WAITS_FROM, so a run that ended before it waits
   assert.deepEqual(waits({ items: [card()], agents: { A1: { research: research({ started: before(4), done: before(8) }) } }, now: before(59) }), []);
 });
 
-test('a task whose planner died waits as that run until it is answered, then as unplanned while it stays in the planner\'s phase', () => {
+test('a task whose planner died waits as that run until it is answered', () => {
   const agents = { A1: { grill: { kind: 'grill', model: 'opus', started: at(4), done: at(8), failed: 'Its session ended' } } };
-  const kinds = (item, lines = []) => waits({ items: [card(item)], agents, threads: { 'w/A1': lines } }).map((w) => w[1]);
-  assert.deepEqual(kinds({ phase: 'grilling' }), ['run']);
-  const answered = [{ ts: at(9), who: 'claude', text: 'It ran out of usage.' }];
-  assert.deepEqual(kinds({ phase: 'grilling' }, answered), ['unplanned']);
-  assert.deepEqual(kinds({ phase: 'discussing' }, answered), []);
+  const kinds = (lines = []) => waits({ items: [card()], agents, threads: { 'w/A1': lines } }).map((w) => w[1]);
+  assert.deepEqual(kinds(), ['run']);
+  assert.deepEqual(kinds([{ ts: at(9), who: 'claude', text: 'It ran out of usage.' }]), []);
 });
 
 test("a finished planner run waits on the orchestrator from its end until it answers: a message, a command, a published question or another agent's start", () => {

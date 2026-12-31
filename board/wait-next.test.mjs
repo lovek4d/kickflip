@@ -66,7 +66,7 @@ test("a refused build's wait says to fix it and start it, or say why it waits", 
 });
 
 test('a prototype brief wait says each prototype, and each owner request, is one of its own, and only a real choice gets a round of options', () => {
-  const next = wait('brief', { items: [card({ phase: 'prototyping', briefs: [{ kind: 'prototype', at: at(5), ask: { text: 'Show me' } }] })] });
+  const next = wait('brief', { items: [card({ phase: 'discussing', briefs: [{ kind: 'prototype', at: at(5), ask: { text: 'Show me' } }] })] });
   assert.match(next, /; name each prototype to draw on its own, and each owner request the task owes \(a Prototype tap\) as one of its own; each is one design to show, unless the brief names a real choice in how it looks or behaves, which gets a round of several options, each the whole design with only that part differing$/);
 });
 

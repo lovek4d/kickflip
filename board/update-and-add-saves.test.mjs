@@ -10,6 +10,7 @@ import { fileAsk } from './asks.mjs';
 import { addItem, recordOwnerTap, setItem } from './cards.mjs';
 import { closeCard } from './close.mjs';
 import { editItem } from './edit-item.mjs';
+import { planAgain } from './questions.mjs';
 
 process.env.KICKFLIP_LOCK_RETRY_MS = '0';
 
@@ -151,16 +152,16 @@ test("a build's start refuses a blocker added meanwhile", async (t) => {
 test("a phase set leaves a task the owner staged meanwhile staged", async (t) => {
   onHome(t);
   seed({ phase: 'discussing' });
-  await assert.rejects(waited({ phase: 'grilling' }, { phase: 'staging', staged_at: TS }), /w\/A1 reads staging now, not discussing/);
+  await assert.rejects(waited({ phase: 'discussing' }, { phase: 'staging', staged_at: TS }), /w\/A1 reads staging now, not discussing/);
   assert.deepEqual([stored().phase, stored().briefs], ['staging', undefined]);
 });
 
-test('a planner phase owes its brief in the same save', async (t) => {
+test("a grill's request talks its task over and owes its brief in the same save", async (t) => {
   onHome(t);
-  seed({ phase: 'discussing' });
+  seed({ phase: 'backlog' });
   const saves = savesOf(t);
-  await setItem(orch(), KEY, { phase: 'grilling' });
-  assert.deepEqual([stored().phase, stored().briefs.map((b) => b.kind)], ['grilling', ['grill']]);
+  await planAgain(orch(), KEY, 'grill');
+  assert.deepEqual([stored().phase, stored().briefs.map((b) => b.kind)], ['discussing', ['grill']]);
   assert.equal(saves(), 1);
 });
 

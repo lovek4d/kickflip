@@ -2,6 +2,8 @@
 
 Status: accepted (lovek4d/kickflip#2118)
 
+Amended by [a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md): grilling, prototyping and reading are no longer stored, so a task that reads discussing is stored so.
+
 Amends [every lane has phases](2026-11-11-1200-every-lane-has-phases.md) (the word shown is no longer always the stored phase), [research is a Todo phase its planner reports in](2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md) (reading shows as discussing), [the owner reads "staged"; the stored phase stays "staging"](2026-11-15-0700-the-owner-reads-staged-the-stored-phase-stays-staging.md) (staged turns to briefing), [rules for lanes, phases and colours](2026-12-25-1605-rules-for-lanes-phases-and-colours.md) (the word for a task in reading), [one line is an agent's whole run, from its brief to its end](2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md) (a builder has a briefing too) and [agents have a model setting, and every run a thinking level](2026-12-26-0420-agents-have-a-model-setting-and-every-run-a-thinking-level.md) (a build is named by its role while it runs).
 
 ## Context

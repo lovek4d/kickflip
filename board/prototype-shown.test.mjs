@@ -15,7 +15,7 @@ import { home, at, site, write, read, lines, board, boardWith, wave, question, o
 const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
 const shownLines = () => thread().filter((l) => l.kind === 'prototype');
 const notes = () => fs.readFileSync(path.join(at('waves', 'w'), itemOf().plan), 'utf8');
-const prototyping = () => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'prototyping' }, wave().items[1]] });
+const prototyping = () => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'discussing' }, wave().items[1]] });
 async function recordFor(topic, options = ['A:The menu'], card = 'w/A1') {
   const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', `Menu ${topic}`, '--card', card, ...options.flatMap((o) => ['--option', o]));
   assert.equal(r.code, 0, r.err);
@@ -81,7 +81,7 @@ test('a second version adds its own line and names the one it follows, and the f
   assert.equal(card.action?.kind === 'pick', false);
 });
 
-test("a prototype planner that showed one, with no question open, sends the task back to discussing with no fault line", async () => {
+test("a prototype planner that showed one, with no question open, leaves the task discussing with no fault line", async () => {
   prototyping();
   await recordFor('menu');
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
@@ -94,7 +94,7 @@ test("a prototype planner that showed one, with no question open, sends the task
   prototyping();
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'prototype')).code, 0);
   assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch')).code, 0);
-  assert.deepEqual([itemOf().phase, thread().some((l) => l.line === 'planner-unasked')], ['prototyping', true]);
+  assert.deepEqual([itemOf().phase, thread().some((l) => l.line === 'planner-unasked')], ['discussing', true]);
 });
 
 test('an ordinary question may link a shown page without ?q=, and it is no round and no pick', async () => {

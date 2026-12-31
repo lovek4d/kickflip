@@ -34,9 +34,9 @@ export function laneOf(item, pr, running, checking, pushed, reopened, fixesReds,
 }
 
 // [A filed task waits in Backlog until the owner writes on it](../docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md)
-// The two Todo phases of a card with no planner that is not yet staged, and the one it reads: discussing once the owner
-// wrote on it, a planner's round on it finished or its Linear ticket was put in Todo (talked_at), which only that
-// ticket's move back to Backlog undoes (untalk), else backlog.
+// The two Todo phases of a sorted card that is not yet staged, and the one it reads: discussing once the owner wrote on
+// it, a grill or prototype was asked for on it (todo-phase.mjs talkOver) or its Linear ticket was put in Todo (talked_at),
+// which only that ticket's move back to Backlog, or the owner taking that request back, undoes (untalk), else backlog.
 export const CONVERSATION = ['backlog', 'discussing'];
 /** @param {{talked_at?: string}} item */
 export const conversation = (item) => (item.talked_at ? 'discussing' : 'backlog');

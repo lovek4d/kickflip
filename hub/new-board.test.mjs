@@ -113,7 +113,7 @@ test('New board clones, then opens its board with no session, and the start flow
   assert.ok(site.created >= pending.asked_at);
   assert.ok(fs.existsSync(path.join(repo, '.git')));
   const items = JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'), 'utf8')).items;
-  assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'grilling'), 'its onboarding tasks are filed in Todo, grilling');
+  assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'discussing'), 'its onboarding tasks are filed in Todo, discussing');
   assert.deepEqual(eventLog(siteDir), [], 'and wait on no triage');
   assert.equal(await listenState({ ...site, route: 'bob-s-audit' }, { running: new Map(), wakes: {} }), 'asleep', 'until the start flow starts its orchestrator');
 

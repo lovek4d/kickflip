@@ -708,7 +708,7 @@ test('a dead builder whose relaunch is refused its claim keeps its one relaunch'
 });
 
 test("a planner refused its card's claim opens no record and leaves its brief due, and its stopped run paused, and goes on once the claim is free", async (t) => {
-  const { site, data } = board([{ id: 'G1', title: 'Grill me', phase: 'grilling' }]);
+  const { site, data } = board([{ id: 'G1', title: 'Grill me', phase: 'discussing' }]);
   const { launched, launch } = launcher(t);
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Cover the footer.');

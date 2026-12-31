@@ -13,7 +13,6 @@ import { reviveBuilders } from './runs.mjs';
 import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard } from './domain.mjs';
 import { stoppedWords } from './stop-words.mjs';
-import { PLANNER_PHASE } from './agent-kinds.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { stallCard, stopAgent, stopLand } from './stop.mjs';
 import { asksOf, owe, withAsks } from './todo-phase.mjs';
@@ -140,7 +139,7 @@ const asked = (kind, asks =[{ text: 'Which way does it fold?' }]) => ({ kind, at
 for (const [kind, called] of Object.entries({ grill: 'grill', prototype: 'prototype', reader: 'reader' })) {
   test(`agent stop stops a ${kind} with everything it started, and what it was asked is the orchestrator's again, for a new brief or an answer`, async (t) => {
     const run = await fakeRun(t, { nested: true });
-    setA1({ lane: 'todo', phase: PLANNER_PHASE[kind] });
+    setA1({ lane: 'todo', phase: 'discussing', talked_at: now() });
     write(besideFile(`${kind}-1`), running(kind, run.root, { beside: true, brief: asked(kind) }));
     const r = await cli('agent', 'stop', 'w/A1');
     assert.equal(r.code, 0, r.err);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { onHome, read, site, wave, write } from './board-fixture.mjs';
 import { PHASES } from './domain.mjs';
-import { discuss, planAgain } from './questions.mjs';
+import { planAgain } from './questions.mjs';
 import { moveTodo, TODO_PHASES } from './todo-phase.mjs';
 
 const WAS = '2026-12-20T10:00:00.000Z';
@@ -29,9 +29,6 @@ test('the table has a row for every Todo phase but New, which a task has by havi
 const CARRIES = {
   backlog: { briefs: [OWNERS, WRITTEN] },
   discussing: { briefs: [OWNERS, WRITTEN] },
-  grilling: {},
-  prototyping: {},
-  reading: {},
   staging: { staged_at: AT, go_ahead: START },
   ready: { ready_at: AT, go_ahead: START },
 };
@@ -52,22 +49,18 @@ test('a task that stays in its phase keeps the time it entered it', () => {
 });
 
 test('discussing reads backlog until the owner wrote on the task', () => {
-  assert.equal(moved({ id: 'T1', phase: 'grilling' }, 'discussing').phase, 'backlog');
-  assert.equal(moved({ id: 'T1', phase: 'grilling', talked_at: WAS }, 'discussing').phase, 'discussing');
+  assert.equal(moved({ id: 'T1', phase: 'staging' }, 'discussing').phase, 'backlog');
+  assert.equal(moved({ id: 'T1', phase: 'staging', talked_at: WAS }, 'discussing').phase, 'discussing');
 });
 
 test("a task back in its conversation owes only the owner's own requests, or nothing with dropAsked", () => {
-  assert.deepEqual(moved(full('grilling'), 'discussing', { dropAsked: true }).briefs, [WRITTEN]);
-  assert.equal(moved({ id: 'T1', phase: 'grilling', briefs: [OWNERS] }, 'discussing', { dropAsked: true }).briefs, undefined);
+  assert.deepEqual(moved(full('staging'), 'discussing', { dropAsked: true }).briefs, [WRITTEN]);
+  assert.equal(moved({ id: 'T1', phase: 'staging', briefs: [OWNERS] }, 'discussing', { dropAsked: true }).briefs, undefined);
 });
 
-test("with owes, a task that newly enters a planner's phase owes that planner's brief; one already there doesn't", () => {
-  for (const [phase, kind] of [['grilling', 'grill'], ['prototyping', 'prototype'], ['reading', 'reader']]) {
-    assert.deepEqual(moved({ id: 'T1' }, phase, { owes: true }).briefs, [{ kind, at: AT }]);
-    assert.equal(moved({ id: 'T1', phase }, phase, { owes: true }).briefs, undefined);
-    assert.equal(moved({ id: 'T1' }, phase).briefs, undefined);
-  }
-  assert.equal(moved({ id: 'T1' }, 'staging', { owes: true, by: 'tap' }).briefs, undefined);
+test("no move owes a brief, and an agent's work is no phase", () => {
+  for (const phase of SORTED) assert.equal(moved({ id: 'T1' }, phase, { by: 'tap' }).briefs, undefined, phase);
+  for (const phase of ['grilling', 'prototyping', 'reading']) assert.throws(() => moved({ id: 'T1' }, phase), new RegExp(`can't move to "${phase}"`));
 });
 
 test("a move ends the ask for the owner's tap, and makes the one it is given", () => {
@@ -79,10 +72,10 @@ test("a move ends the ask for the owner's tap, and makes the one it is given", (
 test('an ask leaves New once, as it is first sorted, and the move says so', () => {
   const item = { id: 'T1', from_ask: 'a1' };
   assert.deepEqual([moveTodo(item, 'triaging', { at: WAS }), item.sorted_at], [false, undefined]);
-  assert.deepEqual([moveTodo(item, 'grilling', { at: AT }), item.sorted_at], [true, AT]);
-  assert.deepEqual([moveTodo(item, 'discussing'), item.sorted_at], [false, AT]);
+  assert.deepEqual([moveTodo(item, 'discussing', { at: AT }), item.sorted_at], [true, AT]);
+  assert.deepEqual([moveTodo(item, 'staging', { by: 'tap' }), item.sorted_at], [false, AT]);
   const own = { id: 'T2' };
-  assert.deepEqual([moveTodo(own, 'grilling'), own.sorted_at], [false, undefined]);
+  assert.deepEqual([moveTodo(own, 'discussing'), own.sorted_at], [false, undefined]);
 });
 
 test('a phase the table lacks throws and leaves the task as it was', () => {
@@ -93,21 +86,19 @@ test('a phase the table lacks throws and leaves the task as it was', () => {
   }
 });
 
-test("the owner's request and a planner's end leave nothing of the ready or staged step on the stored task", async (t) => {
+test("the owner's request leaves nothing of the ready or staged step on the stored task", async (t) => {
   onHome(t);
   const file = site('audit', 'data', 'items.json');
   const stored = () => read(file).items[0];
   write(file, { ...wave(), items: [{ id: 'T1', title: 'feat: one', lane: 'todo', phase: 'ready', ready_at: WAS, staged_at: WAS }] });
   await planAgain(site('audit'), 'audit/T1', 'grill', { text: 'Which phones?' });
-  assert.deepEqual([stored().phase, stored().ready_at, stored().staged_at, stored().briefs.map((b) => [b.kind, b.tap])], ['grilling', undefined, undefined, [['grill', true]]]);
-  await discuss(site('audit'), 'audit/T1', 'grilling');
-  assert.deepEqual([stored().phase, stored().briefs.map((b) => b.kind)], ['discussing', ['grill']], "the owner's own request stays");
+  assert.deepEqual([stored().phase, stored().ready_at, stored().staged_at, stored().briefs.map((b) => [b.kind, b.tap])], ['discussing', undefined, undefined, [['grill', true]]]);
 });
 
 // cards.mjs writes a phase with its lane (placeIn's setPhase) and files a held ask, domain.mjs sets the drawn card's, and a
 // migration writes the stored shape of its day.
 test('no other board file sets a Todo phase, its times or its newly filed marks by hand', () => {
-  const allowed = { 'todo-phase.mjs': /./, 'migrations.mjs': /./, 'domain.mjs': /it\.phase = phaseOf\(it\)/, 'cards.mjs': /else item\.phase = phase;$|item\.filed_held = true/ };
+  const allowed = { 'todo-phase.mjs': /./, 'migrations.mjs': /./, 'agent-phases-migration.mjs': /./, 'domain.mjs': /it\.phase = phaseOf\(it\)/, 'cards.mjs': /else item\.phase = phase;$|item\.filed_held = true/ };
   const byHand = /\.phase = |\.(?:staged_at|ready_at|filed_held) = |\b(?:staged_at|ready_at): |delete \w+\.(?:staged_at|ready_at|unfiled|filed_held)/;
   const dir = new URL('.', import.meta.url);
   const found = fs.readdirSync(dir).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f !== 'board-fixture.mjs')

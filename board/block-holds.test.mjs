@@ -44,7 +44,7 @@ test('a stopped builder with nothing blocking it is stale', () => {
 
 test('a blocker that closed without landing opens a wait to check the task still applies, in Todo too', () => {
   for (const lane of ['todo', 'progress', 'review']) {
-    const built = builtOf({ lane, phase: lane === 'todo' ? 'grilling' : 'ready', deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z', unblock_check: '#9' }, { agents: {}, blocker: 'done' });
+    const built = builtOf({ lane, phase: lane === 'todo' ? 'discussing' : 'ready', deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z', unblock_check: '#9' }, { agents: {}, blocker: 'done' });
     const wait = orchestratorWaits(built).find((w) => w.key === 'w/A1' && w.kind === 'unblocked');
     assert.match(wait?.next ?? '', /^#9 closed without landing, which this task waited on: check it still applies/, lane);
   }
@@ -74,7 +74,7 @@ test('a blocked ready card stays ready and the pull skips it; once its block end
 
 test('a grill brief on a blocked card launches its planner', () => {
   const brief = { kind: 'grill', at: '2026-11-22T11:00:00Z', brief: { heading: 'Brief for grill round 1', text: 'Ask what is open.', at: '2026-11-22T11:10:00Z' } };
-  const built = builtOf({ lane: 'todo', phase: 'grilling', deps: ['B1'], briefs: [brief] }, { agents: {} });
+  const built = builtOf({ lane: 'todo', phase: 'discussing', deps: ['B1'], briefs: [brief] }, { agents: {} });
   assert.equal(a1Of(built).blocked, true);
   assert.deepEqual(launchesDue(built.items).filter((l) => l.key === 'w/A1').map((l) => [l.run, l.agent]), [['brief', 'grill']]);
 });
@@ -133,7 +133,7 @@ test('a task filed to block a ready card keeps it ready, and its blocker landing
   asHome(t);
   notes();
   items({ phase: 'ready', ready_at: new Date().toISOString() }, { lane: 'done' });
-  const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--parent', 'A1', '--blocks', 'A1');
+  const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'discussing', '--text', 'It goes first.', '--notes', 'Do it first.', '--parent', 'A1', '--blocks', 'A1');
   assert.equal(r.code, 0, r.err);
   assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['C1']]);
   assert.deepEqual(await pullableOn(), []);
@@ -216,7 +216,9 @@ test('a wait left on purpose with --blocked-until is off the list until the cond
   asHome(t);
   const thread = (min) => write(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: new Date(Date.now() + min * 60000).toISOString(), who: 'claude', kind: 'hub', line: 'planner-unasked', detail: 'grill', text: 'No question' }) + '\n');
   const waiting = async () => orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => [w.kind, w.owed === null]);
-  items({ lane: 'todo', phase: 'grilling' });
+  items({ lane: 'todo', phase: 'discussing' });
+  const before = new Date(Date.now() - 60 * 60000).toISOString();
+  write(at('waves', 'w', 'agents', 'A1.json'), { label: 'Grill', kind: 'grill', started: before, done: before });
   thread(-20);
   assert.deepEqual(await waiting(), [['unasked', false]]);
   assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-until', 'the design lands')).code, 0);

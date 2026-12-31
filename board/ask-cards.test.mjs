@@ -33,7 +33,7 @@ test('a card an ask became reads New with its ask state until it is sorted, and 
   // picked up in a batch, waiting; sorted, it reads as a task.
   assert.equal(card(built({ delivered: { events: { a1: '2026-11-09T10:01:00Z' } }, topic: { key: 'hub/T-1', since: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
   assert.equal(card(built({ delivered: { events: { a1: '2026-11-09T10:01:00Z' } } })).ask.state, 'waiting');
-  const sorted = card(built({ item: { phase: 'grilling' } }));
+  const sorted = card(built({ item: { phase: 'discussing' } }));
   assert.deepEqual([Boolean(sorted.isNew), sorted.ask ?? null, sorted.unsorted], [false, null, false]);
 });
 
@@ -51,7 +51,7 @@ test('a card merged into another has no row, its ask opens the other card, and t
   const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2', into: 'hub/T-2' }] };
   const b = buildBoard({
     now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks: { a1: 'hub/T-2' },
-    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'grilling' }] } }],
+    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'discussing' }] } }],
     prs: {}, owner: {}, events: [ask],
   });
   assert.equal(b.items.some((i) => i.kind === 'ask'), false);
@@ -69,7 +69,7 @@ test("a merge and an ingest carry the ask's files, each edit's after the ask's o
   const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2', into: 'hub/T-2' }] };
   const merged = buildBoard({
     now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks: { a1: 'hub/T-2' },
-    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'grilling' }] } }],
+    files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'discussing' }] } }],
     prs: {}, owner: {}, events: [withFiles, edited],
   });
   assert.deepEqual(merged.merges[0].files, [shot, log]);
@@ -88,7 +88,7 @@ test('a card an ask became carries when it was ingested and the full message it 
   const edited = { id: 'x1', ts: '2026-11-09T10:02:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the footer' } };
   assert.equal(card(built({ item: { phase: 'ready', sorted_at: '2026-11-09T10:04:00Z' }, events: [edited] })).ingested.text, 'Fix the footer');
   assert.equal(card(built()).ingested, null);
-  assert.equal(card(built({ item: { phase: 'grilling' } })).ingested, null);
+  assert.equal(card(built({ item: { phase: 'discussing' } })).ingested, null);
 });
 
 // The CLI and the board server's filing, on the audit board (data/items.json).
@@ -99,7 +99,7 @@ async function store() {
   return import('./store.mjs');
 }
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: a New card is sorted by item triage.
-const triage = (key, phase = 'discussing') => board('item', 'triage', key, '--title', 'fix(board): the header', '--phase', phase, '--site', 'audit');
+const triage = (key) => board('item', 'triage', key, '--title', 'fix(board): the header', '--phase', 'discussing', '--site', 'audit');
 
 test('the board files a New ask as a T-<n> card once, titled by its first line with no phase, and never reuses a number a dropped card had', async () => {
   auditEvents(ask, { id: 'a2', ts: '2026-11-09T10:01:00Z', kind: 'ask', data: { text: '', files: [{ name: 'shot.png' }] } });
@@ -127,7 +127,7 @@ test("a withdrawal drops the ask's card at any stage before its build starts, an
   const s = await store();
   for (const id of ['a1', 'a2', 'a3', 'a4']) await s.fileAsk(audit(), id);
   const ids = () => read(audit('data', 'items.json')).items.map((i) => i.id).filter((id) => id.startsWith('T-'));
-  assert.equal((await triage('audit/T-1', 'grilling')).code, 0);
+  assert.equal((await triage('audit/T-1')).code, 0);
   assert.equal(await s.withdrawRefused(audit(), 'a1'), null);
   assert.equal(await s.dropAskCard(audit(), 'a1'), 'audit/T-1');
   // A planner's record is no build.
@@ -154,7 +154,7 @@ test('the first phase a New card gets stamps when it was ingested, by item triag
   await s.fileAsk(audit(), 'a2');
   const item = (id) => read(audit('data', 'items.json')).items.find((i) => i.id === id);
   assert.equal(item('T-1').sorted_at, undefined);
-  assert.equal((await triage('audit/T-1', 'grilling')).code, 0);
+  assert.equal((await triage('audit/T-1')).code, 0);
   const first = item('T-1').sorted_at;
   assert.ok(Date.parse(first) > Date.parse('2026-11-09T10:00:00Z'));
   assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
@@ -175,7 +175,8 @@ test('reply on a New card is refused until it is triaged; then it is a message i
   const t1 = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
   assert.deepEqual([t1.phase, t1.title], ['backlog', 'fix: header jumps on scroll']);
   assert.deepEqual(lines(audit('data', 'threads', 'audit__T-1.jsonl')).map((m) => m.text), ['It jumps because of the sticky bar.']);
-  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
+  const file = read(audit('data', 'items.json'));
+  write(audit('data', 'items.json'), { ...file, items: file.items.map((i) => (i.id === 'T-1' ? { ...i, phase: 'staging' } : i)) });
   assert.match((await board('reply', 'audit/T-1', '--text', 'x', '--site', 'audit')).err, /sorted/);
   assert.match((await board('reply', 'audit/A1', '--text', 'x', '--site', 'audit')).err, /not a task an ask became/);
 });
@@ -206,7 +207,7 @@ test('item relate-ask on an ask whose card is New merges it: the card goes, its 
   // A sorted card is filed work: relate-ask refuses rather than dropping it.
   auditEvents({ ...ask, id: 'a3' });
   await s.fileAsk(audit(), 'a3');
-  await triage('audit/T-2', 'grilling');
+  await triage('audit/T-2');
   assert.match((await board('item', 'relate-ask', 'a3', 'audit/A1', '--summary', 'x', '--site', 'audit')).err, /became audit\/T-2/);
 });
 
@@ -227,7 +228,7 @@ test("a Quick build ask's New card is staged by item triage, then goes ready fro
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.equal(read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1').phase, 'ready');
   // item add --from-ask on an ask that already has its card points at the card.
-  assert.match((await board('item', 'add', 'audit', '--from-ask', 'a1', '--text', 'x', '--title', 'X', '--phase', 'grilling', '--site', 'audit')).err, /already task audit\/T-1/);
+  assert.match((await board('item', 'add', 'audit', '--from-ask', 'a1', '--text', 'x', '--title', 'X', '--phase', 'discussing', '--site', 'audit')).err, /already task audit\/T-1/);
 });
 
 test('item set --blocked-by sets Blocked by, bare or prefixed, and a blocked card goes ready in the same call', async () => {
@@ -237,7 +238,7 @@ test('item set --blocked-by sets Blocked by, bare or prefixed, and a blocked car
   await s.fileAsk(audit(), 'a1', quick);
   const notes = path.join(home, 'n.md');
   fs.writeFileSync(notes, 'Pin the header.');
-  for (const id of ['B1', 'B2']) { const a = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'fix(board): ' + id, '--notes', 'x', '--phase', 'grilling', '--parent', 'audit/T-1'); assert.equal(a.code, 0, a.err); }
+  for (const id of ['B1', 'B2']) { const a = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'fix(board): ' + id, '--notes', 'x', '--phase', 'discussing', '--text', 'First.', '--parent', 'audit/T-1'); assert.equal(a.code, 0, a.err); }
   assert.equal((await board('item', 'triage', 'audit/T-1', '--title', 'fix(board): pin the header', '--site', 'audit')).code, 0);
   assert.equal((await board('item', 'notes', 'audit/T-1', '--heading', 'Scope', '--file', notes, '--site', 'audit')).code, 0);
   // A block holds only the launch (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md).
@@ -295,7 +296,7 @@ test('an ask edited before its hand-over sorts at once; an edited ask never hand
   await s.fileAsk(audit(), 'a1');
   write(audit('data', 'delivered.json'), { since: '2026-11-09T09:00:00Z', events: { a1: '2026-11-09T10:01:00Z' } });
   auditEvents({ id: 'm1', ts: '2026-11-09T10:02:00Z', kind: 'item-message', data: { key: 'audit/T-1', text: 'Also the footer' } });
-  assert.deepEqual((await triage('audit/T-1', 'grilling')).code, 0);
+  assert.deepEqual((await triage('audit/T-1')).code, 0);
 
   auditEvents({ ...ask, id: 'a2' }, { id: 'x2', ts: '2026-11-09T10:00:30Z', kind: 'ask-edited', data: { id: 'a2', text: 'Fix the footer' } });
   await s.fileAsk(audit(), 'a2');
@@ -306,5 +307,5 @@ test('an ask edited before its hand-over sorts at once; an edited ask never hand
   // Asks with no edit are untouched.
   auditEvents({ ...ask, id: 'a3' });
   await s.fileAsk(audit(), 'a3');
-  assert.equal((await triage('audit/T-3', 'grilling')).code, 0);
+  assert.equal((await triage('audit/T-3')).code, 0);
 });

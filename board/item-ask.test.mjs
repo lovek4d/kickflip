@@ -12,10 +12,10 @@ const items = () => read(site('audit', 'data', 'items.json')).items;
 const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
 const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', ...args);
-const grilling = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--parent', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling', '--notes', 'Notes.');
+const filed = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--parent', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'discussing', '--text', 'First.','--notes', 'Notes.');
 
 test("a builder's request carries its relations, so its Triaging card is born with them", async () => {
-  for (const id of ['S1', 'S2', 'S3']) assert.equal((await grilling(id)).code, 0);
+  for (const id of ['S1', 'S2', 'S3']) assert.equal((await filed(id)).code, 0);
   const r = await ask('--ask', 'Cache the board config\nIt is read on every request.', '--by', 'builder', '--parent', 'S1', '--relate', 'S2', '--blocked-by', 'S2', '--blocks', 'S3');
   assert.equal(r.code, 0, r.err);
   const [event] = asks();
@@ -41,7 +41,7 @@ test('item add --ask --request files an ask whose card owes that brief, and --re
   const card = items().find((it) => it.from_ask === event.id);
   assert.deepEqual([card.phase, card.briefs.map((b) => [b.kind, b.ask, b.tap])], ['triaging', [['grill', { text: 'Settle the header' }, true]]]);
   assert.match((await ask('--ask', 'x', '--by', 'planner', '--parent', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reader/);
-  assert.match((await board('item', 'add', 'audit/R1', '--site', 'audit', '--relate', 'A1', '--title', 'feat: x', '--phase', 'grilling', '--notes', 'n', '--request', 'grill')).err, /--request names the agent an ask is for, with --ask/);
+  assert.match((await board('item', 'add', 'audit/R1', '--site', 'audit', '--relate', 'A1', '--title', 'feat: x', '--phase', 'discussing', '--text', 'First.', '--notes', 'n', '--request', 'grill')).err, /--request names the agent an ask is for, with --ask/);
   assert.equal(asks().length, 1);
 });
 
@@ -54,7 +54,7 @@ test("item add --ask files only a builder's or planner's request, refusing the o
     [['--ask', 'x', '--by', 'orchestrator', '--parent', 'A1'], own],
     [['--ask', 'x', '--by', 'land', '--parent', 'A1'], own],
     [['--ask', 'x', ...builders, '--title', 'feat: x'], /triage titles, notes and sorts a builder's request, so drop --title/],
-    [['--ask', 'x', ...builders, '--phase', 'grilling'], /drop --phase/],
+    [['--ask', 'x', ...builders, '--phase', 'discussing', '--text', 'First.'], /drop --phase/],
     [['--ask', 'x', ...builders, '--notes', 'n'], /drop --notes/],
     [['--ask', 'x', ...builders, '--split'], /drop --split/],
     [['--ask', 'x', '--by', 'builder'], /--by builder names the task whose builder asked: pass --parent <that task>/],
@@ -69,10 +69,10 @@ test("item add --ask files only a builder's or planner's request, refusing the o
 });
 
 test("the orchestrator's own follow-up is filed in its phase with its notes, and files no ask", async () => {
-  const r = await ask('--title', 'feat: child', '--phase', 'grilling', '--notes', 'N.', '--parent', 'A1');
+  const r = await ask('--title', 'feat: child', '--phase', 'discussing', '--text', 'First.', '--notes', 'N.', '--parent', 'A1');
   assert.equal(r.code, 0, r.err);
   const { phase, parent, from_ask } = items().at(-1);
-  assert.deepEqual([phase, parent, from_ask, asks().length], ['grilling', 'audit/A1', undefined, 0]);
+  assert.deepEqual([phase, parent, from_ask, asks().length], ['backlog', 'audit/A1', undefined, 0]);
 });
 
 test("an ask the orchestrator filed opens with a blue line naming who asked, and its message is drawn as theirs (who: claude), not the owner's", () => {

@@ -52,9 +52,8 @@ test('two prototypes asked for at once are one owed brief with both asks', async
   assert.deepEqual(briefs[0].asks.map((a) => a.text).sort(), ['blue', 'green']);
 });
 
-test("a skill's run asked for as the task changes phase stays beside the phase's brief", async (t) => {
+test("a skill's run asked for as a grill is stays beside the grill's brief", async (t) => {
   task(t);
-  await atOnce(set({ phase: 'grilling' }), () => oweSkill(site('orch'), 'w/A1', { skill: 'audit' }));
-  assert.equal(itemOf().phase, 'grilling');
+  await atOnce(() => store.planAgain(site('orch'), 'w/A1', 'grill'), () => oweSkill(site('orch'), 'w/A1', { skill: 'audit' }));
   assert.deepEqual(itemOf().briefs.map((b) => [b.kind, b.skill]).sort(), [['grill', undefined], ['reader', 'audit']]);
 });

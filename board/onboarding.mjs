@@ -7,13 +7,13 @@ import { appendEvent, editJSON } from './files.mjs';
 import { titleType } from './commit-message.mjs';
 import { glossaryIn } from './main-tree.mjs';
 import { freeNotesName, writeNotesFile } from './questions.mjs';
-import { moveTodo } from './todo-phase.mjs';
+import { owe, talkOver } from './todo-phase.mjs';
 import { askedOriginal, ledNotes } from './lead-notes.mjs';
 
 // docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 // The tasks a new board starts with, so the first view is the process at work rather than an empty page: each filed in
-// Todo, grilling (onboardingItems). Its notes are the instruction its grill and builder read like any card's. A script
+// Todo, owing its grill (onboardingItems). Its notes are the instruction its grill and builder read like any card's. A script
 // a land later drops files its task again as an ask for a grill (refileDropped).
 
 const BUILD_PART = `### Build script
@@ -187,15 +187,15 @@ export const onboardingCards = (has, board) => cardsFor(has, board);
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 // A new board's first tasks, T-1 on, filed straight into Todo as the board is made, with no ask for the orchestrator to
-// triage: each grilling and owing its grill's brief, which the orchestrator writes once it listens, as item add
-// --phase grilling files a task. Each card's notes file goes in dir, the item file's folder, led as a filed task's are
+// triage: each discussing and owing its grill's brief, which the orchestrator writes once it listens. Each card's notes file goes in dir, the item file's folder, led as a filed task's are
 // (lead-notes.mjs ledNotes). at is when they were filed. → the items, for the new item file
 export async function onboardingItems(cards, dir, at = new Date()) {
   const created = at.toISOString();
   const items = [];
   for (const [i, { onboarding, title, notes }] of cards.entries()) {
     const item = { id: `T-${i + 1}`, title, type: titleType(title), onboarding, no_ticket: true, created, lane: 'todo', lane_at: created };
-    moveTodo(item, 'grilling', { at: created, owes: true });
+    talkOver(item, created);
+    owe(item, 'grill', {}, created);
     item.plan = freeNotesName(dir, item.id);
     await writeNotesFile(path.join(dir, item.plan), ledNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), { body: notes }));
     items.push(item);

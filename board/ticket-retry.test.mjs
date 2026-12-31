@@ -12,7 +12,7 @@ test("a card's failed ticket close is kept and retried by the hub's poll until i
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0);
+  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0);
   const calls = [];
   let down = true;
   const run = async (cmd, argv) => {
@@ -49,7 +49,7 @@ test("a close killed inside its ticket's close is Done, with the rest of the clo
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0);
+  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0);
   assert.equal(await cli('item', 'set', 'audit/A1', '--blocked-by', 'R1'), 0);
   const record = site('audit', 'data', 'agents', 'R1.json');
   write(record, { kind: 'claude', started: '2026-11-01T10:00:00.000Z' });

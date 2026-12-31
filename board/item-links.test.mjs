@@ -14,10 +14,10 @@ const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__$
 const named = (id, command, other) => thread(id).some((m) => m.command === command && m.card === other);
 const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--by', 'builder', '--ask', ...args);
-const own = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--title', 'feat: mine', '--phase', 'grilling', ...args);
+const own = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--title', 'feat: mine', '--phase', 'discussing', '--text', 'First.', ...args);
 const card = (id, extra = {}) => {
   const file = site('audit', 'data', 'items.json');
-  write(file, { ...read(file), items: [...read(file).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'grilling', ...extra }] });
+  write(file, { ...read(file), items: [...read(file).items, { id, title: `feat: ${id}`, lane: 'todo', phase: 'backlog', ...extra }] });
 };
 const born = () => items().find((it) => it.from_ask === asks().at(-1).id);
 
@@ -52,7 +52,7 @@ test('a task the orchestrator files names the task it came from: only --parent f
   }
   assert.deepEqual([asks().length, items().length], [0, before]);
   assert.equal((await own('--notes', 'Notes.', '--parent', 'A1')).code, 0);
-  assert.deepEqual([items().at(-1).phase, items().at(-1).from_ask, items().at(-1).parent], ['grilling', undefined, 'audit/A1']);
+  assert.deepEqual([items().at(-1).phase, items().at(-1).from_ask, items().at(-1).parent], ['backlog', undefined, 'audit/A1']);
 });
 
 test("the owner's own tasks need no link: an ask through New, its --from-ask filing, and an imported ticket", async () => {
@@ -60,7 +60,7 @@ test("the owner's own tasks need no link: an ask through New, its --from-ask fil
   fs.appendFileSync(events, JSON.stringify({ id: 'o1', ts: '2026-11-16T09:00:00Z', kind: 'ask', data: { text: 'Fix the header' } }) + '\n');
   const filed = await board('item', 'add', 'audit/T-7', '--site', 'audit', '--title', 'fix: the header', '--phase', 'discussing', '--from-ask', 'o1', '--text', 'On it');
   assert.equal(filed.code, 0, filed.err);
-  const imported = await board('item', 'add', 'audit/T-8', '--site', 'audit', '--title', 'feat: imported', '--phase', 'grilling', '--ticket', 'T-8', '--notes', 'N.');
+  const imported = await board('item', 'add', 'audit/T-8', '--site', 'audit', '--title', 'feat: imported', '--phase', 'discussing', '--text', 'First.', '--ticket', 'T-8', '--notes', 'N.');
   assert.doesNotMatch(imported.err, /name the task it came from/);
 });
 

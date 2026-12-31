@@ -187,7 +187,7 @@ test("Cancel, or a return to the conversation, takes the go-ahead off; the owner
     assert.match((await onOrch('item', 'implement', 'w/A1')).err, /cancelled/);
     await stageImplement(orch(), 'w/A1', { text: '' }, 'tap');
     assert.deepEqual([itemOf().phase, itemOf().go_ahead.by, itemOf().start_cancelled], ['staging', 'tap', undefined]);
-    assert.equal((await onOrch('item', 'set', 'w/A1', '--phase', 'grilling')).code, 0);
+    assert.equal((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).code, 0);
     assert.equal(itemOf().go_ahead, undefined);
   }
 });

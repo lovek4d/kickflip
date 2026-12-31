@@ -3,19 +3,20 @@
 // event {send, key?, events}: the reader of the log leaves out the events it names (files.mjs readEvents), a TAKEN_BACK
 // record in the task's thread leaves out its lines (cards.mjs readThreadLog), and a try of it that comes later is refused.
 import { isDeepStrictEqual } from 'node:util';
-import { READER, PLANNER_PHASE } from './agent-kinds.mjs';
 import { dropAskCard, withdrawRefused } from './asks.mjs';
-import { appendThreadLine, readThreadLog, setHidden, threadFile } from './cards.mjs';
+import { appendThreadLine, parseKey, readThreadLog, setHidden, threadFile } from './cards.mjs';
 import { BoardError } from './checks.mjs';
 import { editItem } from './edit-item.mjs';
 import { appendEvents, readEvents } from './files.mjs';
 import { TAKEN_BACK } from './hub-lines.mjs';
+import { untalk } from './lane-of.mjs';
 import { readDelivered } from './marks.mjs';
 import { endsOn, recordOf } from './message-state.mjs';
 import { editMessages, readMessages } from './messages.mjs';
 import { answersActedOn, reopenAnswered, reopenQuestions } from './reopen-answered.mjs';
+import { ownerTalk } from './talked.mjs';
 import { REQUEST_BRIEFS, requestAsk } from './thread-words.mjs';
-import { asksOf, moveTodo, withAsks } from './todo-phase.mjs';
+import { asksOf, withAsks } from './todo-phase.mjs';
 import { undoDone } from './undo-done.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 
@@ -65,10 +66,12 @@ function asksWithout(owed, e, rest, events) {
   return rest.map((r) => events.find((o) => o.id === r.event)).filter(Boolean).map((o) => requestAsk(o.data)).filter((ask) => Object.keys(ask).length).slice(-1);
 }
 // Takes the agent the owner asked for with request event e, one of events, off card key, while no agent or brief has it.
-// A brief that answers other requests too stays for them. → whether it did
+// A brief that answers other requests too stays for them. A task that only this request had talked about is in Backlog
+// again, and one whose investigation it ended owes that again. → whether it did
 async function dropRequest(site, key, e, events) {
   const { id, kind } = e;
   const wanted = REQUEST_BRIEFS[kind];
+  const talkedAt = await ownerTalk(site, events);
   return editItem(site, key, (item) => {
     if (kind === 'visual-request') {
       const mine = item.visual_requests?.find((r) => r.id === id);
@@ -85,7 +88,8 @@ async function dropRequest(site, key, e, events) {
       return true;
     }
     item.briefs = item.briefs.filter((b) => b !== owed);
-    if (wanted !== READER && item.phase === PLANNER_PHASE[wanted]) moveTodo(item, 'discussing');
+    if (item.talked_at === owed.at && !talkedAt(parseKey(key).file, item)) untalk(item);
+    if (item.triaged?.investigated_at === owed.at) delete item.triaged.investigated_at;
     return true;
   });
 }

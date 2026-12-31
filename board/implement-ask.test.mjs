@@ -20,7 +20,7 @@ function world(fields = {}) {
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase: 'grilling', size: 'small', plan: 'notes.md', ...fields }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'Card', lane: 'todo', phase: 'discussing', size: 'small', plan: 'notes.md', ...fields }] }));
   fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), '');
   const answer = (id, choice) => {
@@ -51,11 +51,10 @@ test('question add refuses next_gate as an unknown field, and a Start option on 
   await addQuestions(site, asks([{ id: 'a', label: 'Implementation notes first' }, { id: 'b', label: 'Start over' }]));
 });
 
-test("a grill's card goes back to discussing once every question is answered, owing no tap until the orchestrator offers Start, unstaged", async () => {
+test("a grill's card stays discussing once every question is answered, owing no tap until the orchestrator offers Start, unstaged", async () => {
   const w = world();
   await addQuestions(w.site, [other(), other('q-two')]);
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
-  assert.equal(w.read().phase, 'grilling');
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-two', 'a')]), { prototype: [] });
   assert.equal(w.read().phase, 'discussing');
   assert.equal(w.read().waits_on_owner, undefined);
@@ -66,7 +65,7 @@ test("a grill's card goes back to discussing once every question is answered, ow
   assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test("a grilling card's last answer leaves it discussing with no Start ask, its answers waiting on the orchestrator; thread --implement then lights Start", async () => {
+test("a grill's last answer leaves it discussing with no Start ask, its answers waiting on the orchestrator; thread --implement then lights Start", async () => {
   const w = world();
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
@@ -77,11 +76,11 @@ test("a grilling card's last answer leaves it discussing with no Start ask, its 
   assert.equal(w.read().waits_on_owner.on, 'implement');
 });
 
-test('a grill that asks nothing and ends still faults, its card staying in grilling for the orchestrator', async () => {
+test('a grill that asks nothing and ends still faults, its card left as it is for the orchestrator', async () => {
   const w = world();
   w.grill();
   await stopPlanner(w.site, 't/A1', { note: 'Asked nothing' });
-  assert.equal(w.read().phase, 'grilling');
+  assert.deepEqual([w.read().phase, w.read().briefs], ['discussing', undefined]);
   assert.ok(w.thread().some((l) => l.line === 'planner-unasked'));
 });
 

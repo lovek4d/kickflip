@@ -46,7 +46,7 @@ test("readying a task is refused while a prototype the owner asked for isn't dra
   launched('orch', 'w/A1');
   const start = await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude');
   assert.equal(start.code, 1);
-  assert.match(start.err, /^w\/A1 reads prototyping, not ready/);
+  assert.match(start.err, /^w\/A1 reads discussing, not ready/);
 });
 
 test("the owner's Start skips a prototype asked for and not drawn, so once readied the task is pulled", async (t) => {

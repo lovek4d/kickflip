@@ -36,7 +36,7 @@ async function requestedFor(t, kind, after, ...writes) {
 }
 
 // A1 with briefs, its prototype asked for.
-const briefed = (...briefs) => [at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'prototyping', created: '2026-10-21', briefs }] }];
+const briefed = (...briefs) => [at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'discussing', created: '2026-10-21', briefs }] }];
 const BRIEF = { kind: 'prototype', at: ASKED, brief: { text: 'Draw it.', at: '2026-10-23T10:01:00.000Z' } };
 
 // [A due launch is the board's until it fails, and the failure is stored](../docs/adr/2026-12-24-2345-a-due-launch-is-the-boards-until-it-fails.md)

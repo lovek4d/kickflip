@@ -18,7 +18,7 @@ async function githubCard(t, { assignee = 'love' } = {}) {
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   write(waveFile(), { ...read(waveFile()), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0, err.join('\n'));
+  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0, err.join('\n'));
   const gh = { state: 'OPEN', assignee, down: false, calls: [] };
   const run = async (cmd, argv) => {
     gh.calls.push(argv);
@@ -88,7 +88,7 @@ test("a reopen whose work starts puts the card's Linear issue in In Progress, a 
   const { reopenCardTicket } = await import('./task-ticket.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
-  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
   await closeCard(site('audit'), 'audit/ENG-61', 'tap', { text: 'Done.' }, { linearFetch: linear.fetch });
   const restart = () => reopenCardTicket(site('audit'), 'audit/ENG-61', { linearFetch: linear.fetch }, 'restart');
   await restart();
@@ -105,7 +105,7 @@ test("a Reopen moves the card's closed Linear issue back to In Review", async (t
   const { recordOwnerTap } = await import('./cards.mjs');
   await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
   world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
-  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
   await closeCard(site('audit'), 'audit/ENG-61', 'tap', { text: 'Done.' }, { linearFetch: linear.fetch });
   assert.equal(world.issues['ENG-61'].state, 's-done');
   await recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/ENG-61' }, { linearFetch: linear.fetch });

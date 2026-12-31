@@ -84,7 +84,7 @@ test("a task filed from a reviewer's Slack message quotes it, and a task filed f
   const words = [`Asked on Slack by Ann, ${at}:`, '', '> Can we have', '> per-key limits?'];
   assert.equal(notesOf(ann), `# feat: limits\n\n## Original task\n${words.join('\n')}\n\n## Orchestrator triage\nPer key.\n\n## Working notes\n`);
   assert.match(notesOf(await file('s2')), new RegExp(`## Original task\\nAsked on Slack by the owner, ${at}:\\n\\n> Do this one\\n`));
-  const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: beside', '--parent', ann, '--notes', 'N.');
+  const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: beside', '--parent', ann, '--notes', 'N.');
   assert.deepEqual([r.code, r.err], [0, '']);
   const quoted = words.map((l) => (l ? `> ${l}` : '>')).join('\n');
   assert.equal(originalOf(notesOf(`audit/${items().at(-1).id}`)), `## Original task\nFrom ${ann}: feat: limits\n\n${quoted}\n\n`);
@@ -108,7 +108,7 @@ const ADD = { '--relate': ['--parent', 'audit/A1'], '--parent': [], '--blocked-b
 for (const [flag, more] of Object.entries(ADD)) {
   test(`item add ${flag} naming an archived task keeps both tasks`, async () => {
     archived();
-    const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: next', flag, D1, ...more);
+    const r = await board('item', 'add', 'audit', '--site', 'audit', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: next', flag, D1, ...more);
     assert.deepEqual([r.code, r.err], [0, '']);
     restored(flag);
     assert.equal(items().filter((i) => i.title === 'feat: next').length, 1);

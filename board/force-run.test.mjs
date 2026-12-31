@@ -100,7 +100,7 @@ test('its line says what it runs past in orange, and what it still waits for', (
   assert.match(blocked, /^Force run waits: blocked until the release is out$/);
   assert.equal(built(PAUSED, [ready('R1', { ...FORCED, deps: ['R2'] }), ready('R2')]).items.find((i) => i.id === 'R1').forceLine.words, 'Force run waits: blocked by R2');
   const planner = { agents: { G1: { main: { kind: 'grill', label: 'Grill planner', started: ago(3) } } } };
-  assert.equal(words(BUSY, { id: 'G1', title: 'Grill me', phase: 'grilling', created: ago(9), ...FORCED }, planner), null, 'a busy Mac holds no planner');
+  assert.equal(words(BUSY, { id: 'G1', title: 'Grill me', phase: 'discussing', created: ago(9), ...FORCED }, planner), null, 'a busy Mac holds no planner');
 });
 
 test("a forced task reads no busy line, and a hold it runs past doesn't grey the board", () => {

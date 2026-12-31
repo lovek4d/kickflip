@@ -331,15 +331,15 @@ test("a headless planner's brief names its card and its notes so far, spells its
   // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Start
   // ask, and no question offers Start.
   assert.ok(grill.includes('End the round with no Start ask: never offer one.'));
-  assert.ok(grill.includes("owing the orchestrator's review of the answers, which offers Start or asks more, and only the owner's Start tap stages it"));
+  assert.ok(grill.includes("the task waits on the orchestrator's review of the answers, which offers Start or asks more, and only the owner's Start tap stages it"));
   assert.ok(!grill.includes('--implement --text'));
   assert.ok(grill.includes('No question offers Start'));
   for (const brief of [grill, proto]) assert.ok(!brief.includes('next_gate') && !brief.includes('What next, given these answers?') && !brief.includes('Keep discussing'));
   assert.ok(!grill.includes('prototype_gate') && !grill.includes('Prototype round first?'));
-  // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a kept yes moves the card to prototyping with no
+  // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a kept yes owes the prototype's brief with no
   // Start ask; a kept no or ran ends with no ask as any grill does.
   const yes = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype: 'yes' });
-  assert.ok(yes.includes("The task keeps the owner's answer to its prototype question, yes, so end with no Start ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."));
+  assert.ok(yes.includes("The task keeps the owner's answer to its prototype question, yes, so end with no Start ask: once every question you ask is answered, or as you finish when you ask none, the board has the orchestrator brief the prototype."));
   assert.ok(!yes.includes('--implement'));
   for (const prototype of ['no', 'ran']) {
     const kept = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype });
@@ -358,9 +358,11 @@ test("a headless planner's brief names its card and its notes so far, spells its
   // [A split only splits, and each switch does its own half](../docs/adr/2026-12-25-0240-a-split-only-splits-and-each-switch-does-its-own-half.md): the parts are in the task's notes, the question plain.
   assert.ok(grill.includes('Your notes section lists the parts whole') && !grill.includes("The question's context lists each proposed task"));
   assert.ok(!proto.includes('Split as proposed'));
-  // A grill sets no ready itself: the owner's Start tap moves the card; the owner asking for prototypes ends it prototyping.
-  assert.ok(grill.includes(`end the task \`${b} item set w/A1 --phase prototyping\` instead and skip the Start ask`));
-  assert.ok(grill.includes("Otherwise the owner's Start tap is what moves the task on"));
+  // A grill sets no phase itself: the owner's Start tap moves the card, and prototypes the owner asked for are the
+  // orchestrator's to brief.
+  assert.ok(grill.includes('Where the owner asked for prototypes, or a rule here wants a UI prototype first, say so in that notes section, for the orchestrator to brief the prototype.'));
+  assert.ok(!(grill + proto).includes('--phase prototyping'));
+  assert.ok(grill.includes("The owner's Start tap is what moves the task on"));
   assert.ok(grill.includes('never set it ready yourself'));
   assert.ok(grill.includes('never leave a Next that asks the owner to mark it ready'));
   assert.ok(!proto.includes('--phase ready'));
@@ -1219,7 +1221,7 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   const { board, send, brief } = await b.start();
   await send('grill-more', { key: 't/G1', text: 'Ask about the phone' });
   assert.equal(b.runs.length, 0, 'the tap launches nothing');
-  assert.deepEqual([b.item('G1').phase, b.item('G1').briefs.map((x) => [x.kind, x.ask, x.brief])], ['grilling', [['grill', { text: 'Ask about the phone' }, undefined]]]);
+  assert.deepEqual([b.item('G1').phase, b.item('G1').briefs.map((x) => [x.kind, x.ask, x.brief])], ['discussing', [['grill', { text: 'Ask about the phone' }, undefined]]]);
   const waits = JSON.parse(fs.readFileSync(path.join(b.data, 'orchestrator-waits.json'), 'utf8')).waits;
   assert.ok(waits.some((w) => w.key === 't/G1' && w.kind === 'brief'), 'the brief waits on the orchestrator');
 
@@ -1540,7 +1542,7 @@ test("a forced task waits for Claude's usage at 100% and for its blocker, and st
 });
 
 test('a grill briefed on a forced task launches under a pause', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling', ...FORCED }]);
+  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'discussing', ...FORCED }]);
   usageAt(b.home, 95);
   const { send, brief } = await b.start();
   await send('grill-more', { key: 't/G1', text: 'One more thing' });
@@ -1571,7 +1573,7 @@ test('a build started on Force run on a busy host runs on once it is off', async
 });
 
 test('a grill briefed during a pause waits on the card and launches when the pause lifts', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }]);
+  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'discussing' }]);
   usageAt(b.home, 95);
   const { board, send, brief } = await b.start();
   await send('grill-more', { key: 't/G1', text: 'One more thing' });
@@ -1600,7 +1602,7 @@ test('a grill briefed during a pause waits on the card and launches when the pau
 
 // [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
 test('a grill and a reader briefed while the host is busy launch at once, with no held line', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }, { id: 'R1', title: 'Review me' }]);
+  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'discussing' }, { id: 'R1', title: 'Review me' }]);
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
   const { brief } = await b.start();
   await brief('G1', 'grill', 'Ask about the footer.');
@@ -1613,7 +1615,7 @@ test('a grill and a reader briefed while the host is busy launch at once, with n
 });
 
 test("within twice the buffer of the line the board launches every grill at once: only the pull's cap halves", async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'A1', title: 'First', phase: 'grilling' }, { id: 'A2', title: 'Second', phase: 'grilling' }]);
+  const b = oneLaunchBoard(t, [{ id: 'A1', title: 'First', phase: 'discussing' }, { id: 'A2', title: 'Second', phase: 'discussing' }]);
   fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
   usageAt(b.home, 85);
   const { brief } = await b.start();
@@ -1842,7 +1844,7 @@ test("a land past the cap on a cold session goes to a fresh lander on Sonnet wit
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md
 // [Every agent resumes where it stopped](../docs/adr/2026-12-26-0019-every-agent-resumes-where-it-stopped.md)
 test("Resume carries on the session of the grill a Hold stopped, and neither tap wakes a session", async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'G2', title: 'Grill me', phase: 'grilling' }]);
+  const b = oneLaunchBoard(t, [{ id: 'G2', title: 'Grill me', phase: 'discussing' }]);
   const { send, brief } = await b.start();
   await send('grill-more', { key: 't/G2', text: 'Ask about the footer' });
   await brief('G2', 'grill', 'Cover the footer on a phone.');
@@ -1900,7 +1902,7 @@ test("a page reader's brief has it start as its own agent, read the card and thr
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
 test('a new task launches no agent: it arrives as a New card that waits on the orchestrator, which sorts it', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'A1', title: 'Filed', phase: 'grilling', lane: 'progress' }]);
+  const b = oneLaunchBoard(t, [{ id: 'A1', title: 'Filed', phase: 'discussing', lane: 'progress' }]);
   const { send } = await b.start();
   const { id } = await send('ask', { text: 'Make the header blue' });
   const filed = JSON.parse(fs.readFileSync(path.join(b.data, 'items.json'), 'utf8')).items.find((i) => i.from_ask === id);

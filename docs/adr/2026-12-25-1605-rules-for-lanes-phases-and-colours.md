@@ -16,7 +16,7 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Phase
 
-- A Todo task in reading reads discussing, in grey, as the other planning phases do (`board/public/ui-cards.js` `PHASE_LOOK`, [a builder's line starts at its briefing](2026-12-26-0930-a-builders-line-starts-at-its-briefing.md)).
+- A Todo task an agent questions, draws or reads for reads discussing, in grey (`board/public/ui-cards.js` `PHASE_LOOK`, [a task's agents say who it is with, and no phase does](2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md)).
 
 ### Todo phase
 

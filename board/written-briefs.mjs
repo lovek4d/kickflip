@@ -2,7 +2,7 @@
 // The orchestrator's written brief for a card's next grill, prototype or reader: writing it on the card and in its notes
 // (item brief), reading it for the launch, and taking it off once the agent's record holds it.
 import { appendEvent } from '../hub/boards.mjs';
-import { BRIEF_KINDS, entryNow, inQueue, PLANNER_PHASE, READER, runsBeside } from './agent-kinds.mjs';
+import { BRIEF_KINDS, entryNow, inQueue, READER, runsBeside } from './agent-kinds.mjs';
 import { STAGED_PHASES } from './briefs-due.mjs';
 import { appendCommand, cardName, loadToChange, shownCard } from './cards.mjs';
 import { fail, needSite } from './checks.mjs';
@@ -12,12 +12,12 @@ import { untakenRequests } from './hand-back.mjs';
 import { appendNotes, clearOwnerWait, DRAFT_HINT, readNotes, refuseCardNotes } from './questions.mjs';
 import { pickRun } from './resumable-runs.mjs';
 import { briefRuns } from './skills.mjs';
-import { moveTodo, owe, requestsOf, withVisuals } from './todo-phase.mjs';
+import { owe, requestsOf, talkOver, withVisuals } from './todo-phase.mjs';
 
 // `item brief`: the orchestrator's brief for a card's next agent of kind, put in its notes as "Brief for <kind>
 // round N" and on the kind's owed entry, or a new one, with what its agent runs with (skills.mjs briefRuns) and the
-// earlier run it resumes, or that it is fresh (resumable-runs.mjs pickRun). A grill's or prototype's moves a Todo card to
-// its phase. → {heading, lines}
+// earlier run it resumes, or that it is fresh (resumable-runs.mjs pickRun). A grill's or prototype's on a Todo card
+// has it talked over, so one in Backlog reads discussing; a reader's moves nothing. → {heading, lines}
 /** @param {string} site @param {string} key @param {{kind: string, file: string, model?: string, format?: string, skills?: string, resume?: string, fresh?: boolean}} f */
 export async function writeBrief(site, key, { kind, file, ...flags }) {
   needSite(site);
@@ -56,7 +56,7 @@ export async function placeBrief(site, key, kind, body, runs = {}) {
     const asked = withVisuals(briefed, { kind, report: runs.report, at, owed });
     const requests = [...requestsOf(owed), ...untaken];
     briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, ...asked, ...(skill ? { skill } : {}), ...(requests.length ? { requests } : {}), brief: { heading, text: body, at, ...runs } } : b));
-    if (!runsBeside(kind, card, Boolean(skill)) && briefed.phase !== PLANNER_PHASE[kind]) moveTodo(briefed, PLANNER_PHASE[kind]);
+    if (kind !== READER && !runsBeside(kind, card)) talkOver(briefed, at);
     return owed?.tap || shows;
   });
   // One line marks where a run began: the owner's own, else this. The event wakes the auto pass.

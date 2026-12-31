@@ -91,7 +91,7 @@ test('a Done task has no brief line, whatever its item still holds', () => {
 test("while the brief is written the task's status line reads briefing and what, picked up or not, and once it is written neither briefing nor thinking", () => {
   const status = (snapshot) => {
     const it = buildBoard({ now: NOW, owner: {}, events: [], delivered: {}, threads: {}, ...snapshot,
-      files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: at(0), lane: 'todo', phase: 'grilling', briefs: snapshot.briefs }] } }] }).items[0];
+      files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: at(0), lane: 'todo', phase: 'discussing', briefs: snapshot.briefs }] } }] }).items[0];
     return textOf(ui.workLines(it));
   };
   for (const topic of [TOPIC, undefined]) {
@@ -107,7 +107,7 @@ function world({ item = {}, records = {} } = {}) {
   const data = (...p) => path.join(site, 'data', ...p);
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
   write(path.join(site, 'board.json'), { items: 'data/items.json', slug: 'w' });
-  write(data('items.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'grilling', ...item }] });
+  write(data('items.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'discussing', ...item }] });
   for (const [name, record] of Object.entries(records)) write(data('agents', `${name}.json`), record);
   return { site, record: (name) => JSON.parse(fs.readFileSync(data('agents', `${name}.json`), 'utf8')),
     lines: () => fs.readFileSync(data('threads', 'w__A1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) };

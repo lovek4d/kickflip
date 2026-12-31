@@ -17,7 +17,7 @@ const draft = (body) => {
   fs.writeFileSync(file, body);
   return file;
 };
-const add = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', ...args);
+const add = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--phase', 'discussing', ...(args.includes('--text') ? [] : ['--text', 'First.']), ...args);
 const added = async (...args) => {
   const r = await add(...args);
   assert.deepEqual([r.code, r.err], [0, '']);
@@ -38,7 +38,7 @@ const passed = (id, kind = 'suite-passed') => fs.appendFileSync(audit('data', 'e
 test('item add refuses a task with no --parent, with and without --relate, in one line, and writes nothing', () => {
   const before = items().length;
   for (const flags of [[], ['--relate', 'audit/A1']]) {
-    const r = run('board.mjs', ['item', 'add', 'audit', '--site', 'audit', '--phase', 'grilling', '--title', 'feat: loose', '--notes', 'N.', ...flags]);
+    const r = run('board.mjs', ['item', 'add', 'audit', '--site', 'audit', '--phase', 'discussing', '--text', 'First.', '--title', 'feat: loose', '--notes', 'N.', ...flags]);
     assert.equal(r.code, 1, r.out);
     assert.equal(r.err.trim(), 'name the task it came from with --parent');
   }
@@ -125,7 +125,7 @@ test("an imported ticket needs no source on an empty board: its Original task is
   write(audit('data', 'items.json'), { ...read(audit('data', 'items.json')), repo: 'o/r', items: [] });
   await saveBoardSettings(audit(), { tickets: { source: 'github' } });
   ghAnswers.words = { title: 'Crash on start', body: 'It crashes.\r\n\r\n## Steps\r\nOpen it.\r\n' };
-  const add = (...args) => cli('item', 'add', '--phase', 'grilling', ...args);
+  const add = (...args) => cli('item', 'add', '--phase', 'discussing', '--text', 'First.', ...args);
   assert.equal(await add('audit/GH-41', '--title', 'fix: crash', '--notes', 'Read.'), 0, err.join('\n'));
   const words = ['Ticket #41, https://github.com/o/r/issues/41:', '', '> Crash on start', '>', '> It crashes.', '>', '> ## Steps', '> Open it.'];
   assert.equal(notesOf('GH-41'), skeleton('fix: crash', words, ['Read.']));

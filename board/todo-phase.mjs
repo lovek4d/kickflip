@@ -2,12 +2,14 @@
 // The phase of a task in Todo, and what a task carries for being in it: when it was staged or readied, the briefs it
 // owes, its marks as newly filed and the owner's mark. A task is staged or ready only with its go-ahead (go-ahead.mjs),
 // which any other phase takes off; whether it may move there otherwise is its caller's to check. A move between lanes is
-// cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk.
-import { BRIEF_KINDS, VISUAL, kindNow, plannerOfPhase } from './agent-kinds.mjs';
+// cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk. Which agent a task is with
+// is no phase: its briefs, its agents' records and its questions say (planner-turn.mjs).
+import { BRIEF_KINDS, READER, VISUAL, kindNow, plannerWord } from './agent-kinds.mjs';
+import { fail } from './checks.mjs';
 import { requestVisual, takeRequests } from './visual-requests.mjs';
 import { sortedPhase } from './ask-from.mjs';
 import { letStart, refuseNoStart } from './go-ahead.mjs';
-import { conversation } from './lane-of.mjs';
+import { conversation, talk } from './lane-of.mjs';
 
 // Each stored phase, New being none: time, the field that holds since when the task is in it, which the two phases that
 // take its go-ahead have; owes, whose briefs with no words yet stay on a task that moves there, anyone's or only the
@@ -17,23 +19,27 @@ export const TODO_PHASES = {
   triaging: { owes: 'anyone' },
   backlog: { owes: 'owner' },
   discussing: { owes: 'owner' },
-  grilling: { owes: 'anyone' },
-  prototyping: { owes: 'anyone' },
-  reading: { owes: 'anyone' },
   staging: { time: 'staged_at', owes: 'anyone' },
   ready: { time: 'ready_at', owes: 'anyone' },
 };
 
+// [A task's agents say who it is with, and no phase does](../docs/adr/2026-12-30-1922-a-tasks-agents-say-who-it-is-with-and-no-phase-does.md)
+// Refuses a --phase that names an agent's work. key is the task's, where it has one.
+export function refuseAgentPhase(phase, key = '<task>') {
+  const kind = BRIEF_KINDS.find((k) => plannerWord(k) === phase);
+  if (kind) fail(`--phase takes no ${phase}: a task's briefs and agents say who it is with. Pass --phase discussing, then write its brief with item brief ${key} --kind ${kind} --file <draft.md>`);
+}
+
 // Moves item, a Todo task, to phase `to`, and takes off it what `to` doesn't carry. discussing is the conversation,
-// which reads backlog until the owner wrote on the task. A task already in `to` keeps the time it entered it and its
-// ask for the owner's tap, which any other phase ends (owner-ask.mjs). owes: a task that newly enters a planner's phase
-// owes that planner's brief. dropAsked: one back in its conversation owes not even the owner's own requests. dropped
-// takes the briefs entries the move took off, whose caller ends their requests (dropped-requests.mjs). waitsOn
-// (implement | close): it waits there on that tap of the owner's. by: what lets the task start with this move, one of
-// go-ahead.mjs CAUSES; without it a move to staging or ready needs the go-ahead it has.
+// which reads backlog until the task is talked about (lane-of.mjs talk). A task already in `to` keeps the time it entered
+// it and its ask for the owner's tap, which any other phase ends (owner-ask.mjs). No move owes a brief. dropAsked: one
+// back in its conversation owes not even the owner's own requests. dropped takes the briefs entries the move took off,
+// whose caller ends their requests (dropped-requests.mjs). waitsOn (implement | close): it waits there on that tap of the
+// owner's. by: what lets the task start with this move, one of go-ahead.mjs CAUSES; without it a move to staging or ready
+// needs the go-ahead it has.
 // → whether an ask left New or Triaging, so its caller posts its held links once it is written (postHeldLinks).
-/** @param {any} item @param {string} to @param {{at?: string, owes?: boolean, dropAsked?: boolean, dropped?: any[], waitsOn?: string, by?: string}} [how] */
-export function moveTodo(item, to, { at = new Date().toISOString(), owes = false, dropAsked = false, dropped, waitsOn, by } = {}) {
+/** @param {any} item @param {string} to @param {{at?: string, dropAsked?: boolean, dropped?: any[], waitsOn?: string, by?: string}} [how] */
+export function moveTodo(item, to, { at = new Date().toISOString(), dropAsked = false, dropped, waitsOn, by } = {}) {
   if (!Object.hasOwn(TODO_PHASES, to)) throw new Error(`${item.id} can't move to "${to}", which is no phase a Todo task is stored in`);
   const phase = to === 'discussing' ? conversation(item) : to;
   const row = TODO_PHASES[phase];
@@ -51,11 +57,20 @@ export function moveTodo(item, to, { at = new Date().toISOString(), owes = false
     const off = dropOwed(item, { keepAsked: !dropAsked });
     dropped?.push(...off);
   }
-  const planner = plannerOfPhase(phase);
-  if (owes && entered && planner) owe(item, planner, {}, at);
   if (entered) delete item.waits_on_owner;
   if (waitsOn) item.waits_on_owner = { on: waitsOn, at };
   return left;
+}
+
+// Takes item, a Todo task, back to be talked over, at `at`: a grill or prototype was asked for, or a question put on it
+// while it was staged or ready. It reads discussing from then on, one in Backlog too, the ask for the owner's tap ends, and
+// so does the investigation its triage owes (reader-waits.mjs), which the grill, prototype or question now is.
+/** @param {any} item @param {string} [at] */
+export function talkOver(item, at = new Date().toISOString()) {
+  delete item.waits_on_owner;
+  if (item.triaged) item.triaged.investigated_at ??= at;
+  talk(item, at);
+  if (item.phase !== 'discussing') moveTodo(item, 'discussing', { at });
 }
 
 // item, whose work other tasks now do (split.mjs, replace.mjs), waits on the owner's Done. One in Todo leaves staging or
@@ -120,6 +135,11 @@ export function oweRequest(item, ask, words) {
   const sent = { ...(words ? { text: words } : {}), ...(ask.data?.files?.length ? { files: ask.data.files } : {}) };
   if (request === VISUAL) requestVisual(item, { id: ask.id, at: ask.ts, ...sent });
   else if (BRIEF_KINDS.includes(request)) owe(item, request, sent, ask.ts, { event: ask.id });
+  // A task filed for a reader needs no sorting, and the read is its own work.
+  if (request === READER) {
+    item.briefs[0].own = true;
+    talkOver(item, item.created);
+  }
 }
 // The asks a brief of kind written at `at` on item holds with the Visual requests it takes (visual-requests.mjs) after
 // owed's, the entry it goes on; {} when it takes none. report is a reader's.

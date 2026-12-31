@@ -2,11 +2,10 @@
 // What a stopped planner was asked, back with the orchestrator: owed again on the card with no brief, so the board
 // launches nothing from the one it ran on, until the orchestrator briefs it again (written-briefs.mjs writeBrief) or answers
 // it in the thread.
-import { kindNow, PLANNER_PHASE } from './agent-kinds.mjs';
+import { kindNow } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
 import { endDropped } from './dropped-requests.mjs';
 import { editItem } from './edit-item.mjs';
-import { discuss } from './questions.mjs';
 import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
 
 // entry is the briefs entry on the stopped run's record. A request of its kind owed on the card already takes this one's
@@ -21,7 +20,7 @@ export async function giveBack(site, key, entry) {
     const briefs = item.briefs ?? [];
     const owed = briefs.find((b) => b.kind === kind && !b.brief);
     const requests = [...requestsOf(entry), ...requestsOf(owed)];
-    const back = { kind, at: owed?.at ?? new Date().toISOString(), ...withAsks(kind, [...asksOf(entry), ...asksOf(owed)]), ...(requests.length ? { requests } : {}),...(requests.length || entry.tap || owed?.tap ? { tap: true } : {}), ...(owed ? {} : { stopped: true }) };
+    const back = { kind, at: owed?.at ?? new Date().toISOString(), ...withAsks(kind, [...asksOf(entry), ...asksOf(owed)]), ...(requests.length ? { requests } : {}), ...(requests.length || entry.tap || owed?.tap ? { tap: true } : {}), ...(entry.own ? { own: true } : {}), ...(owed ? {} : { stopped: true }) };
     item.briefs = [...briefs.filter((b) => b !== owed), back];
     return [];
   });
@@ -30,40 +29,35 @@ export async function giveBack(site, key, entry) {
 
 // [The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)
 // The owner stopped the planner that ran on entry, so nobody owes what it was asked: its requests on questions are
-// withdrawn, its Visual requests go, unless a newer reader has them, and a card in its phase, as whose work it ran, is
-// discussing again. A request of its kind made since stays owed.
+// withdrawn, its Visual requests go, unless a newer reader has them, and an ask for the owner's Start or Done made while
+// it ran as the card's work ends. A request of its kind made since stays owed.
 /** @param {string} site @param {string} key @param {import('./stored.d.ts').RunRecord} record */
 export async function dropAsked(site, key, { brief: entry, beside }) {
-  const kind = kindNow(entry.kind);
   const at = entry.brief?.at;
   await endDropped(site, key, [entry], 'owner-stop');
-  const phase = await editItem(site, key, (item) => {
-    if (item.visual_requests) {
-      item.visual_requests = item.visual_requests.filter((r) => !at || r.readers?.at(-1) !== at);
-      if (!item.visual_requests.length) delete item.visual_requests;
-    }
-    return !beside && !item.briefs?.some((b) => b.kind === kind) && item.phase === PLANNER_PHASE[kind] ? item.phase : null;
+  await editItem(site, key, (item) => {
+    if (!beside) delete item.waits_on_owner;
+    if (!item.visual_requests) return;
+    item.visual_requests = item.visual_requests.filter((r) => !at || r.readers?.at(-1) !== at);
+    if (!item.visual_requests.length) delete item.visual_requests;
   });
-  if (phase) await discuss(site, key, phase);
 }
 
 const givenBack = (b) => b.stopped && !b.brief;
 // The words of the owner's requests on entry, each quoted.
 const quoted = (entry) => asksOf(entry).map((a) => a.text ?? a.note).filter(Boolean).map((words) => `"${words}"`).join(' and ');
-// The orchestrator's message on the card answers what its stop gave back: it is owed no more, and a card in that
-// planner's phase is discussing again. A line in an agent's name answers nothing. → a line for each request it ended,
-// saying how to have it again
+// The orchestrator's message on the card answers what its stop gave back: it is owed no more. A line in an agent's name
+// answers nothing. → a line for each request it ended, saying how to have it again
 /** @param {string} site @param {string} key @returns {Promise<string[]>} */
 export async function answerGivenBack(site, key) {
   if (actorNow().role !== 'orchestrator') return [];
-  const { answered, phase } = await editItem(site, key, (item) => {
+  const answered = await editItem(site, key, (item) => {
     const answered = (item.briefs ?? []).filter(givenBack);
     if (answered.length) item.briefs = item.briefs.filter((b) => !givenBack(b));
     if (item.briefs && !item.briefs.length) delete item.briefs;
-    return { answered, phase: item.phase };
+    return answered;
   });
   await endDropped(site, key, answered, 'orchestrator-message');
-  if (answered.some(({ kind }) => PLANNER_PHASE[kind] === phase)) await discuss(site, key, phase);
   return answered.map((b) => {
     const words = quoted(b);
     return `this line ended ${b.tap ? "the owner's" : 'the'} ${b.kind} request you stopped${words ? `, ${words}` : ''}: if it is still wanted, brief it again with item_brief ${key} --kind ${b.kind} --file <draft.md>; a line with --keep leaves such a request owed`;

@@ -36,7 +36,7 @@ test('a task with a Start, Done, question, block, running or due agent, or reply
 });
 
 test('a task past Todo, staged, ready or waiting on the orchestrator is not', () => {
-  for (const item of [{ lane: 'progress' }, { lane: 'done', closed_at: at(20) }, { phase: 'staging', staged_at: at(3) }, { phase: 'ready' }, { phase: 'grilling' }]) {
+  for (const item of [{ lane: 'progress' }, { lane: 'done', closed_at: at(20) }, { phase: 'staging', staged_at: at(3) }, { phase: 'ready' }, { visual_requests: [{ id: 'e1', at: at(8) }] }]) {
     assert.equal(leftIdle({ item }), null, JSON.stringify(item));
   }
 });
