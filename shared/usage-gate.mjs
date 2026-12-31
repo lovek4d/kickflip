@@ -61,7 +61,7 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
     ? { pause_at: line, state: 'paused', manual: 'hub', window: null, used: null, resets_at: hubPausedUntil, near: null, codex: codexDetails, machine }
     : { pause_at: line, state: window ? going ? 'going' : 'paused' : 'normal', manual: null, ...hit, near, codex: codexDetails, machine };
   const limit = limitOf(claude, now, keepsGoing);
-  return { ...gate, limit_window: limit?.window ?? null, limit_resets_at: limit?.resets_at ?? null, paused: gate.state === 'paused', week: weekTone(claude, line), banner: bannerOf(gate) };
+  return { ...gate, limit_window: limit?.window ?? null, limit_resets_at: limit?.resets_at ?? null, paused: gate.state === 'paused', banner: bannerOf(gate) };
 }
 
 // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -76,14 +76,6 @@ function limitOf(claude, now, keepsGoing) {
     return w?.state === 'live' && w.used_percentage >= 100 && Date.parse(w.resets_at) > timeOf(now) && !(w.extra_usage?.on ?? keepsGoing(key));
   }).map((key) => ({ window: key, resets_at: claude[key].resets_at }));
   return full.sort((a, b) => Date.parse(b.resets_at) - Date.parse(a.resets_at))[0] ?? null;
-}
-
-// The tone of Claude's week bar in the sidebar, which shows once the week is live within the near band under the line:
-// high under the line, full at it. Null while the bar is hidden; Off (100) has no band.
-function weekTone(claude, line) {
-  const w = claude?.seven_day;
-  if (line === 100 || w?.state !== 'live' || !(w.used_percentage >= nearFrom(line))) return null;
-  return w.used_percentage >= line ? 'full' : 'high';
 }
 
 // paused is what the sidebar's Hub row and board rows and the header read: the gate holds new work as a

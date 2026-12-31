@@ -8,6 +8,7 @@ import { forceRuns, gateFor, usageGate, readUsageGate, limitStop, setPauseAt, se
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
+import { toneOf } from '../hub/usage.mjs';
 
 const now = Date.parse('2026-11-01T21:00:00Z');
 const until = new Date(now + 3600_000).toISOString();
@@ -77,7 +78,7 @@ test("a window Claude goes on past on extra usage is no limit, by the last run's
 });
 
 test('the line defaults to 90, includes equality,checks the five-hour window first and Off never pauses either tool', () => {
-  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
+  assert.deepEqual(gate(), { pause_at: 90, state: 'paused', manual: null, window: 'five_hour', used: 90, resets_at: until, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, banner: { kind: 'paused', until, text: 'Work paused: Claude’s 5‑hour usage is at 90%. Resumes at {until}.' } });
   assert.equal(gate({ claude: reading(89, 89) }).state, 'normal');
   assert.equal(gate({ claude: reading(99, 99) }).window, 'five_hour');
   assert.equal(gate({ claude: reading(40, 95) }).window, 'seven_day');
@@ -156,7 +157,7 @@ test("Keep going near the line restores the full cap until the window's reset, a
 test('Pause hub pauses all new work until its end, over the usage pause and Keep going', () => {
   const later = new Date(now + 7200_000).toISOString();
   const calm = { claude: reading(20, 20) };
-  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, week: null, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
+  assert.deepEqual(gate({ ...calm, hubPause: later }), { pause_at: 90, state: 'paused', manual: 'hub', window: null, used: null, resets_at: later, limit_window: null, limit_resets_at: null, near: null, codex: { past: false, window: null, used: null, resets_at: null }, machine: { state: 'normal', reason: null }, paused: true, banner: { kind: 'manual', until: later, text: 'Work paused: you paused the hub. Resumes at {until}.' } });
   assert.equal(gate({ hubPause: later }).manual, 'hub', 'over the usage pause');
   assert.equal(gate({ hubPause: later, keepGoing: { window: 'five_hour', until } }).state, 'paused', 'Keep going lifts only the usage pause');
   for (const ended of [new Date(now).toISOString(), 'bad', null]) assert.equal(gate({ ...calm, hubPause: ended }).state, 'normal');
@@ -392,11 +393,11 @@ test('setOrchestratorModel saves opus or sonnet beside the other hub settings, r
   }
 });
 
-test("the gate sends the week bar's tone once the week is live within the near band, none outside it", () => {
-  const tone = (seven, extra = {}) => gate({ claude: reading(34, seven), ...extra }).week;
-  assert.deepEqual([79, 80, 89, 90].map((n) => tone(n)), [null, 'high', 'high', 'full']);
-  assert.deepEqual([[60, 80], [59, 80], [99, 100]].map(([n, pauseAt]) => tone(n, { pauseAt })), ['high', null, null]);
-  assert.equal(gate({ claude: { five_hour: win(34), seven_day: win(95, week, 'stale') } }).week, null);
+// [A usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](../docs/adr/2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md)
+test('with no buffer a bar at 95% is orange, while no banner shows and tasks in progress keep the full cap', () => {
+  const calm = gate({ claude: reading(95, 95), pauseAt: 100 });
+  assert.equal(toneOf('live', 95, 100), 'high');
+  assert.deepEqual([calm.state, calm.near, calm.banner, tasksInProgressCap(calm, 5)], ['normal', null, null, 5]);
 });
 
 test('the gate words its banner: paused, going, near, near with Keep going, manual, and none when calm', () => {

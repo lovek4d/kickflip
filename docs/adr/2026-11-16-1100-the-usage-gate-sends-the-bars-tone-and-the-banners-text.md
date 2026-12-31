@@ -1,5 +1,7 @@
 # The usage gate sends the bar's tone and the banner's text
 
+Superseded in part by [a usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md): a window's tone starts by that rule, and the gate sends no `week`.
+
 The browser no longer turns usage numbers into a colour or a sentence. `hub/usage.mjs` puts a `tone` on each usage
 window (`stale`, `full` from 90%, `high` from 75%, else `ok`), and `shared/usage-gate.mjs` puts a `banner` on the gate:
 `{kind, text, until}` or null. `kind` is `manual` (Resume), `going` (Stop), or `paused` and `near` (Keep going). `text` is

@@ -3143,8 +3143,8 @@ test('usage stays within the Hub link and its card shows both windows, reset, st
   const usage = { claude: { at, five_hour: live(80), seven_day: live(90) }, codex: { at, five_hour: live(42), seven_day: null } };
   const html = ui.sidebar({ usage }, { here: '_hub/' });
   const hub = /<a class="sb-row on sb-hub-usage"[^>]*>([^]*?)<\/a>/.exec(html)[1];
-  assert.equal((hub.match(/class="u-bar"/g) || []).length, 2);
-  assert.match(text(hub), /Hub Claude 80% · resets .* Codex 42% · resets/);
+  assert.equal((hub.match(/class="u-bar"/g) || []).length, 3);
+  assert.match(text(hub), /Hub Claude 80% · resets .* Claude week 90% · resets .* Codex 42% · resets/);
   assert.doesNotMatch(hub, /<a|<button|popover|dialog/);
   const card = context.HubUI.usageCard(usage);
   assert.match(text(card), /^Usage Claude read .*5-hour 80% · resets .*Week 90% · resets .*Codex read .*No reading/);
@@ -3168,24 +3168,23 @@ test('usage stays within the Hub link and its card shows both windows, reset, st
   assert.equal(ui.usageTone(null), 'none');
 });
 
-test('the sidebar shows Claude’s week as a second bar once it is within the near band of the pause line', () => {
+// [A usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](../docs/adr/2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md)
+test('the sidebar shows a product’s week as a second bar once it is orange or red, Claude’s and Codex’s alike', () => {
   const resets_at = new Date(NOW + 3600_000).toISOString();
-  const live = (used_percentage) => ({ used_percentage, resets_at, state: 'live', tone: toneOf('live', used_percentage) });
-  const hub = (week, pauseAt, state = 'live') => {
-    const claude = { at: resets_at, five_hour: live(34), seven_day: { ...live(week), state } };
-    return /<a class="sb-row on sb-hub-usage"[^>]*>([^]*?)<\/a>/.exec(ui.sidebar({ usage: { claude, codex: null }, pause: usageGate({ claude, pauseAt, now: NOW }) }, { here: '_hub/' }))[1];
+  const win = (used, line, state = 'live') => ({ used_percentage: state === 'reset' ? 0 : used, resets_at, state, tone: toneOf(state, state === 'reset' ? 0 : used, line) });
+  const hub = (product, week, line, state) => {
+    const usage = { [product]: { at: resets_at, five_hour: win(34, line), seven_day: win(week, line, state) } };
+    return /<a class="sb-row on sb-hub-usage"[^>]*>([^]*?)<\/a>/.exec(ui.sidebar({ usage }, { here: '_hub/' }))[1];
   };
   const bars = (html) => (html.match(/class="u-bar"/g) || []).length;
-  assert.equal(bars(hub(79, 90)), 1);
-  assert.equal(bars(hub(80, 90)), 2);
-  assert.match(text(hub(86, 90)), /Claude 34% · resets .* Claude week 86% · resets /);
-  assert.match(hub(86, 90), /u-tone-high[^]*Claude week/);
-  assert.match(hub(90, 90), /u-tone-full"><span class="u-line"><span class="u-name">Claude week/);
-  assert.equal(bars(hub(60, 80)), 2);
-  assert.equal(bars(hub(59, 80)), 1);
-  assert.equal(bars(hub(99, 100)), 1);
-  assert.equal(bars(hub(95, 90, 'stale')), 1);
-  assert.equal(bars(hub(95, 90, 'reset')), 1);
+  for (const [product, name] of [['claude', 'Claude'], ['codex', 'Codex']]) {
+    assert.deepEqual([[89, 100], [90, 100], [79, 90], [80, 90], [59, 80], [60, 80]].map(([week, line]) => bars(hub(product, week, line))), [1, 2, 1, 2, 1, 2], name);
+    assert.match(text(hub(product, 86, 90)), new RegExp(`${name} 34% · resets .* ${name} week 86% · resets `));
+    assert.match(hub(product, 86, 90), new RegExp(`u-tone-high"><span class="u-line"><span class="u-name">${name} week`));
+    assert.match(hub(product, 100, 100), new RegExp(`u-tone-full"><span class="u-line"><span class="u-name">${name} week`));
+    assert.equal(bars(hub(product, 95, 90, 'stale')), 1);
+    assert.equal(bars(hub(product, 95, 90, 'reset')), 1);
+  }
 });
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md

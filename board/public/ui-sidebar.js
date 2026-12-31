@@ -55,12 +55,13 @@
     if (w.state === 'reset') return `Reset ${esc(usageClock(w.resets_at))}`;
     return `<span class="u-num">${Math.round(w.used_percentage)}%</span> · resets ${esc(usageClock(w.resets_at))}`;
   }
-  // Claude's week shows as a second bar when the gate sends a week tone (shared/usage-gate.mjs weekTone), its own colour.
-  function weekBar(reading, tone) {
-    if (!tone) return '';
-    return `<span class="u-one u-tone-${tone}"><span class="u-line"><span class="u-name">Claude week</span> ${usageWords(reading, 'seven_day')}</span>${usageBar(reading.seven_day)}</span>`;
+  // A product's week shows as a second bar once its tone is orange or red (hub/usage.mjs toneOf), in that colour.
+  function weekBar(name, reading) {
+    const tone = usageTone(reading.seven_day);
+    if (tone !== 'high' && tone !== 'full') return '';
+    return `<span class="u-one u-tone-${tone}"><span class="u-line"><span class="u-name">${name} week</span> ${usageWords(reading, 'seven_day')}</span>${usageBar(reading.seven_day)}</span>`;
   }
-  function sidebarUsage(data, weekTone) {
+  function sidebarUsage(data) {
     const products = usageProducts(data);
     return products.length ? `<span class="sb-usage">${products.map((p) => {
       const r = data[p];
@@ -70,7 +71,7 @@
         : w.state === 'stale' ? `${name} · last seen ${esc(usageClock(r.at))}`
           : w.state === 'reset' ? `${name} · reset ${esc(usageClock(w.resets_at))}`
             : `${name} ${usageWords(r, 'five_hour')}`;
-      return `<span class="u-one u-tone-${usageTone(w)}"><span class="u-line">${words}</span>${usageBar(w)}</span>${p === 'claude' ? weekBar(r, weekTone) : ''}`;
+      return `<span class="u-one u-tone-${usageTone(w)}"><span class="u-line">${words}</span>${usageBar(w)}</span>${weekBar(usageNames[p], r)}`;
     }).join('')}</span>` : '';
   }
   // The utility rows, in the order they show.
@@ -381,7 +382,7 @@
     const turnOn = device === 'off' ? row({ href: '/_hub/#devices', icon: tile('bell', 'var(--accent)'), title: 'Turn on notifications', sub: 'Off on this device', cls: 'sb-turnon' })
       : device === 'install' ? row({ href: '/_hub/#devices', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
       : '';
-    const usage = sidebarUsage(data?.usage, data?.pause?.week);
+    const usage = sidebarUsage(data?.usage);
     // A busy or paused host shows here only on the Hub row, never on a board's
     // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). With nothing holding, the row
     // reads the hub's healthy.

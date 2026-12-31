@@ -412,13 +412,36 @@ test('a session\'s context reading is its saved percents and time, null without 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('a window carries the tone its bar draws: high from twice the buffer under the pause line, full at it, stale grey, a reset window ok, Off never colours', () => {
-  assert.deepEqual([79, 80, 89, 90].map((n) => toneOf('live', n)), ['ok', 'high', 'high', 'full'], 'the default line is 90');
-  assert.deepEqual([59, 60, 79, 80].map((n) => toneOf('live', n, 80)), ['ok', 'high', 'high', 'full']);
-  assert.deepEqual([89, 90, 94, 95].map((n) => toneOf('live', n, 95)), ['ok', 'high', 'high', 'full']);
-  assert.deepEqual([99, 100].map((n) => toneOf('live', n, 100)), ['ok', 'ok']);
-  assert.equal(toneOf('stale', 95), 'stale');
-  assert.equal(toneOf('reset', 0), 'ok');
+// [A usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](../docs/adr/2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md)
+test('a window carries the tone its bar draws: high from twice the buffer or 10% left, whichever comes first, full at the pause line, stale grey, a reset window ok', () => {
+  const tones = (line, ...used) => used.map((n) => toneOf('live', n, line));
+  assert.deepEqual(tones(undefined, 79, 80, 89, 90), ['ok', 'high', 'high', 'full'], 'the default line is 90');
+  assert.deepEqual(tones(100, 89, 90, 99, 100), ['ok', 'high', 'high', 'full'], 'with no buffer, 10% left');
+  assert.deepEqual(tones(99, 89, 90, 98, 99), ['ok', 'high', 'high', 'full']);
+  assert.deepEqual(tones(95, 89, 90, 94, 95), ['ok', 'high', 'high', 'full']);
+  assert.deepEqual(tones(93, 85, 86, 92, 93), ['ok', 'high', 'high', 'full'], 'a typed buffer of 7%');
+  assert.deepEqual(tones(80, 59, 60, 79, 80), ['ok', 'high', 'high', 'full']);
+  for (const line of [90, 100]) assert.equal(toneOf('stale', 95, line), 'stale');
+  assert.equal(toneOf('reset', 0, 100), 'ok');
+});
+
+test('both products’ 5-hour and week windows take the one tone', (t) => {
+  const f = fixture(t);
+  const window = (used_percentage) => ({ used_percentage, resets_at: iso(NOW + HOUR) });
+  const tonesAt = (used, pauseAt) => {
+    f.claude({ five_hour: window(used), seven_day: window(used) });
+    f.log('a', { primary: used, secondary: used });
+    // A second past the reader's cache of Codex's scan.
+    f.advance(61_000);
+    const { claude, codex } = f.read({ codexShare: 'on', pauseAt });
+    return [claude.five_hour, claude.seven_day, codex.five_hour, codex.seven_day].map((w) => w.tone);
+  };
+  assert.deepEqual(tonesAt(89, 100), ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(tonesAt(90, 100), ['high', 'high', 'high', 'high']);
+  assert.deepEqual(tonesAt(100, 100), ['full', 'full', 'full', 'full']);
+  for (const [used, line, tone] of [[90, 99, 'high'], [99, 99, 'full'], [90, 95, 'high'], [60, 80, 'high'], [80, 80, 'full'], [93, 93, 'full']]) {
+    assert.deepEqual(tonesAt(used, line), [tone, tone, tone, tone], `${used}% under a ${line} line`);
+  }
 });
 
 test('the reader tones each window by the pause line it is given', (t) => {
