@@ -369,7 +369,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.deepEqual([noPause.status, await noPause.json()], [409, { error: 'Nothing is paused.' }]);
       const reset = new Date(Date.now() + 3600_000).toISOString();
       fs.writeFileSync(path.join(web, 'usage.json'), JSON.stringify({ claude: { at: new Date().toISOString(), five_hour: { used_percentage: 91, resets_at: reset } } }));
-      for (const value of [50, 55, 90, 95, 100]) {
+      for (const value of [50, 55, 90, 93, 95, 100]) {
         const r = await postGate('pause-at', `value=${value}`);
         assert.equal(r.status, 200);
         const out = await r.json();
@@ -389,7 +389,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       assert.equal((await stop.json()).pause.state, 'paused');
       assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).keepGoing, undefined);
       const unchanged = fs.readFileSync(file, 'utf8');
-      for (const [name, body] of [['pause-at', ''], ['pause-at', 'value=91'], ['pause-at', 'value=90.0'], ['pause-at', 'value=105'], ['keep-going', 'value=yes'], ['keep-going', '']]) {
+      for (const [name, body] of [['pause-at', ''], ['pause-at', 'value=92.5'], ['pause-at', 'value=90.0'], ['pause-at', 'value=49'], ['pause-at', 'value=101'], ['keep-going', 'value=yes'], ['keep-going', '']]) {
         const r = await postGate(name, body);
         assert.equal(r.status, 400);
         assert.ok((await r.json()).error);

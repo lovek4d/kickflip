@@ -9,7 +9,7 @@
 (function () {
   // The last data, which a return to the view paints at once.
   let last = null;
-  const { esc, loginRow } = HubUI;
+  const { esc, loginRow, editBox, leaveBox } = HubUI;
 
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: the requests the hub's router
   // is placing or has placed (hub/router.mjs routedRows), newest first, on the board's own New strip.
@@ -398,14 +398,46 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
       B.on(loginBox, 'input', (e) => { if (e.target.matches?.('.login-code')) login.code = e.target.value; });
       // A #keep-awake link scrolls to Health's Keep awake row once it is drawn.
       let scrollToAwake = ctx.view?.hash === '#keep-awake';
+      // [The pause line is any whole number from 50 to 100](../../docs/adr/2026-12-30-2103-the-pause-line-is-any-whole-number-from-50-to-100.md)
+      // Pause work at's box (ui-hub.js editBox, leaveBox). Enter leaves it and Esc puts its number back first. While it is
+      // typed in, the page holds its redraw (held); leaving redraws once no press is under way, so the click that press
+      // ends in still finds what it aimed at.
+      let held = false, pressed = false;
+      const boxOf = (e) => (e.target.matches?.('.ub-box') ? e.target : null);
+      const catchUp = () => { if (held && !pressed) B.later(0, paint); };
+      const select = (box) => box.setSelectionRange(0, box.value.length);
+      B.on(root, 'pointerdown', () => { pressed = true; }, true);
+      for (const type of ['pointerup', 'pointercancel']) B.on(globalThis, type, () => { pressed = false; catchUp(); }, true);
+      B.on(main, 'focusin', (e) => { const box = boxOf(e); if (box) { editBox(box); select(box); } });
+      // A click puts a caret where it landed, after the focus selected the number.
+      B.on(main, 'click', (e) => { const box = boxOf(e); if (box) select(box); });
+      B.on(main, 'input', (e) => { if (boxOf(e)) changes.forget('/_hub/settings/pause-at'); });
+      B.on(main, 'keydown', (e) => {
+        const box = boxOf(e);
+        if (!box || !['Enter', 'Escape'].includes(e.key)) return;
+        // Enter would otherwise submit the form by its first button, −.
+        e.preventDefault();
+        if (e.key === 'Escape') box.value = box.dataset.was;
+        box.blur();
+      });
+      B.on(main, 'focusout', (e) => {
+        const box = boxOf(e);
+        if (!box) return;
+        const why = leaveBox(box);
+        if (why) changes.refuse('/_hub/settings/pause-at', why, box);
+        catchUp();
+      });
       const paint = () => {
         if (!last) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
-        // A Board defaults row keeps the focus its closed sheet gave back.
-        const focused = globalThis.document?.activeElement?.getAttribute('data-runs-open');
-        const routed = (last.routed || []).filter((r) => !changes.of(dismissal(r.id)));
-        main.innerHTML = html({ ...last, routed }, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
-        if (focused) B.$(`[data-runs-open="${focused}"]`).focus({ preventScroll: true });
+        held = Boolean(main.querySelector('.ub-box[data-was]'));
+        if (!held) {
+          // A Board defaults row keeps the focus its closed sheet gave back.
+          const focused = globalThis.document?.activeElement?.getAttribute('data-runs-open');
+          const routed = (last.routed || []).filter((r) => !changes.of(dismissal(r.id)));
+          main.innerHTML = html({ ...last, routed }, { flash, restartingHub, unsent: neverSent(), open: B.store.get('lanes', {}) });
+          if (focused) B.$(`[data-runs-open="${focused}"]`).focus({ preventScroll: true });
+        }
         foot.innerHTML = footer(last, shownUpdate());
         changes.draw();
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }

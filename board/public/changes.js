@@ -51,7 +51,7 @@
     const form = [...document.body.querySelectorAll('form')].find((f) => f.getAttribute('action') === at.action && hiddenOf(f) === at.hidden);
     if (!form) return null;
     // A stepper's buttons take new values as it steps, so its number is its mark.
-    if (form.dataset.step) return form.querySelector('output');
+    if (form.dataset.step) return form.querySelector('output, input');
     const named = [...form.querySelectorAll(at.name ? `[name="${at.name}"]` : 'button')];
     return at.option === null ? named[0] ?? null : named.find((b) => b.getAttribute('value') === at.option) ?? null;
   }
@@ -94,7 +94,8 @@
       note.setAttribute('class', 'change-refused');
       note.setAttribute('role', 'alert');
       note.textContent = `Not saved: ${why}`;
-      const beside = el.closest('form, label, [role="group"]') ?? el;
+      // A stepper's reason goes under its row, which has no room beside it.
+      const beside = el.closest('.ub-row') ?? el.closest('form, label, [role="group"]') ?? el;
       beside.parentNode.insertBefore(note, beside.nextSibling);
       notes.set(name, note);
     }
@@ -144,6 +145,8 @@
     if (top !== under) { toasts?.destroy(); toasts = globalThis.BoardToasts.create(top); under = top; }
     toasts.toast(`Not saved: ${why}`);
   }
+  // Why name's change wasn't taken: under its control at, or as a toast while that is off the screen.
+  function say(name, why, at) { if (onScreen(at)) refusals.set(name, { why, at }); else refusedToast(why); }
   const sends = outboxSends({
     clock, entries: () => entries, save, laneOf: (m) => m.sendId, next: (id, fresh) => entries.filter((m) => m.sendId === id && fresh(m)),
     post, alive: () => true, unreachable: () => { online = false; }, changed: draw,
@@ -153,7 +156,7 @@
       settle(m, { ok: true });
     },
     refused(m, why) {
-      if (m.at && !m.quiet) { if (onScreen(m.at)) refusals.set(m.name, { why, at: m.at }); else refusedToast(why); }
+      if (m.at && !m.quiet) say(m.name, why, m.at);
       save(entries.filter((o) => o.sendId !== m.sendId));
       settle(m, { ok: false, why });
     },
@@ -190,6 +193,8 @@
     send, draw, reached,
     // Says a quiet change's refusal over whatever shows, its own view being gone.
     refusedToast,
+    // An entry on el the page itself won't send as a change of name, said as the server's refusal of one is.
+    refuse(name, why, el) { say(name, why, placeOf(el)); draw(); },
     // The change to name on its way, {value, state: sending | retrying}, or null.
     of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, state: stateOf(m).state } : null; },
     // fn(change, {ok, out, already?, why?}) hears each one an earlier page made as it ends. → stops it

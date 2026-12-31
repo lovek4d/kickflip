@@ -3226,7 +3226,10 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const pause = gateOf(91);
   const hub = context.HubUI;
   const card = hub.usageCard({ claude: reading, codex: reading }, null, pause);
-  assert.match(text(card), /Codex .*Pause work at 10% buffer − 90% \+/);
+  // The number is a box to type in, so it is no text of the card's.
+  const box = (html) => /<input class="ub-box( off)?" type="text" inputmode="numeric"[^>]* value="([^"]*)">/.exec(html)?.[2];
+  assert.match(text(card), /Codex .*Pause work at 10% buffer − \+/);
+  assert.equal(box(card), '90%');
   assert.match(text(card), /Claude’s new work waits.*Codex hands its work to Claude agents/);
   for (const builder of ['Opus', 'Sonnet']) assert.match(text(hub.usageCard({ claude: reading }, null, pause, { model: builder.toLowerCase(), builder })), new RegExp(`Codex hands its work to ${builder} agents`));
   assert.equal([...card.matchAll(/class="ub-mark" style="left:90%"/g)].length, 4);
@@ -3236,9 +3239,20 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const low = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 50 });
   assert.match(low, /Pause 5% sooner" disabled/);
   const off = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: 100 });
-  assert.match(text(off), /No buffer − Off \+ Off: work keeps going until usage runs out/);
+  assert.match(text(off), /No buffer − \+ Off: work keeps going until usage runs out/);
+  assert.equal(box(off), 'Off');
+  assert.match(off, /class="ub-box off"/);
   assert.match(off, /Pause 5% later" disabled/);
   assert.doesNotMatch(off, /class="ub-mark"/);
+  // From a number off the fives, − and + go to the next five.
+  for (const [at, fewer, more] of [[93, 90, 95], [97, 95, 100], [51, 50, 55]]) {
+    const odd = hub.usageCard({ claude: reading }, null, { ...pause, pause_at: at });
+    assert.equal(box(odd), `${at}%`);
+    assert.match(text(odd), new RegExp(`${100 - at}% buffer`));
+    assert.match(odd, new RegExp(`value="${fewer}" aria-label="Pause 5% sooner"[^]*value="${more}" aria-label="Pause 5% later"`));
+  }
+  // Only this stepper gets the box.
+  assert.doesNotMatch(hub.capacityCard({ tasksInProgress: 4, serves: 2, resumeUpTo: 150 }), /<input/);
   const banner = hub.pauseBanner(pause);
   assert.match(text(banner), /Work paused: Claude’s 5‑hour usage is at 91%. Resumes at/);
   assert.match(banner, /action="\/_hub\/settings\/keep-going"/);

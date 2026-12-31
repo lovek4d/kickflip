@@ -6,7 +6,8 @@ import { codexStatus, codexStatusReader, effectiveCodexShare } from './codex.mjs
 import { MACHINE_NORMAL, readMachineState } from './machine-gate.mjs';
 import { ADAPTERS, adapterOf, runLimit } from './run-log.mjs';
 
-const validPauseAt = (value) => Number.isInteger(value) && value >= 50 && value <= 100 && value % 5 === 0;
+// [The pause line is any whole number from 50 to 100](../docs/adr/2026-12-30-2103-the-pause-line-is-any-whole-number-from-50-to-100.md)
+const validPauseAt = (value) => Number.isInteger(value) && value >= 50 && value <= 100;
 const timeOf = (now) => Number(now);
 const windows = ['five_hour', 'seven_day'];
 // A window's reported reset can drift by seconds between readings; a later window's reset is hours away.
@@ -144,7 +145,7 @@ export async function setHubPause(choice, { home = os.homedir(), now = new Date(
 }
 
 export async function setPauseAt(value, { home = os.homedir() } = {}) {
-  if (!/^(?:50|55|60|65|70|75|80|85|90|95|100)$/.test(String(value))) throw Object.assign(new Error('pause-at takes 50..100 in steps of 5'), { status: 400 });
+  if (!/^(?:[5-9]\d|100)$/.test(String(value))) throw Object.assign(new Error('pause-at takes a whole number from 50 to 100'), { status: 400 });
   await updateSettings((settings) => ({ ...settings, pauseAt: Number(value) }), home, {}, ['pause-at']);
 }
 

@@ -1018,7 +1018,7 @@ test('the pause stepper and banner forms save in place, refresh the sidebar and 
     await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: 'value', value }, preventDefault() {} });
   };
   await submit('.ub-step', '85');
-  assert.match(root.querySelector('.ub-step output').textContent, /85%/);
+  assert.equal(root.querySelector('.ub-box').value, '85%');
   await submit('.ub-banner form', 'on');
   assert.ok(root.querySelector('.ub-going'));
   assert.match(toasts[0], /Keep going: work runs past the buffer until .*\./);

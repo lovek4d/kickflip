@@ -107,7 +107,7 @@
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's two
 //                     settings (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's
 //                     JSON, or 400 {error}
-//   /_hub/settings/pause-at POST value=50..100 in steps of 5 → /_hub/api/hub's JSON, or 400 {error}; 100 is Off
+//   /_hub/settings/pause-at POST value=50..100 →/_hub/api/hub's JSON, or 400 {error}; 100 is Off
 //   /_hub/settings/keep-going POST value=on|off → /_hub/api/hub's JSON, or 400 {error}; on without a pause → 409 {error}
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,

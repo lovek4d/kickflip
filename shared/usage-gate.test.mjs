@@ -82,7 +82,12 @@ test('the line defaults to 90, includes equality,checks the five-hour window fir
   assert.equal(gate({ claude: reading(99, 99) }).window, 'five_hour');
   assert.equal(gate({ claude: reading(40, 95) }).window, 'seven_day');
   assert.equal(gate({ pauseAt: 50, claude: reading(50) }).state, 'paused');
-  for (const pauseAt of [undefined, null, '95', 49, 101, 91, 90.5]) assert.equal(gate({ pauseAt }).pause_at, 90);
+  for (const pauseAt of [50, 93, 100]) assert.equal(gate({ pauseAt }).pause_at, pauseAt);
+  for (const pauseAt of [undefined, null, '95', 49, 101, 92.5]) assert.equal(gate({ pauseAt }).pause_at, 90);
+  // A line that is no round number: it pauses there, and the near band starts twice its buffer under 100.
+  assert.equal(gate({ pauseAt: 97, claude: reading(96, 20) }).state, 'normal');
+  assert.equal(gate({ pauseAt: 97, claude: reading(97, 20) }).state, 'paused');
+  assert.equal(gate({ pauseAt: 97, claude: reading(94, 20) }).near.from, 94);
   const off = gate({ pauseAt: 100, claude: reading(100, 100), codex: reading(100, 100) });
   assert.equal(off.state, 'normal');
   assert.equal(off.codex.past, false);
@@ -240,8 +245,12 @@ test('the file reader follows setting changes and resets while writes preserve o
   await assert.rejects(() => setKeepGoing('on', { home: f.home, now }), { status: 409 });
   await setPauseAt('95', { home: f.home });
   await assert.rejects(() => setKeepGoing('wrong', { home: f.home, now }), { status: 400 });
-  for (const value of [undefined, '', null, '90.0', ' 90', 91, 45, 105]) await assert.rejects(() => setPauseAt(value, { home: f.home }), { status: 400 });
+  for (const value of [undefined, '', null, '90.0', ' 90', '093', 92.5, 49, 101]) await assert.rejects(() => setPauseAt(value, { home: f.home }), { status: 400 });
   assert.deepEqual(f.settings(), { rules: ['kept'], notifications: { on: false }, pauseAt: 95 });
+  for (const value of ['50', 93, '100']) {
+    await setPauseAt(value, { home: f.home });
+    assert.equal(f.settings().pauseAt, Number(value));
+  }
   await setPauseAt(90, { home: f.home });
   assert.equal(readUsageGate({ home: f.home, now: Date.parse(until) }).state, 'normal');
 });
@@ -256,7 +265,8 @@ test('CLI reads without a hub and changes the line and Keep going directly', (t)
   for (const value of ['{', 'null', '[]', '"bad"']) { fs.writeFileSync(path.join(f.dir, 'settings.json'), value); assert.equal(read().pause_at, 90); }
   assert.deepEqual(read().codex, { past: false, window: null, used: null, resets_at: null });
   assert.equal(read('pause-at', '85').pause_at, 85);
-  assert.equal(run('pause-at', '86').status, 2);
+  assert.equal(read('pause-at', '86').pause_at, 86);
+  assert.equal(run('pause-at', '86.5').status, 2);
   assert.equal(run('keep-going').status, 1);
   const reset = new Date(Date.now() + 3600_000).toISOString();
   f.write('usage.json', { claude: { at: new Date().toISOString(), five_hour: win(88, reset) } });

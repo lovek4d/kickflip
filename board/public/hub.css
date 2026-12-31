@@ -263,8 +263,9 @@
 .hub-view .segments.ub-step { flex: none; grid-template-columns: 44px 62px 44px; }
 .hub-view .ub-step button { padding: 0; font-size: var(--size-headline); line-height: 1; color: var(--text); }
 .hub-view .ub-step button:disabled { color: var(--muted); opacity: .45; cursor: default; }
-.hub-view .ub-step output { display: grid; place-items: center; border: 1px solid var(--accent); border-radius: calc(var(--radius-l) - 3px); background: var(--accent-soft); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-.hub-view .ub-step output.off { border-color: var(--line); background: var(--panel); color: var(--muted); }
+.hub-view .ub-step output, .hub-view .ub-step input { display: grid; place-items: center; border: 1px solid var(--accent); border-radius: calc(var(--radius-l) - 3px); background: var(--accent-soft); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hub-view .ub-step input { min-width: 0; padding: 0; text-align: center; }
+.hub-view .ub-step output.off, .hub-view .ub-step input.off { border-color: var(--line); background: var(--panel); color: var(--muted); }
 .hub-view .ub-marked .u-bar { position: relative; }
 .hub-view .ub-marked .u-bar > .ub-mark { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; border-radius: var(--radius-none); background: var(--text); opacity: .5; }
 

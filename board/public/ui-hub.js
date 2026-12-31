@@ -70,26 +70,60 @@
       sub: busy ? `<span class="st wait">busy</span> · ${globalThis.BoardUI.counted('', machine.reason, machine.since, '')}` : '<span class="st ok">normal</span>' });
   };
 
-  // A stepper: a form whose − and + each post the number a step away. unit '%' reads Off at its highest.
-  /** @param {string} title @param {string} action @param {number} at @param {{step?: number, least: number, most: number, unit?: string, fewer: string, more: string}} words */
-  function stepper(title, action, at, { step = 1, least, most, unit = '', fewer, more }) {
+  // A stepper: a form whose − and + each post the next multiple of step that way. unit '%' reads Off at its highest.
+  // typed draws its number as a box the owner can type any whole number in, which posts through a button of its own
+  // (leaveBox).
+  /** @param {string} title @param {string} action @param {number} at @param {{step?: number, least: number, most: number, unit?: string, fewer: string, more: string, typed?: boolean}} words */
+  function stepper(title, action, at, { step = 1, least, most, unit = '', fewer, more, typed = false }) {
     const off = unit === '%' && at === most;
-    return `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}" data-step="${step}" data-least="${least}" data-most="${most}" data-unit="${unit}"><button name="value" value="${at - step}" aria-label="${fewer}"${at <= least ? ' disabled' : ''}>−</button>`
-      + `<output class="${off ? 'off' : ''}" aria-live="polite">${stepWords(at, most, unit)}</output>`
-      + `<button name="value" value="${at + step}" aria-label="${more}"${at >= most ? ' disabled' : ''}>+</button></form>`;
+    const words = stepWords(at, most, unit);
+    const number = typed
+      ? `<input class="ub-box${off ? ' off' : ''}" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${title}" value="${words}">`
+      : `<output class="${off ? 'off' : ''}" aria-live="polite">${words}</output>`;
+    return `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}" data-step="${step}" data-least="${least}" data-most="${most}" data-unit="${unit}"><button name="value" value="${stepDown(at, step)}" aria-label="${fewer}"${at <= least ? ' disabled' : ''}>−</button>`
+      + `${number}<button name="value" value="${stepUp(at, step)}" aria-label="${more}"${at >= most ? ' disabled' : ''}>+</button>${typed ? '<button name="value" data-typed hidden></button>' : ''}</form>`;
   }
   const stepWords = (at, most, unit) => (unit === '%' && at === most ? 'Off' : `${at}${unit}`);
-  // Draws at on a stepper on the page, which steps on from it.
+  const stepDown = (at, step) => (Math.ceil(at / step) - 1) * step;
+  const stepUp = (at, step) => (Math.floor(at / step) + 1) * step;
+  // Draws at on a stepper on the page, which steps on from it. A box being typed in keeps what it holds.
   function stepTo(form, at) {
     const { step, least, most, unit } = form.dataset;
     const [fewer, more] = form.querySelectorAll('button');
-    const number = form.querySelector('output');
-    fewer.setAttribute('value', String(at - Number(step)));
-    more.setAttribute('value', String(at + Number(step)));
+    const number = form.querySelector('output, input');
+    fewer.setAttribute('value', String(stepDown(at, Number(step))));
+    more.setAttribute('value', String(stepUp(at, Number(step))));
     fewer.disabled = at <= Number(least);
     more.disabled = at >= Number(most);
-    number.textContent = stepWords(at, Number(most), unit);
-    number.classList.toggle('off', number.textContent === 'Off');
+    if (number.dataset.was !== undefined) return;
+    const words = stepWords(at, Number(most), unit);
+    if (number.tagName === 'INPUT') number.value = words;
+    else number.textContent = words;
+    number.classList.toggle('off', words === 'Off');
+  }
+  // Starts typing in a stepper's box: it holds the bare number, Off's included, and data-was the one it opened on.
+  function editBox(box) {
+    box.value = box.value === 'Off' ? box.closest('form').dataset.most : box.value.replace('%', '');
+    box.dataset.was = box.value;
+  }
+  // Ends the typing: the box reads the number it opened on again, and a new one in range posts as − and + do.
+  // → why the entry isn't taken, or null
+  function leaveBox(box) {
+    const form = box.closest('form');
+    const { least, most } = form.dataset;
+    const { was } = box.dataset;
+    const typed = box.value.trim().replace(/%$/, '');
+    delete box.dataset.was;
+    stepTo(form, Number(was));
+    if (typed === was) return null;
+    const at = /^\d+$/.test(typed) ? Number(typed) : NaN;
+    if (!(at >= Number(least) && at <= Number(most))) return `type a whole number from ${least} to ${most}`;
+    if (at !== Number(was)) {
+      const post = form.querySelector('[data-typed]');
+      post.setAttribute('value', String(at));
+      form.requestSubmit(post);
+    }
+    return null;
   }
 
   // builder: the word for who builds Codex's work, hub/views.mjs hubView's claude.builder.
@@ -97,7 +131,7 @@
     const at = pause.pause_at;
     const off = at === 100;
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">Pause work at</span><span class="ub-sub">${off ? 'No buffer' : `${100 - at}% buffer`}</span></span>`
-      + `${stepper('Pause work at', '/_hub/settings/pause-at', at, { step: 5, least: 50, most: 100, unit: '%', fewer: 'Pause 5% sooner', more: 'Pause 5% later' })}</div>`
+      + `${stepper('Pause work at', '/_hub/settings/pause-at', at, { step: 5, least: 50, most: 100, unit: '%', fewer: 'Pause 5% sooner', more: 'Pause 5% later', typed: true })}</div>`
       + `<p class="u-share-desc">${off ? 'Off: work keeps going until usage runs out.' : `Claude’s new work waits when either window passes this, and resumes at that window’s reset; Codex hands its work to ${builder} agents.`}</p></div>`;
   }
 
@@ -205,5 +239,5 @@
     })}${s.step ? steps[s.step]() : ''}</div>`;
   }
 
-  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, faultLines, machineRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, stepTo, loginRow };
+  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, pauseBanner, faultLines, machineRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, stepTo, editBox, leaveBox, loginRow };
 })();

@@ -217,7 +217,7 @@
 //               off: Claude builds. While Codex isn't installed or logged in, the setting reads off and a change is refused.
 //   kickflip usage-gate [pause-at <50..100> | keep-going | stop]
 //               prints {pause_at, state, window, used, resets_at, codex: {past, window, used, resets_at}}; a read exits 0.
-//               pause-at saves the line in steps of 5 (default 90, 100 Off); keep-going lifts the current Claude pause
+//               pause-at saves the line, a whole number (default 90, 100 Off); keep-going lifts the current Claude pause
 //               until its window resets; stop restores it. Codex hands work to Opus past the same line.
 //   kickflip audit [--settings]
 //               prints the hub's audit log of the last 30 days (~/.claude/kickflip/audit-<day>.jsonl): each call the hub's code
