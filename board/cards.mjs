@@ -73,7 +73,8 @@ export { linkedWith, linksOf } from './task-links.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { namedTickets } from './named-tickets.mjs';
-import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
+import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders } from './runs.mjs';
+import { removeCardWorktrees } from './card-trees.mjs';
 
 /** @typedef {import('./stored.d.ts').ItemFile} ItemFile */
 /** @typedef {import('./stored.d.ts').ThreadLine} ThreadLine */
@@ -851,7 +852,6 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     await blockEnded(site, key, line.ts);
     resolved.unshift(`unblocked: ${key}`);
   }
-  // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
   // landedTree is the worktree whose land this close is (finish.mjs), {path, branch, repo}.
   const closes = done && !wasFinished;
   if (site && (closes || landedTree || (done && read.lane !== 'done'))) {

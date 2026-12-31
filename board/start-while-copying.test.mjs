@@ -168,8 +168,8 @@ for (const [what, start] of /** @type {[string, (t: import('node:test').TestCont
     goOn(cp);
     await pulled;
   }],
-  // A folder in the worktree's place refuses it.
-  ['was refused', (t, b, board) => { fs.mkdirSync(b.tree, { recursive: true }); return pullBuild(board, b.site, 'B1'); }],
+  // Another repo's checkout in the worktree's place refuses it.
+  ['was refused', (t, b, board) => { fs.mkdirSync(path.join(b.tree, '.git'), { recursive: true }); return pullBuild(board, b.site, 'B1'); }],
   ['failed to launch its agent', (t, b, board) => { board.fail = new Error('no agent'); return pullBuild(board, b.site, 'B1'); }],
 ])) {
   test(`the pull takes no task whose start ${what}, on either side of its refusal line`, async (t) => {

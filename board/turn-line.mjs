@@ -319,6 +319,24 @@ export async function cardsInLine(site) {
   const entries = (await Promise.all([waitingNow(), runningNow({ peek: true }), queuedAsks('land')])).flat();
   return Object.fromEntries(entries.filter((e) => e.key && e.kind !== 'build' && samePath(e.site, site)).map((e) => [e.key, true]));
 }
+// [A closing task stops its tests](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+// How long a close waits for what its task still has in the line: its tests look for the close every second, then end.
+const CLEAR_MS = 8000;
+// Waits until the line holds nothing of the card key, waiting or running, but the owner's Build, which its close doesn't
+// stop, or until ms have passed. → null, or what is still there, in words: "its tests were still running"
+/** @param {string} site @param {string} key @param {number} [ms] */
+export async function lineCleared(site, key, ms = CLEAR_MS) {
+  const late = AbortSignal.timeout(ms);
+  for (;;) {
+    // The waiting first: an entry that takes its turn meanwhile is in the running ones.
+    const waiting = (await waitingNow()).map((entry) => ({ entry, dir: queueDir(LINE) }));
+    const running = (await runningNow({ peek: true })).map((entry) => ({ entry, dir: runningDir() }));
+    const left = [...waiting, ...running].filter(({ entry }) => entry.key === key && entry.kind !== 'build' && samePath(entry.site, site));
+    if (!left.length) return null;
+    if (late.aborted) { const work = workOf(left[0].entry); return `its ${work} ${work === 'tests' ? 'were' : 'was'} still running`; }
+    await untilGone(left.map(({ entry, dir }) => path.join(dir, entry.ticket)), { signal: late });
+  }
+}
 // What the line owes the orchestrator of the board at site, whose built items are given: its runs past their time limit,
 // which hold the turn, then its long waits.
 /** @param {string} site @param {any[]} items */

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, write, read, threadOf, onHome, site, newsOf } from './board-fixture.mjs';
+import { boardWith, git, home, at, write, read, threadOf, onHome, site, newsOf } from './board-fixture.mjs';
 import * as store from './store.mjs';
 
 const STARTED = new Date(Date.now() - 7_200_000).toISOString();
@@ -16,8 +16,10 @@ const record = () => read(recordFile());
 const setA1 = (fields) => { const file = at('waves', 'w', 'wave.json'); const w = read(file); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(file, w); };
 // The task's open build record, its session's process pid, by default one that lives: this test's own.
 function open({ pid = process.pid, ...more } = {}) {
-  const tree = { path: path.join(home, 'tree'), branch: 'A1', repo: path.join(home, 'repo') };
+  // A repo's own checkout, which reads as one of its worktrees.
+  const tree = { path: path.join(home, 'tree'), branch: 'A1', repo: path.join(home, 'tree') };
   fs.mkdirSync(tree.path, { recursive: true });
+  git(tree.path, 'init', '--quiet');
   write(recordFile(), { started: STARTED, kind: 'claude', model: 'opus', worktree: tree, session: { id: 's1', pid, log: 's1.log', at: STARTED }, ...more });
 }
 const rebasing = (more) => {

@@ -32,7 +32,8 @@ task, went with the worktree and branch as the task closed or the hub swept, and
   worktree's commits are past is what was sent, and every commit past it is carried into the new build, one already pushed
   too. Origin's branch decides only for a task none of whose PRs merged and whose PRs' heads aren't known.
 
-The 14 days are unchanged: the sweep still removes the worktree and its branch then.
+After 14 days the sweep removes the worktree's folder, and its branch stays with the commits that never landed
+([a closing task stops its tests, and a leftover folder never blocks a resume](2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)).
 
 ## Considered
 

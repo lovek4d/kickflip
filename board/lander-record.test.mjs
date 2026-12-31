@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { at, site, write, read, onOrch, onHome, launched, record, itemOf, threadOf } from './board-fixture.mjs';
 import { settleLand } from './land-moves.mjs';
 import * as store from './store.mjs';
@@ -13,7 +14,7 @@ const lander = () => read(at('waves', 'w', 'agents', 'A1@lander.json'));
 // A1's build, handed back with a call and verified, as builder verified leaves one waiting to land.
 function verifiedBuild() {
   const worktree = at('kickflip', 'worktrees', 'orch', 'A1');
-  fs.mkdirSync(worktree, { recursive: true });
+  fs.mkdirSync(path.join(worktree, '.git'), { recursive: true });
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one', lane: 'progress', land: { state: 'verified', since: '2026-12-14T11:30:00.000Z' } }] });
   const build = {
     label: 'Builder', kind: 'claude', model: 'opus', started: '2026-12-14T10:00:00.000Z', done: '2026-12-14T11:00:00.000Z', handed_back: '2026-12-14T11:00:00.000Z',

@@ -36,7 +36,7 @@ test("the sweep removes a closed task's clean worktree, and one holding unlanded
   assert.deepEqual(swept.worktrees.sort(), [tree('A1'), tree('ENG-1')]);
   assert.equal(fs.existsSync(tree('A1')), false);
   assert.equal(fs.existsSync(tree('ENG-1')), false);
-  assert.deepEqual(branches(repo).filter((b) => b.startsWith('me/')), []);
+  assert.deepEqual(branches(repo).filter((b) => b.startsWith('me/')), ['me/orch/a1'], 'the branch with the commit stays');
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n\n').length, 1, 'git lists only the repo itself');
 });
 
@@ -110,6 +110,20 @@ test("the sweep removes an archived task's worktree, a folder git no longer list
   assert.deepEqual(swept.worktrees.sort(), [tree('A1'), tree('GH-5-home')]);
   assert.ok(fs.existsSync(tree('T-6')), 'a folder made in the last day may be a worktree being added');
   assert.ok(fs.existsSync(tree('orch-prototypes')));
+});
+
+// [A folder with no .git never blocks a worktree](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+test("the sweep leaves an open task's worktree whose repo moved, with its uncommitted work, and names it in the log", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  write(path.join(tree('A1'), 'loose.txt'), 'not committed\n');
+  fs.renameSync(repo, `${repo}-moved`);
+  age(tree('A1'), 2);
+  const swept = await sweepLeftovers();
+  assert.deepEqual([swept.worktrees, swept.left, swept.failed], [[], [tree('A1')], []]);
+  assert.equal(swept.said, `left ${tree('A1')}: it has a .git, but git lists no worktree there`);
+  assert.ok(fs.existsSync(path.join(tree('A1'), 'loose.txt')));
 });
 
 test('the sweep leaves the staging folder, whose cut-off builds the next build clears', async (t) => {

@@ -11,6 +11,7 @@ import { BoardError } from './checks.mjs';
 import { settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from '../tickets/tickets.mjs';
 import { boardAt, boardFiles, readJSON, readManifest, samePath, withTasks } from '../hub/boards.mjs';
+import { hasGit, moveAside } from './leftover-folder.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { followFolder } from '../hub/base-worktree.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -31,10 +32,11 @@ export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip',
 export const worktreePath = (site, id) => path.join(worktreesDir(), ...[site ? boardAt(site)?.route : null].filter(Boolean), id);
 const fail = (msg) => { throw new BoardError(msg); };
 
-// → {path, branch, repo, remade, reattached}: a builder branch from base, checked out outside the shared clone. A worktree
+// → {path, branch, repo, remade, reattached, aside}: a builder branch from base, checked out outside the shared clone. A worktree
 // an earlier build left at the path is remade when it holds no work (removeLeftover), and remade is the line saying so,
 // else null. With reattach (a task one of whose builds made it), one holding work is kept as it stands, on its branch,
-// and reattached is the line saying so, else null.
+// and reattached is the line saying so, else null. A folder there with no .git is moved aside (leftover-folder.mjs), and
+// aside is where it went, else null.
 // The worktree is built under staging and moved to its path whole (buildAside), so the path holds nothing or all of it
 // (docs/adr/2026-11-28-0359-a-worktree-is-built-aside-and-moved-into-place-whole.md).
 // Nothing here holds the event loop, so the board answers while it is made. The worktrees of one repo are made one at a
@@ -53,15 +55,16 @@ export async function makeWorktree(id, { site, repo, base = 'main', remote = fal
   const dir = worktreePath(site, id);
   return inTurn(root, async () => {
     await clearCutOffBuilds();
+    const aside = busy.includes(storedPath(dir)) ? null : await moveAside(dir);
     const left = fs.existsSync(dir) ? await removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
     if (left?.reattached) {
       await cloneNodeModules(dir);
-      return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached };
+      return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached, aside };
     }
     await remakeLeftoverBranch(root, branch, ref);
     await refuseNesting(root, branch);
     const made = await buildInto(dir, { id, repo: root, branch, ref });
-    return { ...made, remade: left?.remade ?? null, reattached: null };
+    return { ...made, remade: left?.remade ?? null, reattached: null, aside };
   });
 }
 
@@ -223,46 +226,76 @@ export async function holdsHead(repo, { number, head }) {
   return Boolean(number) && (await gitAsync(repo, 'fetch', '--quiet', '--no-tags', 'origin', `refs/pull/${number}/head`)).ok && holds(repo, head);
 }
 
-// The work worktree tree ({path, branch, repo}) holds, in words, or '' for none: the commits of its branch and of its
-// HEAD, which a detached one has alone, that neither refs nor landed, the heads of its card's PRs [{number?, head}], hold,
-// and its uncommitted changes. A ref or head the repo lacks holds nothing. A git read that fails throws, since what the
-// worktree holds isn't known.
-export async function heldWork({ path: dir, branch, repo }, refs, landed = []) {
-  const read = async (...args) => {
-    const r = await gitAsync(dir, ...args);
-    if (!r.ok) fail(`git ${args[0]} failed in ${storedPath(dir)}: ${r.err}`);
-    return r.out;
-  };
-  const own = `refs/heads/${branch}`;
-  const tips = ['HEAD', ...(await read('for-each-ref', '--format=%(refname)', own)).split('\n').filter((ref) => ref === own)];
+// Whether worktree tree is on disk to work in: false once it is gone, or with a folder there that has no .git, which
+// making it again moves aside. One with a .git that is no worktree of its repo refuses, naming it.
+/** @param {{path: string, repo: string}} tree */
+export async function isThere({ path: dir, repo }) {
+  if (!await hasGit(dir)) return false;
+  const [own, of] = await Promise.all([dir, repo].map((at) => gitAsync(at, 'rev-parse', '--path-format=absolute', '--git-common-dir')));
+  if (!own.ok || !of.ok || !samePath(own.out, of.out)) fail(`${storedPath(dir)} has a .git but is no worktree of ${storedPath(repo)}; move it away first`);
+  return true;
+}
+
+// What git args print in the worktree at dir. One that fails throws, since what the worktree holds isn't known then.
+async function readIn(dir, ...args) {
+  const r = await gitAsync(dir, ...args);
+  if (!r.ok) fail(`git ${args[0]} failed in ${storedPath(dir)}: ${r.err}`);
+  return r.out;
+}
+// How many commits of tips, in worktree tree, neither refs nor landed, the heads of its card's PRs [{number?, head}],
+// hold. A ref or head the repo lacks holds nothing.
+async function neverLanded({ path: dir, repo }, tips, refs, landed) {
   const known = [];
   for (const ref of refs) if (await holds(repo, ref)) known.push(ref);
-  const beyond = async () => Number(await read('rev-list', '--count', ...tips, '--not', ...known));
-  let commits = await beyond();
-  if (commits && landed.length) {
-    for (const pr of landed) if (await holdsHead(repo, pr)) known.push(pr.head);
-    commits = await beyond();
-  }
-  const changed = (await read('status', '--porcelain')).split('\n').filter(Boolean).length;
+  const beyond = async () => Number(await readIn(dir, 'rev-list', '--count', ...tips, '--not', ...known));
+  const commits = await beyond();
+  if (!commits || !landed.length) return commits;
+  for (const pr of landed) if (await holdsHead(repo, pr)) known.push(pr.head);
+  return beyond();
+}
+// The branch of worktree tree as the refs to read it by: [its full name], or [] once the repo has none.
+const ownRef = async ({ path: dir, branch }) => (await readIn(dir, 'for-each-ref', '--format=%(refname)', `refs/heads/${branch}`)).split('\n').filter((ref) => ref === `refs/heads/${branch}`);
+
+// The work worktree tree ({path, branch, repo}) holds, in words, or '' for none: the commits of its branch and of its
+// HEAD, which a detached one has alone, that never landed (neverLanded), and its uncommitted changes.
+export async function heldWork(tree, refs, landed = []) {
+  const commits = await neverLanded(tree, ['HEAD', ...await ownRef(tree)], refs, landed);
+  const changed = (await readIn(tree.path, 'status', '--porcelain')).split('\n').filter(Boolean).length;
   return workWords(commits, changed, 'never landed');
+}
+
+// [After 14 days a closed task's folder goes and its branch stays](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+// Before worktree tree's folder goes, the commits only its detached HEAD has get a branch, <branch>-detached.
+// → whether its own branch holds commits that never landed, and so stays
+async function keepCommits(tree, refs, landed) {
+  const own = await ownRef(tree);
+  const detached = !(await gitAsync(tree.path, 'symbolic-ref', '--quiet', 'HEAD')).ok;
+  if (detached && await neverLanded(tree, ['HEAD'], [...refs, ...own], landed)) await readIn(tree.path, 'branch', '--force', `${tree.branch}-detached`, 'HEAD');
+  return own.length > 0 && await neverLanded(tree, own, refs, landed) > 0;
 }
 
 // A closed card's worktree tree ({path, branch, repo}), removed with its branch and tested ref (land.mjs prepareLand) when it
 // holds no work that never landed: no commits that neither the base here, the branch it lands on (builderRepo's lands),
 // origin's base nor landed, the heads its card's PRs merged at (shared/card-prs.mjs mergedHeads), hold, and no uncommitted
-// changes. One git can't read is kept. force removes it whatever it holds; --force takes the ignored files
-// (node_modules and the like) with it. Every git call and file check is async, so the hub's sweep never holds its
-// event loop. → a promise of null once it is gone, or why it was kept: "1 commit never landed and 2 changed files".
-/** @param {{path: string, branch: string, repo: string}} tree @param {{base: string, lands?: {branch: string}, landed?: {number?: number, head: string}[], force?: boolean}} of */
-export async function removeClosedWorktree(tree, { base, lands = { branch: base }, landed = [], force = false }) {
+// changes. One git can't read is kept. A folder with no .git is no worktree any more, so nothing is removed.
+// force 'folder' removes the worktree whatever it holds, its branch staying with commits that never landed (keepCommits);
+// 'all' removes the branch too. --force takes the ignored files (node_modules and the like) with it. Every git call and
+// file check is async, so the hub's sweep never holds its event loop.
+// → a promise of null once it is gone, or why it was kept: "1 commit never landed and 2 changed files".
+/** @param {{path: string, branch: string, repo: string}} tree @param {{base: string, lands?: {branch: string}, landed?: {number?: number, head: string}[], force?: 'folder' | 'all'}} of */
+export async function removeClosedWorktree(tree, { base, lands = { branch: base }, landed = [], force }) {
   const { path: dir, branch, repo } = tree;
-  if (!await fs.promises.stat(dir).then(() => true, () => false)) return null;
-  if (!force) {
-    const work = await heldWork(tree, baseRefs({ base, lands }), landed).catch((e) => e.message);
+  if (!await hasGit(dir)) return null;
+  const refs = baseRefs({ base, lands });
+  let branchStays = false;
+  try {
+    if (force === 'folder') branchStays = await keepCommits(tree, refs, landed);
+    const work = force ? '' : await heldWork(tree, refs, landed);
     if (work) return work;
-  }
+  } catch (e) { return e.message; }
   const removed = await gitAsync(repo, 'worktree', 'remove', '--force', dir);
   if (!removed.ok) return `git could not remove it (${removed.err})`;
+  if (branchStays) return null;
   await gitAsync(repo, 'branch', '--quiet', '-D', branch);
   await gitAsync(repo, 'update-ref', '-d', testedRef(branch));
   return null;
@@ -422,9 +455,10 @@ async function onBranch(site, id, root, { branch, ref }) {
     await clearCutOffBuilds();
     // Git holds a branch as checked out in a worktree whose folder is gone until its entry is pruned.
     await git(root, 'worktree', 'prune');
+    const aside = await moveAside(dir);
     if (fs.existsSync(dir)) fail(`${storedPath(dir)} already exists; land or remove it first`);
     const reuse = (await git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)).ok;
-    return { ...await buildInto(dir, { id, repo: root, branch, ref, reuse, track: true }), remade: null, reattached: null };
+    return { ...await buildInto(dir, { id, repo: root, branch, ref, reuse, track: true }), remade: null, reattached: null, aside };
   });
 }
 

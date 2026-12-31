@@ -65,7 +65,7 @@ import { endLand, landTo, leaveFix, settledLand, settleLand } from './land-moves
 import { handedBackAt, unverifiedCalls } from './land-records.mjs';
 import { headingToLand, LAND_STATES } from './land-state.mjs';
 import { landStep } from './land-step.mjs';
-import { boardWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
+import { boardWorktree, builderRepo } from './worktree.mjs';
 import { endRebaseRun, startRebase } from './rebase-run.mjs';
 import { endFixRun, startFix } from './fix-run.mjs';
 import { inPRTree } from './pr-run-tree.mjs';
@@ -79,7 +79,6 @@ import { firstIn } from './forced.mjs';
 import { gateOn } from './owner-marks.mjs';
 import { builderPick, gateFor, heldFor, launchHeldWords, limitStop, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
-import { mergedHeads } from '../shared/card-prs.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
@@ -874,13 +873,14 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   let wt, undo, newsReply;
   let remade = null;
   let reattached = null;
+  let aside = null;
   const refuse = () => { if (build && !dir) refuseStopped(file, askedAt); };
   // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
   // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
   // A worktree for a PR alone is only its run's, and its lander's (pr-run-tree.mjs).
   const there = label === LANDER || label === REBASE_LABEL && was?.rebase_run?.repo || label === FIX_LABEL && was?.fix_run?.repo;
   const ours = (w) => (!there && was && inPRTree(was, w) ? null : w);
-  const left = ownsBuild(agent) ? [ours(landed?.worktree), ours(before?.worktree), was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
+  const left = ownsBuild(agent) ? [ours(landed?.worktree), ours(before?.worktree), was?.worktree].find((w) => w?.path && existsSync(path.join(w.path, '.git'))) ?? null : null;
   const kept = ours((takeUp ?? resumed)?.worktree) ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
   try {
@@ -889,7 +889,7 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
       const busy = (await Promise.all(others.filter((f) => f !== file).map((f) => readRecord(f)))).filter((r) => r?.worktree?.path && !r.done).map((r) => r.worktree.path);
       // A main build on a task one of whose builds already started re-attaches the worktree holding its work.
       const making = () => make({ busy, reattach: agent === 'main' && Boolean(before?.started) });
-      ({ remade, reattached, undo, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
+      ({ remade, reattached, aside, undo, ...wt } = await (site && !dir ? unlessEnded(site, key, marking, making) : making()));
     } else wt = kept;
     refuse();
     await keepPastRun(file, before);
@@ -918,12 +918,13 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
       inputs: { ...pick.inputs, ...(askedModel ? { askedModel } : {}), ...(dispatch ? { dispatch } : {}) } });
   }
   if (remade && site) await appendStatus(site, key, 'worktree-remade');
+  if (aside && site) await appendStatus(site, key, 'leftover-moved', { to: aside });
   if (line) await statusToThread(site, key, agent, record, line, now);
   const resolved = alongside ? [] : await resolveAnswered(site, key, 'Acted on: builder started');
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
-    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved, ...newsReply],
+    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(record.start_id ? [`record: ${record.start_id}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached, aside && `Moved aside the folder left in its place, which had no .git, to ${aside}.`].filter(Boolean), ...marked.lines, ...resolved, ...newsReply],
   };
 }
 
@@ -1340,31 +1341,6 @@ export async function closeBuilders(fileDir, id, cardFinished, { handedBack, end
     const record = await readRecord(file);
     if (record && close(record)) await editRecord(file, close);
   }
-}
-
-// docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
-// As card key closes for good, each worktree it kept goes with its branch: those its records name,
-// and the one it got on entering In Progress. One holding work that never landed stays, as do all but own, the worktree
-// whose land closes the card, while a run the board launched for it lives: a builder landing its own build is that run.
-// The hub's sweep (hub/leftovers.mjs) takes what stays after 14 days. → {why, branch} of each kept
-export async function removeCardWorktrees(site, key, fileDir, item, own) {
-  const files = await builderFiles(fileDir, item.id);
-  const records = await Promise.all(files.map((f) => readRecord(f)));
-  const trees = new Map([...[item, ...records].map((r) => r?.worktree), ...(item.repo_worktrees ?? []), own].filter((t) => t?.path).map((t) => [t.path, t]));
-  if (!trees.size) return [];
-  const agentOf = (file) => path.basename(file, '.json').slice(String(item.id).length + 1) || 'main';
-  const live = files.some((f) => launchLives(site, key, agentOf(f)));
-  const kept = [];
-  for (const tree of trees.values()) {
-    const { branch } = tree;
-    if (live && tree.path !== own?.path) {
-      if (existsSync(tree.path)) kept.push({ why: 'its build was still running', branch });
-      continue;
-    }
-    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, dir: tree.path, id: item.id }), landed: mergedHeads(item) });
-    if (why) kept.push({ why, branch });
-  }
-  return kept;
 }
 
 // docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md

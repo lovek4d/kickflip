@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { shAwaits, shWrites, writeWhole, written } from '../shared/test-helpers.mjs';
-import { at, boardWorktree as worktree, commit, home, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, stubTests, threadOf, write } from './board-fixture.mjs';
+import { at, boardWorktree as worktree, closeTask, commit, git, home, launched, newsOf, onHome, onOrch, read, record, scratchRepo, site, stubTests, threadOf, write } from './board-fixture.mjs';
 import { testBuild } from './test-command.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
 import { holdingTurn } from './turn-line.mjs';
@@ -96,6 +96,60 @@ test("a repo's test script takes the host's turn, and words end its wait there",
   assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
   over.resolve();
   await ahead;
+});
+
+// [A closing task stops its tests](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+// The task's close as a merge on GitHub makes it, its build a session's own that the board launched nothing for.
+async function merged() {
+  fs.rmSync(site('orch', 'data', 'launches'), { recursive: true });
+  const head = git(worktree(), 'rev-parse', 'HEAD');
+  const r = await closeTask('orch', KEY, { by: 'merge', merged: [{ repo: 'o/r', number: 7, head }] });
+  assert.equal(r.code, 0, r.err);
+}
+const mergeable = () => {
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  wave.items.find((i) => i.id === 'A1').prs = [{ repo: 'o/r', number: 7 }];
+  write(file, wave);
+};
+const quietlyStopped = (out) => {
+  assert.match(out, /^stopped: its task closed, no result\.$/m);
+  assert.equal(lastEnd(), undefined, 'no result on the thread');
+  assert.deepEqual(threadOf().filter((m) => m.failed || m.line === 'worktree-kept'), []);
+  assert.deepEqual(logs(), []);
+  assert.equal(fs.existsSync(worktree()), false);
+};
+
+test("a task's close stops its running tests with no result, and then removes the worktree", async (t) => {
+  await building(t);
+  mergeable();
+  quietlyStopped(await testing(async () => { await running(); await merged(); }));
+});
+
+test("a task's close takes its tests out of the host's line, and then removes the worktree", async (t) => {
+  await building(t);
+  mergeable();
+  const over = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const began = Promise.withResolvers();
+  const ahead = holdingTurn('T-9', () => { began.resolve(null); return over.promise; });
+  await began.promise;
+  const out = await testing(async (first) => {
+    assert.equal(await first, "waiting: next, after T-9's tests");
+    await merged();
+  });
+  quietlyStopped(out);
+  assert.doesNotMatch(out, /^testing with/m, 'its tests never began');
+  over.resolve();
+  await ahead;
+});
+
+test('a run on a task that was closed already goes on', async (t) => {
+  await building(t, 'echo fine');
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  Object.assign(wave.items.find((i) => i.id === 'A1'), { lane: 'done', closed_at: new Date(Date.now() - 1000).toISOString() });
+  write(file, wave);
+  assert.match(await testing(), /^\.kickflip\/test passed: fine$/m);
 });
 
 test('a run with no new words is untouched, words read before it included', async (t) => {

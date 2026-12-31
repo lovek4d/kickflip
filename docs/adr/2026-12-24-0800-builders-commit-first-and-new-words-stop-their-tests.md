@@ -11,7 +11,7 @@ The Build button already shows a commit within one hub tick, whatever the builde
 ## Decision
 
 - **Commit first.** A builder commits as soon as the change and its tests are written, before the test run or any long check. Each fix is a further commit.
-- **New words stop `board test`.** The run watches what its task's build is told (`test-command.mjs` watchWords) and stops once any news comes, one waiting for a busy host included. It ends "stopped: new words arrived, no result" on the thread and in its output. It is no failure: it exits 0 and saves no failure log.
+- **New words stop `board test`.** The run watches what its task's build is told (`task-watch.mjs` watchTask, which [the task's close](2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md) ends it by too) and stops once any news comes, one waiting for a busy host included. It ends "stopped: new words arrived, no result" on the thread and in its output. It is no failure: it exits 0 and saves no failure log.
 - **Words read meanwhile count too.** A handed-off run goes on while the builder's other commands read the words, so the watch asks what came since the run began, not only what is unread. The stop marks nothing read: the words still reach the builder by its hook or its next board command.
 - **Only the build's own worktree.** A helper's run goes on, since the words aren't the helper's.
 - **Then change, commit, check once.** The brief and the words' own closing line say so.

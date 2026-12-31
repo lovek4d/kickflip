@@ -1275,7 +1275,7 @@ test('one line marks where a build began: its move out of Todo, else one of its 
   await start(false);
   assert.deepEqual(words(), ['Moved to In Progress: slot available', 'Builder requested']);
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: new Date().toISOString() });
-  fs.mkdirSync(at('wt'));
+  fs.mkdirSync(at('wt', '.git'), { recursive: true });
   await startRebase(site('orch'), 'w/A1', { pr: 7, conflict: 'x@main', base: 'main', branch: 'A1' });
   assert.deepEqual(words().slice(2).map((w) => w.replace(/PR \S+/, 'PR 7')), ['Rebase requested: PR 7 conflicts with main']);
 });

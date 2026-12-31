@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeCardWorktrees } from './card-trees.mjs';
+import { holdingTurn, lineCleared } from './turn-line.mjs';
 import { removeClosedWorktree } from './worktree.mjs';
-import { at, git, commit, itemOf, read, scratchRepo, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
+import { at, git, commit, itemOf, onHome, read, scratchRepo, site, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
 
 const BRANCH = 'me/orch/a1';
 const close = () => closeTask('orch', 'w/A1', { text: 'Closed without landing.' });
@@ -141,12 +143,55 @@ test('removeClosedWorktree keeps commits on a detached HEAD, and a worktree git 
   assert.ok(branches(repo).includes(BRANCH));
 });
 
-test('removeClosedWorktree with force takes a worktree whatever it holds', async () => {
+test("removeClosedWorktree with force 'all' takes a worktree and its branch whatever they hold", async () => {
   const { repo, tree, head } = await builtTree();
   write(path.join(worktree(), 'loose.txt'), 'not committed\n');
   assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: [{ head }] }), '1 changed file');
-  assert.equal(await removeClosedWorktree(tree, { base: 'main', force: true }), null);
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', force: 'all' }), null);
   assert.equal(fs.existsSync(worktree()), false);
   assert.equal(branches(repo).includes(BRANCH), false);
   assert.equal(await removeClosedWorktree(tree, { base: 'main' }), null, 'a worktree already gone is nothing to keep');
+});
+
+// [After 14 days a closed task's folder goes and its branch stays](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+test("removeClosedWorktree with force 'folder' leaves the branch only when it holds commits that never landed", async () => {
+  const { repo, tree, head } = await builtTree();
+  write(path.join(worktree(), 'loose.txt'), 'not committed\n');
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', force: 'folder' }), null);
+  assert.equal(fs.existsSync(worktree()), false);
+  assert.equal(git(repo, 'rev-parse', BRANCH), head);
+
+  git(repo, 'worktree', 'add', '--quiet', worktree(), BRANCH);
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: [{ head }], force: 'folder' }), null);
+  assert.equal(branches(repo).includes(BRANCH), false, 'a merged PR holds its commits');
+});
+
+test("removeClosedWorktree with force 'folder' keeps the commits only a detached HEAD has on a branch of their own", async () => {
+  const { repo, tree, head } = await builtTree();
+  git(worktree(), 'checkout', '--quiet', '--detach');
+  commit(worktree(), 'loose.txt', 'detached\n');
+  const loose = git(worktree(), 'rev-parse', 'HEAD');
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: [{ head }], force: 'folder' }), null);
+  assert.equal(branches(repo).includes(BRANCH), false);
+  assert.equal(git(repo, 'rev-parse', `${BRANCH}-detached`), loose);
+});
+
+// [A closing task stops its tests](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+test("a close waits for its task's tests to leave the host's line, and keeps the worktree while they stay", async (t) => {
+  await builtTree();
+  onHome(t);
+  git(worktree(), 'reset', '--quiet', '--hard', 'main');
+  const over = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const began = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
+  const tests = holdingTurn('A1', () => { began.resolve(); return over.promise; }, { site: site('orch'), key: 'w/A1', check: true, kind: 'test' });
+  await began.promise;
+  const remove = (ms) => removeCardWorktrees(site('orch'), 'w/A1', at('waves', 'w'), itemOf(), undefined, ms);
+  assert.deepEqual(await remove(50), [{ why: 'its tests were still running', branch: BRANCH }]);
+  assert.ok(fs.existsSync(worktree()));
+  assert.equal(await lineCleared(site('orch'), 'w/ENG-1', 50), null, "another task's tests hold nothing back");
+  const removing = remove(60_000);
+  over.resolve();
+  assert.deepEqual(await removing, []);
+  await tests;
+  assert.equal(fs.existsSync(worktree()), false);
 });

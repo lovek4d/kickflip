@@ -54,7 +54,7 @@ async function treeOf(site, key, { pr, repo, branch, base }) {
   const clone = repo ? await repoService().ensure(repo, base) : await ownRepo(site, base);
   const { item } = await loadToChange(site, key);
   for (const left of (item.repo_worktrees ?? []).filter((t) => t.path.endsWith(`/${id}`))) {
-    const kept = await removeClosedWorktree(left, { base: left.base, force: true });
+    const kept = await removeClosedWorktree(left, { base: left.base, force: 'all' });
     if (kept) throw new Error(kept);
   }
   const made = await prWorktree(site, id, branch, { repo: clone });

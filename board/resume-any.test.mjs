@@ -84,6 +84,34 @@ for (const [lane, fields] of Object.entries(LANES)) {
     await settledIn('progress');
   });
 
+  // [A folder with no .git never blocks a worktree](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+  for (const landed of [false, true]) {
+    test(`from ${lane}, a build that ${landed ? 'landed' : 'never landed'} resumes past a leftover folder in its worktree's place`, async (t) => {
+      const repo = await built(t, landed ? {} : { file: null });
+      await finish();
+      if (fs.existsSync(boardWorktree())) git(repo, 'worktree', 'remove', '--force', boardWorktree());
+      write(path.join(boardWorktree(), 'node_modules', '.vite', 'results.json'), '{}');
+      setA1(landed && lane !== 'Done' ? { lane: 'review', phase: null, closed_at: undefined, reopened_at: new Date().toISOString() } : fields);
+      await resume();
+      assert.equal(git(boardWorktree(), 'symbolic-ref', '--short', 'HEAD'), record().worktree.branch);
+      assert.equal(fs.existsSync(path.join(boardWorktree(), 'node_modules')), false);
+      assert.equal(threadOf().filter((m) => m.line === 'leftover-moved').length, 1);
+      await settledIn('progress');
+    });
+
+    test(`from ${lane}, a build that ${landed ? 'landed' : 'never landed'} leaves a clone in its worktree's place alone, and names it`, async (t) => {
+      const repo = await built(t, landed ? {} : { file: null });
+      await finish();
+      if (fs.existsSync(boardWorktree())) git(repo, 'worktree', 'remove', '--force', boardWorktree());
+      git(repo, 'clone', '--quiet', repo, boardWorktree());
+      setA1(landed && lane !== 'Done' ? { lane: 'review', phase: null, closed_at: undefined, reopened_at: new Date().toISOString() } : fields);
+      const r = await onOrch('builder', 'resume', KEY, '--text', 'More');
+      assert.equal(r.code, 1);
+      assert.match(r.err, /A1 has a \.git but is no worktree of .*; move it away first/);
+      assert.equal(git(boardWorktree(), 'symbolic-ref', '--short', 'HEAD'), 'main');
+    });
+  }
+
   test(`from ${lane}, a build that never landed whose worktree and branch are gone starts again from main`, async (t) => {
     const repo = await built(t, { file: null });
     await finish();

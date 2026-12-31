@@ -1,6 +1,6 @@
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
-// ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
+// ~/.claude/kickflip/worktrees a task's close left (board/card-trees.mjs removeCardWorktrees keeps one holding work that never
 // landed, and one a running build still works in), folders there git no longer lists, the logs past their days in the
 // retention table (shared/retention.mjs; the run logs through board/log-expiry.mjs), the peer outbox the asks between
 // hubs left, and the temp folders of processes that are gone (temp-sweep.mjs). It runs in the hub's process,
@@ -16,6 +16,7 @@ import { eventsLog, itemSources, namesIn, readJSON, waitsLog } from '../board/fi
 import { sureRead } from '../shared/sure-read.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { launchLives } from '../board/headless.mjs';
+import { hasGit } from '../board/leftover-folder.mjs';
 import { expireLogs } from '../board/log-expiry.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
@@ -133,27 +134,33 @@ async function worktreeFolders(root, manifest) {
 
 // One sweep. Each folder under the worktrees folder goes, its branch with it, when every record naming it is a closed
 // card's with no launched run alive: at once when it holds no work that never landed (what a PR merged at landed),
-// else KEEP_DAYS after the newest card's close. A folder git no longer lists goes once a day old, as a younger one may
-// be a worktree being added. One no record names, or an open card's, stays. git worktree prune then runs in each repo a
-// worktree was removed from. The temp folders go last (temp-sweep.mjs). → {worktrees: the folders removed, logs: the log
-// files deleted, temps: the temp folders removed, failed: ["<folder>: why"], said: the hub log's line, null for none}
+// else KEEP_DAYS after the newest card's close, its branch then staying with the commits that never landed. A folder git
+// no longer lists goes once a day old, as a younger one may be a worktree being added, but only with no .git: one with a
+// .git may be a worktree whose repo moved, with work in it, so it stays and the line names it. One no record names, or an
+// open card's, stays. git worktree prune then runs in each repo a worktree was removed from. The temp folders go last
+// (temp-sweep.mjs). → {worktrees: the folders removed, left: those named, logs: the log files deleted, temps: the temp
+// folders removed, failed: ["<folder>: why"], said: the hub log's line, null for none}
 export async function sweepLeftovers({ manifest = readManifest(), now = Date.now() } = {}) {
   const trees = await recordedTrees(manifest);
   const root = worktreesDir();
   const worktrees = [];
+  const left = [];
   const failed = [];
   const repos = new Set();
   for (const dir of await worktreeFolders(root, manifest)) {
     try {
       if (!await listed(dir)) {
-        if (now - (await fs.stat(dir)).mtimeMs > DAY) { await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }); worktrees.push(dir); }
+        if (now - (await fs.stat(dir)).mtimeMs <= DAY) continue;
+        if (await hasGit(dir)) { left.push(dir); continue; }
+        await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+        worktrees.push(dir);
         continue;
       }
       const uses = trees.get(dir) ?? [];
       if (!uses.length || uses.some((u) => u.live || u.item?.lane !== 'done')) continue;
       const { tree, base, lands, item } = uses.reduce((a, b) => (b.started > a.started ? b : a));
       const closedAt = Math.max(...uses.map((u) => Date.parse(u.item.closed_at) || 0));
-      const why = await removeClosedWorktree(tree, { base, lands, landed: mergedHeads(item), force: now - closedAt >= KEEP });
+      const why = await removeClosedWorktree(tree, { base, lands, landed: mergedHeads(item), force: now - closedAt >= KEEP ? 'folder' : undefined });
       repos.add(tree.repo);
       if (!why) worktrees.push(dir);
     } catch (e) { failed.push(`${dir}: ${e.message}`); }
@@ -166,6 +173,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   const runs = await sweepRunDirs();
   const old = await sweepUserTemp();
   const temps = [...runs.removed, ...old.removed];
-  const said = worktrees.length || logs.length || temps.length ? `swept ${worktrees.length} worktrees, ${logs.length} logs and ${temps.length} temp folders` : null;
-  return { worktrees, logs, temps, failed: [...failed, ...runs.failed, ...old.failed], said };
+  const swept = worktrees.length || logs.length || temps.length ? [`swept ${worktrees.length} worktrees, ${logs.length} logs and ${temps.length} temp folders`] : [];
+  const said = [...swept, ...left.map((dir) => `left ${dir}: it has a .git, but git lists no worktree there`)].join('; ') || null;
+  return { worktrees, left, logs, temps, failed: [...failed, ...runs.failed, ...old.failed], said };
 }

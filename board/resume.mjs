@@ -1,6 +1,5 @@
 // The orchestrator's builder resume: its words reach a running build as news, or take a task whose build isn't running
 // back to a builder, one In Review or Done included.
-import { existsSync } from 'node:fs';
 import { ownerMessages } from './owner-words.mjs';
 import { editItem, editRecord } from './edit-item.mjs';
 import { itemSources, readKept } from './files.mjs';
@@ -19,7 +18,7 @@ import { leaveDue } from './launch-attempt.mjs';
 import { restartBuild } from './rework.mjs';
 import { builderFile, builderFiles, markRerun, newsBuild, readRecord, recordedWorktree, resumable } from './runs.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
-import { branchWorktree } from './worktree.mjs';
+import { branchWorktree, isThere } from './worktree.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 
 // The owner's words in the message event id on the card, as a relay quotes them. → "Owner, verbatim: …"
@@ -169,11 +168,12 @@ async function goOn(site, key, words, { pr, reopened, ctx }) {
   refuseNoStart(await cardName(site, key), (await loadToChange(site, key)).item);
   const tree = await recordedWorktree(site, key);
   if (!tree) return null;
-  if (!existsSync(tree.path)) {
+  if (!await isThere(tree)) {
     const made = await branchWorktree(site, parseKey(key).id, tree);
     if (!made) return null;
-    const { path, branch, repo } = made;
+    const { path, branch, repo, aside } = made;
     await editRecord(file, (current) => { current.worktree = { path, branch, repo }; });
+    if (aside) await appendStatus(site, key, 'leftover-moved', { to: aside });
   }
   if (!pr) await takeBack(site, key);
   const does = resumable(record) ? 'its builder resumes' : 'a new builder starts';

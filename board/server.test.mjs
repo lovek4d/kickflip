@@ -627,7 +627,7 @@ test("the pull starts a ready task's build in the board server, moving the task 
     assert.deepEqual(log().slice(before).map((e) => e.kind), ['grill-more']);
 
     const taken = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B4');
-    fs.mkdirSync(taken, { recursive: true });
+    fs.mkdirSync(path.join(taken, '.git'), { recursive: true });
     await pullBuild(board, site, 'B4');
     const leftover = await card('B4');
     assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', `Couldn't start: --worktree: ${taken.replace(home, '~')} already exists; land or remove it first`]);

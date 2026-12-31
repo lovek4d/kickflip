@@ -1,6 +1,5 @@
 // [Builder resume takes any task In Review or Done back](../docs/adr/2026-12-25-0245-builder-resume-takes-any-task-in-review-or-done-back.md)
 // builder resume on a task whose last build is over, or that has none to go on with: a new build, straight In Progress.
-import { existsSync } from 'node:fs';
 import { carryWork, unlandedWork } from './carry-work.mjs';
 import { editItem } from './edit-item.mjs';
 import { LANES, MOVE } from './domain.mjs';
@@ -11,7 +10,7 @@ import { trackLaunch } from './run-files.mjs';
 import { builderFile, readRecord, recordedWorktree, startBuilder } from './runs.mjs';
 import { launchEnded } from './start-turn.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
-import { boardWorktree, branchWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
+import { boardWorktree, branchWorktree, builderRepo, isThere, removeClosedWorktree } from './worktree.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 
 // The fields restartBuild's move changes, which a start that refuses puts back.
@@ -60,7 +59,7 @@ export async function restartBuild(site, key, card, words, { after, branch, ctx 
   let carried = false;
   const fresh = async (opts) => {
     const tree = await recordedWorktree(site, key) ?? item.worktree;
-    if (tree && existsSync(tree.path)) {
+    if (tree && await isThere(tree)) {
       const { work, sent } = await unlandedWork(site, id, tree, [...storedPRs(was), ...card.prs]);
       if (work) {
         const { how, ...made } = await carryWork(site, id, tree, sent);

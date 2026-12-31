@@ -16,7 +16,7 @@ import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
 import { untilHostEases } from './test-runs.mjs';
 import { BENCHMARK, holdFile, holderOf, holdingTurn, inTurn, lineLocked, markStopped, nameOf, placeEntry, runningNow, sayEntry, startNow, turnArgv, turnEnv, waitingEntry, waitingNow } from './turn-line.mjs';
-import { STOPPED, watchWords } from './words-watch.mjs';
+import { CLOSED, STOPPED, watchTask } from './task-watch.mjs';
 import { hubAudit, readAudit } from '../shared/audit.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
@@ -84,14 +84,14 @@ const AGAIN = 75;
 // `turn -- <command>`: argv run holding the host's turn, its output and exit code its own; this command's lines go to
 // stderr. quiet: a benchmark, whose last line says whether it ran alone. now: beside whatever holds the turn, a
 // small command, so the only one a busy host doesn't hold but one inside a turn, which is running work. New words
-// for the build in dir's checkout end it, waiting or running, as they end its `board test`.
+// for the build in dir's checkout end it, waiting or running, as they end its `board test`, and so does its task's close.
 /** @param {any} site @param {string[]} argv @param {{dir?: string, quiet?: boolean, now?: boolean}} flags */
 export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now = false }) {
   const dir = path.resolve(at);
   const checkout = checkoutOf(dir);
   const task = await taskOf(site, checkout);
-  const words = task.key ? watchWords(site, task.key, checkout) : null;
-  const signal = words?.signal;
+  const watch = task.key ? watchTask(site, task.key, checkout) : null;
+  const signal = watch?.signal;
   /** @param {import('../shared/refs.mjs').Said} line */
   const say = async (line) => { await task.say?.(line); console.error(spoken(line)); };
   const waits = !now && !await inTurn();
@@ -117,8 +117,9 @@ export async function runInTurn(site, argv, { dir: at = '.', quiet = false, now 
     if (code) throw failWith(`the command exited ${code}`, code);
   } catch (e) {
     if (!signal?.aborted || e !== signal.reason) throw e;
+    if (e.message === CLOSED) throw e;
     throw failWith(`${STOPPED}. They print after this command, or on your next builder progress. Take them in, then run it again.`, AGAIN);
-  } finally { await words?.end(); }
+  } finally { await watch?.end(); }
 }
 
 // The board of an entry whose name says none: one of a board's that is no task's.

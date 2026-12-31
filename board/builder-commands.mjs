@@ -41,7 +41,7 @@ export const BUILDER_COMMANDS = {
       eta: ETA,
       dir: { ...DIR, says: "an item file's folder off the board, instead of the board" },
       worktree: on('make the build its own git worktree and branch', {
-        more: "It is ~/.claude/kickflip/worktrees/<id>, on a new branch <gh user>/<board>/<ticket> (<id> without a board) from the board's branch of its clone, kept on the record and printed as \"worktree: <path>\". Refuses when that path or branch exists, unless it is a leftover holding no work, which it remakes, or, for the main build of a task that has built before, one on the task's branch holding work, which it re-attaches. A build's main record on a board makes it without this flag when it keeps none: a taken-up or resumed record's, or the worktree the task's last record left while it is still there.",
+        more: "It is ~/.claude/kickflip/worktrees/<id>, on a new branch <gh user>/<board>/<ticket> (<id> without a board) from the board's branch of its clone, kept on the record and printed as \"worktree: <path>\". Refuses when that path or branch exists, unless it is a leftover holding no work, which it remakes, or, for the main build of a task that has built before, one on the task's branch holding work, which it re-attaches. A folder there with no .git is moved aside. A build's main record on a board makes it without this flag when it keeps none: a taken-up or resumed record's, or the worktree the task's last record left while it is still there.",
       }),
       repo: path('the clone a --worktree build branches from', { value: '<dir>' }),
       dispatch: on('the orchestrator opens the record before it launches an agent', {

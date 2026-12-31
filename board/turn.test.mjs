@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { at, boardWorktree as worktree, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
+import { at, boardWorktree as worktree, closeTask, home, launched, onHome, onOrch, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
 import { kickflipDir, ticketName, writeTicket } from './land-queue.mjs';
@@ -164,6 +164,20 @@ test("a builder's command writes its waits on its task's live line, and new word
   assert.doesNotMatch(stopped.err, /ran alone/);
   await ended(pids);
   assert.deepEqual(await runningNow(), []);
+});
+
+// [A closing task stops its tests](../docs/adr/2026-12-31-1020-a-closing-task-stops-its-tests-and-a-leftover-folder-never-blocks-a-resume.md)
+test("a task's close ends its builder's running command", async (t) => {
+  onHome(t);
+  await building();
+  const running = turn(t, ['--', `${shWrites(path.join(home, 'running'), '$$')}; sleep 600`], { cwd: worktree(), env: stampEnv('builder', BUILDER.run), on: ['--site', 'orch'] });
+  const pids = await pidsIn('running', running);
+  const closed = await closeTask('orch', KEY, { text: 'Closed without landing.' });
+  assert.equal(closed.code, 0, closed.err);
+  const { code, err } = await running.done;
+  assert.equal(code, 1);
+  assert.match(err, /^stopped: its task closed, no result$/m);
+  await ended(pids);
 });
 
 test("a stop ends a child of the holder's child, says who and why on its task, and the next in line starts", async (t) => {

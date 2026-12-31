@@ -6,7 +6,7 @@ import { ownTests } from './affected.mjs';
 import { scriptFileOf } from './build-script.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
 import { nodeTests, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
-import { STOPPED, watchWords } from './words-watch.mjs';
+import { CLOSED, STOPPED, watchTask } from './task-watch.mjs';
 
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a builder runs only
 // its own tests; the land runs the tests the change affects, once, after its rebase. named, --file's test files, absolute
@@ -29,16 +29,19 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const first = card ? await rankOn(site, card) : 0;
   const name = card ? await store.cardName(site, card) : path.basename(dir);
   const whose = site ? { site, key: card, name: card ? name : dir } : undefined;
-  const words = card ? watchWords(site, card, dir) : null;
-  const signal = words?.signal;
+  const task = card ? watchTask(site, card, dir) : null;
+  const signal = task?.signal;
   try {
     await testTurn(name, async () => {
       await untilHostEases({ report, forced: card ? () => isForced(site, card) : undefined, signal });
       await passTests(dir, { runTests, outcome: 'fix them and run test again', report, whose, signal });
     }, { report, site, key: card, first, check: true, kind: 'test', outside: !scripted, signal });
   } catch (e) {
+    // Asked again, as a run whose worktree went with its task can fail before the watch's next look. The run's start stays
+    // on the thread with no end, which reads as stopped.
+    if (await task?.closed()) return console.log(`${CLOSED}.`);
     if (!signal?.aborted || e !== signal.reason) throw e;
     await report.end(STOPPED);
     console.log(`${STOPPED}. They print after this command, or on your next builder progress. Make the change, commit it, then run the tests once, on the final commit.`);
-  } finally { await words?.end(); }
+  } finally { await task?.end(); }
 }
