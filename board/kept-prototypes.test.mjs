@@ -69,6 +69,7 @@ test("a task brings each recorded prototype of its rounds and thread, and an edi
   const items = [item('w/A', 'prototype-one.html?q=q1', 'prototype-two.html', 'prototype-gone.html?q=q2'), item('w/B'), item('w/C', 'prototype-gone.html')];
   const was = await cardPrototypesOf(site, items);
   assert.deepEqual(Object.entries(was).map(([key, packs]) => [key, Object.keys(packs).sort()]), [['w/A', ['one', 'two']]]);
+  assert.equal((await packOf(site, { topic: 'one', title: 'One', options: designs('A'), scripts: 'none' })).scripts, 'none');
   optionFiles(site, { 'one/A.js': 'export const n = 100;' });
   assert.equal((await cardPrototypesOf(site, items))['w/A'].one.files['kept:one/A.js'], 'export const n = 100;');
 });
@@ -257,6 +258,16 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await run(`heard.length = 0; ${FRAME}.contentDocument.querySelector('.kit-frame').srcdoc = ${FRAME}.keptPage.stage('B')`);
   await reached('heard.length', 'the stage draws again');
   assert.equal(await run('heard[0].option'), 'B');
+  // docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md: its stage has the scripts its record has.
+  assert.deepEqual(await run(`(async () => {
+    const parts = await BoardUI.prototypeParts();
+    const has = (scripts) => {
+      const html = BoardUI.keptViewer(parts, { topic: 't', pack: { title: 'T', options: [], files: {}, scripts }, url: '', site: location.href }).page.stage('A');
+      return [html.includes('sidebar,sidebarBody'), html.includes('OldPrototypeKit = {')].join();
+    };
+    const app = parts.app.some((text) => text.includes('sidebar,sidebarBody'));
+    return [app, has('none'), has('board'), has(undefined)];
+  })()`), [true, 'false,false', 'true,false', 'true,true']);
   const PILL = `document.querySelector('.reader-sheet [data-ps-top="pages"]')`;
   assert.equal(await run(`${PILL}.textContent`), 'Round 1 of 2 · earlier');
   await run(`${PILL}.click()`);

@@ -71,7 +71,10 @@ test('prototype add records a topic and prints the option files to write; list s
   const r = await board('prototype', 'add', 'hub-moon', '--site', 'orch', '--title', 'Hub moon', '--card', 'w/A1', '--option', 'A:Moon with hover text', '--option', 'B:Moon with tap bubble');
   assert.deepEqual(r, { code: 0, err: '', out: ['prototype hub-moon recorded for A1', 'page prototype-hub-moon.html', `option A ${optionPath('hub-moon', 'A')}`, `option B ${optionPath('hub-moon', 'B')}`, ''].join('\n') });
   const [record] = read(site('orch', 'data', 'prototypes.json')).prototypes;
-  assert.deepEqual({ ...record, at: undefined }, { id: 'hub-moon', topic: 'hub-moon', title: 'Hub moon', card: 'w/A1', options: [{ key: 'A', label: 'Moon with hover text' }, { key: 'B', label: 'Moon with tap bubble' }], at: undefined });
+  assert.deepEqual({ ...record, at: undefined }, { id: 'hub-moon', topic: 'hub-moon', title: 'Hub moon', card: 'w/A1', options: [{ key: 'A', label: 'Moon with hover text' }, { key: 'B', label: 'Moon with tap bubble' }], scripts: 'none', at: undefined });
+  assert.equal((await board('prototype', 'add', 'hub-sun', '--site', 'orch', '--title', 'Hub sun', '--option', 'A:Sun', '--board-scripts')).code, 0);
+  assert.equal(read(site('orch', 'data', 'prototypes.json')).prototypes[1].scripts, 'board');
+  assert.equal((await board('prototype', 'rm', 'hub-sun', '--site', 'orch')).code, 0);
   assert.equal((await board('prototype', 'list', '--site', 'orch')).out, 'hub-moon · Hub moon · A: Moon with hover text, B: Moon with tap bubble · w/A1\n');
   write(optionPath('hub-moon', 'A'), 'export function render() {}');
   assert.equal((await board('prototype', 'rm', 'hub-moon', '--site', 'orch')).code, 0);

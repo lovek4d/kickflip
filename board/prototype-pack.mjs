@@ -31,7 +31,7 @@ const readSource = (file) => sources.read(file, async () => {
 });
 class NotPacked extends Error {}
 
-// → {title, options: [{key, label, src, file}], files: {<kept name>: source}}, src the kept name of an option's file or null
+// → {title, options: [{key, label, src, file}], files: {<kept name>: source}, scripts?: the record's}, src the kept name of an option's file or null
 // while it isn't written; or null for a prototype that opens only from the host.
 export async function packOf(site, proto) {
   const dir = path.join(site, 'public', 'prototypes');
@@ -59,7 +59,7 @@ export async function packOf(site, proto) {
       const rel = `${proto.topic}/${key}.js`;
       options.push({ key, label, src: (await pack(rel)) ? keptName(rel) : null, file: `prototypes/${rel}` });
     }
-    return { title: proto.title, options, files };
+    return { title: proto.title, options, files, ...(proto.scripts ? { scripts: proto.scripts } : {}) };
   } catch (e) {
     // One with a file that went, or can't be read, opens from the host, which says so.
     if (e instanceof NotPacked || e.code) return null;

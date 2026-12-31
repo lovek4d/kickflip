@@ -45,7 +45,7 @@ test('a Chrome that fails to start twice is refused as a ChromeStartError, which
 const THREADS = `export function render(stage, kit) { stage.innerHTML = BoardUI.threadMessages([{ ts: new Date().toISOString(), who: 'claude', kind: 'status', text: 'Reading' }], {}); }`;
 
 test('a prototype question publishes when every option renders, threads included', { skip }, async () => {
-  await recordPrototype('site', ['A:Plain', 'B:Threads'], false);
+  await recordPrototype('site', ['A:Plain', 'B:Threads'], false, ['--board-scripts']);
   write(optionPath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = `<p>${kit.esc("hello")}</p>`; }');
   write(optionPath('site', 'B'), THREADS);
   const r = await add(['A', 'B']);
@@ -105,12 +105,25 @@ test('an option whose box is hidden at one width is refused naming its class; th
   assert.ok(!r.err.includes('.kept'), r.err);
 });
 
-// The hub serves these under /_hub/; the check serves the same files, so an option that draws the kit's sidebar or hub header passes.
-test('a prototype question publishes when an option draws the sidebar and one draws the hub with its header', { skip }, async () => {
-  await recordPrototype('site', ['A:Sidebar', 'B:Hub'], false);
-  write(optionPath('site', 'A'), 'export function render(stage, kit) { stage.innerHTML = kit.sidebar(); }');
-  write(optionPath('site', 'B'), 'export function render(stage, kit) { stage.innerHTML = kit.hub(); }');
+// docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md
+test("a prototype from before still draws the old kit's screens, in their own styles, and a new one has neither them nor the board's scripts", { skip }, async () => {
+  const drawn = (html, check) => `export function render(stage, kit) { stage.innerHTML = ${html}; if (!(${check})) throw new Error('drawn wrong'); }`;
+  await recordPrototype('site', ['A:Screens', 'B:Hub'], false);
+  write(optionPath('site', 'A'), drawn('kit.sidebar() + kit.cards() + kit.sheet("<p>Body</p>", { title: "New" })', 'getComputedStyle(stage.querySelector(".kit-sidebar")).position === "relative"'));
+  write(optionPath('site', 'B'), drawn('kit.hub()', 'getComputedStyle(stage).paddingLeft === "0px"'));
+  const refused = await add(['A', 'B']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /option A at 390px: .*kit\.sidebar is not a function/);
+  const file = site('orch', 'data', 'prototypes.json');
+  const { prototypes: [{ scripts, ...before }] } = read(file);
+  assert.equal(scripts, 'none');
+  write(file, { prototypes: [before] });
   const r = await add(['A', 'B']);
   assert.equal(r.code, 0, r.err);
-  assert.equal(read(site('orch', 'data', 'owner.json')).items.length, 1);
+
+  await recordPrototype('new', ['A:Plain'], false);
+  write(optionPath('new', 'A'), drawn('"<p>ok</p>"', 'typeof BoardUI === "undefined" && typeof HubUI === "undefined" && getComputedStyle(stage).getPropertyValue("--panel")'));
+  write(path.join(home, 'q.json'), question('q2', { url: 'prototype-new.html?q=q2', options: [{ id: 'A', label: 'Plain' }] }));
+  const plain = await boardWith(['question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')], checkEnv());
+  assert.equal(plain.code, 0, plain.err);
 });

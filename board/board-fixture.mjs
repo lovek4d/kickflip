@@ -230,8 +230,8 @@ export async function ticketCli(t) {
 }
 
 export const optionPath = (topic, key) => site('orch', 'public', 'prototypes', topic, `${key}.js`);
-export async function recordPrototype(topic = 'site', options = ['A:Keep', 'B:Drop'], files = true) {
-  const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', 'Site', ...options.flatMap((o) => ['--option', o]));
+export async function recordPrototype(topic = 'site', options = ['A:Keep', 'B:Drop'], files = true, more = []) {
+  const r = await board('prototype', 'add', topic, '--site', 'orch', '--title', 'Site', ...options.flatMap((o) => ['--option', o]), ...more);
   assert.equal(r.code, 0, r.err);
   if (files) for (const o of options) write(optionPath(topic, o[0]), 'export function render(stage) {}');
 }

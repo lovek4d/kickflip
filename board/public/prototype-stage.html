@@ -13,17 +13,13 @@
      (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md; board/server.mjs fills the {{…}} slots,
      prototype-kit.js documents what an option gets). */
   main.proto-main { max-width: none; padding: 16px 0; }
-  /* kit.hub() is a whole page with its own gutter and header, so it goes edge to edge. */
-  main.proto-main:has(> #stage > .kit-hub) { padding-top: 0; }
   /* contain and the transform make the stage the containing block of everything in it, position: fixed included, and
      clip its paint. */
   #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; contain: layout paint; transform: translateZ(0); isolation: isolate; overflow-x: clip; padding: 0 16px; }
-  #stage:has(> .kit-hub) { padding: 0; }
   /* A demo (board/prototype-page.mjs) is the whole screen: the stage holds nothing in, so position: fixed is the screen's, and
      the page keeps clear of the phone's safe areas. */
   .demo #stage { contain: none; transform: none; isolation: auto; }
   .demo main.proto-main { padding: calc(16px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(16px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-  .demo main.proto-main:has(> #stage > .kit-hub) { padding-top: env(safe-area-inset-top); }
   #stage .top { position: static; }
   #stage .hub-view main { padding-bottom: 16px; }
   .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: var(--radius-l); color: var(--muted); overflow-wrap: anywhere; }
@@ -43,19 +39,11 @@
   }
   /* iOS Safari zooms the page when it focuses a field under 16px. */
   #stage :where(input, select, textarea) { font-size: var(--size-field); }
-  #stage .kit-sidebar.sidebar { position: relative; inset: auto; z-index: auto; transform: none; visibility: visible; transition: none;
-    width: min(320px, 100%); height: 640px; margin: 0 auto; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-xl); }
-  #stage .kit-sidebar.sidebar:not(.kit-head) > header.top { display: none; }
-  @media (min-width: 900px) { #stage .kit-sidebar.sidebar { width: 272px; } }
   /* Everything an option draws shows at every width: the board's width-gated hides are undone here (page.css hides
      .board-pane below 900px, threads.css .key-hint below 600px). render-check.mjs refuses an option whose box is
      still hidden at one of its two widths, so a gate missed here fails the prototype instead of drawing blank. */
   #stage .board-pane { display: block; position: static; height: auto; overflow: visible; border-left: 0; padding: 0; }
   #stage .key-hint { display: inline; }
-  #stage .kit-sheet-strip { padding: 32px 0 0; border-radius: var(--radius-l); background: rgba(0,0,0,.35); overflow: hidden; }
-  #stage .kit-sheet { max-width: 560px; margin: 0 auto; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); color: var(--text); box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
-  #stage .kit-sheet .sheet-head { padding: 10px 16px 0; }
-  #stage .kit-sheet-body { padding: 6px 16px 16px; }
 </style>
 </head>
 <body class="{{stageKind}}">

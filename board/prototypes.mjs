@@ -31,8 +31,9 @@ function prototypeOption(spec) {
 // The topic of a url on a prototype page, whatever its query.
 export const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
 
-/** @param {any} site @param {{topic: string, title: string, card?: string, options?: string[]}} record */
-export async function addPrototype(site, { topic, title, card, options = [] }) {
+// boardScripts: its stage loads the board page's own scripts, BoardUI and HubUI among them (prototype-page.mjs stageScripts).
+/** @param {any} site @param {{topic: string, title: string, card?: string, options?: string[], boardScripts?: boolean}} record */
+export async function addPrototype(site, { topic, title, card, options = [], boardScripts = false }) {
   needSite(site);
   prototypeTopic(topic);
   text(title, '--title');
@@ -44,7 +45,7 @@ export async function addPrototype(site, { topic, title, card, options = [] }) {
   if (await fs.stat(path.join(site, 'public', `prototype-${topic}.html`)).then(() => true, () => false)) {
     fail(`public/prototype-${topic}.html is a hand-written page that questions may link; pick another topic`);
   }
-  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), options: parsed, at: new Date().toISOString() };
+  const record = { id: topic, topic, title: title.trim(), ...(card === undefined ? {} : { card }), options: parsed, scripts: boardScripts ? 'board' : 'none', at: new Date().toISOString() };
   await changePrototypes(site, (list) => {
     if (list.some((p) => p.topic === topic)) fail(`prototype ${topic} is already recorded; run prototype rm ${topic} first, or pick another topic`);
     return [...list, record];

@@ -46,11 +46,14 @@ globalThis.location = { href: pathToFileURL(path.join(dir, 'prototype-x.stage.ht
 const load = (file) => vm.runInThisContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), { importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
 for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js', 'ui-frames.js', 'prototype-kit.js']) load(file);
 const kit = globalThis.PrototypeKit;
+Object.assign(document, { createElement: () => ({}), head: { append() {} } });
+load('prototype-kit-old.js');
+const old = globalThis.OldPrototypeKit;
 
 const optionDir = path.join(dir, 'prototypes', 'x');
 fs.mkdirSync(optionDir, { recursive: true });
 fs.writeFileSync(path.join(optionDir, 'A.js'), `export function render(stage, kit) {
-  stage.innerHTML = 'A ' + typeof kit.hub;
+  stage.innerHTML = 'A ' + Object.keys(kit).sort().join(' ');
   document.addEventListener('keydown', function onKey() {});
   window.addEventListener('resize', () => {});
   setInterval(() => {}, 1000);
@@ -80,7 +83,7 @@ test('each option renders into a fresh stage, the first the URL names, and switc
   mounted = kit.stage({ topic: 'x', title: 'X', options });
   const kitListeners = listeners.slice(before);
   await kit.drawn;
-  assert.equal(current.innerHTML, 'A function');
+  assert.equal(current.innerHTML, 'A esc on toast', 'the kit has no screen of any board');
   assert.equal(document.documentElement.dataset.option, 'A');
   const added = listeners.slice(before + kitListeners.length);
   assert.deepEqual(added.map((l) => [l.target === document ? 'document' : l.target === globalThis ? 'window' : 'stage', l.type]), [['document', 'keydown'], ['window', 'resize'], ['stage', 'click']]);
@@ -139,24 +142,25 @@ test('a link or form in the stage never navigates or sends, and toasts unless th
   assert.equal(toastEl.textContent, '');
 });
 
-test("the kit draws the real sidebar, Hub page, cards and a sheet in the stage's flow", () => {
-  const data = kit.fake.sidebar();
-  assert.equal(kit.sidebar(data, { here: 'hub-orchestrator' }), `<aside class="sidebar kit-sidebar" aria-label="Boards">${globalThis.BoardUI.sidebar(data, { here: 'hub-orchestrator' })}</aside>`);
-  assert.match(kit.sidebar(data, { switching: true, head: true, height: 500 }), /^<aside class="sidebar kit-sidebar kit-head ks-on" aria-label="Boards" style="height:500px">/);
-  const usage = kit.fake.usage({ claude: [10, 66], codex: null });
+// docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md
+test("the old kit still draws the sidebar, Hub page, cards and a sheet for the prototypes that call them", () => {
+  const data = old.fake.sidebar();
+  assert.equal(old.sidebar(data, { here: 'hub-orchestrator' }), `<aside class="sidebar kit-sidebar" aria-label="Boards">${globalThis.BoardUI.sidebar(data, { here: 'hub-orchestrator' })}</aside>`);
+  assert.match(old.sidebar(data, { switching: true, head: true, height: 500 }), /^<aside class="sidebar kit-sidebar kit-head ks-on" aria-label="Boards" style="height:500px">/);
+  const usage = old.fake.usage({ claude: [10, 66], codex: null });
   assert.deepEqual(Object.keys(usage), ['claude']);
   assert.equal(usage.claude.seven_day.used_percentage, 66);
-  const hub = kit.hub({ usage, afterUsage: '<section id="mine"></section>', settings: [['rules', 'Rules', '1 rule']] });
+  const hub = old.hub({ usage, afterUsage: '<section id="mine"></section>', settings: [['rules', 'Rules', '1 rule']] });
   assert.ok(hub.startsWith('<div class="hub-view view-hub kit-hub"><header class="top">'));
   assert.ok(hub.includes(`${globalThis.HubUI.usageCard(usage)}<section id="mine"></section><h2 class="label">Health</h2>`));
   assert.doesNotMatch(hub, /Backend Audit|<h2 class="label">(Boards|Pages)/);
   assert.match(hub, /<button type="button" class="hub-setting" data-setting="rules" data-kit-inert aria-haspopup="dialog">/);
-  assert.doesNotMatch(kit.hub({ header: false, usageCard: '<div id="card"></div>' }), /<header|u-block/);
-  const cards = kit.cards();
+  assert.doesNotMatch(old.hub({ header: false, usageCard: '<div id="card"></div>' }), /<header|u-block/);
+  const cards = old.cards();
   assert.deepEqual([...cards.matchAll(/data-lane="(\w+)"/g)].map((m) => m[1]), ['review', 'progress', 'todo']);
   assert.match(cards, /<details class="item" data-key="w\/C0"><summary class="work"><span class="status review"><\/span><div class="title-wrap">/);
-  assert.doesNotMatch(kit.cards(kit.fake.items(), { lanes: false }), /data-lane/);
-  assert.match(kit.sheet('<p>Body</p>', { title: 'New <task>' }), /<section class="kit-sheet" role="group" aria-label="New &lt;task&gt;"><div class="sheet-head"><h2>New &lt;task&gt;<\/h2>[\s\S]*<div class="kit-sheet-body"><p>Body<\/p><\/div>/);
+  assert.doesNotMatch(old.cards(old.fake.items(), { lanes: false }), /data-lane/);
+  assert.match(old.sheet('<p>Body</p>', { title: 'New <task>' }), /<section class="kit-sheet" role="group" aria-label="New &lt;task&gt;"><div class="sheet-head"><h2>New &lt;task&gt;<\/h2>[\s\S]*<div class="kit-sheet-body"><p>Body<\/p><\/div>/);
 });
 
 // docs/adr/2026-12-30-1758-a-frame-shows-once-its-page-has-loaded.md
@@ -172,20 +176,25 @@ test("the viewer's stage frame is unseen until its page loads", () => {
 });
 
 // docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
-test('the filled prototype viewer and stage load every stylesheet and script app.html does, the late ones too, in its order, then their own scripts, and each file exists', async () => {
+// docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md
+test("the filled viewer and stage load every stylesheet app.html does, in its order, and its scripts, the late ones too: the viewer always, the stage only for a prototype recorded with them or from before, which has the old kit", async () => {
   const app = fs.readFileSync(new URL('./public/app.html', import.meta.url), 'utf8');
   const styles = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([^"]+)">/g)].map((m) => m[1]);
   const scripts = [...app.matchAll(/<script src="\/_hub\/app\/([^"]+)"/g)].map((m) => m[1]);
   assert.ok(app.includes(' data-late></script>') && styles.length && scripts.length);
   const proto = { topic: 't', title: 'T', options: [] };
-  for (const { html, own } of [
-    { html: await prototypePage(tempDir('kit-page-'), proto), own: ['prototype-switcher.js', 'prototype-kit.js'] },
-    { html: await prototypeStage(tempDir('kit-stage-'), proto), own: ['prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js'] },
+  const site = tempDir('kit-page-');
+  const own = ['prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js'];
+  for (const { html, wanted } of [
+    { html: await prototypePage(site, { ...proto, scripts: 'none' }), wanted: [...scripts, 'prototype-switcher.js', 'prototype-kit.js'] },
+    { html: await prototypeStage(site, { ...proto, scripts: 'none' }), wanted: own },
+    { html: await prototypeStage(site, { ...proto, scripts: 'board' }), wanted: [...scripts, ...own] },
+    { html: await prototypeStage(site, proto), wanted: [...scripts, 'prototype-kit-old.js', ...own] },
   ]) {
     const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
     const loaded = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
     assert.deepEqual(linked, styles);
-    assert.deepEqual(loaded, [...scripts, ...own]);
+    assert.deepEqual(loaded, wanted);
     for (const file of [...linked, ...loaded]) {
       assert.ok(['./public/', '../starter/public/', '../shared/'].some((root) => fs.existsSync(new URL(root + file, import.meta.url))), file);
     }

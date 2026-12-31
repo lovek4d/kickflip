@@ -5,6 +5,9 @@ Status: accepted, 2026-12-23 (#1915)
 Amends [The prototype template loads every script app.html does](2026-11-07-1100-the-prototype-template-loads-every-app-script.md)
 on how it gets them.
 
+Amended by [A prototype's kit draws none of kickflip's screens](2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md):
+the stage takes the scripts only where the prototype was recorded with `--board-scripts`.
+
 ## Context
 
 `prototype.html` and `prototype-stage.html` each repeated `app.html`'s list of stylesheets and scripts by hand, and a

@@ -105,7 +105,7 @@ const CEILINGS = {
   'board/public/new-task.js': 21,
   'board/public/popup.js': 2,
   'board/public/preview-frame.js': 2,
-  'board/public/prototype-kit.js': 21,
+  'board/public/prototype-kit.js': 13,
   'board/public/prototype-switcher.js': 6,
   'board/public/router.js': 1,
   'board/public/shell.js': 32,

@@ -2,6 +2,8 @@
 
 Amended by [a skill runs as a reader, and a report that fits a message shows in the thread](2026-12-25-0830-a-skill-runs-as-a-reader-and-a-report-that-fits-a-message-shows-in-the-thread.md): a reader's or a skill's report counts as a message, unread until seen, its one-line link included.
 
+Amended by [a prototype's kit draws none of kickflip's screens](2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md): the kit's screens and fake data are gone, and the Kit rule below lists what is left.
+
 These rules were written only in the glossary. Each was checked against the code and moved here as [a glossary entry says what the word means, and its rules are in decisions](2026-12-25-1600-a-glossary-entry-says-what-the-word-means.md) says, under the word it is about.
 
 ### Thread
@@ -35,4 +37,4 @@ These rules were written only in the glossary. Each was checked against the code
 
 ### Kit
 
-- An option gets the kit as the second argument of `render(stage, kit)`, from `board/public/prototype-kit.js`: `kit.sidebar`, `kit.hub`, `kit.cards` and `kit.sheet` draw the real sidebar, Hub page, tasks and a sheet in the stage's flow, `kit.fake` makes fake data, `kit.toast` shows the page's toast, `kit.on` adds a listener that ends when another option shows, and `kit.esc` escapes HTML.
+- An option gets the kit as the second argument of `render(stage, kit)`, from `board/public/prototype-kit.js`: `kit.toast` shows the page's toast, `kit.on` adds a listener that ends when another option shows, and `kit.esc` escapes HTML.

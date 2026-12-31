@@ -14,7 +14,7 @@
   // app's scripts and stylesheet, those this page runs (hub/bundle.mjs linkBundles). The hub serves each and the worker
   // keeps them, as it does the app's.
   const APP = '/_hub/app/';
-  const OWN_SCRIPTS = ['prototype-switcher.js', 'prototype-kit.js', 'pull-relay.js'];
+  const OWN_SCRIPTS = ['prototype-switcher.js', 'prototype-kit.js', 'prototype-kit-old.js', 'pull-relay.js'];
   async function loadParts() {
     const link = (selector, attr) => document.querySelector(selector)?.getAttribute(attr);
     const urls = [link(`link[href^="${APP}bundle.css"]`, 'href'), link(`script[src^="${APP}bundle.js"]`, 'src'), link('#lateScripts', 'src')];
@@ -46,6 +46,8 @@
     // data-app: prototype-kit.js phoneFit reads an option's own rules, not the app's.
     const common = { appStyles: `<style data-app>${style}</style>` };
     const scripts = app.map(script).join('\n');
+    // As board/prototype-page.mjs stageScripts.
+    const stageScripts = pack.scripts === 'none' ? '' : pack.scripts ? scripts : `${scripts}\n${script(own['prototype-kit-old.js'])}`;
     const imports = Object.fromEntries(Object.entries(pack.files).map(([name, source]) => [name, `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`]));
     return {
       html: pageOf(viewer, site, own, { ...common, prototypeTitle: esc(`${pack.title} · prototype`), prototypeHeader: '', prototypeData: json(data),
@@ -53,7 +55,7 @@
       page: {
         url,
         stage: (option) => pageOf(stage, site, own, { ...common, stageKind: 'framed', prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
-          appScripts: `<script type="importmap">${json({ imports })}</script>\n${scripts}` }),
+          appScripts: `<script type="importmap">${json({ imports })}</script>\n${stageScripts}` }),
       },
     };
   }

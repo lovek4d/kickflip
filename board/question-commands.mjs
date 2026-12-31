@@ -122,9 +122,10 @@ export const QUESTION_COMMANDS = {
       title: words("the page's title", { required: true }),
       option: value('each option as "<K>:<label>", K one capital letter, in order; the label never starts "A. "', { value: '<K>:<label>', required: true, list: true, more: 'The pill shows the label alone.' }),
       card: value('its task, <file>/<id>', { value: '<file>/<id>', more: 'It starts that task, which leaves Todo.' }),
+      'board-scripts': on("the options call the board page's own scripts, BoardUI and HubUI, so the stage loads them: for a prototype of kickflip itself"),
     },
     said: async (site, [topic], f) => `prototype ${topic} recorded${f.card ? ` for ${await card(site, f.card)}` : ''}`,
-    run: (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, options: f.option }),
+    run: (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, options: f.option, boardScripts: f['board-scripts'] }),
   },
   'prototype show': {
     says: "Shows the task's recorded prototype of one option, once it renders in headless Chrome: a thread line linking prototype-<topic>.html, and a notes section naming its file as the design the build follows. Each show is a new line; a new version's follows names the task's earlier prototype it replaces as the design. Several options go to the owner as a question instead.",
