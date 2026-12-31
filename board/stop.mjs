@@ -6,7 +6,7 @@
 // ([A stop ends the card's hand-back too](../docs/adr/2026-12-22-1330-a-stop-ends-the-cards-hand-back-too.md)). Each marks the run so
 // nothing relaunches it, writes the stop's words (stop-words.mjs stoppedWords) as a thread line, and says what it
 // stopped. The owner's stop on a running agent's row is agent stop too, by BY_OWNER
-// ([The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)). A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
+// ([The owner stops any running agent, and it stays stopped](../docs/adr/2026-12-26-0500-the-owner-stops-any-running-agent-and-it-stays-stopped.md)). A bump moves the card's queued lands to its rank (owner-marks.mjs moveToRank). Each stop takes runner {ps, grace}:
 // the ps that reads the process table, and the grace stopAll gives a stopped process before SIGKILL.
 import path from 'node:path';
 import { fail } from './checks.mjs';
@@ -15,13 +15,14 @@ import { readItem } from './done-archive.mjs';
 import { launchedAgents, launchedPid, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
 import { builderFile, builderFiles, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
-import { bumpCard, forceItem } from './owner-marks.mjs';
+import { bumpCard, forceItem, moveToRank } from './owner-marks.mjs';
 import { ownerMessage } from './owner-words.mjs';
+import { RANK } from './page-enums.mjs';
 import { endStart, markStopped, openRecords, startingRecord } from './start-turn.mjs';
 import { boardLaunched } from './card-agents.mjs';
 import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
 import { dropAsked, giveBack } from './stopped-brief.mjs';
-import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
+import { landLock, landQueue } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { landTo, settledLand, settleLand } from './land-moves.mjs';
 import { landUnderWay, newestBuild } from './land-records.mjs';
@@ -305,7 +306,7 @@ export async function force(site, key, { quote, off }) {
 export async function bump(site, key) {
   const ref = await cardName(site, key);
   await bumpCard(site, key);
-  const moved = await moveQueuedLand(site, key, true);
+  const moved = await moveToRank(site, key);
   if (moved) await appendStatus(site, key, 'land-moved-first', { words: orchestratorDid('land', 'moved first') });
   return { lines: [`${ref} bumped${moved ? ': its land moved first' : ''}`] };
 }
@@ -315,5 +316,6 @@ export async function queueLines() {
   const queue = await landQueue();
   if (!queue.length) return { lines: ['no land queued'] };
   const waiting = queue.filter((q) => !q.running);
-  return { lines: [...queue.filter((q) => q.running).map((q) => `${q.card} landing now`), ...waiting.map((q, i) => `${i + 1}. ${q.card}${q.first ? ' (bumped)' : ''}`)] };
+  const mark = ({ first }) => (first === RANK.forced ? ' (Force run)' : first ? ' (bumped)' : '');
+  return { lines: [...queue.filter((q) => q.running).map((q) => `${q.card} landing now`), ...waiting.map((q, i) => `${i + 1}. ${q.card}${mark(q)}`)] };
 }

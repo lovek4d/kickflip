@@ -15,7 +15,7 @@ import { addOutput, beginOutput, startOutput } from '../board/build-output.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
-import { goesFirst, isForced } from '../board/owner-marks.mjs';
+import { isForced, rankOn } from '../board/owner-marks.mjs';
 import { untilHostEases } from '../board/test-runs.mjs';
 import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
@@ -397,7 +397,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const { signal } = run.left;
       try {
         run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
-          kind: 'build', check: true, tap: Boolean(entry.tap), first: card && await goesFirst(board.dir, key), asked, site: board.dir, key: card ? key : null, signal, onWait,
+          kind: 'build', check: true, tap: Boolean(entry.tap), first: card ? await rankOn(board.dir, key) : 0, asked, site: board.dir, key: card ? key : null, signal, onWait,
           id: run.entry, ...(!card && !entry.tap && { onYield: () => giveWay(run) }),
         });
         await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });

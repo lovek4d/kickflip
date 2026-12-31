@@ -328,7 +328,7 @@ export const ITEM_COMMANDS = {
     },
   },
   'item bump': {
-    says: "Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.",
+    says: "Bumps the task's land ahead of every land neither bumped nor on Force run, as the owner's Bump does, without stopping the one running.",
     more: 'Bumped lands go in the order they were asked for. A bump of a queued land says so in its thread ("land moved first by orchestrator").',
     args: [KEY],
     needsSite: true,
@@ -338,7 +338,7 @@ export const ITEM_COMMANDS = {
   // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
   'item force': {
     says: "Turns the task's Force run on, or off with --off, as the owner's tap does: only when they asked for it in the message --quote names, never on your own judgment.",
-    more: "A task on Force run starts, resumes and lands past Pause hub, the usage pause, a busy Mac and Maximum tasks in progress. It still waits for its blockers, its Start, failing tests and Claude's usage at 100%. It stays on until it is turned off or the task is done. The task's resource gives when it went on as force_run, and item thread prints each turn on and off.",
+    more: "A task on Force run starts, resumes and lands past Pause hub, the usage pause, a busy Mac and Maximum tasks in progress, and goes ahead of the bumped ones wherever tasks wait in line, stopping nothing that runs. It still waits for its blockers, its Start, failing tests and Claude's usage at 100%. It stays on until it is turned off or the task is done. The task's resource gives when it went on as force_run, and item thread prints each turn on and off.",
     args: [KEY],
     flags: { quote: value("the event id of the owner's message that asks for it", { value: '<event id>', required: true }), off: on('turns it off') },
     needsSite: true,

@@ -2,7 +2,8 @@
 // docs/adr/2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md
 // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
 
-import { bumpedFirst } from '../shared/turns.mjs';
+import { rankOf } from './page-enums.mjs';
+import { byRank } from '../shared/turns.mjs';
 
 // The kinds of wait on words someone wrote on a card: a reply, a Slack message, an answer.
 export const WRITTEN = new Set(['reply', 'slack', 'answer']);
@@ -15,20 +16,20 @@ const bySince = (a, b) => a.since.localeCompare(b.since);
 
 // The cards idle on the orchestrator in a built board, one entry per wait, in the order to work them: the owner's words
 // on the board, then the messages from outside it, with the ones no task holds (outside, from domain.mjs eventWaits),
-// each group the bumped tasks' first, then the oldest; what the host's line owes (pastLimit, turn-line.mjs
-// lineWaits); and the other waits, the bumped tasks' first, each by waitGroup, oldest first within each group.
+// each group by the tasks' ranks (public/ui-order.js rankOf), then the oldest; what the host's line owes (pastLimit,
+// turn-line.mjs lineWaits); and the other waits, by rank, each by waitGroup, oldest first within each group.
 // bumpedAt is the card's bump, null on an unbumped one.
 // → [{key, ref, title, kind, since, picked, next, lead?, bumpedAt}], lead on a kind whose long next step has one
 /** @param {{items: any[]}} built @param {{pastLimit?: any[], outside?: any[]}} [more] @returns {any[]} */
 export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) {
-  const all = [...outside, ...built.items.flatMap((i) => (i.waits || [])
-    .map((w) => ({ key: i.key, ref: i.ref, title: i.title, ...w, lane: i.lane, bumpedAt: i.bumpedAt || null })))];
+  const all = [...outside.map((w) => ({ ...w, rank: 0 })), ...built.items.flatMap((i) => (i.waits || [])
+    .map((w) => ({ key: i.key, ref: i.ref, title: i.title, ...w, lane: i.lane, bumpedAt: i.bumpedAt || null, rank: rankOf(i) })))];
   const messages = (from) => all.filter((w) => w.from === from).sort(bySince);
   const rest = all.filter((w) => w.from !== 'board' && w.from !== 'outside');
   rest.sort((a, b) => waitGroup(a) - waitGroup(b) || bySince(a, b));
-  const ahead = (list) => bumpedFirst(list, (w) => w.bumpedAt);
-  return [...ahead(messages('board')), ...ahead(messages('outside')), ...pastLimit, ...ahead(rest)]
-    .map(({ lane, from, ...w }) => w);
+  const ranked = (list) => byRank(list, (w) => w.rank);
+  return [...ranked(messages('board')), ...ranked(messages('outside')), ...pastLimit, ...ranked(rest)]
+    .map(({ lane, from, rank, ...w }) => w);
 }
 
 // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md

@@ -9,7 +9,8 @@ import { actorNow } from './actor.mjs';
 import { onPath } from './background.mjs';
 import { BoardError } from './checks.mjs';
 import { startKept } from './kept.mjs';
-import { goesFirst, isForced } from './owner-marks.mjs';
+import { isForced, rankOn } from './owner-marks.mjs';
+import { RANK } from './page-enums.mjs';
 import { pidLines, startsBy } from './runs.mjs';
 import { orchestratorDid } from './stop-words.mjs';
 import { lengthWords } from './test-limits.mjs';
@@ -42,7 +43,7 @@ async function taskOf(site, checkout) {
   const key = run?.key ?? building;
   if (!key) return { key: null, name: path.basename(checkout) };
   const report = await store.testReport(site, key, key === building ? { phase: 'building' } : { agent: run.agent });
-  return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await goesFirst(site, key), forced: () => isForced(site, key) };
+  return { key, name: await store.cardName(site, key), report, say: (words) => report.update(words, { busy: true }), first: await rankOn(site, key), forced: () => isForced(site, key) };
 }
 
 // argv run in dir with this process's own output, at Hub settings' Builds and test suites priority (turn-line.mjs
@@ -130,7 +131,7 @@ export async function lineLines(now = Date.now()) {
   const running = await runningNow({ peek: true });
   const holder = holderOf(running);
   const ran = (e) => `since ${clock(e.started)} (${span(now - e.started)})${commandWords(e)}`;
-  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
+  const why = (e) => (e.tap ? "the owner's tap" : e.yields ? 'after all other work' :e.place !== undefined ? 'placed by hand' : e.first === RANK.forced ? 'on Force run' : e.first ? 'bumped' : e.blocked ? 'its task is blocked' : null);
   return [
     holder ? `running: ${nameOf(holder)} (${holder.id})${boardOf(holder)}, ${ran(holder)}` : 'nothing holds the turn',
     ...running.filter((e) => e.beside).map((e) => `beside it: ${nameOf(e)}${e.id ? ` (${e.id})` : ''}${boardOf(e)}, ${ran(e)}`),

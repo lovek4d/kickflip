@@ -144,8 +144,8 @@ Rules: [a busy Mac holds new work](docs/adr/2026-11-06-0106-a-busy-mac-holds-new
 _Avoid_: resources low, overload
 
 **Force run**:
-The owner's mark on one task that runs it past **Pause hub**, the **pause line**, a **busy Mac** and Maximum tasks in progress. It still waits for its agent's usage at 100%, its blockers and its Start.
-Rules: [Force run runs one task past every hold but the limit itself](docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md).
+The owner's mark on one task that runs it past **Pause hub**, the **pause line**, a **busy Mac** and Maximum tasks in progress. Wherever tasks wait in line it goes ahead of the bumped ones, and it stops nothing that runs. It still waits for its agent's usage at 100%, its blockers and its Start.
+Rules: [Force run runs one task past every hold but the limit itself](docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md), [Force run is a group of its own, one step above a bump](docs/adr/2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md).
 _Avoid_: override, priority, bump (which only orders)
 
 **Claude model**:
@@ -717,7 +717,7 @@ Rules: [only the pull starts a ready task](docs/adr/2026-12-26-0430-only-the-pul
 _Avoid_: Couldn't start implementing, Couldn't start the build, build error, failed start
 
 **Auto-pull**:
-The board starting ready tasks by itself as slots free up. It takes bumped tasks first, then the one that has been ready longest, and skips any that is blocked.
+The board starting ready tasks by itself as slots free up. It takes the ones on **Force run** first, then bumped tasks, then the one that has been ready longest, and skips any that is blocked.
 Rules: [Auto implement Todo is always on](docs/adr/2026-11-12-1400-auto-implement-todo-is-always-on.md), [auto implement fills In Progress up to Maximum tasks in progress, on every board change](docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md), [the pull takes the ready task readied first, and its label says its place](docs/adr/2026-12-21-0817-the-pull-takes-the-ready-task-readied-first-and-its-label-says-its-place.md), [one hub-wide build cap, boards take turns](docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md), [the implementer limit counts cards In Progress](docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md), [any block frees the slot](docs/adr/2026-12-18-2330-any-block-frees-the-slot.md), [a pull reads only the lanes](docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md), [every wait is listed, and working is display only](docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md), [staging, then ready](docs/adr/2026-11-07-0700-staging-then-ready.md), [a bump marks the priority through every lane](docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md), [a pull and its build start are one status line](docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md), [every new ticket starts discussing](docs/adr/2026-11-15-1000-every-new-ticket-starts-discussing.md), [the Planner limit is dropped](docs/adr/2026-11-15-1100-the-planner-limit-is-dropped.md).
 _Avoid_: auto-start, idle pickup
 

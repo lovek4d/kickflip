@@ -117,7 +117,7 @@ function noteNear(entry, running) {
 
 // fn(turn) run holding the host's turn; inside a turn already, at once.
 // card names whose it is, site and key the board and task it is for. kind is one of WORK. tap: the owner's tap on Build;
-// first: the task is bumped; check: no land's; blocked: its task is blocked, all of which order it (queuedAsks). now:
+// first: the task's rank (public/ui-order.js rankOf); check: no land's; blocked: its task is blocked, all of which order it (queuedAsks). now:
 // it runs at once beside whatever holds the turn, or takes a free one. onWait(card, words) is told of each wait: who is
 // right ahead, and its place in words as the board at site says it (shared/refs.mjs Said), again each time either
 // changes; onTurn once the wait is over. An entry whose
@@ -160,7 +160,7 @@ export const tapEntry = (id) => lineLocked(async () => {
   lineMoved();
 });
 /** @param {string} hold the entry's @param {string} ticket @param {string} card @param {(turn: Turn) => any} fn @param {Ask} ask */
-async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, onYield, id = entryId(), asked, site = null, key = null, first = false, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal }) {
+async function takingTurn(hold, ticket, card, fn, { onWait, onTurn, onYield, id = entryId(), asked, site = null, key = null, first = 0, check = false, blocked = false, kind = check ? 'check' : 'land', tap = false, now = false, command = null, dir = null, signal }) {
   const queue = queueDir(LINE);
   fs.mkdirSync(queue, { recursive: true });
   fs.mkdirSync(runningDir(), { recursive: true });

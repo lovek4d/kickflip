@@ -1503,7 +1503,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', SKILL_RUN, 'card
 //   {do: 'show', ask}                the card's Visual request waits on the orchestrator (visual-answers.mjs askVisual)
 //   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
 //   {do: 'settle'}                   the request's question resolves, noted with it (questions.mjs settleRequested)
-//   {do: 'moveLand', first}          the card's queued lands move to the front, or back
+//   {do: 'moveLand'}                 the card's queued lands move to its rank now
 //   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
 // cards: a Map of each card's key to {ref}, for the other task a tap names (keyRef).
 export function tapPlan(card, kind, body, cards = new Map()) {
@@ -1558,7 +1558,7 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   // a Merge records no event, so no session wakes.
   if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line('merge')] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
-  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, line(kind === 'card-bump' ? 'bumped' : 'unbumped')];
+  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand' }, line(kind === 'card-bump' ? 'bumped' : 'unbumped')];
   if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
   // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the

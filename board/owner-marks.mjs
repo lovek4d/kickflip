@@ -7,6 +7,7 @@ import { editItem } from './edit-item.mjs';
 import { readEvents } from './files.mjs';
 import { forceStands } from './forced.mjs';
 import { moveQueuedLand } from './land-queue.mjs';
+import { rankOf } from './page-enums.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { gateFor, readUsageGate } from '../shared/usage-gate.mjs';
@@ -60,13 +61,16 @@ export async function forceItem(site, key, on, { who = 'love', sendId } = {}) {
     return true;
   });
   if (!changed) return null;
-  await moveQueuedLand(site, key, await goesFirst(site, key));
+  await moveToRank(site, key);
   await appendCommand(site, key, { who, command: on ? 'forced' : 'unforced', sendId });
   return { on };
 }
 // Whether Force run stands on card key.
 export const isForced = async (site, key) => Boolean(forceStands((await readItem(site, key)).item));
-// Whether the card's heavy work goes first in the host's line: it is bumped, or on Force run.
-export const goesFirst = async (site, key) => await isForced(site, key) || isBumped(site, key);
+// The card's rank now (public/ui-order.js rankOf), which its heavy work waits in the host's line with.
+export const rankOn = async (site, key) => rankOf({ forcedAt: await isForced(site, key), bumpedAt: await isBumped(site, key) });
+// Moves the card's waiting lands and heavy work to its rank as it stands, once a mark on it changed.
+// → how many of a land's asks it moved
+export const moveToRank = async (site, key) => moveQueuedLand(site, key, await rankOn(site, key));
 // The usage gate as it stands for card key now (usage-gate.mjs gateFor); with no card, as it is.
 export const gateOn = async (site, key) => gateFor(readUsageGate(), Boolean(site && key) && await isForced(site, key));

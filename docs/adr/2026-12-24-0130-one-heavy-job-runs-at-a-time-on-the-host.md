@@ -66,3 +66,5 @@ Amended by [a busy host holds only builder agents and heavy work](2026-12-29-051
 
 Amended by [one way to stop everything a run started](2026-12-24-1210-one-way-to-stop-everything-a-run-started.md): a
 `turn` command that ends by itself has whatever it left running stopped before the turn is free.
+
+Amended by [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md): tasks on Force run go between the entries placed by hand and the bumped ones.

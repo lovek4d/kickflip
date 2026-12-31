@@ -2,8 +2,8 @@
 // One land at a time on the host: ~/.claude/kickflip/land.lock
 // {card, pid, hold, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
 // ask in ~/.claude/kickflip/land.queue, named <asked ms>-<count>-<pid> and holding {card, site, key, first}, calling
-// onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): bumped (first) ahead, then
-// the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
+// onWait(card) with the card it waits for. The queue goes in the hub's turns (queuedAsks): by first, the task's
+// rank (public/ui-order.js rankOf), the forced ahead, then the bumped, then the boards in turn, each group and each board's first in first out by asked, when the land was asked for, so a land
 // that lets go of the lock to test again keeps its place
 // (docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md,
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A bump never stops the land holding the
@@ -66,7 +66,7 @@ export const readTicket =(queue, ticket) => { try { return JSON.parse(fs.readFil
 const turnOf = (name) => path.join(kickflipDir(), `${name}.turn`);
 const lastTurn = (name) => { try { return JSON.parse(fs.readFileSync(turnOf(name), 'utf8')).last ?? null; } catch { return null; } };
 // The groups a queue's asks go in: the owner's taps on Build, in the order tapped; those placed by hand (turn-line.mjs
-// placeEntry), by place; the bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
+// placeEntry), by place; the forced ones; the bumped ones; the hub's restart for new code; the lands; the checks (a hand-back's tests, the
 // nightly suite, a Build an agent asked for, a `turn` command); then a blocked task's lands and its checks; last those
 // that yield, the builds of a board's base branch that nobody tapped, as asked
 // ([The base branch's own build gives way to all other work](../docs/adr/2026-12-29-2115-the-base-branchs-own-build-gives-way-to-all-other-work.md)).
@@ -92,9 +92,9 @@ export async function queuedAsks(name) {
   const untapped = live.filter((ask) => !ask.tap && !ask.yields);
   const byHand = untapped.filter(placed).sort((a, b) => a.place - b.place);
   const rest = untapped.filter((ask) => !placed(ask));
-  const unbumped = rest.filter((ask) => !ask.first && !restarting(ask));
+  const unranked = rest.filter((ask) => !ask.first && !restarting(ask));
   return [...taps, ...byHand, ...inTurns(rest.filter((ask) => ask.first), last), ...rest.filter(restarting),
-    ...[0, 1, 2, 3].flatMap((group) => inTurns(unbumped.filter((ask) => groupOf(ask) === group), last)),
+    ...[0, 1, 2, 3].flatMap((group) => inTurns(unranked.filter((ask) => groupOf(ask) === group), last)),
     ...live.filter((ask) => ask.yields)];
 }
 // The ask that takes queue name's next place moves its turn on (turnAfter), which wakes every ask waiting there to
@@ -120,10 +120,10 @@ let asks = 0;
 // The name of an ask made at asked (ms) by this process, by which the asks of a queue sort first in, first out.
 export const ticketName = (asked) => `${String(asked).padStart(15, '0')}-${String(asks++).padStart(6, '0')}-${process.pid}`;
 // The lock named name (<name>.lock, queue in <name>.queue) held while fn runs; onWait(who) names who it waits for, as the
-// board at site says it (task-ref.mjs whose). site and key name the board card the ask is for, and first whether it is bumped, so a bump can move it.
+// board at site says it (task-ref.mjs whose). site and key name the board card the ask is for, and first its rank, so a bump or Force run can move it.
 // The ask is named before its hold is taken, so asks made at once keep their order.
 const holdingQueuedLock = (name, card, fn, opts = {}, ticket = ticketName(opts.asked ?? Date.now())) => withHold(async (hold) => {
-  const { onWait, onTurn, site = null, key = null, first = false } = opts;
+  const { onWait, onTurn, site = null, key = null, first = 0 } = opts;
   const file = path.join(kickflipDir(), `${name}.lock`);
   const queue = queueDir(name);
   fs.mkdirSync(queue, { recursive: true });
@@ -165,8 +165,8 @@ const holdingQueuedLock = (name, card, fn, opts = {}, ticket = ticketName(opts.a
 });
 export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', card, fn, opts);
 
-// A bump of the card key on the board at site moves its queued lands and everything of it waiting in the host's line:
-// first puts them ahead of every ask not bumped, and false puts them back among those; either group goes in ask order.
+// Moves the queued lands of the card key on the board at site, and everything of it waiting in the host's line, to the
+// rank first. The forced go in ask order, and so do the bumped.
 // → how many of a land's asks it moved
 export async function moveQueuedLand(site, key, first) {
   const move = async (name) => {
@@ -186,8 +186,8 @@ export async function moveQueuedLand(site, key, first) {
 export async function landQueue() {
   const holder = await landLock();
   return [
-    ...(holder ? [{ card: spoken(whose(holder)), running: true, first: false }] : []),
-    ...(await queuedAsks('land')).map((ask) => ({ card: spoken(whose(ask)), running: false, first: Boolean(ask.first) })),
+    ...(holder ? [{ card: spoken(whose(holder)), running: true, first: 0 }] : []),
+    ...(await queuedAsks('land')).map((ask) => ({ card: spoken(whose(ask)), running: false, first: ask.first })),
   ];
 }
 

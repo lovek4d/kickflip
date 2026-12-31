@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as store from './store.mjs';
 import { ownTests } from './affected.mjs';
 import { scriptFileOf } from './build-script.mjs';
-import { goesFirst, isForced } from './owner-marks.mjs';
+import { isForced, rankOn } from './owner-marks.mjs';
 import { nodeTests, passTests, repoRun, testTurn, untilHostEases } from './test-runs.mjs';
 import { STOPPED, watchWords } from './words-watch.mjs';
 
@@ -26,7 +26,7 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const card = site ? await store.cardOfWorktree(site, dir) : null;
   const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
   const runTests = scripted ? repoRun({ site, base }) : (tree, opts) => nodeTests(tree, { ...opts, files });
-  const first = Boolean(card && await goesFirst(site, card));
+  const first = card ? await rankOn(site, card) : 0;
   const name = card ? await store.cardName(site, card) : path.basename(dir);
   const whose = site ? { site, key: card, name: card ? name : dir } : undefined;
   const words = card ? watchWords(site, card, dir) : null;

@@ -436,8 +436,9 @@
     if (!changes.size) return items;
     const drawn = items.map((it) => (changes.get(it.key) || []).reduce((card, fn) => ({ ...card, ...fn(card) }), it));
     // A card that moves takes the place the board will give it.
-    const moved = drawn.some((it, n) => it.lane !== items[n].lane || Boolean(it.bumpedAt) !== Boolean(items[n].bumpedAt));
-    return moved ? drawn.sort(globalThis.BoardUI.laneOrder) : drawn;
+    const { rankOf, laneOrder } = globalThis.BoardUI;
+    const moved = drawn.some((it, n) => it.lane !== items[n].lane || rankOf(it) !== rankOf(items[n]));
+    return moved ? drawn.sort(laneOrder) : drawn;
   };
 
   // The board's items as the answer outbox has them drawn: a card whose open questions all have an answer set in it,

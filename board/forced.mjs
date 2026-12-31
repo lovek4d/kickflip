@@ -4,9 +4,10 @@
 import { builds, plans } from './agent-kinds.mjs';
 import { blockSaid } from './block-words.mjs';
 import { newestBuild } from './land-records.mjs';
+import { rankOf } from './page-enums.mjs';
 import { adapterOf, providerOf } from '../shared/run-log.mjs';
 import { saying } from '../shared/refs.mjs';
-import { bumpedFirst } from '../shared/turns.mjs';
+import { byRank } from '../shared/turns.mjs';
 
 // When Force run went on for the stored item, or null while it is off. It ends as the task closes, so a reopened one is off.
 /** @param {{force_run?: string, lane?: string, closed_at?: string}} item @returns {string | null} */
@@ -16,9 +17,8 @@ export const forceStands = (item) => (item.force_run && item.lane !== 'done' && 
 // the forced ones' first, then the bumped ones', then the rest, each in the order given. A pass that stops at the first
 // launch a hold keeps has then made every forced one.
 export function firstIn(items) {
-  const keysOf = (on) => new Set(items.filter(on).map((i) => i.key));
-  const [forced, bumped] = [keysOf((i) => i.forcedAt), keysOf((i) => i.bumpedAt)];
-  return (list) => bumpedFirst(bumpedFirst(list, (e) => bumped.has(e.key)), (e) => forced.has(e.key));
+  const ranks = new Map(items.map((i) => [i.key, rankOf(i)]));
+  return (list) => byRank(list, (e) => ranks.get(e.key) ?? 0);
 }
 
 const PAST = { pause: 'Running past your pause', usage: 'Running past the usage pause', busy: 'Running past the busy Mac' };

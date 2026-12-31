@@ -2,10 +2,12 @@
 
 Status: accepted (lovek4d/kickflip#2186, owner 12/26: "Need a way to flag a single task to ignore pause/busy/etc. the whole seam, it just runs without the machine or usage checks.")
 
+Amended by [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md): a forced task goes ahead of the bumped ones in the host's line of heavy work, its lane and the orchestrator's waits too.
+
 Amends:
 
 - [A bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md): a forced task goes ahead of
-  the bumped ones in the board's own queues, and beside them in the host's line of heavy work.
+  the bumped ones.
 - [Pause board and Pause hub pause new work by hand](2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md):
   Pause hub leaves a forced task running.
 - [The usage limit pauses the orchestrator, and the buffer pauses only the agents](2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md):
@@ -27,7 +29,7 @@ had to lift the hold for all of them, and put it back afterwards. A bump doesn't
   its land.
 - **What it never passes:** its agent's own usage at 100%, a blocker, a Start the owner hasn't given, a failing test. An
   overnight triage that names the task still keeps it from the pull.
-- **Heavy work still runs one at a time.** A forced task's goes first in the host's line, as a bumped one's does, and
+- **Heavy work still runs one at a time.** A forced task's goes ahead of the bumped ones' in the host's line, and
   stops nothing that runs.
 - **One function says so.** `gateFor(gate, forced)` (`shared/usage-gate.mjs`) gives the usage gate as it stands for a
   forced task: nothing holds it but the limit. Whatever decides for one task reads the gate through it, and the readers of

@@ -37,6 +37,17 @@ test("bumped tasks' other waits run in the order unbumped ones do: down the lane
   ]), [['w/T1', 'staging'], ['w/B1', 'calls'], ['w/B1', 'ask'], ['w/R1', 'stale']]);
 });
 
+// [Force run is a group of its own, one step above a bump](../docs/adr/2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md)
+test("a forced task's waits come ahead of the bumped ones' in each group, and its other waits still after the owner's words", () => {
+  const forced = { forcedAt: at(9) };
+  assert.deepEqual(order([
+    card('w/B1', 'todo', at(0), ['answer', 2, board], ['calls', 1]),
+    { ...card('w/F1', 'review', null, ['stale', 8]), ...forced },
+    { ...card('w/F2', 'progress', at(0), ['reply', 7, board]), ...forced },
+    card('w/T1', 'todo', null, ['reply', 1, board], ['staging', 1]),
+  ]), [['w/F2', 'reply'], ['w/B1', 'answer'], ['w/T1', 'reply'], ['w/F1', 'stale'], ['w/B1', 'calls'], ['w/T1', 'staging']]);
+});
+
 test("messages from outside the board are one group right behind the owner's words on it, the bumped tasks' first, then the oldest", () => {
   const day = { key: 'e1', ref: 'Slack · Ann', title: 'Ann wrote', kind: 'slack-question', since: at(3), picked: null, next: 'Read', link: '', from: 'outside' };
   const past = { key: 'w/P1', ref: 'P1', title: 'One', kind: 'tests', since: at(0), picked: null, next: 'Answer', bumpedAt: null };

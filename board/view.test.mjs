@@ -7494,8 +7494,31 @@ test("a bump or unbump goes through the card's outbox: its card moves and its ar
   b.view.unmount();
 });
 
+// [Force run is a group of its own, one step above a bump](../docs/adr/2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md)
+test('a tap on Force run moves its card above the bumped ones at once, and one that turns it off moves it back', async () => {
+  const T1 = workCard('T1', { bumpable: true, bumpedAt: '2026-10-30T09:00:00.000Z', sortAt: '2026-10-01T00:00:00.000Z', order: 0 });
+  const T2 = workCard('T2', { bumpable: true, sortAt: '2026-10-02T00:00:00.000Z', order: 1 });
+  const T3 = workCard('T3', { bumpable: true, sortAt: '2026-10-03T00:00:00.000Z', order: 2 });
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([T1, T2, T3]), threads: {}, send: sends.send });
+  await b.settle();
+  const order = () => b.root.querySelectorAll('.lane[data-lane="todo"] details.item').map((el) => el.dataset.key);
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('details.item[data-key="w/T3"] button[data-card-menu]') });
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('#cardMenu button[data-card-force]') });
+  await b.settle();
+  assert.deepEqual(order(), ['w/T3', 'w/T1', 'w/T2']);
+  b.server.board = boardOf([{ ...T3, forcedAt: '2026-10-30T10:00:00.000Z' }, T1, T2]);
+  sends.answer();
+  await b.settle();
+  assert.deepEqual(order(), ['w/T3', 'w/T1', 'w/T2']);
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('details.item[data-key="w/T3"] summary button.card-force') });
+  await b.settle();
+  assert.deepEqual(order(), ['w/T1', 'w/T2', 'w/T3']);
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
-const newAsk = (id, at, state = 'waiting', text = `Task ${id}`) => ({ ...askCard(id, 'todo'), isNew: true, created: at, sortAt: at, ask: { eventId: id, askedAt: at, since: at, state, text, canEdit: true } });
+const newAsk =(id, at, state = 'waiting', text = `Task ${id}`) => ({ ...askCard(id, 'todo'), isNew: true, created: at, sortAt: at, ask: { eventId: id, askedAt: at, since: at, state, text, canEdit: true } });
 test("a sent ask sits in the New strip above the lanes, never in Todo, reading waiting… then thinking…; once ingested it links to its ticket or the card it was added to, with Dismiss in place of Edit and Delete, until it is dismissed or that card is read", async () => {
   const waiting = newAsk('a1', '2026-10-30T09:00:00.000Z', 'waiting', 'Fix the header\nIt jumps on scroll');
   const working = newAsk('a2', '2026-10-30T09:10:00.000Z', 'working', 'Dark mode');

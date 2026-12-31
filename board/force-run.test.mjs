@@ -10,7 +10,8 @@ import { boardSteps } from './board-steps.mjs';
 import { recordOwnerTap } from './cards.mjs';
 import { buildBoard, launchesDue, pauseWork, pullOf } from './domain.mjs';
 import { forceStands } from './forced.mjs';
-import { goesFirst, isForced } from './owner-marks.mjs';
+import { isForced, rankOn } from './owner-marks.mjs';
+import { RANK, laneOrder } from './page-enums.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
 import { HOST_BUSY, untilHostEases } from './test-runs.mjs';
 import { forceRuns, gateFor, holdOn, launchHeldWords, usageGate } from '../shared/usage-gate.mjs';
@@ -65,7 +66,7 @@ test("a pause asks every running build to stop but a forced one's, which stops o
   const held = (g) => (kind, forced) => holdOn(gateFor(g, forced), kind) === 'paused';
   const asked = (g) => pauseWork(built(g, [building('B1'), building('B2', FORCED)], { agents: { B1: run(), B2: run() } }).items, { now: NOW, usageHeld: held(g) }).ask;
   for (const g of [PAUSED, USED]) assert.deepEqual(asked(g), ['w/B1']);
-  assert.deepEqual(asked(LIMIT), ['w/B1', 'w/B2']);
+  assert.deepEqual(asked(LIMIT), ['w/B2', 'w/B1']);
   assert.deepEqual(asked(BUSY), []);
   const stopped = { B1: run({ pause: { cause: 'usage', words: 'hub paused', at: ago(9), paused: ago(8) } }), B2: run({ pause: { cause: 'blocked', words: 'blocked', at: ago(9), paused: ago(8) } }) };
   const resumes = (g, more) => launchesDue(built(g, [building('B1', more), building('B2', more)], { agents: stopped }).items, { ...launch(g), cap: 0, now: NOW }).filter((d) => d.run === 'resume').map((d) => [d.key, d.forced]);
@@ -134,16 +135,42 @@ test("the owner's tap turns it on and off with their line in the thread, puts th
   card();
   const before = events();
   const tap = (on) => recordOwnerTap(audit(), 'card-force', { key: KEY, on, sendId: `s-${on}` });
-  assert.deepEqual([await isForced(audit(), KEY), await goesFirst(audit(), KEY)], [false, false]);
+  assert.deepEqual([await isForced(audit(), KEY), await rankOn(audit(), KEY)], [false, 0]);
   assert.ok(await tap(true));
   assert.equal(await tap(true), null, 'on already');
-  assert.deepEqual([await isForced(audit(), KEY), await goesFirst(audit(), KEY)], [true, true]);
+  assert.deepEqual([await isForced(audit(), KEY), await rankOn(audit(), KEY)], [true, RANK.forced]);
   assert.ok(await tap(false));
   assert.equal(await tap(false), null);
   assert.equal(item().force_run, undefined);
   assert.deepEqual(said(), [['love', 'Force run on', 's-true'], ['love', 'Force run off', 's-false']]);
   assert.equal(events(), before);
   assert.equal(ownerKind('card-force', {}), true, 'only a signed-in device sends it');
+});
+
+// [Force run is a group of its own, one step above a bump](../docs/adr/2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md)
+test("Force run moves the task's waiting land at once, on and off, a bump of a forced task leaves it forced, and the queue names each", async (t) => {
+  onHome(t);
+  card();
+  const queue = at('kickflip', 'land.queue');
+  const ticket = `${queue}/${'1'.padStart(15, '0')}-000000-${process.pid}`;
+  write(ticket, { card: 'F1', site: audit(), key: KEY, first: false });
+  t.after(() => fs.rmSync(queue, { recursive: true, force: true }));
+  const queued = async () => [read(ticket).first, (await board('land', 'queue')).out.trim()];
+  const tap = (on) => recordOwnerTap(audit(), 'card-force', { key: KEY, on });
+  await tap(true);
+  const [rank, forced] = await queued();
+  assert.equal(rank, RANK.forced);
+  assert.match(forced, /^1\. .*F1 \(Force run\)$/);
+  await board('item', 'bump', KEY, '--site', 'audit');
+  assert.deepEqual(await queued(), [RANK.forced, forced]);
+  await tap(false);
+  assert.deepEqual(await queued(), [RANK.bumped, forced.replace('Force run', 'bumped')]);
+});
+
+test('a lane lists its forced tasks, then its bumped ones, then the rest, each in its own order', () => {
+  const it = (key, order, more = {}) => ({ key, lane: 'todo', sortAt: ago(90 - order), order, ...more });
+  const items = [it('plain', 0), it('bumped', 1, { bumpedAt: ago(9) }), it('forced', 2, { forcedAt: ago(1) }), it('both', 3, { forcedAt: ago(8), bumpedAt: ago(9) }), it('review', 4, { lane: 'review' })];
+  assert.deepEqual(items.sort(laneOrder).map((i) => i.key), ['review', 'forced', 'both', 'bumped', 'plain']);
 });
 
 test('a Done task takes no Force run', async () => {

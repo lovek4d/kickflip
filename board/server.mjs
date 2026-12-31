@@ -161,8 +161,7 @@
 //                                reviewers-removed {remove: [name]} and reviewers-added {add: [name]}, records the session
 //                                doesn't act on. An id not on the list → 400 {error} and nothing recorded.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
-//                                a bump moves the card's queued lands first, an unbump back in ask order (land-queue.mjs
-//                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
+//                                each moves the card's waiting heavy work to its rank (owner-marks.mjs moveToRank), and writes the owner's line, "Bumped to top of lane" or "Unbumped".
 //                                card-tag {key, tag, on} and card-reviewer {key, reviewer: id, on} are a pick or × in the
 //                                Tags or Reviewers row, put on the card or taken off with the owner's line and no
 //                                event; one that changes nothing → 400 {error}.
@@ -314,7 +313,6 @@ import { pickedUpAt } from './message-state.mjs';
 import { unansweredTopic } from './topic.mjs';
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, storedThread, shownEvents as readShownEvents, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo } from './worktree.mjs';
-import { moveQueuedLand } from './land-queue.mjs';
 import * as runs from './runs.mjs';
 import { readRun } from './run-read.mjs';
 import { fromHost } from './on-host.mjs';
@@ -378,7 +376,7 @@ import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { SILENT_DEFAULTS, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, setupOf, writeReviewerPicks, saveBoardRules, saveBoardSettings, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, implementAsIs, clearStall } from './runs.mjs';
 import { pausePass } from './pause-pass.mjs';
-import { isForced } from './owner-marks.mjs';
+import { moveToRank } from './owner-marks.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -857,7 +855,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'show') await askVisual(here, key, id, effect.ask);
       else if (effect.do === 'skill') await oweSkill(here, key, effect.ask, id);
       else if (effect.do === 'settle') await settleRequested(here, kind, body);
-      else if (effect.do === 'moveLand') await moveQueuedLand(here, key, effect.first || await isForced(here, key));
+      else if (effect.do === 'moveLand') await moveToRank(here, key);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
       else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);
     }

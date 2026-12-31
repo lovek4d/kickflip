@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { moveQueuedLand } from './land-queue.mjs';
-import { holdingTurn } from './turn-line.mjs';
+import { holdingTurn, runningNow } from './turn-line.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function home(t) {
@@ -75,6 +75,25 @@ test('bumped land test runs go in the order they were asked, however each was bu
   first.release();
   await Promise.all([first.done, ...runs.map((r) => r.done)]);
   assert.deepEqual(order, ['#3', '#4', '#2']);
+});
+
+// [Force run is a group of its own, one step above a bump](../docs/adr/2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md)
+test('forced runs asked last go ahead of bumped ones on two boards, in the order they were asked, and none stops the one running', async (t) => {
+  home(t);
+  const order = [];
+  const first = held('#1', { site: '/a', key: 'w/1' });
+  await first.started;
+  const runs = [];
+  for (const [card, site, rank] of /** @type {[string, string, any][]} */ ([['#2', '/a', 1], ['#3', '/b', true], ['#4', '/a', 0], ['#5', '/b', 2], ['#6', '/a', 0]])) {
+    const run = waiting(card, { site, key: `w/${card.slice(1)}`, first: rank }, order);
+    await run.waits;
+    runs.push(run);
+  }
+  assert.equal(await moveQueuedLand('/a', 'w/6', 2), 1);
+  assert.deepEqual([(await runningNow()).map((e) => e.card), order], [['#1'], []]);
+  first.release();
+  await Promise.all([first.done, ...runs.map((r) => r.done)]);
+  assert.deepEqual(order, ['#5', '#6', '#2', '#3', '#4']);
 });
 
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)

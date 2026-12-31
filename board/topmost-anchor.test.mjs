@@ -497,8 +497,9 @@ function followScenario() {
   const all = [['r0', 'review'], ['p0', 'progress'], ...ids.map((id) => [id, 'todo'])];
   const lanes = Object.fromEntries(all);
   const bumped = new Set();
+  const forced = new Set();
   const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z',
-    items: all.map(([id], order) => ({ ...card(id, lanes[id]), order, ...(bumped.has(id) ? { bumpedAt: '2026-10-30T09:00:00.000Z' } : {}) })).sort(window['BoardUI'].laneOrder),
+    items: all.map(([id], order) => ({ ...card(id, lanes[id]), order, ...(bumped.has(id) ? { bumpedAt: '2026-10-30T09:00:00.000Z' } : {}), ...(forced.has(id) ? { forcedAt: '2026-10-30T09:00:00.000Z' } : {}) })).sort(window['BoardUI'].laneOrder),
     files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   window.fetch = async (url) => {
@@ -512,6 +513,7 @@ function followScenario() {
     if (kind === 'card-done') lanes[key.slice(2)] = 'done';
     if (kind === 'card-bump') bumped.add(key.slice(2));
     if (kind === 'card-unbump') bumped.delete(key.slice(2));
+    if (kind === 'card-force') forced.add(key.slice(2));
     return { board: board() };
   };
   Object.assign(window, {
@@ -546,9 +548,11 @@ function followScenario() {
     ready: () => drawn(() => el('t39')),
     // Scrolls card id to y px below the screen's top, as a script does, with no press or wheel.
     async place(id, y) { scroller().scrollBy(0, top(id) - screen().top - y); await settle(); },
-    // → the centre of card id's "…", of the open menu's Bump, of its title row, of its Done, of its reply box. yes taps the confirm's OK, moving no mouse.
+    // → the centre of card id's "…", of the open menu's Bump and its Force run, of its title row, of its Done, of its reply box. yes taps the confirm's OK, moving no mouse.
     more: (id) => centre(el(id).querySelector('button[data-card-menu]')),
     bump: () => centre(root.querySelector('#cardMenu button[data-card-bump]')),
+    force: () => centre(root.querySelector('#cardMenu button[data-card-force]')),
+    firstTodo: () => /** @type {HTMLElement} */ (root.querySelector('details.lane[data-lane="todo"] details.item')).dataset.key.slice(2),
     title: (id) => centre(el(id).querySelector('summary')),
     async done(id) { await drawn(() => el(id).querySelector('button[data-confirm="finish"]')); return centre(el(id).querySelector('button[data-confirm="finish"]')); },
     async yes() { const ok = () => /** @type {HTMLElement} */ (document.querySelector('dialog[open] [data-confirm-yes]')); await drawn(ok); ok().click(); await settle(); },
@@ -673,6 +677,14 @@ for (const width of [390, 1280]) {
         const jump = await ev('T.jump()');
         assert.ok(Math.abs(jump.jumped - jump.before) > 50, 'the board scrolled to the lane');
         near(jump.jumped, jump.after, 'the repaint left the board-made scroll');
+
+        // Force run: the card goes above the bumped ones and stays where it was on screen, as a bumped one does.
+        await ev(`T.place('t15', 100)`);
+        const forcedWas = await ev(`T.top('t15')`);
+        await click(`T.more('t15')`);
+        await click('T.force()');
+        near(forcedWas, await ev(`T.top('t15')`), 'the forced card stays where it was');
+        assert.equal(await ev(`T.firstTodo()`), 't15');
       } finally { await tab.close(); }
     });
   });

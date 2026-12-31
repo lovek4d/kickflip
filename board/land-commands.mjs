@@ -63,7 +63,7 @@ export const LAND_COMMANDS = {
     run: async (site, [key], f, { ps, grace }) => (await stop()).stopLand(site, key, { ps, grace }),
   },
   'land queue': {
-    says: "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.",
+    says: "Prints the host's land queue in order: the land running, then each waiting, \"(Force run)\" or \"(bumped)\" on one that goes ahead by it.",
     read: true,
     run: async () => (await stop()).queueLines(),
   },

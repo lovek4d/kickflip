@@ -280,7 +280,7 @@ window.BoardView = (function () {
     const showing = new Set();
     // The cards as last drawn, by key, and what gives one its place among them (ui-order.js).
     let placed = new Map();
-    const place = (i) => `${i.lane} ${Boolean(i.bumpedAt)} ${i.sortAt}`;
+    const place = (i) => `${i.lane} ${globalThis.BoardUI.rankOf(i)} ${i.sortAt}`;
     // Renders open threads from state.threadCache, which the board's sync fills (app-threads.js takeThreads, threadsFill).
     function render(load = null) {
       const d = state.board;
