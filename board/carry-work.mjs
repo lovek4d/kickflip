@@ -3,24 +3,31 @@
 import { randomUUID } from 'node:crypto';
 import { fail } from './checks.mjs';
 import { gitApart as git } from './git.mjs';
-import { baseRefs, branchName, builderRepo, followOwnFolder, heldWork, startName, startRef } from './worktree.mjs';
+import { baseRefs, branchName, builderRepo, followOwnFolder, heldWork, holdsHead, startName, startRef } from './worktree.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 
-// The commit of worktree tree's branch that last went to origin, whose commits a merged or closed PR holds: the branch
-// as origin last had it, else the head GitHub gives for one of prs. null when neither is known here.
-async function sentTip({ branch, repo }, prs) {
-  for (const ref of [`refs/remotes/origin/${branch}`, ...prs.map((p) => p.headRefOid).filter(Boolean)]) {
-    const tip = await git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-    if (tip.ok) return tip.out;
+// The commit whose history a merged or closed PR of the card holds, which a new build's work starts past: of the heads
+// GitHub gives for prs, the one the fewest of worktree tree's commits are past, since a branch pushed to after its PR
+// ended has commits on origin that no PR holds. With no head known, null when one merged, so nothing is left out, else
+// the branch as origin last had it.
+async function sentTip({ path: dir, branch, repo }, prs) {
+  const ended = [];
+  for (const { number, head } of prs.map((p) => ({ number: p.number, head: p.headRefOid ?? p.head }))) {
+    if (!head || !await holdsHead(repo, { number, head })) continue;
+    const past = await git(dir, 'rev-list', '--count', 'HEAD', '--not', head);
+    if (past.ok) ended.push({ head, past: Number(past.out) });
   }
-  return null;
+  if (ended.length) return ended.reduce((a, b) => (b.past < a.past ? b : a)).head;
+  if (prs.some((p) => p.merged_at)) return null;
+  const tip = await git(repo, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`);
+  return tip.ok ? tip.out : null;
 }
 
-// What worktree tree of card id holds that neither the board's base nor its PRs (prs) do. → {work: heldWork's words, or
-// '' for none, sent: sentTip's}
+// What worktree tree of card id holds that neither the board's base nor its PRs do, prs being the stored ones and the
+// drawn card's. → {work: heldWork's words, or '' for none, sent: sentTip's}
 export async function unlandedWork(site, id, tree, prs) {
   const sent = await sentTip(tree, prs);
-  return { work: await heldWork(tree, [...baseRefs(builderRepo(site, { repo: tree.repo, id })), ...(sent ? [sent] : [])]), sent };
+  return { work: await heldWork(tree, baseRefs(builderRepo(site, { repo: tree.repo, dir: tree.path, id })), sent ? [{ head: sent }] : []), sent };
 }
 
 // Worktree tree of card id made its next build's: its branch takes the card's new name (worktree.mjs branchName), and

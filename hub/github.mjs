@@ -340,7 +340,7 @@ async function recordOnCard(board, { p, key }, report, siblings, { state, merged
   const file = JSON.stringify([board.kind === 'waves' ? wavesDir() : board.dir, p.file, p.id]);
   if (!merged.has(file)) {
     const repo = board.github || board.files.find((w) => w.slug === p.file)?.itemFile.repo;
-    const prsOf = (ended) => ended.map((c) => ({ repo: c.p.repo, number: c.p.pr }));
+    const prsOf = (ended) => ended.map((c) => ({ repo: c.p.repo, number: c.p.pr, head: c.next.headRefOid }));
     const mergedPRs = siblings.filter((c) => c.next.state === 'MERGED');
     // A PR that ended before the task was given it is no work of the task's.
     const closes = landed && !mergedBefore(item ?? {}, mergedPRs.map((c) => ({ at: c.next.mergedAt })));

@@ -31,8 +31,8 @@ const MANUAL_STEPS = 'manual steps';
 /** @param {string} why @param {object} [refused] */
 const notMerged = (why, refused) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true, told: true, refused }); };
 const refusalOf = (p, said) => ({ repo: p.repo, pr: p.number, head: p.view.headRefOid, said });
-// The PRs of prs GitHub merged, each with its time, states being GitHub's view of each.
-const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
+// The PRs of prs GitHub merged, each with its time and the commit it merged at, states being GitHub's view of each.
+const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt, head: states[i].headRefOid })).filter((_, i) => states[i].state === 'MERGED');
 
 // ---- One merge at a time ----
 // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
@@ -253,7 +253,7 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
     const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
     if (tapped && merged.unanswered) throw Object.assign(new Error(`gh pr merge ${prNames([p], repo)} ended with no answer from GitHub`), { unanswered: true });
     if (merged.status !== 0) await failedAt(`gh pr merge ${prNames([p], repo)}`, merged, { merging: p, after: done.length ? ` (merged ${prNames(done, repo)} before it)` : '' });
-    done.push(p);
+    done.push({ ...p, head: p.view.headRefOid });
   }
   // The merge is the board's status line, then the owner's words on the manual steps and what a Merge anyway tap merged
   // past, and the orchestrator's words on it, when it gave any, its message after.

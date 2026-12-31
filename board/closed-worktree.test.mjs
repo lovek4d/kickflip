@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { removeClosedWorktree } from './worktree.mjs';
-import { git, commit, scratchRepo, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
+import { at, git, commit, itemOf, read, scratchRepo, boardWorktree as worktree, branches, onOrch, launched, threadOf, write, closeTask } from './board-fixture.mjs';
 
 const BRANCH = 'me/orch/a1';
 const close = () => closeTask('orch', 'w/A1', { text: 'Closed without landing.' });
@@ -29,7 +29,7 @@ test("a closing task's worktree holding commits that never landed, or uncommitte
   assert.equal((await close()).code, 0);
   assert.ok(fs.existsSync(path.join(worktree(), 'work.txt')));
   assert.ok(branches(repo).includes(BRANCH));
-  assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: 1 commit never landed and 1 changed file']);
+  assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: 1 commit never landed and 1 changed file, on branch me/orch/a1']);
 });
 
 test("a closing task's worktree stays while its launched build still runs, with a thread line saying so", async () => {
@@ -38,23 +38,113 @@ test("a closing task's worktree stays while its launched build still runs, with 
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   assert.equal((await close()).code, 0);
   assert.ok(fs.existsSync(worktree()));
-  assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: its build was still running']);
+  assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: its build was still running, on branch me/orch/a1']);
 });
 
-test('removeClosedWorktree counts the commits of a merged PR as landed, and force takes a worktree whatever it holds', async () => {
+// A1's worktree with one commit on it, → {repo, tree, head: that commit}
+async function builtTree() {
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  const tree = { path: worktree(), branch: BRANCH, repo };
   commit(worktree(), 'work.txt', 'built\n');
-  assert.equal(await removeClosedWorktree(tree, { base: 'main' }), '1 commit never landed');
-  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: true }), null);
+  return { repo, tree: { path: worktree(), branch: BRANCH, repo }, head: git(worktree(), 'rev-parse', 'HEAD') };
+}
+const setA1 = (fields) => {
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  write(file, { ...wave, items: wave.items.map((it) => (it.id === 'A1' ? { ...it, ...fields } : it)) });
+};
+const merge = (head) => closeTask('orch', 'w/A1', { by: 'merge', merged: [{ repo: 'o/r', number: 7, ...(head ? { head } : {}) }] });
+
+test("a merge removes the worktree whose every commit its PR's merged head holds, squashed or not", async () => {
+  const { repo, head } = await builtTree();
+  setA1({ prs: [{ repo: 'o/r', number: 7 }] });
+  const r = await merge(head);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(itemOf().prs[0].head, head);
   assert.equal(fs.existsSync(worktree()), false);
   assert.equal(branches(repo).includes(BRANCH), false);
+  assert.deepEqual(kept(), []);
+});
 
-  git(repo, 'worktree', 'add', '--quiet', '-b', BRANCH, worktree(), 'main');
-  commit(worktree(), 'work.txt', 'built again\n');
+test('a merge keeps the worktree and branch with a commit past the merged head, naming the branch', async () => {
+  const { repo, head } = await builtTree();
+  setA1({ prs: [{ repo: 'o/r', number: 7 }] });
+  commit(worktree(), 'more.txt', 'second round\n');
+  const r = await merge(head);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(itemOf().lane, 'done');
+  assert.ok(fs.existsSync(path.join(worktree(), 'more.txt')));
+  assert.ok(branches(repo).includes(BRANCH));
+  assert.deepEqual(kept(), [`Kept its worktree, removed in 14 days: 1 commit never landed, on branch ${BRANCH}`]);
+});
+
+test("a reopened task's work after its merge survives the owner's Done", async () => {
+  const { repo, head } = await builtTree();
+  commit(worktree(), 'more.txt', 'later\n');
+  setA1({ lane: 'review', reopened_at: new Date().toISOString(), prs: [{ repo: 'o/r', number: 7, merged_at: '2026-11-22T10:00:00.000Z', head }] });
+  assert.equal((await close()).code, 0);
+  assert.ok(branches(repo).includes(BRANCH));
+  assert.ok(fs.existsSync(worktree()));
+  assert.deepEqual(kept(), [`Kept its worktree, removed in 14 days: 1 commit never landed, on branch ${BRANCH}`]);
+});
+
+test('a PR merged before the board stored its head counts for nothing, so what the base lacks is kept', async () => {
+  const { repo } = await builtTree();
+  setA1({ lane: 'review', reopened_at: new Date().toISOString(), prs: [{ repo: 'o/r', number: 7, merged_at: '2026-11-22T10:00:00.000Z' }] });
+  assert.equal((await close()).code, 0);
+  assert.ok(branches(repo).includes(BRANCH));
+  assert.ok(fs.existsSync(worktree()));
+  assert.deepEqual(kept(), [`Kept its worktree, removed in 14 days: 1 commit never landed, on branch ${BRANCH}`]);
+});
+
+test('a worktree one PR has for itself is kept or removed by the same rule', async () => {
+  const { repo, head } = await builtTree();
+  const dir = at('kickflip', 'worktrees', 'orch', 'A1-pr-8');
+  git(repo, 'branch', 'release', 'main');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'second', dir, 'main');
+  commit(dir, 'second.txt', 'second\n');
+  setA1({ prs: [{ repo: 'o/r', number: 7 }], repo_worktrees: [{ path: dir, branch: 'second', repo, base: 'release' }] });
+  assert.equal((await merge(head)).code, 0);
+  assert.deepEqual([fs.existsSync(worktree()), fs.existsSync(dir)], [false, true]);
+  assert.deepEqual(kept(), ['Kept its worktree, removed in 14 days: 1 commit never landed, on branch second']);
+});
+
+test('removeClosedWorktree fetches a merged head the repo lacks, and keeps the worktree when it cannot', async () => {
+  const { repo, tree, head } = await builtTree();
+  // GitHub's Update branch: the merged head is a commit over the branch's own that was never fetched here.
+  const origin = at('origin.git');
+  git(repo, 'clone', '--quiet', '--bare', repo, origin);
+  const other = at('other');
+  git(repo, 'clone', '--quiet', '--branch', BRANCH, origin, other);
+  commit(other, 'updated.txt', 'updated\n');
+  const merged = git(other, 'rev-parse', 'HEAD');
+  assert.notEqual(merged, head);
+  const landed = [{ number: 7, head: merged }];
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed }), '1 commit never landed');
+  git(other, 'push', '--quiet', 'origin', 'HEAD:refs/pull/7/head');
+  git(repo, 'remote', 'add', 'origin', origin);
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed }), null);
+  assert.equal(fs.existsSync(worktree()), false);
+});
+
+test('removeClosedWorktree keeps commits on a detached HEAD, and a worktree git cannot read', async () => {
+  const { repo, tree, head } = await builtTree();
+  const landed = [{ number: 7, head }];
+  git(worktree(), 'checkout', '--quiet', '--detach');
+  commit(worktree(), 'loose.txt', 'detached\n');
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed }), '1 commit never landed');
+  const index = path.join(git(worktree(), 'rev-parse', '--absolute-git-dir'), 'index');
+  git(worktree(), 'checkout', '--quiet', BRANCH);
+  fs.writeFileSync(index, 'broken');
+  assert.match(await removeClosedWorktree(tree, { base: 'main', landed }), /^git status failed/);
+  assert.ok(fs.existsSync(worktree()));
+  assert.ok(branches(repo).includes(BRANCH));
+});
+
+test('removeClosedWorktree with force takes a worktree whatever it holds', async () => {
+  const { repo, tree, head } = await builtTree();
   write(path.join(worktree(), 'loose.txt'), 'not committed\n');
-  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: true }), '1 changed file');
+  assert.equal(await removeClosedWorktree(tree, { base: 'main', landed: [{ head }] }), '1 changed file');
   assert.equal(await removeClosedWorktree(tree, { base: 'main', force: true }), null);
   assert.equal(fs.existsSync(worktree()), false);
   assert.equal(branches(repo).includes(BRANCH), false);

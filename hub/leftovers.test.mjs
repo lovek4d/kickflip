@@ -40,6 +40,26 @@ test("the sweep removes a closed task's clean worktree, and one holding unlanded
   assert.equal(git(repo, 'worktree', 'list', '--porcelain').split('\n\n').length, 1, 'git lists only the repo itself');
 });
 
+test("the sweep keeps the commits a closed task's branch has past its merged PR, and removes one with none", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  const merged = {};
+  for (const id of ['A1', 'ENG-1']) {
+    assert.equal((await onOrch('builder', 'start', `w/${id}`, '--worktree', '--repo', repo)).code, 0);
+    commit(tree(id), `${id}.txt`, 'built\n');
+    merged[id] = git(tree(id), 'rev-parse', 'HEAD');
+  }
+  commit(tree('A1'), 'more.txt', 'second round\n');
+  const file = at('waves', 'w', 'wave.json');
+  const wave = read(file);
+  const now = new Date().toISOString();
+  write(file, { ...wave, items: wave.items.map((it) => (merged[it.id] ? { ...it, prs: [{ repo: 'o/r', number: 7, merged_at: now, head: merged[it.id] }] } : it)) });
+  closeOn('A1', now);
+  closeOn('ENG-1', now);
+  assert.deepEqual((await sweepLeftovers()).worktrees, [tree('ENG-1')]);
+  assert.ok(fs.existsSync(path.join(tree('A1'), 'more.txt')));
+});
+
 // [Each pull request state that needs someone has code or a wait](../docs/adr/2026-12-29-1400-each-pull-request-state-that-needs-someone-has-code-or-a-wait.md)
 test("the sweep removes the worktree a closed task had in another repo, and leaves an open task's", async (t) => {
   onHome(t);

@@ -48,7 +48,7 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   assert.equal(done.out.trim().split('\n').at(-1), 'A1: merged');
   assert.deepEqual(merges().at(-1), ['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--subject', 'feat: the work', '--body', 'Checked it.\n\nCo-Authored-By: Claude <noreply@anthropic.com>']);
   const merged = read(at('waves', 'w', 'wave.json')).items[0];
-  assert.deepEqual([merged.lane, merged.prs.map((p) => [p.number, typeof p.merged_at])], ['done', [[7, 'string']]]);
+  assert.deepEqual([merged.lane, merged.prs.map((p) => [p.number, typeof p.merged_at, p.head])], ['done', [[7, 'string', 'bbb']]]);
   // The board's merged line, its line with the owner's words, then the orchestrator's words on the merge as its message.
   assert.deepEqual(thread().slice(-3), ['Merged PR o/r#7', 'Manual steps done on your words: “The backfill ran on prod.”', 'After the approval: Only a rebase onto main.']);
   writePR(dir, 8, prView({ state: 'MERGED' }));

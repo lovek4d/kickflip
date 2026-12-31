@@ -12,6 +12,7 @@ import { builderFile, readRecord, recordedWorktree, startBuilder } from './runs.
 import { launchEnded } from './start-turn.mjs';
 import { reopenCardTicket } from './task-ticket.mjs';
 import { boardWorktree, branchWorktree, builderRepo, removeClosedWorktree } from './worktree.mjs';
+import { storedPRs } from '../shared/card-prs.mjs';
 
 // The fields restartBuild's move changes, which a start that refuses puts back.
 const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs'];
@@ -60,14 +61,14 @@ export async function restartBuild(site, key, card, words, { after, branch, ctx 
   const fresh = async (opts) => {
     const tree = await recordedWorktree(site, key) ?? item.worktree;
     if (tree && existsSync(tree.path)) {
-      const { work, sent } = await unlandedWork(site, id, tree, card.prs);
+      const { work, sent } = await unlandedWork(site, id, tree, [...storedPRs(was), ...card.prs]);
       if (work) {
         const { how, ...made } = await carryWork(site, id, tree, sent);
         await editItem(site, key, (it) => { it.rework_run.work = how; });
         carried = true;
         return made;
       }
-      const kept = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, id }), landed: true });
+      const kept = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, dir: tree.path, id }), landed: sent ? [{ head: sent }] : [] });
       if (kept) fail(`${tree.path} could not be removed: ${kept}`);
     }
     return boardWorktree(site, id, opts);

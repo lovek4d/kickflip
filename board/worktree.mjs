@@ -216,26 +216,49 @@ export const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
 // The refs that hold what landed on a board's base, from builderRepo's answer: the base here, the branch it lands on and
 // origin's base.
 export const baseRefs = ({ base, lands }) => [`refs/heads/${base}`, `refs/heads/${lands.branch}`, `refs/remotes/origin/${base}`];
-// The work worktree tree ({path, branch, repo}) holds, in words, or '' for none: its branch's commits that none of refs
-// holds, a ref the repo lacks holding nothing, and its uncommitted changes.
-export async function heldWork({ path: dir, branch, repo }, refs) {
+const holds = async (repo, commit) => (await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `${commit}^{commit}`)).ok;
+// Whether repo holds the head of PR number, fetched from origin when it doesn't, as after GitHub's "Update branch".
+export async function holdsHead(repo, { number, head }) {
+  if (await holds(repo, head)) return true;
+  return Boolean(number) && (await gitAsync(repo, 'fetch', '--quiet', '--no-tags', 'origin', `refs/pull/${number}/head`)).ok && holds(repo, head);
+}
+
+// The work worktree tree ({path, branch, repo}) holds, in words, or '' for none: the commits of its branch and of its
+// HEAD, which a detached one has alone, that neither refs nor landed, the heads of its card's PRs [{number?, head}], hold,
+// and its uncommitted changes. A ref or head the repo lacks holds nothing. A git read that fails throws, since what the
+// worktree holds isn't known.
+export async function heldWork({ path: dir, branch, repo }, refs, landed = []) {
+  const read = async (...args) => {
+    const r = await gitAsync(dir, ...args);
+    if (!r.ok) fail(`git ${args[0]} failed in ${storedPath(dir)}: ${r.err}`);
+    return r.out;
+  };
+  const own = `refs/heads/${branch}`;
+  const tips = ['HEAD', ...(await read('for-each-ref', '--format=%(refname)', own)).split('\n').filter((ref) => ref === own)];
   const known = [];
-  for (const ref of refs) if ((await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`)).ok) known.push(ref);
-  const commits = Number((await gitAsync(repo, 'rev-list', '--count', `refs/heads/${branch}`, '--not', ...known)).out);
-  const changed = (await gitAsync(dir, 'status', '--porcelain')).out.split('\n').filter(Boolean).length;
+  for (const ref of refs) if (await holds(repo, ref)) known.push(ref);
+  const beyond = async () => Number(await read('rev-list', '--count', ...tips, '--not', ...known));
+  let commits = await beyond();
+  if (commits && landed.length) {
+    for (const pr of landed) if (await holdsHead(repo, pr)) known.push(pr.head);
+    commits = await beyond();
+  }
+  const changed = (await read('status', '--porcelain')).split('\n').filter(Boolean).length;
   return workWords(commits, changed, 'never landed');
 }
 
 // A closed card's worktree tree ({path, branch, repo}), removed with its branch and tested ref (land.mjs prepareLand) when it
-// holds no work its card's base lacks: no commits that neither the base here, the branch it lands on (builderRepo's
-// lands) nor origin's base holds (landed counts them as landed, as a PR merged on GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
+// holds no work that never landed: no commits that neither the base here, the branch it lands on (builderRepo's lands),
+// origin's base nor landed, the heads its card's PRs merged at (shared/card-prs.mjs mergedHeads), hold, and no uncommitted
+// changes. One git can't read is kept. force removes it whatever it holds; --force takes the ignored files
 // (node_modules and the like) with it. Every git call and file check is async, so the hub's sweep never holds its
 // event loop. → a promise of null once it is gone, or why it was kept: "1 commit never landed and 2 changed files".
-export async function removeClosedWorktree(tree, { base, lands = { branch: base }, landed = false, force = false }) {
+/** @param {{path: string, branch: string, repo: string}} tree @param {{base: string, lands?: {branch: string}, landed?: {number?: number, head: string}[], force?: boolean}} of */
+export async function removeClosedWorktree(tree, { base, lands = { branch: base }, landed = [], force = false }) {
   const { path: dir, branch, repo } = tree;
   if (!await fs.promises.stat(dir).then(() => true, () => false)) return null;
   if (!force) {
-    const work = await heldWork(tree, landed ? [`refs/heads/${branch}`] : baseRefs({ base, lands }));
+    const work = await heldWork(tree, baseRefs({ base, lands }), landed).catch((e) => e.message);
     if (work) return work;
   }
   const removed = await gitAsync(repo, 'worktree', 'remove', '--force', dir);

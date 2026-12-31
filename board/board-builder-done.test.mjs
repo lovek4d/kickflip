@@ -323,7 +323,7 @@ test('a land from builder done, its builder still live, removes its own worktree
   const both = await onOrch('builder', 'done', 'w/A2', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(both.code, 0, both.err);
   assert.deepEqual([itemOf('A2').lane, fs.existsSync(treeOf('A2')), fs.existsSync(helper)], ['done', false, true]);
-  assert.deepEqual(threadOf('A2').filter((l) => l.line === 'worktree-kept').map((l) => l.text), ['Kept its worktree, removed in 14 days: its build was still running']);
+  assert.deepEqual(threadOf('A2').filter((l) => l.line === 'worktree-kept').map((l) => l.text), ['Kept its worktree, removed in 14 days: its build was still running, on branch A2-tests']);
 });
 
 test("a land whose worktree can't be removed is Done all the same, with a worktree-kept line, and the hub's sweep takes the worktree", async (t) => {

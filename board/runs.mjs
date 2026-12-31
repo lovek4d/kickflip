@@ -78,6 +78,7 @@ import { firstIn } from './forced.mjs';
 import { gateOn } from './owner-marks.mjs';
 import { builderPick, gateFor, heldFor, launchHeldWords, limitStop, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
+import { mergedHeads } from '../shared/card-prs.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
@@ -1342,12 +1343,11 @@ export async function closeBuilders(fileDir, id, cardFinished, { handedBack, end
 }
 
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
-// As card key closes for good, each worktree it kept goes with its branch: its builds' and helpers', from its records,
-// and the one it got on entering In Progress (worktree.mjs removeClosedWorktree, landed when its PR merged). One holding
-// work that never landed stays, as do all of them but own, the worktree whose land closes the card, while a run the board
-// launched for the card still lives: a builder that lands its own build is that run. The hub's sweep (hub/leftovers.mjs)
-// takes what stays 14 days after the close. → why each kept worktree stays.
-export async function removeCardWorktrees(site, key, fileDir, item, { landed, own }) {
+// As card key closes for good, each worktree it kept goes with its branch: those its records name,
+// and the one it got on entering In Progress. One holding work that never landed stays, as do all but own, the worktree
+// whose land closes the card, while a run the board launched for it lives: a builder landing its own build is that run.
+// The hub's sweep (hub/leftovers.mjs) takes what stays after 14 days. → {why, branch} of each kept
+export async function removeCardWorktrees(site, key, fileDir, item, own) {
   const files = await builderFiles(fileDir, item.id);
   const records = await Promise.all(files.map((f) => readRecord(f)));
   const trees = new Map([...[item, ...records].map((r) => r?.worktree), ...(item.repo_worktrees ?? []), own].filter((t) => t?.path).map((t) => [t.path, t]));
@@ -1356,12 +1356,13 @@ export async function removeCardWorktrees(site, key, fileDir, item, { landed, ow
   const live = files.some((f) => launchLives(site, key, agentOf(f)));
   const kept = [];
   for (const tree of trees.values()) {
+    const { branch } = tree;
     if (live && tree.path !== own?.path) {
-      if (existsSync(tree.path)) kept.push('its build was still running');
+      if (existsSync(tree.path)) kept.push({ why: 'its build was still running', branch });
       continue;
     }
-    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, dir: tree.path, id: item.id }), landed });
-    if (why) kept.push(why);
+    const why = await removeClosedWorktree(tree, { ...builderRepo(site, { repo: tree.repo, dir: tree.path, id: item.id }), landed: mergedHeads(item) });
+    if (why) kept.push({ why, branch });
   }
   return kept;
 }

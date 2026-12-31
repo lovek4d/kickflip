@@ -359,12 +359,12 @@ test("the owner's own PR comment clears the recommended replies it answers: an i
 
 test('a merged PR closes its card as merged and frees the card waiting on it, the one event it adds', async () => {
   const board = fileBoard('merges', { slug: 'm' }, [{ id: 'A1', prs: [{ number: 51 }] }, { id: 'A2', deps: ['A1'] }]);
-  writePR(home, 51, prView({ state: 'MERGED' }));
+  writePR(home, 51, prView({ state: 'MERGED', head: 'c'.repeat(40) }));
   const first = await board.poll();
   assert.deepEqual(first.failed, []);
   assert.deepEqual(first.merged, ['merges']);
   assert.equal(board.wave().items[0].lane, 'done');
-  assert.deepEqual(board.wave().items[0].prs.map((p) => [p.number, typeof p.merged_at]), [[51, 'string']]);
+  assert.deepEqual(board.wave().items[0].prs.map((p) => [p.number, typeof p.merged_at, p.head]), [[51, 'string', 'c'.repeat(40)]]);
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR o/r#51']);
   assert.deepEqual(board.thread('m/A2').map((l) => l.text), ['Unblocked: A1 is done']);
   assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [['card-unblocked', { key: 'm/A2' }]]);

@@ -1,7 +1,7 @@
 // A card's PRs, each in its own repo (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A wave entry stores
-// prs: [{repo?: "owner/name", number, merged_at?, ready_at?, gh_since?}] in the order they were added, an entry without repo being
+// prs: [{repo?: "owner/name", number, merged_at?, head?, ready_at?, gh_since?}] in the order they were added, an entry without repo being
 // in the board's repo, merged_at the PR's merge mark once the board saw it merge
-// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), ready_at when the owner's Ready tap
+// (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), head the commit it merged at, ready_at when the owner's Ready tap
 // took it out of draft (board/ready-tap.mjs), and gh_since the time of the newest of its comments the hub wrote on the
 // card (hub/github.mjs recordOnCard). Every reader goes through cardPRs, and item set --pr writes the list.
 
@@ -21,14 +21,18 @@ const samePR = (a, b, repo) => a.number === b.number && (a.repo || repo || null)
 export const markedReady = (item, ready, repo, at) => storedPRs(item).map((p) => (ready.some((q) => samePR(p, q, repo)) ? { ...p, ready_at: at } : p));
 // The stored list with pr {repo, number} marked read to at, its gh_since.
 export const markedRead = (item, pr, repo, at) => storedPRs(item).map((p) => (samePR(p, pr, repo) ? { ...p, gh_since: at } : p));
-// The stored list with each of merged [{repo?, number, at?}] that the card holds marked with its merge time, merged_at.
+// The stored list with each of merged [{repo?, number, at?, head?}] that the card holds marked with its merge time,
+// merged_at, and the commit it merged at, head.
 export function markedMerged(item, merged, repo) {
   const now = new Date().toISOString();
   return storedPRs(item).map((p) => {
     const m = merged.find((q) => samePR(p, q, repo));
-    return m && !p.merged_at ? { ...p, merged_at: m.at || now } : p;
+    return m && !p.merged_at ? { ...p, merged_at: m.at || now, ...(m.head ? { head: m.head } : {}) } : p;
   });
 }
+// The commits the card's merged PRs merged at, [{number, head}], which hold its landed work however GitHub merged it. One
+// marked merged before the head was kept has none.
+export const mergedHeads = (item) => storedPRs(item).filter((p) => p.merged_at && p.head).map(({ number, head }) => ({ number, head }));
 
 // A card's PR's GitHub state as the board reads it, gh being the hub's read or null: one the board marked merged
 // (merged_at) reads merged while the hub's read still says open, so a card whose PRs have all merged waits on no merge.

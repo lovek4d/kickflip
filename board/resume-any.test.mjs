@@ -165,6 +165,23 @@ for (const [lane, fields] of Object.entries(LANES)) {
   });
 }
 
+test('a resume after a merge takes up each commit past the merged head, one already pushed too', async (t) => {
+  const repo = await built(t);
+  const { branch, path: tree } = record().worktree;
+  const head = git(tree, 'rev-parse', 'HEAD');
+  const now = new Date().toISOString();
+  // GitHub squashed the PR onto main, then its branch had one more push and one more commit.
+  commit(repo, 'work.txt', 'built\n', 'feat: work (#7)');
+  commit(tree, 'pushed.txt', 'pushed\n', 'feat: pushed');
+  git(repo, 'update-ref', `refs/remotes/origin/${branch}`, git(tree, 'rev-parse', 'HEAD'));
+  commit(tree, 'local.txt', 'local\n', 'feat: local');
+  write(recordFile(), { ...record(), done: now });
+  setA1({ ...LANES.Done, prs: [{ repo: 'o/r', number: 7, merged_at: now, head }] });
+  assert.equal((await resume()).out, 'A1: back In Progress, the board starts a new builder on the work that never landed\n');
+  assert.deepEqual([record().worktree.path, record().worktree.branch, itemOf().rework_run.work], [tree, `${branch}-2`, 'carried']);
+  assert.deepEqual(git(tree, 'log', '--format=%s', 'main..HEAD').split('\n'), ['feat: local', 'feat: pushed']);
+});
+
 test('work that conflicts with main stays on its own commits, and a start undone puts the worktree back', async (t) => {
   const repo = await built(t);
   const tree = await recordedWorktree(orch(), KEY);

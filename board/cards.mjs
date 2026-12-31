@@ -854,8 +854,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
   // landedTree is the worktree whose land this close is (finish.mjs), {path, branch, repo}.
   const closes = done && !wasFinished;
-  if (site && (closes || landedTree)) {
-    for (const why of await removeCardWorktrees(site, key, source.dir, item, { landed: storedPRs(item).some((p) => p.merged_at), own: landedTree })) await appendStatus(site, key, 'worktree-kept', { why });
+  if (site && (closes || landedTree || (done && read.lane !== 'done'))) {
+    for (const kept of await removeCardWorktrees(site, key, source.dir, item, landedTree)) await appendStatus(site, key, 'worktree-kept', kept);
   }
   if (closes && split) await moveWaiters(site, key, split);
   const unblocked = closes ? await unblockedBy(site, key) : [];

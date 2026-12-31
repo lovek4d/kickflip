@@ -20,7 +20,7 @@ import { expireLogs } from '../board/log-expiry.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
 import { gitAsync } from '../board/git.mjs';
-import { storedPRs } from '../shared/card-prs.mjs';
+import { mergedHeads } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
 import { SETTING } from '../shared/setting-audit.mjs';
 import { autoRestartsFile } from './auto-restarts.mjs';
@@ -132,7 +132,7 @@ async function worktreeFolders(root, manifest) {
 }
 
 // One sweep. Each folder under the worktrees folder goes, its branch with it, when every record naming it is a closed
-// card's with no launched run alive: at once when it holds no work that never landed (a merged PR's commits landed),
+// card's with no launched run alive: at once when it holds no work that never landed (what a PR merged at landed),
 // else KEEP_DAYS after the newest card's close. A folder git no longer lists goes once a day old, as a younger one may
 // be a worktree being added. One no record names, or an open card's, stays. git worktree prune then runs in each repo a
 // worktree was removed from. The temp folders go last (temp-sweep.mjs). → {worktrees: the folders removed, logs: the log
@@ -153,7 +153,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
       if (!uses.length || uses.some((u) => u.live || u.item?.lane !== 'done')) continue;
       const { tree, base, lands, item } = uses.reduce((a, b) => (b.started > a.started ? b : a));
       const closedAt = Math.max(...uses.map((u) => Date.parse(u.item.closed_at) || 0));
-      const why = await removeClosedWorktree(tree, { base, lands, landed: storedPRs(item).some((p) => p.merged_at), force: now - closedAt >= KEEP });
+      const why = await removeClosedWorktree(tree, { base, lands, landed: mergedHeads(item), force: now - closedAt >= KEEP });
       repos.add(tree.repo);
       if (!why) worktrees.push(dir);
     } catch (e) { failed.push(`${dir}: ${e.message}`); }
