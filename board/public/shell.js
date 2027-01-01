@@ -97,7 +97,94 @@ window.AppShell = (function () {
     // A turn of the phone: a place on the page at the other width is none to go back to.
     globalThis.BoardUI.onTurn({ start: () => { rest = null; forget(); }, hold: read });
   }
-  if (window.visualViewport) goBackAfterKeyboard(window.visualViewport);
+
+  // [A Home Screen app checks its sizes as it comes back](../../docs/adr/2026-12-31-1620-a-home-screen-app-checks-its-sizes-as-it-comes-back.md)
+  // An iPhone's Home Screen app can come back still making room for a keyboard that is gone. 400 ms after the page
+  // shows, and again a second later, as iOS can reopen the keyboard by itself, it looks for each way that would show in
+  // its sizes and tries to put it right. A return with anything wrong is recorded (Jank.stuck). With a box typed in,
+  // under a pinch zoom or in a browser tab, nothing is looked at.
+  function repairOnReturn(view) {
+    // The tallest the page has stood at each width.
+    const tallest = new Map();
+    const measure = () => {
+      const height = globalThis.BoardUI.pageHeight(window);
+      tallest.set(innerWidth, Math.max(height, tallest.get(innerWidth) ?? 0));
+      return height;
+    };
+    // → the px each fault is out by: the view slid over the page, the view short of the page, and the page short of the
+    // tallest it has stood.
+    const faults = () => {
+      const height = measure();
+      const short = tallest.get(innerWidth) - height;
+      return {
+        ...(view.offsetTop > 1 ? { slid: view.offsetTop } : {}),
+        ...(height - view.height > 100 ? { view: height - view.height } : {}),
+        ...(short > 100 ? { page: short } : {}),
+      };
+    };
+    const mayLook = () => !(view.scale >= 1.05) && !globalThis.BoardUI.typingIn(document);
+    // The page's sizes, with the foot and height of a box fixed to the bottom and 100dvh high.
+    const sizes = () => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;bottom:0;width:0;height:100dvh;visibility:hidden';
+      document.body.append(probe);
+      const { height: dvh, bottom: foot } = probe.getBoundingClientRect();
+      probe.remove();
+      const all = { inner: innerHeight, client: document.documentElement.clientHeight, view: view.height, offsetTop: view.offsetTop, pageTop: view.pageTop, dvh, foot, screen: screen.height, tallest: tallest.get(innerWidth) };
+      return Object.fromEntries(Object.entries(all).map(([name, px]) => [name, Math.round(px)]));
+    };
+    // What this return has found, until it is recorded, and the event that first told of the return.
+    let found = null;
+    let woke = null;
+    let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
+    function look() {
+      if (!mayLook()) return;
+      const by = faults();
+      const why = Object.keys(by);
+      if (!why.length) return;
+      found ??= { size: 0, why: [], before: sizes() };
+      found.size = Math.max(found.size, ...Object.values(by).map(Math.round));
+      found.why = [...new Set([...found.why, ...why])];
+      if (by.slid) { scrollTo(0, scrollY - by.slid); return; }
+      // There and back a frame apart, so that iOS is told of both.
+      const at = scrollY;
+      scrollTo(0, at ? at - 1 : 1);
+      requestAnimationFrame(() => scrollTo(0, at));
+    }
+    function record() {
+      if (found) {
+        const { size, ...seen } = found;
+        // From iOS 26 the user agent's OS version stands still, and only Safari's, where it is there, moves on.
+        const os = / OS ([\d_]+) like Mac/.exec(navigator.userAgent)?.[1];
+        const safari = /Version\/([\d.]+)/.exec(navigator.userAgent)?.[1];
+        globalThis.Jank.stuck(size, { ...seen, woke, os, safari, ...(mayLook() ? { after: sizes(), left: Object.keys(faults()) } : {}) });
+      }
+      found = null;
+      woke = null;
+    }
+    function wake(e) {
+      if (!(/** @type {any} */ (navigator).standalone)) return;
+      clearTimeout(timer);
+      if (document.hidden) { record(); return; }
+      woke ??= e.type;
+      timer = setTimeout(() => {
+        look();
+        timer = setTimeout(() => {
+          look();
+          timer = setTimeout(record, 400);
+        }, 1000);
+      }, 400);
+    }
+    measure();
+    addEventListener('resize', measure);
+    document.addEventListener('visibilitychange', wake);
+    addEventListener('pageshow', wake);
+    addEventListener('focus', wake);
+  }
+  if (window.visualViewport) {
+    goBackAfterKeyboard(window.visualViewport);
+    repairOnReturn(window.visualViewport);
+  }
 
   // The app shell around this page when it is framed in one.
   function outer() {

@@ -15,7 +15,7 @@ function dayFlag(name, given) {
 export const REPORT_COMMANDS = {
   // [Every agent run keeps its figures for good](../docs/adr/2026-12-18-2030-every-agent-run-keeps-its-figures-for-good.md)
   figures: {
-    says: "Where the time of each task that closed went (waiting on the owner, agents working, in a queue), where each land's went (waiting to test, testing, landing) with its retests by why and how it ended, the hand-backs' own tests, and what the board's agent runs and its orchestrator came to, by day or week: how many runs, their cost, working time, tokens and how they ended, by role, and the orchestrator's cost as an estimate, then the jumps, slow taps and freezes on the owner's devices. The last 7 days by default, or the last 4 weeks by week.",
+    says: "Where the time of each task that closed went (waiting on the owner, agents working, in a queue), where each land's went (waiting to test, testing, landing) with its retests by why and how it ended, the hand-backs' own tests, and what the board's agent runs and its orchestrator came to, by day or week: how many runs, their cost, working time, tokens and how they ended, by role, and the orchestrator's cost as an estimate, then the jumps, slow taps, freezes and stuck pages on the owner's devices. The last 7 days by default, or the last 4 weeks by week.",
     more: "The runs are in all and by role. The orchestrator's cost is estimated from its tokens. The devices' lines are by kind, page and device.",
     flags: {
       since: value('the first day, YYYY-MM-DD', { value: '<date>' }),

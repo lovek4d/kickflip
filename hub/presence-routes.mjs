@@ -2,7 +2,8 @@
 //   /_hub/presence    POST {route?, jank?} from a shell page's tap, key or scroll, at most once a minute: the owner is
 //                     present, seeing route (presence.mjs ownerTracker); coming back from away runs a check at once. jank
 //                     is the page's jumps, slow taps and freezes since its last one, kept by jank.mjs → 204
-//   /_hub/jank        POST {jank} the ones left as the page hides, which says nothing of the owner being here → 204
+//   /_hub/jank        POST {jank} the ones left as the page hides, and a stuck page at once, which says nothing of the
+//                     owner being here → 204
 import { keepJank } from './jank.mjs';
 
 // beat(route) records the owner's presence, readJSONBody is the hub's. → handle(req, res, p): answers one of the routes

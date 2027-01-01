@@ -240,7 +240,10 @@ const HOME_SCREEN = `<!doctype html><html><head><meta name="viewport" content="w
   Object.defineProperties(vv, { pageLeft: { get: () => scrollX }, pageTop: { get: () => page() + vv.offsetTop } });
   Object.defineProperty(window, 'visualViewport', { value: vv });
   Object.defineProperty(window, 'scrollY', { get: () => page() + vv.offsetTop, configurable: true });
-  window.scrollTo = (x, y) => { vv.offsetTop = 0; document.documentElement.scrollTop = y; };
+  window.scrolls = [];
+  window.scrollTo = (x, y) => { scrolls.push(y); vv.offsetTop = 0; document.documentElement.scrollTop = y; };
+  window.found = [];
+  window.Jank = { stuck: (size, more) => found.push({ size, ...more }) };
   window.standalone = true;
   Object.defineProperty(navigator, 'standalone', { get: () => window.standalone, configurable: true });
 </script>
@@ -256,8 +259,27 @@ ${['ui-icon-text', 'ui', 'ui-sheet', 'ui-turn', 'popup', 'shell'].map((f) => `<s
     vv.dispatchEvent(new Event(type));
   };
   window.frameBox = () => document.getElementById('frame').contentDocument.querySelector('textarea');
+  // The view left \`covered\` px short and \`slid\` px down the layout, with no resize to say so.
+  window.stick = (covered, slid) => Object.assign(vv, { height: innerHeight - covered, offsetTop: slid });
+  // The waits a return sets are held, and later(n) runs the next n of them, with those they set in turn.
+  const held = [];
+  window.waits = [];
+  const holding = (fn) => {
+    const real = window.setTimeout;
+    window.setTimeout = (next, ms) => { held.push(next); waits.push(ms); return 0; };
+    try { fn(); } finally { window.setTimeout = real; }
+  };
+  window.comeBack = (type = 'pageshow') => {
+    held.length = 0;
+    waits.length = 0;
+    holding(() => (type === 'visibilitychange' ? document : window).dispatchEvent(new Event(type)));
+  };
+  window.later = (n = Infinity) => holding(() => { for (; n > 0 && held.length; n--) held.shift()(); });
+  window.holds = () => held.length;
 </script></body></html>`;
 const onHomeScreen = (fn) => onPhone(HOME_SCREEN, async (on) => {
+  // The load's own check would else run on whatever a test has set up by then.
+  await on.ev('comeBack(); later()');
   await on.ev('document.documentElement.scrollTop = 223');
   // The page hears of its own scroll a frame later.
   await settle(on.tab);
@@ -376,5 +398,97 @@ test('once the keyboard has closed, what is sized by the view takes the whole sc
     assert.equal(await height(), HEIGHT - KEYBOARD, 'a keyboard up');
     await ev(`window.standalone = false; view(${SHORT}, 0)`);
     assert.equal(await height(), HEIGHT - SHORT, 'Safari');
+  });
+});
+
+// [A Home Screen app checks its sizes as it comes back](../docs/adr/2026-12-31-1620-a-home-screen-app-checks-its-sizes-as-it-comes-back.md)
+const FAULT = 347; // a keyboard's height, by which the owner's header stood too high
+// Runs a return's waits in turn, frames apart as the real ones are.
+const runOut = async ({ tab, ev }) => { while (await ev('holds()')) { await ev('later(1)'); await settle(tab); } };
+const back = async (on, type = 'pageshow') => { await on.ev(`comeBack('${type}')`); await runOut(on); };
+
+test('coming back with the view short and slid, the page goes back and what it saw is recorded', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async (on) => {
+    const { ev } = on;
+    await ev(`stick(${FAULT}, ${FAULT}); scrolls.length = 0`);
+    await ev('comeBack()');
+    assert.equal(await ev('scrolls.length'), 0, 'iOS gets to settle first');
+    await runOut(on);
+    assert.deepEqual(await ev('waits'), [400, 1000, 400]);
+    assert.deepEqual([await ev('scrollY'), await ev('vv.offsetTop')], [223, 0]);
+    const [record, ...more] = await ev('found');
+    assert.deepEqual(more, []);
+    const { before, after, os, safari, ...rest } = record;
+    assert.deepEqual(rest, { size: FAULT, why: ['slid', 'view'], left: ['view'], woke: 'pageshow' });
+    const { screen, pageTop, ...sizes } = before;
+    assert.deepEqual(sizes, { inner: HEIGHT, client: HEIGHT, view: HEIGHT - FAULT, offsetTop: FAULT, dvh: HEIGHT, foot: HEIGHT, tallest: HEIGHT });
+    assert.deepEqual([pageTop, after.offsetTop, after.pageTop], [223 + FAULT, 0, 223]);
+    assert.ok(screen > 0);
+  });
+});
+
+test('a view left short, not slid, gets a scroll there and back, and the record says whether that put it right', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async (on) => {
+    const { tab, ev } = on;
+    await ev(`stick(${FAULT}, 0); scrolls.length = 0`);
+    await ev('comeBack("focus"); later(1)');
+    await settle(tab);
+    assert.deepEqual([await ev('scrolls'), await ev('scrollY')], [[222, 223], 223]);
+    await runOut(on);
+    assert.deepEqual(await ev('found.map((r) => [r.why, r.left, r.woke])'), [[['view'], ['view'], 'focus']]);
+    // A page the scroll does put right.
+    await ev(`found.length = 0; const byStandIn = scrollTo; window.scrollTo = (x, y) => { byStandIn(x, y); vv.height = innerHeight; }`);
+    await back(on, 'visibilitychange');
+    assert.deepEqual(await ev('found.map((r) => [r.why, r.left, r.woke])'), [[['view'], [], 'visibilitychange']]);
+  });
+});
+
+test('a page itself left short of the tallest it has stood at this width is found, and a turn of the phone is not', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async (on) => {
+    const { tab, ev } = on;
+    const size = async (width, height) => {
+      await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await settle(tab);
+      await ev('stick(0, 0); found.length = 0');
+    };
+    const width = await ev('innerWidth');
+    await size(700, 390);
+    await back(on);
+    assert.deepEqual(await ev('found'), []);
+    await size(width, HEIGHT - FAULT);
+    await back(on);
+    assert.deepEqual(await ev('found.map((r) => [r.why, r.size, r.before.inner, r.before.tallest])'), [[['page'], FAULT, HEIGHT - FAULT, HEIGHT]]);
+  });
+});
+
+test('coming back to a healthy page, a typed-in box, a pinch zoom or a browser tab, nothing is done', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async (on) => {
+    const { ev } = on;
+    const untouched = async (words) => {
+      await ev('scrolls.length = 0');
+      for (const type of ['visibilitychange', 'pageshow', 'focus']) await back(on, type);
+      assert.deepEqual([await ev('scrolls'), await ev('found')], [[], []], words);
+    };
+    await untouched('healthy');
+    await ev('stick(55, 0)');
+    await untouched('a bar');
+    await ev(`stick(${FAULT}, ${FAULT}); document.getElementById('pageBox').focus({ preventScroll: true })`);
+    await untouched('a box typed in');
+    await ev('document.activeElement.blur(); frameBox().focus({ preventScroll: true })');
+    await untouched('a box typed in inside a frame');
+    await ev('document.activeElement.blur(); vv.scale = 2');
+    await untouched('zoomed');
+    await ev('vv.scale = 1; window.standalone = false');
+    await untouched('Safari');
+  });
+});
+
+test('what was seen is recorded as the app is left again, and with no sizes after once a box is typed in', { skip: !chromeInstalled }, async () => {
+  await onHomeScreen(async ({ ev }) => {
+    await ev(`stick(${FAULT}, 0); comeBack(); later(1)`);
+    await ev(`Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange'))`);
+    assert.deepEqual(await ev('found.map((r) => [r.why, r.left])'), [[['view'], ['view']]]);
+    await ev(`delete document.hidden; found.length = 0; comeBack(); later(2); document.getElementById('pageBox').focus({ preventScroll: true }); later()`);
+    assert.deepEqual(await ev(`found.map((r) => [r.why, 'before' in r, 'after' in r, 'left' in r])`), [[['view'], true, false, false]]);
   });
 });

@@ -120,7 +120,9 @@ const HAND_BACKS = {
 
 // [The page records its jumps, slow taps and freezes](../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
 // By kind, page (with the sheet open on it) and device, the most frequent first, each with its largest event whole.
-const JANK_KINDS = { jump: ['jump', 'px'], tap: ['slow tap', 'ms'], freeze: ['freeze', 'ms'] };
+const JANK_KINDS = { jump: ['jump', 'px'], tap: ['slow tap', 'ms'], freeze: ['freeze', 'ms'], stuck: ['stuck page', 'px'] };
+// What was wrong with a stuck page, and whether the repair put it right, where that could be read.
+const repairWords = ({ why, left }) => `, ${why.join(' and ')} wrong, ${!left ? 'repair not read' : left.length ? `${left.join(' and ')} not repaired` : 'repaired'}`;
 const JANK = {
   name: 'jank',
   rows: (since) => readJank(since).map((e) => ({ ...e, day: localDay(new Date(e.at)) })),
@@ -136,7 +138,7 @@ const JANK = {
   },
   lines: (sum) => (sum.by.length ? [
     Object.entries(JANK_KINDS).filter(([kind]) => sum[kind]).map(([kind, [word]]) => counted(sum[kind], word)).join(', '),
-    ...sum.by.map((g) => `${JANK_KINDS[g.kind][0]} · ${g.page}${g.sheet ? ` under ${g.sheet}` : ''} · ${g.device}: ${g.count}, largest ${g.worst.size} ${JANK_KINDS[g.kind][1]}${g.worst.cause ? ` in ${[g.worst.cause.file, g.worst.cause.fn].filter(Boolean).join(' ')}` : ''}`),
+    ...sum.by.map((g) => `${JANK_KINDS[g.kind][0]} · ${g.page}${g.sheet ? ` under ${g.sheet}` : ''} · ${g.device}: ${g.count}, largest ${g.worst.size} ${JANK_KINDS[g.kind][1]}${g.worst.cause ? ` in ${[g.worst.cause.file, g.worst.cause.fn].filter(Boolean).join(' ')}` : ''}${g.worst.why ? repairWords(g.worst) : ''}`),
   ] : []),
 };
 

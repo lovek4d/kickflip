@@ -72,6 +72,8 @@ test("figures ends with the jumps, slow taps and freezes on the owner's devices,
   write(at('kickflip', 'jank-2026-12-08.jsonl'), [event('2026-12-08', { sheet: 'readerSheet' }), event('2026-12-08', { sheet: 'readerSheet', size: 120 }), event('2026-12-08', { kind: 'tap', size: 240 })].join('\n'));
   // The hub got the last one the day after the period.
   write(at('kickflip', 'jank-2026-12-16.jsonl'), [event('2026-12-15', freeze), event('2026-12-16')].join('\n'));
+  const stuck = { kind: 'stuck', size: 347, why: ['slid', 'view'], left: ['view'] };
+  write(at('kickflip', 'jank-2026-12-11.jsonl'), [event('2026-12-11', stuck), event('2026-12-11', { ...stuck, size: 68, page: 'hub', why: ['slid'], left: [] })].join('\n'));
   boards();
   const r = await board('--site', 'orch', 'figures', ...PERIOD);
   assert.equal(r.out.slice(r.out.indexOf('your devices')), `your devices, 2026-12-07 to 2026-12-15
@@ -79,14 +81,20 @@ test("figures ends with the jumps, slow taps and freezes on the owner's devices,
   jank: 2 jumps, 1 slow tap
     jump · board under readerSheet · iPhone: 2, largest 854 px
     slow tap · board · iPhone: 1, largest 240 ms
+2026-12-11
+  jank: 2 stuck pages
+    stuck page · board · iPhone: 1, largest 347 px, slid and view wrong, view not repaired
+    stuck page · hub · iPhone: 1, largest 68 px, slid wrong, repaired
 2026-12-15
   jank: 1 freeze
     freeze · hub · Mac: 1, largest 420 ms in slow.js renderThread
 total
-  jank: 2 jumps, 1 slow tap, 1 freeze
+  jank: 2 jumps, 1 slow tap, 1 freeze, 2 stuck pages
     jump · board under readerSheet · iPhone: 2, largest 854 px
     freeze · hub · Mac: 1, largest 420 ms in slow.js renderThread
+    stuck page · board · iPhone: 1, largest 347 px, slid and view wrong, view not repaired
     slow tap · board · iPhone: 1, largest 240 ms
+    stuck page · hub · iPhone: 1, largest 68 px, slid wrong, repaired
 `);
   const { devices } = await json('--all');
   assert.deepEqual([devices.periods.length, devices.total.jank.jump, devices.total.jank.tap, devices.total.jank.freeze], [9, 2, 1, 1]);

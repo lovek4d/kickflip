@@ -1,9 +1,10 @@
 // [The page records its jumps, slow taps and freezes](../../docs/adr/2026-12-18-2245-the-page-records-its-jumps-slow-taps-and-freezes.md)
 // What feels janky on the owner's devices, kept as events: a jump (the page or a part of it scrolls by itself), a slow
-// tap and a freeze. start({page}), which the shell calls once, begins recording; page() → the kind of page showing.
-// take() → the next events to send, which shell.js puts in its presence beat, and giveBack(events) returns the ones a
-// failed beat didn't deliver. What is left goes as the page hides. Nothing else here sends a request. An event holds
-// no text from the page and no address: hub/jank.mjs names its fields and keeps it.
+// tap, a freeze and a stuck page. start({page}), which the shell calls once, begins recording; page() → the kind of page
+// showing. stuck(size, more) records what shell.js found wrong on coming back, once recording. take() → the next events
+// to send, which shell.js puts in its presence beat, and giveBack(events) returns the ones a failed beat didn't deliver.
+// What is left goes as the page hides. A stuck page alone is sent at once. An event holds no text from the page and no
+// address: hub/jank.mjs names its fields and keeps it.
 (function () {
   // An event is kept from these sizes on.
   const LIMITS = {
@@ -42,6 +43,9 @@
   let events = [];
   const take = () => events.splice(0, BATCH);
   const giveBack = (list) => { events = [...list, ...events].slice(-HELD); };
+  // Set by start(), which alone knows what an event holds.
+  let recordStuck = null;
+  const stuck = (size, more) => recordStuck?.(size, more);
 
   function deviceKind() {
     const agent = navigator.userAgent;
@@ -81,6 +85,14 @@
     }
     // Whether the page was hidden during an event, which makes its length the time away.
     const wasAway = (began, ms) => began <= hiddenAt && hiddenAt <= began + ms;
+
+    // The owner may close the app to clear a stuck page, which loses what it holds, so this one goes now.
+    recordStuck = (size, more) => {
+      const event = keep('stuck', size, now(), more);
+      events = events.filter((held) => held !== event);
+      fetch('/_hub/jank', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jank: [event] }), keepalive: true })
+        .then((r) => { if (!r.ok) giveBack([event]); }, () => giveBack([event]));
+    };
 
     // ---------- freezes ----------
     // A browser with Long Animation Frames reports each long frame and the script behind it. Any other needs its frames
@@ -289,5 +301,5 @@
     }, document);
   }
 
-  Object.assign(globalThis, { Jank: { LIMITS, start, take, giveBack } });
+  Object.assign(globalThis, { Jank: { LIMITS, start, stuck, take, giveBack } });
 })();

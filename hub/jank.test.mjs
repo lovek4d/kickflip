@@ -25,6 +25,15 @@ test('an event is kept with its known fields alone, and one missing a required f
   assert.equal(readJank('2026-01-01').length, 3);
 });
 
+test('a stuck page is kept with why, what stayed wrong, what woke it, the iOS versions and its sizes', () => {
+  const sizes = { inner: 873, client: 873, view: 526, offsetTop: 347, pageTop: 570, dvh: 873, foot: 873, screen: 932, tallest: 873 };
+  const stuck = { ...jump, kind: 'stuck', size: 347, why: ['slid', 'view'], left: [], woke: 'focus', os: '18_7', safari: '26.1', before: sizes, after: { ...sizes, offsetTop: 0 } };
+  keepJank([stuck,
+    { ...stuck, why: ['T-1 Pay Ann'], left: 'view', woke: 'Pay Ann', os: 'Pay Ann', safari: 7, before: { title: 'Pay Ann' }, after: { inner: 'Pay Ann' } }]);
+  const { why, left, woke, os, safari, before, after, ...bare } = stuck;
+  assert.deepEqual(readJank('2026-01-01'), [stuck, bare]);
+});
+
 test('events keep a file per day, read from a day on, past a line cut short', () => {
   keepJank([jump], { now: noon('2026-12-01') });
   keepJank([{ ...jump, size: 200 }], { now: noon('2026-12-18') });

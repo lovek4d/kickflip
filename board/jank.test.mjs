@@ -287,6 +287,27 @@ test("the app records from its start: a board's jump goes out as its page hides,
   } finally { await tab.close(); }
 });
 
+test('what was found wrong on coming back is sent at once, and kept when that fails', { skip }, () => recording(async ({ run }) => {
+  const [url, init, held, kept] = await run(`(async () => {
+    const sent = [];
+    let fails = false;
+    window.fetch = (url, init) => { sent.push([url, init]); return fails ? Promise.reject(new Error('offline')) : Promise.resolve({ ok: true }); };
+    const stuck = () => Jank.take().filter((e) => e.kind === 'stuck');
+    Jank.stuck(347, { why: ['view'], woke: 'focus' });
+    await painted();
+    const held = stuck();
+    fails = true;
+    Jank.stuck(68, { why: ['slid'] });
+    await painted();
+    return [...sent[0], held, stuck()];
+  })()`);
+  assert.deepEqual([url, init.method, init.keepalive], ['/_hub/jank', 'POST', true]);
+  const [{ at, device, ...event }, ...more] = JSON.parse(init.body).jank;
+  assert.deepEqual(more, []);
+  assert.deepEqual(event, { kind: 'stuck', size: 347, page: 'board', build: 'b1', why: ['view'], woke: 'focus' });
+  assert.deepEqual([held, kept.map((e) => e.size)], [[], [68]]);
+}));
+
 test('what is left is sent as the page hides, in batches, and kept when the browser refuses it', { skip }, () => recording(async ({ run }) => {
   const sent = await run(`(async () => {
     const sent = [];
