@@ -200,7 +200,7 @@ globalThis.BoardScripts.mount = (B, { answers, edits, buildTarget, showBuildTarg
   });
 
   // Sends body to api/scripts as a change on control, one per script and kind, showing value there meanwhile, then draws
-  // the answer once settle() has run. A save or a home's change lists the build targets and Run release script's switch
+  // the answer once settle() has run. A save or a home's change lists the build targets and Run release script's box
   // again, since both follow the scripts.
   const post = (control, body, { value = undefined, draft = undefined, settle = () => {} } = {}) => answers.save(url, body, {
     name: `${url} ${body.name} ${Object.keys(body)[1]}`, at: control, value, draft,

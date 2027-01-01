@@ -17,7 +17,7 @@ import { editOwner, editRecord } from './edit-item.mjs';
 import { editJSON, replaceJSON } from './files.mjs';
 import { addCall } from './judgment-calls.mjs';
 import { markActedOn, readActedOn } from './marks.mjs';
-import { readPermissions, setPermission } from './permissions.mjs';
+import { changeAllow } from './permissions.mjs';
 import { recordSession } from './runs.mjs';
 import { ackPing, finishHandshake, saveBoardSettings, setupOf } from './settings.mjs';
 
@@ -105,12 +105,12 @@ test("a run's first session and its first judgment call at once both stay on its
   assert.deepEqual([read(file).session.id, read(file).calls], ['s1', [{ at: TS, text: 'Kept' }]]);
 });
 
-test('two session permissions switched on at once are both on', async (t) => {
+test("two changes to the session's allow list at once both stay", async (t) => {
   onHome(t);
-  const folder = path.join(home, 'repo');
-  await atOnce(path.join(folder, '.claude', 'settings.local.json'), ['draftPr', 'approvePr'].map((id) => () => setPermission(folder, site('orch'), id, true)));
-  const on = await readPermissions(folder, site('orch'));
-  assert.deepEqual([on.draftPr, on.approvePr], [true, true]);
+  const file = path.join(home, 'repo', '.claude', 'settings.local.json');
+  const add = (rule) => () => changeAllow(file, (settings) => [...(settings.permissions?.allow ?? []), rule]);
+  await atOnce(file, [add('Bash(a)'), add('Bash(b)')]);
+  assert.deepEqual(read(file).permissions.allow.sort(), ['Bash(a)', 'Bash(b)']);
 });
 
 test("two edits of a board's first questions at once both stay", async (t) => {

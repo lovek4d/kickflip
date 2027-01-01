@@ -280,11 +280,11 @@
 //   POST /api/settings           {auto_merge?, auto_close?, auto_start?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), linear_mirror?: boolean | null, pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
 //                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude.
 //                                → {settings, overrides, defaults, id}; a bad body → 400 {error}
-//   GET  /api/permissions        {file, permissions: [{id, name, allows, rule, on, refused, unavailable}]}: the board's session
-//                                permissions, read from its folder's .claude/settings.local.json (permissions.mjs); unavailable
-//                                says why a switch can't be turned on; 404 off the manifest
-//   POST /api/permissions        {id, on} → that rule written or removed, and the same answer; 400 {error} for a bad
-//                                body or settings file, or a switch turned on while it is unavailable
+//   GET  /api/run-release        {on, rule, unavailable}: Board settings' Run release script, its rule read from the board
+//                                folder's .claude/settings.local.json (permissions.mjs); unavailable says why it can't be
+//                                turned on; 404 off the manifest
+//   POST /api/run-release        {on} → that rule written or removed, and the same answer; 400 {error} for a bad body or
+//                                settings file, or turned on while unavailable
 //   POST /api/try                {key}: a card's Build, or main's Rebuild or Bump, to the hub's /_hub/build
 //   POST /api/try/kill           {key, build}: a card's Kill, to /_hub/kill. A card's Build or Kill
 //                                the hub took writes the owner's line, "Build started" or "Build killed".
@@ -410,7 +410,7 @@ import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { startScriptRunner } from './scripts.mjs';
 import { readReviewerList } from '../shared/reviewer-list.mjs';
-import { permissionsView, setPermission } from './permissions.mjs';
+import { runReleaseView, setRunRelease } from './permissions.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
 import { describedSkills } from './skills.mjs';
 
@@ -934,14 +934,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           return json(res, 200, await scriptsRequest(here, { folder: source.repo, ref: mainRefOf(source), board: self.title, body }));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      if (p === '/api/permissions') {
+      if (p === '/api/run-release') {
         const self = boardAt(here);
         if (!self) return json(res, 404, { error: 'This board isn’t in the hub’s manifest.' });
         const folder = boardRepo(self.route).repo;
         const body = req.method === 'POST' ? await readBody(req) : null;
         try {
-          if (body) await setPermission(folder, here, body.id, body.on);
-          return json(res, 200, await permissionsView(folder, here));
+          if (body) await setRunRelease(folder, here, body.on);
+          return json(res, 200, await runReleaseView(folder, here));
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
       if (Object.hasOwn(LOG_READS, p) && req.method === 'GET') return json(res, ...await answerLogs(p, url.searchParams, { site: here, home, built: sharedBoard, watching }));

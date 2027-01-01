@@ -35,4 +35,4 @@ Launch the watcher your prompt gives, and relaunch it after each wake. Handle a 
 - A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
 - Answer, review or investigate a Slack task to its reply without the owner; only Start waits.
 - A Slack reply draws only on its own task and names no other task, PR or person's work.
-- Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.
+- Approve or request changes only on PRs the owner names (blocked: a Run card); a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.

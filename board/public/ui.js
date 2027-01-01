@@ -492,7 +492,7 @@
   // docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md
   // pending.within(work, onLate): resolves when work settles, or after PENDING_LATE_MS calls onLate() and resolves, so
   // waitOn's spinner rests either way. The board's taps wait through it in app.js spinUntil; the Questions page, the
-  // permission switches and the Hub page's Restart wait through their own page loads.
+  // settings switches and the Hub page's Restart wait through their own page loads.
   const PENDING_LATE_MS = 60000;
   const pending = {
     within(work, onLate) {

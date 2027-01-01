@@ -43,7 +43,7 @@ const PLACES = [
   ["a drawn option's boxes", 11, '.flow-box', inQuestions(question({ options: [{ id: 'A', label: 'Yes', diagram: [[box('Request')], ['Key', 'Count', 'Limit', 'Reply'].map(box)] }] }))],
   ["the questions sheet's footer", 13, '.qs-foot', `<div class="qs-foot" style="position:static"><span id="qstatus"><button type="button" class="qs-next">2 of 3 answered</button> · <button type="button" class="qs-below">1 new below</button></span>${ui.sendButton('Send', 0, ' id="send"')}</div>`],
   ['a code word in a message', 14, '.msg .body p', `<div class="thread">${ui.threadMessages([{ ts: AT, who: 'claude', text: 'I changed `limit.js` first.' }])}</div>`],
-  ["a code word in a permission's words", 12, '#permissions .sub', '<div class="view-settings"><div id="permissions"><span class="muted small sub">Runs <code>git push</code>.</span></div></div>'],
+  ["a code word in Run release script's words", 12, '#runRelease .sub', '<div class="view-settings"><div id="runRelease"><span class="muted small sub">Runs <code>git push</code>.</span></div></div>'],
   ["a code word in a Hub page's note", 12, '.note', inHub('<p class="note">Run <code>/kickflip shop</code>.</p>')],
   ["Close board's warning", 14, '.close-board-warning', '<div class="view-settings"><div class="sheet close-board-sheet" style="display:block;position:static"><div class="close-board-warning"><h3>Agents are working</h3><ul><li>T-43 builder</li></ul><p>They stop.</p></div></div></div>'],
   ["a note's small headings", 14, '.reader-md', `<div class="reader-md md">${ui.markdown('#### Four\n\n##### Five\n\n###### Six\n\nWords.')}</div>`],

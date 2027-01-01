@@ -141,7 +141,7 @@
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
 //                     branch from origin now and rebuilds Main when that brought commits → {commits, error?} (try.mjs)
 //   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted, card}: noted
-//                     the board permission switch whose rule allows the refused command while on (logged), boardCli for a
+//                     runRelease for the release script refused while Run release script is on (logged), boardCli for a
 //                     board CLI call, or null; card the card whose thread took the denial's red line, or null
 //                     (board/denials.mjs noteDenial)
 // Every request and upgrade first passes the owner gate (board/on-host.mjs ownerGate): anyone but the host, a direct
@@ -817,9 +817,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // ---------- denied calls ----------
   const sessionBoard = (input) => listBoards(loadManifest()).find((b) => b.owner?.session && b.owner.session === input.session_id);
-  // A session's PermissionDenied hook input for a command that one of its board's permission switches allows while on is
-  // logged here, and one for a board CLI call becomes a boardCli note that kickflip doctor reports
-  // (board/permissions.mjs recordRefusal). A failure to write the note is logged. → the switch noted, or null
+  // A session's PermissionDenied hook input for its board's release script while Run release script is on is logged
+  // here, and one for a board CLI call becomes a boardCli note that kickflip doctor reports
+  // (board/permissions.mjs recordRefusal). A failure to write the note is logged. → runRelease or boardCli, or null
   async function noteRefusal(input) {
     const board = sessionBoard(input);
     if (!board) return null;

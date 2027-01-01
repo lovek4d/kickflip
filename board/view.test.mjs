@@ -825,14 +825,14 @@ function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo
   s.toRepo = { ...to_repo };
   s.backOn = [...back_on];
   s.scriptPosts = [];
-  s.reads = { targets: 0, permissions: 0 };
+  s.reads = { targets: 0, runRelease: 0 };
   const view = () => ({ repo, repo_text: Object.fromEntries(repo.map((name) => [name, `#!/bin/sh\necho repo ${name}\n`])), scripts: [...new Set(['build', ...Object.keys(s.scripts).filter((n) => n !== 'release').sort(), ...('release' in s.scripts ? ['release'] : []), 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
     saved_at: Object.fromEntries(Object.keys(s.scripts).map((name) => [name, new Date(NOW).toISOString()])), off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo, shared });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => {
     if (url.endsWith('/api/build-targets')) { s.reads.targets++; return answer({ targets: [...new Set([...repo, ...Object.keys(s.scripts)])].filter((n) => n.startsWith('build-')).map((n) => n.slice(6)).sort() }); }
-    if (url.endsWith('/api/permissions')) { s.reads.permissions++; return answer({ permissions: [] }); }
+    if (url.endsWith('/api/run-release')) { s.reads.runRelease++; return answer({ on: false, rule: 'Bash(.kickflip/release *)', unavailable: null }); }
     if (!url.endsWith('/api/scripts')) return base(url, opts);
     if (opts.method !== 'POST') return answer(view());
     const body = JSON.parse(opts.body);
@@ -891,7 +891,7 @@ test("Board Settings' Scripts: Use kickflip's copy is ticked on each kickflip bo
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'build', use_kickflip: false });
   assert.deepEqual([s.own('build').checked, s.home('build')], [false, 'Runs the repo’s <code>.kickflip/build</code>.']);
   assert.match(s.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/, 'Build target names the copy that runs');
-  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow');
+  assert.deepEqual([s.reads.targets > reads.targets, s.reads.runRelease > reads.runRelease], [true, true], 'the targets and Run release script follow');
   assert.equal(s.$('#script-releaseStatus').innerHTML, '', 'the turned back on line shows once');
   s.type('build', '#!/bin/sh\necho edited\n');
   await s.save('build');
@@ -929,7 +929,7 @@ test("Board Settings' Scripts names each script's home, kickflip's copy over the
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'release', delete: true });
   assert.deepEqual([s.home('release'), s.$('[data-script-repo="release"]').textContent, s.$('#script-releaseStatus').textContent, Boolean(s.$('[data-script-delete="release"]'))],
     ['Runs the repo’s <code>.kickflip/release</code>, read only here.', '#!/bin/sh\necho repo release\n', 'Deleted. The repo’s .kickflip/release runs again.', false]);
-  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow the scripts');
+  assert.deepEqual([s.reads.targets > reads.targets, s.reads.runRelease > reads.runRelease], [true, true], 'the targets and Run release script follow the scripts');
   s.view.unmount();
 
   const none = await scriptsPage().mount();
@@ -997,7 +997,7 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   assert.deepEqual(s.scriptPosts.at(-1), { name: 'build', text: '#!/bin/sh\necho build\n' });
   assert.deepEqual([save('build').disabled, s.slot('build'), s.$('#script-buildStatus').textContent],
     [true, '', 'Saved. Main rebuilds with it; each task takes it from its next build.']);
-  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true]);
+  assert.deepEqual([s.reads.targets > reads.targets, s.reads.runRelease > reads.runRelease], [true, true]);
 
   s.type('release', '  ');
   assert.deepEqual([save('release').disabled, s.slot('release')], [true, 'Discard'], 'an emptied box has nothing to save, and Discard brings the script back');
@@ -1165,7 +1165,7 @@ test('a read that fails after a save leaves Settings as it is, an edit elsewhere
   assert.deepEqual(s.reads, reads);
   down = false;
   for (let i = 0; i < 4; i++) { s.page.runTimers(5000); await tick(); }
-  assert.ok(s.reads.targets > reads.targets && s.reads.permissions > reads.permissions, 'both are read once the board answers');
+  assert.ok(s.reads.targets > reads.targets && s.reads.runRelease > reads.runRelease, 'both are read once the board answers');
   assert.equal(s.$('#script-test').value, 'npm run all\n');
   s.view.unmount();
 });
@@ -2839,7 +2839,7 @@ test("out of reach, Board Settings shows each part's last answer here under its 
   const idb = memoryIndexedDB();
   page.win.indexedDB = idb;
   page.win.document.getElementById = () => new page.El();
-  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web', reviewers: [] } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : url.endsWith('/api/build-targets') ? { targets: [] } : url.endsWith('/api/permissions') ? { permissions: [] } : url.endsWith('/api/schedules') ? { schedules: [] } : url.endsWith('/api/scripts') ? { scripts: [], repo: [], repo_text: {}, off: [], back_on: [], to_repo: {}, shared: [], saved_at: {} } : {}; return jsonResponse(body); };
+  page.win.fetch = async (url) => { const body = url.endsWith('/api/board') ? { kind: 'web', reviewers: [] } : url.endsWith('/api/settings') ? { settings: { auto_close: true }, overrides: { auto_close: true }, defaults: {} } : url.endsWith('/api/build-targets') ? { targets: [] } : url.endsWith('/api/run-release') ? { on: false, unavailable: 'none' } : url.endsWith('/api/schedules') ? { schedules: [] } : url.endsWith('/api/scripts') ? { scripts: [], repo: [], repo_text: {}, off: [], back_on: [], to_repo: {}, shared: [], saved_at: {} } : {}; return jsonResponse(body); };
   const live = page.win.AppViews.settings.create(new page.El(), '/orch', {});
   live.mount();
   await drain(() => idb.pages?.has('https://mac.ts.net/orch/api/settings'), 'the answers saved');
@@ -10861,25 +10861,24 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
   assert.doesNotMatch(html, /type="checkbox" class="toggle" id="autoMerge"/);
 });
 
-// docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md
-test("Board Settings' Permissions switches sit between Overrides and Reviewers, switch at the tap and pulse until the server has it, and note no denied command", async () => {
+// docs/adr/2027-01-01-1410-run-release-script-is-the-one-session-permission.md
+test("Board Settings' Run release script box sits under Scripts, switches at the tap and pulses until the server has it, and is hidden with no release script", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   const headings = [...html.matchAll(/<h2>([^<]+)/g)].map((m) => m[1]);
-  assert.deepEqual(headings.slice(headings.indexOf('Permissions') - 1).slice(0, 3), ['Overrides', 'Permissions', 'Reviewers']);
-  const rules = { approvePr: 'Bash(gh pr review *)', runRelease: 'Bash(.kickflip/release *)', draftPr: 'Bash(gh pr create --draft *)' };
-  const names = { approvePr: 'Approve PRs', runRelease: 'Run release script', draftPr: 'Open draft PRs' };
-  const state = { approvePr: false, runRelease: true, draftPr: false };
+  assert.equal(headings.includes('Permissions'), false);
+  assert.ok(html.indexOf('id="scriptsOpen"') < html.indexOf('id="runRelease"') && html.indexOf('id="runRelease"') < html.indexOf('<h2>External tickets'));
+  let on = false;
   let unavailable = null;
   let answer = null;
   const posts = [];
-  const view = () => ({ file: '/r/.claude/settings.local.json', permissions: Object.keys(rules).map((id) => ({ id, name: names[id], allows: `Allows ${id}.`, rule: rules[id], on: state[id], unavailable: id === 'runRelease' ? unavailable : null })) });
+  const view = () => ({ on, rule: 'Bash(.kickflip/release *)', unavailable });
   const reply = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   page.win.fetch = async (url, opts = {}) => {
-    if (!url.endsWith('/api/permissions')) return reply({});
+    if (!url.endsWith('/api/run-release')) return reply({});
     if (opts.method !== 'POST') return reply(view());
     posts.push(JSON.parse(opts.body));
-    return new Promise((resolve) => { answer = (ok = true) => { if (ok) state[posts.at(-1).id] = posts.at(-1).on; resolve(ok ? reply(view()) : reply({ error: 'Cannot save' }, false)); }; });
+    return new Promise((resolve) => { answer = (ok = true) => { if (ok) on = posts.at(-1).on; resolve(ok ? reply(view()) : reply({ error: 'Cannot save' }, false)); }; });
   };
   const { Element } = miniDom(page.Target, page.win.document);
   const refusals = refusalsOn(page, Element);
@@ -10892,41 +10891,42 @@ test("Board Settings' Permissions switches sit between Overrides and Reviewers, 
     return { root, v };
   };
   const { root, v } = await mount();
-  const toggle = (id) => root.querySelector(`#perm-${id}`);
-  assert.deepEqual(Object.keys(rules).map((id) => [toggle(id).checked, toggle(id).disabled]), [[false, false], [true, false], [false, false]]);
-  const rows = [...root.querySelectorAll('#permissions label.who')];
-  assert.deepEqual(rows.map((r) => r.querySelector('span span').textContent), Object.values(names));
-  assert.match(rows[1].innerHTML, /Writes <code>Bash\(\.kickflip\/release \*\)<\/code>/);
-  // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a denial shows on its card, never under a switch.
-  assert.doesNotMatch(root.querySelector('#permissions').innerHTML, /refused/i);
-  assert.equal(root.querySelector('#permissionsNotOwner'), null);
+  const toggle = () => root.querySelector('#runReleaseBox');
+  assert.deepEqual([toggle().checked, toggle().disabled], [false, false]);
+  const row = root.querySelector('#runRelease label.who');
+  assert.equal(row.querySelector('span span').textContent, 'Run release script');
+  assert.match(row.innerHTML, /Writes <code>Bash\(\.kickflip\/release \*\)<\/code>/);
 
-  const change = (id) => page.fire(root.querySelector('#permissions'), 'change', { target: toggle(id) });
-  toggle('approvePr').checked = true;
-  change('approvePr');
+  const change = () => page.fire(root.querySelector('#runRelease'), 'change', { target: toggle() });
+  toggle().checked = true;
+  change();
   await tick();
-  assert.deepEqual(posts, [{ id: 'approvePr', on: true }]);
-  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, changing(toggle('approvePr'))], [true, false, 'saving']);
+  assert.deepEqual(posts, [{ on: true }]);
+  assert.deepEqual([toggle().checked, toggle().disabled, changing(toggle())], [true, false, 'saving']);
   answer();
   await tick(); await tick();
-  assert.deepEqual([toggle('approvePr').checked, toggle('approvePr').disabled, changing(toggle('approvePr'))], [true, false, null]);
-  assert.match(root.querySelector('#perm-approvePrStatus').textContent, /^Saved\./);
+  assert.deepEqual([toggle().checked, toggle().disabled, changing(toggle())], [true, false, null]);
+  assert.match(root.querySelector('#runReleaseStatus').textContent, /^Saved\./);
 
-  toggle('runRelease').checked = false;
-  change('runRelease');
+  toggle().checked = false;
+  change();
   await tick();
   answer(false);
   await tick(); await tick();
-  assert.deepEqual([toggle('runRelease').checked, toggle('runRelease').disabled], [true, false]);
+  assert.deepEqual([toggle().checked, toggle().disabled], [true, false]);
   assert.deepEqual(refusals(), ['Not saved: Cannot save']);
   v.unmount();
 
   // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md: a repo with no .kickflip/release.
   unavailable = 'No .kickflip/release in this repo';
-  const on = await mount();
-  assert.equal(on.root.querySelector('#perm-runRelease').disabled, false, 'a switch that is on can still be turned off');
-  assert.match(on.root.querySelectorAll('#permissions label.who')[1].innerHTML, /No \.kickflip\/release in this repo\. Allows runRelease\./);
-  on.v.unmount();
+  const left = await mount();
+  assert.equal(left.root.querySelector('#runReleaseBox').disabled, false, 'a box that is on can still be turned off');
+  assert.match(left.root.querySelector('#runRelease label.who').innerHTML, /No \.kickflip\/release in this repo\. Runs/);
+  left.v.unmount();
+  on = false;
+  const none = await mount();
+  assert.equal(none.root.querySelector('#runReleaseBox'), null);
+  none.v.unmount();
 });
 
 // docs/adr/2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md
@@ -11951,15 +11951,15 @@ test("a tap whose POST board cannot land because a reload won the race stays sen
   b.view.unmount();
 });
 
-test("a Permissions switch pulses until the server's answer is read", async () => {
+test("the Run release script box pulses until the server's answer is read", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   let on = false;
   let holdBody = null;
-  const view = () => ({ permissions: [{ id: 'approvePr', name: 'Approve PRs', allows: 'Allows it.', rule: 'Bash(gh pr review *)', on }] });
+  const view = () => ({ on, rule: 'Bash(.kickflip/release *)', unavailable: null });
   const reply = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => { await holdBody; return body; } });
   page.win.fetch = async (url, opts = {}) => {
-    if (!url.endsWith('/api/permissions')) return reply({});
+    if (!url.endsWith('/api/run-release')) return reply({});
     if (opts.method === 'POST') { on = JSON.parse(opts.body).on; return reply(view()); }
     return reply(view());
   };
@@ -11969,11 +11969,11 @@ test("a Permissions switch pulses until the server's answer is read", async () =
   const v = page.win.AppViews.settings.create(root, '/orch', {});
   v.mount();
   await tick(); await tick();
-  const toggle = () => root.querySelector('#perm-approvePr');
+  const toggle = () => root.querySelector('#runReleaseBox');
   let release;
   holdBody = new Promise((resolve) => { release = resolve; });
   toggle().checked = true;
-  page.fire(root.querySelector('#permissions'), 'change', { target: toggle() });
+  page.fire(root.querySelector('#runRelease'), 'change', { target: toggle() });
   await tick(); await tick();
   assert.deepEqual([toggle().checked, changing(toggle())], [true, 'saving']);
   release();

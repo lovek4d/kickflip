@@ -21,7 +21,7 @@ import { addRuleTo, editRuleIn, removeRuleFrom, saveBoardDefault, saveBoardDescr
 import { addSchedule, fireSchedules, removeSchedule, setSchedule } from '../board/schedules.mjs';
 import { deleteScript, writeScript } from '../board/build-script.mjs';
 import { useKickflipCopy } from '../board/script-homes.mjs';
-import { setPermission } from '../board/permissions.mjs';
+import { setRunRelease } from '../board/permissions.mjs';
 import { editJSON } from '../board/files.mjs';
 
 const KICKFLIP = fileURLToPath(new URL('../bin/kickflip.mjs', import.meta.url));
@@ -125,15 +125,16 @@ test('a script is kept in full, saved, replaced and deleted, in a log only its u
   assert.equal(fs.statSync(dayFilesOf(boardAudit(site))[0].file).mode & 0o777, 0o600);
 });
 
-test('a permission switch is a line when it moves', async () => {
+test('the Run release script box is a line when it moves', async () => {
   const folder = path.join(home, 'repo');
   await asActor(OWNER, async () => {
-    await setPermission(folder, site, 'draftPr', false);
-    await setPermission(folder, site, 'draftPr', true);
-    await setPermission(folder, site, 'draftPr', true);
-    await setPermission(folder, site, 'draftPr', false);
+    await writeScript(site, 'release', '#!/bin/sh\n');
+    await setRunRelease(folder, site, false);
+    await setRunRelease(folder, site, true);
+    await setRunRelease(folder, site, true);
+    await setRunRelease(folder, site, false);
   });
-  assert.deepEqual(ofBoard(), [['permission draftPr', false, true], ['permission draftPr', true, false]]);
+  assert.deepEqual(ofBoard(), [['script release', undefined, '#!/bin/sh\n'], ['permission runRelease', false, true], ['permission runRelease', true, false]]);
 });
 
 test("a board's description and look are its own lines, a page's the hub's, and the manifest's running state none", async () => {

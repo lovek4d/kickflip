@@ -33,7 +33,7 @@ const SENT = [
   ['api/settings', { build_target: null }],
   ['api/settings', { auto_close: true }],
   ['api/settings', { pull_issues: 'off', pull_issues_since: null }],
-  ['api/permissions', { id: 'nope', on: true }, { refused: true }],
+  ['api/run-release', { on: 'nope' }, { refused: true }],
   ['/_hub/board-repo/*', { branch: 'nope' }, { to: '/_hub/board-repo/shop', refused: true }],
   ['/_hub/rename-board', { route: 'nope', to: 'nope', title: 'Nope' }, { refused: true }],
   ['/_hub/rename-board/*', null, { method: 'GET', to: '/_hub/rename-board/shop' }],

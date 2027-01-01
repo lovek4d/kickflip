@@ -15,7 +15,7 @@ import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from '.
 import { appendEvents, editJSON } from './files.mjs';
 import { editMessages } from './messages.mjs';
 import { pullBuild } from './pull-build.mjs';
-import { buildLogFile } from './build-script.mjs';
+import { buildLogFile, writeScript } from './build-script.mjs';
 import { addOutput, startOutput, timesFileOf } from './build-output.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
@@ -2035,7 +2035,7 @@ test("/api/board names a card's worktree while its folder exists, and says wheth
   }
 });
 
-test("/api/permissions writes the board folder's settings.local.json and reads it back", async () => {
+test("/api/run-release writes the board folder's settings.local.json and reads it back", async () => {
   const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
   const folder = path.join(home, 'perm-repo');
   const local = path.join(folder, '.claude', 'settings.local.json');
@@ -2043,23 +2043,25 @@ test("/api/permissions writes the board folder's settings.local.json and reads i
   fs.writeFileSync(local, JSON.stringify({ permissions: { allow: ['Bash(npm test)'] } }));
   fs.mkdirSync(path.dirname(manifest), { recursive: true });
   fs.writeFileSync(manifest, JSON.stringify({ sites: { site: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'], local: true, owner: { repo: folder } } } }));
-  const get = async () => (await fetch(`${base}/api/permissions`)).json();
-  const set = (body) => fetch(`${base}/api/permissions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const get = async () => (await fetch(`${base}/api/run-release`)).json();
+  const set = (body) => fetch(`${base}/api/run-release`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let held;
   try {
-    const first = await get();
-    assert.deepEqual([first.file, first.permissions.map((p) => [p.id, p.on])], [local, [['draftPr', false], ['approvePr', false], ['updatePrBranch', false]]], 'no release script, so no Run release script switch');
-    const on = await set({ id: 'draftPr', on: true });
-    assert.equal(on.status, 200);
-    assert.deepEqual((await on.json()).permissions.map((p) => [p.id, p.on]), [['draftPr', true], ['approvePr', false], ['updatePrBranch', false]]);
-    assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(npm test)', 'Bash(gh pr create --draft *)'] } });
-    assert.equal((await set({ id: 'nope', on: true })).status, 400);
-    const noScript = await set({ id: 'runRelease', on: true });
+    assert.deepEqual(await get(), { on: false, rule: 'Bash(.kickflip/release *)', unavailable: 'No .kickflip/release in this repo, and none in kickflip' });
+    const noScript = await set({ on: true });
     assert.deepEqual([noScript.status, (await noScript.json()).error], [400, 'No .kickflip/release in this repo, and none in kickflip, so Run release script stays off.']);
-    await ok200(set({ id: 'draftPr', on: false }));
+    held = await writeScript(site, 'release', '#!/bin/sh\n');
+    const on = await set({ on: true });
+    assert.equal(on.status, 200);
+    assert.deepEqual(await on.json(), { on: true, rule: `Bash(${held} *)`, unavailable: null });
+    assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(npm test)', `Bash(${held} *)`] } });
+    assert.equal((await set({ on: 'yes' })).status, 400);
+    await ok200(set({ on: false }));
     assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(npm test)'] } });
     fs.rmSync(manifest);
-    assert.equal((await fetch(`${base}/api/permissions`)).status, 404);
+    assert.equal((await fetch(`${base}/api/run-release`)).status, 404);
   } finally {
+    if (held) fs.rmSync(held, { force: true });
     fs.rmSync(manifest, { force: true });
     fs.rmSync(folder, { recursive: true, force: true });
   }

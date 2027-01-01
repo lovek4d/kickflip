@@ -1,10 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { PERMISSIONS, followReleaseHome, permissionFor, permissionsView, readPermissions, recordRefusal, setPermission, settingsFile } from './permissions.mjs';
+import { followReleaseHome, recordRefusal, runReleaseView, runsRelease, runsReleaseScript, setRunRelease, settingsFile } from './permissions.mjs';
 import { writeScript } from './build-script.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -27,93 +26,74 @@ const releaseScriptIn = (folder) => {
 };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const bash = (command) => ({ hook_event_name: 'PermissionDenied', tool_name: 'Bash', tool_input: { command } });
+const RULE = 'Bash(.kickflip/release *)';
 
-test('the switches are the fixed list, each naming the rule it writes', () => {
-  assert.deepEqual(PERMISSIONS.map((p) => [p.name, p.rule]), [
-    ['Run release script', 'Bash(.kickflip/release *)'],
-    ['Open draft PRs', 'Bash(gh pr create --draft *)'],
-    ['Approve PRs', 'Bash(gh pr review *)'],
-    ['Update PR branches from base', 'Bash(gh pr update-branch *)'],
-  ]);
-});
-
-test('a switch writes its rule into a folder with no settings file and creates .claude', async () => {
+test('turning Run release script on writes its rule into a folder with no settings file and creates .claude', async () => {
   const { root, folder, site } = scratch();
   try {
     releaseScriptIn(folder);
-    assert.deepEqual(await readPermissions(folder), {runRelease: false, draftPr: false, approvePr: false, updatePrBranch: false });
-    assert.deepEqual(await setPermission(folder, site, 'runRelease', true), {runRelease: true, draftPr: false, approvePr: false, updatePrBranch: false });
-    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: ['Bash(.kickflip/release *)'] } });
+    assert.equal(await runsRelease(folder), false);
+    await setRunRelease(folder, site, true);
+    assert.equal(await runsRelease(folder), true);
+    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [RULE] } });
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test("switching merges with what's there and off removes only its own rule", async () => {
   const { root, folder, site } = scratch();
   try {
+    releaseScriptIn(folder);
     fs.mkdirSync(path.join(folder, '.claude'));
     const mine = { env: { A: '1' }, permissions: { allow: ['Bash(npm test)', 'Bash(git push origin main)'], deny: ['Bash(rm -rf *)'] } };
     fs.writeFileSync(settingsFile(folder), JSON.stringify(mine));
-    assert.deepEqual(await readPermissions(folder), { runRelease: false, draftPr: false, approvePr: false, updatePrBranch: false });
-    await setPermission(folder, site, 'draftPr', true);
-    await setPermission(folder, site, 'approvePr', true);
-    assert.deepEqual(read(settingsFile(folder)), { ...mine, permissions: { ...mine.permissions, allow: [...mine.permissions.allow, 'Bash(gh pr create --draft *)', 'Bash(gh pr review *)'] } });
-    await setPermission(folder, site, 'draftPr', false);
-    await setPermission(folder, site, 'draftPr', false);
-    assert.deepEqual(read(settingsFile(folder)), { ...mine, permissions: { ...mine.permissions, allow: [...mine.permissions.allow, 'Bash(gh pr review *)'] } });
+    assert.equal(await runsRelease(folder), false);
+    await setRunRelease(folder, site, true);
+    await setRunRelease(folder, site, true);
+    assert.deepEqual(read(settingsFile(folder)), { ...mine, permissions: { ...mine.permissions, allow: [...mine.permissions.allow, RULE] } });
+    await setRunRelease(folder, site, false);
+    await setRunRelease(folder, site, false);
+    assert.deepEqual(read(settingsFile(folder)), mine);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a settings file that is not a JSON object stays as it is, and a bad switch is refused', async () => {
+test('a settings file that is not a JSON object stays as it is, and a bad value is refused', async () => {
   const { root, folder, site } = scratch();
   try {
+    releaseScriptIn(folder);
     fs.mkdirSync(path.join(folder, '.claude'));
     fs.writeFileSync(settingsFile(folder), '{ broken');
-    await assert.rejects(setPermission(folder, site, 'runRelease', true), /isn’t a JSON object/);
+    await assert.rejects(setRunRelease(folder, site, true), /isn’t a JSON object/);
     assert.equal(fs.readFileSync(settingsFile(folder), 'utf8'), '{ broken');
     fs.writeFileSync(settingsFile(folder), '{"permissions": []}');
-    await assert.rejects(setPermission(folder, site, 'runRelease', true), /permissions isn’t an object/);
-    await assert.rejects(setPermission(folder, site, 'rmEverything', true), /Send \{id, on\}/);
-    await assert.rejects(setPermission(folder, site, 'runRelease', 'yes'), /Send \{id, on\}/);
-    await assert.rejects(readPermissions(''), /no repo folder recorded/);
+    await assert.rejects(setRunRelease(folder, site, true), /permissions isn’t an object/);
+    await assert.rejects(setRunRelease(folder, site, 'yes'), /Send \{on\}/);
+    await assert.rejects(runsRelease(''), /no repo folder recorded/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a command matches the switch whose rule allows it, with * for any run of characters', () => {
-  assert.equal(permissionFor('.kickflip/release ship 0.9.0 abc123')?.id, 'runRelease');
-  assert.equal(permissionFor('git push origin v0.9.0'), null);
-  assert.equal(permissionFor('git push origin main'), null);
-  assert.equal(permissionFor('gh pr create --draft --title x')?.id, 'draftPr');
-  assert.equal(permissionFor('gh pr review 3808 --repo Ever-Cars/evercars-backend --approve --body "ok"')?.id, 'approvePr');
-  assert.equal(permissionFor('gh pr update-branch 1292 --repo lovek4d/kickflip')?.id, 'updatePrBranch');
-  assert.equal(permissionFor('gh pr update-branch --rebase 1292')?.id, 'updatePrBranch');
-  assert.equal(permissionFor('gh pr create --title x'), null);
-  assert.equal(permissionFor(undefined), null);
+test('a command is the release script’s only when the rule allows it', () => {
+  assert.equal(runsReleaseScript('.kickflip/release ship 0.9.0 abc123'), true);
+  assert.equal(runsReleaseScript('git push origin v0.9.0'), false);
+  assert.equal(runsReleaseScript('gh pr create --draft --title x'), false);
+  assert.equal(runsReleaseScript(undefined), false);
 });
 
-// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a denial shows on its card, never under a switch.
-test('a refusal of a command its switch allows names that switch only while it is on, and no switch shows it', async () => {
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a denial shows on its card, never under the box.
+test('a refusal of the release script is named only while the box is on', async () => {
   const { root, folder, site } = scratch();
   try {
     releaseScriptIn(folder);
     assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.0 abc')), null, 'off: nothing to note');
-    await setPermission(folder, site, 'runRelease', true);
+    await setRunRelease(folder, site, true);
     assert.equal(await recordRefusal(folder, site, bash('npm publish')), null);
     assert.equal(await recordRefusal(folder, site, { tool_name: 'Edit', tool_input: { file_path: '/x' } }), null);
     assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.0 abc')), 'runRelease');
     assert.equal(fs.existsSync(path.join(site, 'data', 'permission-refusals.json')), false);
-    const view = await permissionsView(folder, site);
-    assert.equal(view.file, settingsFile(folder));
-    assert.deepEqual(view.permissions.map((p) => [p.id, p.on, p.unavailable, 'refused' in p]), [
-      ['runRelease', true, null, false],
-      ['draftPr', false, null, false],
-      ['approvePr', false, null, false],
-      ['updatePrBranch', false, null, false],
-    ]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
-test('a refused board CLI call is recorded as boardCli, a compound command holding one too, and no switch shows it', async () => {
+test('a refused board CLI call is recorded as boardCli, a compound command holding one too', async () => {
   const { root, folder, site } = scratch();
   try {
     const at = new Date('2026-12-05T00:00:00Z');
@@ -122,26 +102,25 @@ test('a refused board CLI call is recorded as boardCli, a compound command holdi
     assert.equal(await recordRefusal(folder, site, bash('d=$(mktemp -d); kickflip board --site shop item add shop --ask x'), at), 'boardCli');
     assert.equal(await recordRefusal(folder, site, bash('node board/bin/board.mjs --site shop item add shop --ask x'), at), 'boardCli', 'the old forms are board CLI calls too');
     assert.equal(await recordRefusal(folder, site, bash('echo kickflip board'), at), null);
-    assert.ok((await permissionsView(folder, site)).permissions.every((p) => !('refused' in p)));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
-test('Run release script is listed only once a release script exists, or while it is on so it can be turned off', async () => {
+test('with no release script the box can’t be turned on, and one left on says why and can be turned off', async () => {
   const { root, folder, site } = scratch();
   try {
     fs.mkdirSync(path.join(folder, '.claude'));
-    fs.writeFileSync(settingsFile(folder), JSON.stringify({ permissions: { allow: ['Bash(.kickflip/release *)'] } }));
-    const row = async () => (await permissionsView(folder, site)).permissions.find((p) => p.id === 'runRelease');
-    assert.deepEqual([(await row()).on, (await row()).unavailable], [true, 'No .kickflip/release in this repo, and none in kickflip']);
-    assert.equal('needsReleaseScript' in (await row()), false);
-    assert.deepEqual(await setPermission(folder, site, 'runRelease', false), {runRelease: false, draftPr: false, approvePr: false, updatePrBranch: false });
-    assert.equal(await row(), undefined, 'off with no release script: not listed');
-    await assert.rejects(setPermission(folder, site, 'runRelease', true), /No \.kickflip\/release in this repo, and none in kickflip, so Run release script stays off\.$/);
+    fs.writeFileSync(settingsFile(folder), JSON.stringify({ permissions: { allow: [RULE] } }));
+    const why = 'No .kickflip/release in this repo, and none in kickflip';
+    assert.deepEqual(await runReleaseView(folder, site), { on: true, rule: RULE, unavailable: why });
+    await setRunRelease(folder, site, false);
+    assert.deepEqual(await runReleaseView(folder, site), { on: false, rule: RULE, unavailable: why });
+    await assert.rejects(setRunRelease(folder, site, true), /No \.kickflip\/release in this repo, and none in kickflip, so Run release script stays off\.$/);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [] } });
     releaseScriptIn(folder);
-    assert.equal((await row()).unavailable, null);
-    assert.equal((await setPermission(folder, site, 'runRelease', true)).runRelease, true);
+    assert.equal((await runReleaseView(folder, site)).unavailable, null);
+    await setRunRelease(folder, site, true);
+    assert.equal(await runsRelease(folder, site), true);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -151,30 +130,28 @@ test("Run release script names kickflip's scripts/release once the site holds on
   try {
     const kickflips = path.join(site, 'scripts', 'release');
     const kickflipRule = `Bash(${kickflips} *)`;
-    const row = async () => (await permissionsView(folder, site)).permissions.find((p) => p.id === 'runRelease');
-    assert.equal(await row(), undefined);
-    await assert.rejects(setPermission(folder, site, 'runRelease', true), /in this repo, and none in kickflip, so Run release script stays off\.$/);
+    await assert.rejects(setRunRelease(folder, site, true), /in this repo, and none in kickflip, so Run release script stays off\.$/);
     await writeScript(site, 'release', '#!/bin/sh\n');
-    assert.deepEqual([(await row()).unavailable, (await row()).rule], [null, kickflipRule], 'kickflip’s copy is enough, with none in the repo');
-    assert.equal((await setPermission(folder, site, 'runRelease', true)).runRelease, true);
+    assert.deepEqual(await runReleaseView(folder, site), { on: false, rule: kickflipRule, unavailable: null }, 'kickflip’s copy is enough, with none in the repo');
+    await setRunRelease(folder, site, true);
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [kickflipRule] } });
-    assert.equal(permissionFor(`${path.join(site, 'scripts', 'release')} ship 1.0.0 abc`, site)?.id, 'runRelease');
-    assert.equal(permissionFor('.kickflip/release ship 1.0.0 abc', site), null);
-    assert.equal(await recordRefusal(folder, site, bash(`${path.join(site, 'scripts', 'release')} ship 1.0.0 abc`)), 'runRelease');
+    assert.equal(runsReleaseScript(`${kickflips} ship 1.0.0 abc`, site), true);
+    assert.equal(runsReleaseScript('.kickflip/release ship 1.0.0 abc', site), false);
+    assert.equal(await recordRefusal(folder, site, bash(`${kickflips} ship 1.0.0 abc`)), 'runRelease');
 
     releaseScriptIn(folder);
-    fs.rmSync(path.join(site, 'scripts', 'release'));
+    fs.rmSync(kickflips);
     await followReleaseHome(folder, site, kickflips);
-    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: ['Bash(.kickflip/release *)'] } });
-    assert.equal((await readPermissions(folder, site)).runRelease, true, 'still on, for the repo script');
+    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [RULE] } });
+    assert.equal(await runsRelease(folder, site), true, 'still on, for the repo script');
     await followReleaseHome(folder, site, '.kickflip/release');
-    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: ['Bash(.kickflip/release *)'] } }, 'no move, no change');
+    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [RULE] } }, 'no move, no change');
     await writeScript(site, 'release', '#!/bin/sh\n');
     await followReleaseHome(folder, site, '.kickflip/release');
     assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [kickflipRule] } });
-    await setPermission(folder, site, 'runRelease', false);
-    fs.rmSync(path.join(site, 'scripts', 'release'));
+    await setRunRelease(folder, site, false);
+    fs.rmSync(kickflips);
     await followReleaseHome(folder, site, kickflips);
-    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [] } }, 'an off switch stays off');
+    assert.deepEqual(read(settingsFile(folder)), { permissions: { allow: [] } }, 'an off box stays off');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

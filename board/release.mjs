@@ -116,7 +116,7 @@ function tagOffer(repo, release, shown) {
 // (permissions.mjs). The script runs from repo's checkout of base, which the fast-forward left at release.commit; a
 // repo's script must be the landed commit's, a kickflip-held one is the repo's one copy.
 // → {line} for the land's output, and failed, what went wrong, when the release didn't ship.
-export function shipRelease(repo, release, { runRelease }, site) {
+export function shipRelease(repo, release, runRelease, site) {
   const shown = scriptShownOf(site, 'release');
   const how = `run ${shown} ship ${release.version} ${release.commit} in ${repo}`;
   if (!runRelease) return { line: `release ${release.version} waits while Run release script is off; turn it on in Board Settings, then ${how}`, offer: tagOffer(repo, release, shown) };

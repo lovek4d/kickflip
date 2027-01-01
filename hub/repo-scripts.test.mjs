@@ -12,7 +12,7 @@ const { repoScriptsDir } = await import('./repo-scripts.mjs');
 const { repoService } = await import('./repos.mjs');
 const { buildScriptError, savedScriptLines, scriptFileOf, scriptsDirOf, writeScript } = await import('../board/build-script.mjs');
 const { scriptsRequest } = await import('../board/script-homes.mjs');
-const { readPermissions, setPermission, settingsFile } = await import('../board/permissions.mjs');
+const { runsRelease, setRunRelease, settingsFile } = await import('../board/permissions.mjs');
 
 const sh = (text) => `#!/bin/sh\necho ${text}\n`;
 const scriptsHome = (...parts) => path.join(reposDir(), '.scripts', ...parts);
@@ -126,9 +126,9 @@ test('a release script saved or deleted from one board keeps Run release script 
     folderBoard(route, folder, { owner: { repo: path.join(home, `${route}-tree`) } });
     git(folder, 'worktree', 'add', '--quiet', '-B', route, path.join(home, `${route}-tree`), 'main');
   }
-  const on = async (route) => (await readPermissions(siteOf(route).owner.repo, dirOf(route))).runRelease;
+  const on = async (route) => runsRelease(siteOf(route).owner.repo, dirOf(route));
   const states = () => Promise.all(['one', 'two', 'three'].map(on));
-  for (const route of ['one', 'two']) await setPermission(siteOf(route).owner.repo, dirOf(route), 'runRelease', true);
+  for (const route of ['one', 'two']) await setRunRelease(siteOf(route).owner.repo, dirOf(route), true);
   await scripts('one', { name: 'release', text: sh('ship') });
   assert.deepEqual(read(settingsFile(siteOf('two').owner.repo)).permissions.allow, [`Bash(${path.join(scriptsDirOf(dirOf('one')), 'release')} *)`]);
   assert.deepEqual(await states(), [true, true, false]);

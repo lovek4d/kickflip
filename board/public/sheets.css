@@ -175,12 +175,12 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .view-settings input.toggle { flex: none; width: 1.4rem; height: 1.4rem; margin: 0; accent-color: var(--accent); }
 .view-settings label.who select { flex: none; max-width: 45%; min-height: 36px; }
 /* A settings switch waiting on the server (ui.js waitOn) keeps its face, disabled, with a spinner beside it
-   (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md) */
+   (docs/adr/2027-01-01-1410-run-release-script-is-the-one-session-permission.md) */
 .view-settings .toggle-slot { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 .view-settings .toggle-spin { display: none; color: var(--muted); }
 .view-settings .toggle-slot:has(input.tap-waiting) .toggle-spin { display: inline-block; }
 .view-settings input.toggle.tap-waiting { opacity: 1; cursor: default; }
-.view-settings #permissions code { overflow-wrap: anywhere; }
+.view-settings #runRelease code { overflow-wrap: anywhere; }
 .view-settings .close-board-row { width: 100%; text-align: left; color: var(--color-danger); }
 .view-settings .repo-row { width: 100%; gap: 12px; text-align: left; }
 .view-settings .repo-row > :first-child { min-width: 0; overflow-wrap: anywhere; }

@@ -6,7 +6,9 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
+import { boardRepo } from '../hub/board-repo.mjs';
+import { boardAt, isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
+import { changeAllow, settingsFile } from './permissions.mjs';
 import { timeNamed } from '../hub/duration.mjs';
 import { ICON_COLORS } from '../hub/icons.mjs';
 import { editJSON, itemSources } from './files.mjs';
@@ -47,9 +49,28 @@ export const MIGRATIONS = [
   { id: 'task-reviewers', scope: 'board', run: ({ site }) => fillTaskReviewers(site) },
   { id: 'prototype-styles', scope: 'board', run: ({ site }) => keepPrototypeStyles(site) },
   { id: 'moved-claims', scope: 'board', run: ({ site }) => dropMovedClaims(site) },
+  { id: 'pr-permissions', scope: 'board', run: ({ site }) => dropPRPermissions(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];
+
+// [Run release script is the one session permission](../docs/adr/2027-01-01-1410-run-release-script-is-the-one-session-permission.md)
+// The switches that went wrote their rules into the board folder's .claude/settings.local.json, where nothing can turn
+// them off: they are taken out. → a line naming those that were there
+async function dropPRPermissions(site) {
+  const board = boardAt(site);
+  const folder = board && boardRepo(board.route).repo;
+  if (!folder) return [];
+  const rules = ['Bash(gh pr create --draft *)', 'Bash(gh pr review *)', 'Bash(gh pr update-branch *)'];
+  let found = [];
+  await changeAllow(settingsFile(folder), (settings) => {
+    const allow = settings.permissions?.allow;
+    if (!Array.isArray(allow)) return [];
+    found = allow.filter((rule) => rules.includes(rule));
+    return allow.filter((rule) => !rules.includes(rule));
+  });
+  return found.length ? [`settings.local.json: took out ${found.join(', ')}`] : [];
+}
 
 // [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
 // A launch claim with no time of its own may have come from another host with the board's folder, naming a process

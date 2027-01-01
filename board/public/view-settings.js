@@ -28,6 +28,7 @@
   <p class="muted small" id="buildTargetStatus" role="status"></p>
   <h2>Scripts</h2>
   <button type="button" class="who repo-row" id="scriptsOpen" aria-haspopup="dialog" disabled><span>Scripts<span class="muted small sub" id="scriptsNames" role="status">Loading…</span></span><span class="muted" aria-hidden="true">›</span></button>
+  <div id="runRelease"></div>
   <h2>External tickets</h2>
   <p class="muted small">Every task on this board is a board task, T-1, T-2…, whatever is picked. External tickets gives each one a Linear or GitHub issue as well.</p>
   <form id="ticketsForm" class="tk-section"><div id="boardTickets">Loading…</div></form>
@@ -46,8 +47,6 @@
   <p class="muted small">This board takes Hub settings’ Board defaults. On or Off here sets one for this board alone.</p>
   <div id="overrideRows"><p class="muted small" id="overridesStatus" role="status">Loading…</p></div>
   </details>
-  <h2>Permissions</h2>
-  <div id="permissions"><p class="muted small">Loading…</p></div>
   <div id="reviewersSection" hidden>
   <h2>Reviewers</h2>
   <p class="muted small">Everyone ticked here gets each PR link on this board once it's ready, and the weekday digest. Someone you tick also gets the links of PRs already in review.</p>
@@ -585,11 +584,11 @@
       });
     });
 
-    // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
-    // switch again.
-    const permissionsURL = site.url('api/permissions');
-    const reloadPermissions = () => answers.again(permissionsURL).then(({ ok, body }) => { if (ok && B.alive()) { drawPermissions(body); changes.draw(); } });
-    const scripts = globalThis.BoardScripts.mount(B, { answers, edits, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
+    // Scripts' row and page (settings-scripts.js). A change to a script or its home lists the build targets and Run release
+    // script's box again.
+    const runReleaseURL = site.url('api/run-release');
+    const reloadRunRelease = () => answers.again(runReleaseURL).then(({ ok, body }) => { if (ok && B.alive()) { drawRunRelease(body); changes.draw(); } });
+    const scripts = globalThis.BoardScripts.mount(B, { answers, edits, buildTarget: () => buildTarget, showBuildTargets, closeSettings: close, scriptsChanged: () => { loadBuildTargets(); reloadRunRelease(); } });
 
     // Description saves as it is left, with no Save or Cancel. An emptied one stays empty and says what it needs, the saved
     // text still in use: data-emptied marks it, which no answer writes over. The source line says how it was last set
@@ -637,32 +636,30 @@
       });
     });
 
-    // Each switch writes or removes one allow rule in the board folder's .claude/settings.local.json through POST
-    // api/permissions (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md); the hub lets only
-    // the owner reach the board (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). The server lists a switch it calls
-    // unavailable only while it is on, such as Run release script with no release script left; it shows the reason.
-    const permissions = $('#permissions');
-    const permRow = (p) => `<label class="who" for="perm-${esc(p.id)}"><span><span>${esc(p.name)}</span>
-      <span class="muted small sub">${p.unavailable ? `${esc(p.unavailable)}. ` : ''}${esc(p.allows)} Writes <code>${esc(p.rule)}</code></span></span>
-      <span class="toggle-slot"><span class="try-spin toggle-spin" aria-hidden="true"></span><input type="checkbox" class="toggle" data-perm="${esc(p.id)}" id="perm-${esc(p.id)}"${p.on ? ' checked' : ''}></span></label>
-      <p class="muted small" id="perm-${esc(p.id)}Status" role="status"></p>`;
-    const drawPermissions = (d) => {
-      permissions.innerHTML = d.permissions.map(permRow).join('');
+    // Run release script writes or removes one allow rule in the board folder's .claude/settings.local.json through POST
+    // api/run-release (docs/adr/2027-01-01-1410-run-release-script-is-the-one-session-permission.md); the hub lets only
+    // the owner reach the board (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). With no release
+    // script the box shows only while it is on, saying why, so it can be turned off.
+    const runRelease = $('#runRelease');
+    const drawRunRelease = ({ on, rule, unavailable }) => {
+      runRelease.innerHTML = on || !unavailable ? `<label class="who" for="runReleaseBox"><span><span>Run release script</span>
+      <span class="muted small sub">${unavailable ? `${esc(unavailable)}. ` : ''}Runs the board’s release script ship after main as a release task lands, and lets the session run the script. Writes <code>${esc(rule)}</code></span></span>
+      <span class="toggle-slot"><span class="try-spin toggle-spin" aria-hidden="true"></span><input type="checkbox" class="toggle" id="runReleaseBox"${on ? ' checked' : ''}></span></label>
+      <p class="muted small" id="runReleaseStatus" role="status"></p>` : '';
     };
-    answers.load(permissionsURL, (body, ok) => {
-      if (!ok) { permissions.innerHTML = `<p class="muted small">${esc(body.error || 'Could not load permissions.')}</p>`; return; }
-      drawPermissions(body);
-    }, { onWait: waitIn('#permissions') }).catch(() => { if (B.alive()) permissions.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
-    B.on(permissions, 'change', (e) => {
-      const toggle = e.target.closest?.('input[data-perm]');
-      if (!toggle) return;
-      const id = toggle.dataset.perm;
-      const on = toggle.checked;
-      $(`#perm-${id}Status`).textContent = '';
-      answers.save(permissionsURL, { id, on }, { name: `${permissionsURL} ${id}`, at: toggle, value: on, paint(answer) {
-        if (!answer) { $(`#perm-${id}`).checked = !on; return; }
-        drawPermissions(answer);
-        const status = $(`#perm-${id}Status`);
+    answers.load(runReleaseURL, (body, ok) => {
+      if (!ok) { runRelease.innerHTML = `<p class="muted small">${esc(body.error || 'Could not load Run release script.')}</p>`; return; }
+      drawRunRelease(body);
+    }, { onWait: waitIn('#runRelease') }).catch(() => { if (B.alive()) runRelease.innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
+    B.on(runRelease, 'change', (e) => {
+      const box = e.target.closest?.('#runReleaseBox');
+      if (!box) return;
+      const on = box.checked;
+      $('#runReleaseStatus').textContent = '';
+      answers.save(runReleaseURL, { on }, { at: box, value: on, paint(answer) {
+        if (!answer) { $('#runReleaseBox').checked = !on; return; }
+        drawRunRelease(answer);
+        const status = $('#runReleaseStatus');
         if (status) status.textContent = on ? 'Saved. The session runs it without asking.' : 'Saved. The session asks first again.';
       } });
     });

@@ -26,7 +26,7 @@ const HOST = () => {
     '/orch/api/board': { kind: 'web', title: 'Orch', version: 1, generatedAt: '2026-12-18T10:00:00.000Z', items: [], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, reviewers: [{ id: 'r1', name: 'Ann', picked: true }, { id: 'r2', name: 'Bo', picked: false }] },
     '/orch/api/rules': { board: [{ id: 'one', text: 'Saved rule', by: 'owner' }], hub: [] },
     '/orch/api/schedules': { schedules: [{ id: 's1', text: 'Sweep the board', cadence: 'every 4h', due_at: '2026-12-18T20:00:00Z' }] },
-    '/orch/api/permissions': { permissions: [{ id: 'draftPr', name: 'Open draft PRs', allows: 'Opens drafts.', rule: 'Bash(gh pr create --draft *)', on: false }] },
+    '/orch/api/run-release': { on: false, rule: 'Bash(.kickflip/release *)', unavailable: null },
     '/orch/api/description': { description: 'Sells shoes', source: 'settings', at: '2026-12-01T12:00:00Z' },
     '/orch/api/build-targets': { targets: ['ios'] },
     '/orch/api/scripts': { repo: [], repo_text: {}, scripts: [{ name: 'build', text: 'make' }], saved_at: { build: '2026-12-01T12:00:00Z' }, off: [], back_on: [], to_repo: {}, shared: [] },
@@ -57,7 +57,7 @@ const HOST = () => {
   const takes = {
     '/orch/api/settings': (b) => { const s = w.api['/orch/api/settings']; s.settings = { ...s.settings, ...b }; for (const k of Object.keys(b)) if (k in auto) s.overrides[k] = b[k]; return { settings: s.settings, overrides: s.overrides, defaults: s.defaults, id: 1 }; },
     '/orch/api/rules': (b) => { const had = w.api['/orch/api/rules'].board; w.api['/orch/api/rules'].board = b.rules.map((r) => ({ id: r.id, text: r.text ?? had.find((h) => h.id === r.id).text, by: 'owner' })); return { rules: w.api['/orch/api/rules'].board, id: 1 }; },
-    '/orch/api/permissions': (b) => { for (const p of w.api['/orch/api/permissions'].permissions) if (p.id === b.id) p.on = b.on; return w.api['/orch/api/permissions']; },
+    '/orch/api/run-release': (b) => { w.api['/orch/api/run-release'].on = b.on; return w.api['/orch/api/run-release']; },
     '/orch/api/scripts': (b) => { const v = w.api['/orch/api/scripts']; v.saved_at = { ...v.saved_at, [b.name]: new Date().toISOString() }; v.scripts = [...v.scripts.filter((s) => s.name !== b.name), { name: b.name, text: b.text }]; return v; },
     '/orch/api/description': (b) => (w.api['/orch/api/description'] = { ...b, source: 'settings', at: '2026-12-02T12:00:00Z' }),
   };
@@ -148,7 +148,7 @@ async function settings({ width = 1000 } = {}) {
   };
   const when = (expression, what) => run(`when(async () => (${expression}))`).catch((e) => { throw new Error(`${what}: ${e.message}`); });
   const tap = (sel) => run(`document.querySelector(${JSON.stringify(sel)}).click()`);
-  const DRAWN = `!/Loading/.test(text('.settings-body')) && document.querySelector('[data-tk="project"]') && document.querySelector('[data-script="build"]') && document.querySelector('[data-perm]') && document.querySelector('[data-pick]') && document.querySelector('[data-schedule]') && document.querySelector('#rules .rule') && document.querySelector('[data-override]') && document.querySelector('#buildTarget').options.length === 2 && document.querySelector('#boardDescription').value`;
+  const DRAWN = `!/Loading/.test(text('.settings-body')) && document.querySelector('[data-tk="project"]') && document.querySelector('[data-script="build"]') && document.querySelector('#runReleaseBox') && document.querySelector('[data-pick]') && document.querySelector('[data-schedule]') && document.querySelector('#rules .rule') && document.querySelector('[data-override]') && document.querySelector('#buildTarget').options.length === 2 && document.querySelector('#boardDescription').value`;
   const drawn = (what) => when(`Boolean(${DRAWN})`, what);
   // Opens once with the host answering, so every part's copy is saved, and closes.
   const seed = async () => {
@@ -212,11 +212,11 @@ test('with every answer saved and the live ones held, every part is drawn and ta
     for (const sel of ['#boardDescription', '#rules textarea', '#scriptsList textarea', '#scriptTarget']) {
       assert.deepEqual(await p.run(`[...new Set([...document.querySelectorAll('${sel}')].map((el) => el.readOnly))]`), [false], sel);
     }
-    await p.tap('[data-perm]');
-    await p.when(`posts.length === 1 && document.querySelector('[data-perm]').checked`, 'a change goes at once');
+    await p.tap('#runReleaseBox');
+    await p.when(`posts.length === 1 && document.querySelector('#runReleaseBox').checked`, 'a change goes at once');
     await p.run('release()');
     await p.when('landed()', 'every live answer lands');
-    assert.deepEqual(await p.run(`[posts, document.querySelector('[data-perm]').checked]`), [[['/orch/api/permissions', { id: 'draftPr', on: true }]], true]);
+    assert.deepEqual(await p.run(`[posts, document.querySelector('#runReleaseBox').checked]`), [[['/orch/api/run-release', { on: true }]], true]);
     await p.tap('.settings-footer [data-settings-dismiss]');
     assert.equal(await p.run('dismissed'), 1, 'Done closes');
   } finally { await p.close(); }
@@ -231,7 +231,7 @@ test('opened with no signal, each change is sent once the board is back, and a s
     await p.drawn('every part draws from its copy');
     await p.when(`document.querySelector('.copy-note')`, 'the copy line shows');
     assert.equal(await p.run(`text('.copy-note')`), 'Copy of Settings as of just now. What you change is sent once the board is back.');
-    await p.tap('[data-perm]');
+    await p.tap('#runReleaseBox');
     await p.tap('[data-override="auto_close"][value="on"]');
     await p.tap('[data-override="auto_start"][value="on"]');
     await p.run(`(() => { const d = document.querySelector('#boardDescription'); d.focus(); d.value = 'Sells hats'; d.blur(); })()`);
@@ -251,10 +251,10 @@ test('opened with no signal, each change is sent once the board is back, and a s
     })()`);
     await p.when(`posts.length === 4 && !document.querySelector('#boardSettingsModal .changing') && !document.querySelector('.copy-note') && landed()`, 'each is sent, and the live answers land');
     assert.deepEqual((await p.run('posts')).map(([url, body]) => JSON.stringify([url, body])).sort(), [
-      ['/orch/api/description', { description: 'Sells hats' }], ['/orch/api/permissions', { id: 'draftPr', on: true }],
+      ['/orch/api/description', { description: 'Sells hats' }], ['/orch/api/run-release', { on: true }],
       ['/orch/api/settings', { auto_close: true }], ['/orch/api/settings', { auto_start: true }],
     ].map((x) => JSON.stringify(x)));
-    assert.deepEqual(await p.run(`[document.querySelector('[data-perm]').checked, document.querySelector('#boardDescription').value, ...['auto_close', 'auto_start'].map((k) => document.querySelector('[data-override="' + k + '"][aria-pressed="true"]').value)]`), [true, 'Sells hats', 'on', 'off']);
+    assert.deepEqual(await p.run(`[document.querySelector('#runReleaseBox').checked, document.querySelector('#boardDescription').value, ...['auto_close', 'auto_start'].map((k) => document.querySelector('[data-override="' + k + '"][aria-pressed="true"]').value)]`), [true, 'Sells hats', 'on', 'off']);
   } finally { await p.close(); }
 });
 
@@ -263,14 +263,14 @@ test('the live answers replace the saved ones, with one ticket editor and one ru
   try {
     await p.seed();
     await p.run(`api['/orch/api/rules'].board = [{ id: 'one', text: 'Live rule', by: 'owner' }];
-      api['/orch/api/permissions'].permissions[0].on = true;
+      api['/orch/api/run-release'].on = true;
       api['/_hub/api/linear'].projects.push({ id: 'p2', name: 'Live project', team: 'ENG' });
       api['/orch/api/settings'].settings.tickets.project = 'p2';
       openSettings()`);
     await p.drawn('drawn from the copy');
     assert.equal(await p.run(`text('#rules .rule-text')`), 'Saved rule');
     await p.run('release()');
-    await p.when(`document.querySelector('[data-tk="project"]').value === 'p2' && document.querySelector('[data-perm]').checked && text('#rules .rule-text') === 'Live rule'`, 'the live values show');
+    await p.when(`document.querySelector('[data-tk="project"]').value === 'p2' && document.querySelector('#runReleaseBox').checked && text('#rules .rule-text') === 'Live rule'`, 'the live values show');
     assert.deepEqual(await p.run(`[document.querySelectorAll('.tk-list').length, document.querySelectorAll('.rule-list').length]`), [1, 1]);
     await p.when('landed()', 'every live answer lands');
     assert.equal(await p.run(`document.querySelector('#rules textarea').readOnly || document.querySelector('#boardDescription').readOnly`), false, 'the boxes take text');
@@ -291,24 +291,24 @@ test('a live answer equal to the saved one draws nothing, and one that differs k
   const p = await settings();
   try {
     await p.seed();
-    await p.run(`api['/orch/api/permissions'].permissions.push({ id: 'two', name: 'Second', allows: 'More.', rule: 'Bash(two)', on: false });
+    await p.run(`api['/orch/api/run-release'].rule = 'Bash(two)';
       api['/orch/api/scripts'].scripts.push({ name: 'release', text: 'ship' });
       openSettings()`);
     await p.drawn('drawn from the copy');
     const top = await p.run(`(() => {
-      const perm = document.querySelector('[data-perm="draftPr"]');
-      perm.scrollIntoView({ block: 'center' });
-      perm.focus({ preventScroll: true });
+      const box = document.querySelector('#runReleaseBox');
+      box.scrollIntoView({ block: 'center' });
+      box.focus({ preventScroll: true });
       window.row = document.querySelector('#schedules .rule');
       window.tk = document.querySelector('.tk-list');
       window.list = document.querySelector('[data-pick]');
-      return document.querySelector('#permissions').getBoundingClientRect().top;
+      return document.querySelector('#runRelease').getBoundingClientRect().top;
     })()`);
     await p.run('release()');
-    await p.when(`document.querySelector('[data-perm="two"]') && document.querySelector('[data-script="release"]')?.value === 'ship'`, 'the live answers land');
+    await p.when(`text('#runRelease').includes('Bash(two)') && document.querySelector('[data-script="release"]')?.value === 'ship'`, 'the live answers land');
     assert.deepEqual(await p.run('[row.isConnected, tk.isConnected, list.isConnected]'), [true, true, true], 'an equal answer leaves its part alone');
-    assert.equal(await p.run('document.activeElement.dataset.perm'), 'draftPr');
-    assert.ok(Math.abs(await p.run(`document.querySelector('#permissions').getBoundingClientRect().top`) - top) <= 1, 'the part in view stays put');
+    assert.equal(await p.run('document.activeElement.id'), 'runReleaseBox');
+    assert.ok(Math.abs(await p.run(`document.querySelector('#runRelease').getBoundingClientRect().top`) - top) <= 1, 'the part in view stays put');
   } finally { await p.close(); }
 });
 
@@ -318,14 +318,14 @@ test('after a save, the next open shows the new value from the copy', { skip }, 
     await p.seed();
     await p.run('release(); openSettings()');
     await p.when('landed()', 'the live answers land');
-    await p.tap('[data-perm]');
+    await p.tap('#runReleaseBox');
     await p.tap('[data-override="auto_close"][value="on"]');
     await p.run(`(() => { const d = document.querySelector('#boardDescription'); d.focus(); d.value = 'Sells hats'; d.blur(); })()`);
     await p.tap('#rules [data-act="remove"]');
-    await p.when(`posts.length === 4 && document.querySelector('[data-perm]').checked && text('#overridesCount') === '· 1' && /^Saved/.test(text('#boardDescriptionStatus')) && /No rules for everyone/.test(text('#rules')) && /Rule removed/.test(text('#rules'))`, 'each saves');
-    await p.when(`(async () => (await copied('/orch/api/permissions')).permissions[0].on && (await copied('/orch/api/settings')).overrides.auto_close && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
+    await p.when(`posts.length === 4 && document.querySelector('#runReleaseBox').checked && text('#overridesCount') === '· 1' && /^Saved/.test(text('#boardDescriptionStatus')) && /No rules for everyone/.test(text('#rules')) && /Rule removed/.test(text('#rules'))`, 'each saves');
+    await p.when(`(async () => (await copied('/orch/api/run-release')).on && (await copied('/orch/api/settings')).overrides.auto_close && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
     await p.run('closeSettings().then(() => { gate(); openSettings(); })');
-    await p.when(`document.querySelector('[data-perm]')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules for everyone/.test(text('#rules'))`, 'the new values draw while the live answers are held');
+    await p.when(`document.querySelector('#runReleaseBox')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules for everyone/.test(text('#rules'))`, 'the new values draw while the live answers are held');
     assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true', 'a save keeps the rest of the answer');
   } finally { await p.close(); }
 });
@@ -501,8 +501,8 @@ test('a save whose reads fail as the board restarts leaves Settings and the Scri
       const want = { notes: 0, inert: false, page: true, reloads: 0, text: edited ? 'build edited' : LONG };
       await p.run('beat(5000)');
       assert.deepEqual(await p.run(state), want);
-      await p.run(`api['/orch/api/permissions'].permissions[0].on = true; if (${edited}) document.querySelector('[data-script="build"]').focus(); readsDown = false`);
-      await p.when(`document.querySelector('[data-perm]').checked`, 'the reads land once the board answers');
+      await p.run(`api['/orch/api/run-release'].on = true; if (${edited}) document.querySelector('[data-script="build"]').focus(); readsDown = false`);
+      await p.when(`document.querySelector('#runReleaseBox').checked`, 'the reads land once the board answers');
       assert.deepEqual(await p.run(state), want);
       if (edited) assert.deepEqual(await p.run(`[document.activeElement.dataset.script, document.activeElement.selectionStart]`), ['build', 3], 'the caret stays');
     } finally { await p.close(); }
@@ -589,7 +589,7 @@ for (const width of [1000, 390]) {
         document.documentElement.dataset.shape = '2';
         AppShell.open('/orch/settings.html');
       })()`);
-      await p.when(`document.querySelector('.copy-note') && document.querySelector('[data-perm]')`, 'the copy draws, read only');
+      await p.when(`document.querySelector('.copy-note') && document.querySelector('#runReleaseBox')`, 'the copy draws, read only');
       await p.run(`board = document.querySelector('.view-board'); modal = document.querySelector('#boardSettingsModal'); entries = history.length; beat(5000)`);
       assert.equal(await p.run('modal.isConnected'), true, 'it stays while the board is out of reach');
       await p.run(`down = false; api['/orch/api/description'].description = 'Sells hats'; openedAt = new Date().toISOString(); beat(5000)`);
@@ -600,9 +600,9 @@ for (const width of [1000, 390]) {
         return { sheets: open.length, modal: open[0].matches(':modal'), inert: document.querySelector('.settings-body').inert, notes: document.querySelectorAll('.copy-note').length,
           focused: open[0].contains(document.activeElement), path: location.pathname, entries: history.length - entries, board: board.isConnected, under: under.open };
       })()`), { sheets: 1, modal: true, inert: false, notes: 0, focused: true, path: '/orch/settings.html', entries: 0, board: true, under: true });
-      await p.tap('[data-perm]');
-      await p.when(`document.querySelector('[data-perm]').checked && posts.length === 1`, 'a change saves');
-      assert.deepEqual(await p.run('posts'), [['/orch/api/permissions', { id: 'draftPr', on: true }]]);
+      await p.tap('#runReleaseBox');
+      await p.when(`document.querySelector('#runReleaseBox').checked && posts.length === 1`, 'a change saves');
+      assert.deepEqual(await p.run('posts'), [['/orch/api/run-release', { on: true }]]);
       await p.tap('.settings-footer [data-settings-dismiss]');
       assert.deepEqual(await p.run(`[document.querySelectorAll('#boardSettingsModal').length, location.pathname, under.open]`), [0, '/orch/', true], 'Done closes it onto the board');
     } finally { await p.close(); }

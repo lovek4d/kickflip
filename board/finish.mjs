@@ -48,7 +48,7 @@ import { beforeLandRun } from './test-runs.mjs';
 import { typecheckedRun } from './typecheck-apps.mjs';
 import { checkLandable, landInTurn } from './land.mjs';
 import { throughTestGate } from './test-gate.mjs';
-import { readPermissions } from './permissions.mjs';
+import { runsRelease } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { landingAlone } from './land-marker.mjs';
@@ -414,7 +414,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo: given, text,
   const tries = landTries(site, key);
   const task = { ask: await askOf(site, key), report, lost, file: await itemFileOf(site, key), times: tries, testWait: { onWait: testWaits.onWait, onTurn: testWaits.over } };
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
-  const permissions = go ? await readPermissions(tree.lands.dir, site) : null;
+  const runRelease = go ? await runsRelease(tree.lands.dir, site) : false;
   const pushes = await hasOrigin(tree.lands.dir);
   let unpushed = 0;
   const push = (commit) => { if (pushes) unpushed = pushBase(tree.lands.dir, base, commit); };
@@ -453,13 +453,13 @@ async function landCard(site, key, { tree, ref, base, remote, repo: given, text,
   // On a board that pushes its base with Run release script off, the tag waits for the owner, which the card reads as untagged.
   await dropPRBody(site, key);
   if (landed.behind) await appendStatus(site, key, 'folder-behind', { base, folder: tree.lands.folder, onto: tree.lands.branch, ...landed.behind, hub: samePath(tree.lands.folder, skillRepo()) });
-  const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: pushes && !permissions.runRelease } : undefined;
+  const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: pushes && !runRelease } : undefined;
   const closed = await inItsWords(() => closeCard(site, key, 'land', { landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check }));
   const { owner_step: step } = (await loadToChange(site, key)).item;
   return {
     said: release ? `landed; waits until release ${release.version} is published`
       : step ? `landed; waits on the owner step "${step}"` : 'landed and done',
-    lines: [...closed.lines, ...(pushes ? await afterPush(site, key, tree.lands.dir, base, { ...landed, unpushed }, permissions) : [])],
+    lines: [...closed.lines, ...(pushes ? await afterPush(site, key, tree.lands.dir, base, { ...landed, unpushed }, runRelease) : [])],
   };
 }
 
@@ -518,7 +518,7 @@ function pushBase(dir, base, commit) {
 
 // What follows base reaching origin, with the card closed: its ticket's comment, then release, the land's (release.mjs
 // landRelease), ships (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md).
-async function afterPush(site, key, repo, base, { release, commit, fastForwarded, unpushed }, permissions) {
+async function afterPush(site, key, repo, base, { release, commit, fastForwarded, unpushed }, runRelease) {
   const lines = [`pushed ${base} to origin${withUnpushed(unpushed)}`];
   // The landed commit is announced on the card's ticket once, when its push put it on origin.
   const github = boardRepo(boardAt(site).route).github;
@@ -529,7 +529,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
   }
   // One line on the task for the push: whether this land fast-forwarded base, the unpushed commits it took along, and a
   // release that shipped.
-  const shipped = release ? shipRelease(repo, release, permissions, site) : null;
+  const shipped = release ? shipRelease(repo, release, runRelease, site) : null;
   await appendStatus(site, key, 'pushed', { base, fastForwarded, unpushed, release: shipped && !shipped.failed && !shipped.offer ? release.version : undefined });
   if (!shipped) return lines;
   if (shipped.failed) await appendStatus(site, key, 'push-failed', { base: `release ${release.version}`, error: shipped.failed });
