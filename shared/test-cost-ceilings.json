@@ -78,7 +78,6 @@
   "style board/ui.test.mjs": 27,
   "style board/view.test.mjs": 16,
   "style board/visual-check.test.mjs": 1,
-  "style hub/home.test.mjs": 1,
   "style shared/colors.test.mjs": 2,
   "style shared/radius.test.mjs": 1,
   "style shared/text-sizes.test.mjs": 1

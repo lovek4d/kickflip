@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { freePorts } from '../shared/test-helpers.mjs';
 
-test("a board whose server goes down keeps its row's last word, stale after two missed looks, and shows as a red line until it answers again", async (t) => {
+// [The sidebar is one card per board](../docs/adr/2026-12-31-1640-the-sidebar-is-one-card-per-board.md)
+test("a board whose server goes down reads down at once and through the looks it misses, and shows as a red line, until it answers again", async (t) => {
   const signals = await serverSignals(t);
   const pkg = path.join(home, 'pkg');
   const buildingSince = '2026-12-21T11:55:00.000Z';
@@ -42,13 +43,13 @@ http.createServer((req, res) => res.end(JSON.stringify({ items: [], building: tr
   process.kill(pid, 'SIGKILL');
   await hub.logged(/^shop exited/);
   const line = [{ kind: 'down', route: 'shop', title: 'Shop', since: wentDown, words: { head: 'Shop is down', says: 'its server isn’t running', tap: { label: 'Open Shop', href: '/shop/' } } }];
-  assert.deepEqual(await read(), ['down', { status: working, stale: false, chips: null }, line]);
-  clock.ms += 15_000;
-  await hub.look();
-  assert.deepEqual(await read(), ['down', { status: working, stale: false, chips: null }, line]);
-  clock.ms += 15_000;
-  await hub.look();
-  assert.deepEqual(await read(), ['down', { status: working, stale: true, chips: null }, line]);
+  const down = ['down', { status: { shape: 'dot', colour: 'red', word: 'down', since: wentDown }, stale: false, chips: null }, line];
+  assert.deepEqual(await read(), down);
+  for (let missed = 0; missed < 2; missed++) {
+    clock.ms += 15_000;
+    await hub.look();
+  }
+  assert.deepEqual(await read(), down);
 
   clock.ms += 45_000;
   await hub.reconcile();

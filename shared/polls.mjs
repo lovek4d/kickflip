@@ -49,7 +49,6 @@ export const POLLS = Object.freeze([
   { id: 'npm-update', where: 'hub/upgrade.mjs' },
 
   // Pages
-  { id: 'sidebar-counts', where: 'board/public/sidebar.js' },
   { id: 'load-sheet-top', where: 'board/public/sidebar.js' },
   { id: 'pin-countdown', where: 'board/public/view-hub.js' },
   { id: 'run-log', where: 'board/public/app-reader.js' },

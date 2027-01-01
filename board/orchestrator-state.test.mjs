@@ -75,7 +75,7 @@ function places(more, hub, gate) {
     header: /title="([^"]*)Updated/.exec(ui.statusLine(new Date(NOW).toISOString(), { orchestrator: b.orchestrator, limitResets }))[1],
     menu: text(/<button [^>]*data-join-open[^]*?<\/button>/.exec(ui.boardMenu(now, { wakingSince }))[0]),
     panel: text(ui.joinSheet({ command: COMMAND, running: true }, now, { wakingSince, limitResets })),
-    row: /<span class="sb-status">.*?(?=<span class="lcs">)/.exec(ui.sidebar({ sites: [site], pause: gate }, { here: 'shop' }).split('aria-label="Boards"')[1])[0],
+    row: /<span class="sb-status">.*?<\/a>/.exec(ui.sidebar({ sites: [site], pause: gate }, { here: 'shop' }).split('aria-label="Boards"')[1])[0],
   };
 }
 
@@ -84,7 +84,7 @@ test('past the pause line, and past 100% on extra usage, every place reads as wi
   for (const [what, more, hub] of CASES) for (const gate of [claudeAt(92), extra]) assert.deepEqual(places(more, hub, gate), places(more, hub, claudeAt(20)), what);
 });
 
-test('at the usage limit it reads Paused in grey, with the reset time everywhere but the menu, and the reset brings it back', () => {
+test('at the usage limit it reads Paused in grey, with the reset time everywhere but the menu and the sidebar, and the reset brings it back', () => {
   const clock = ui.usageClock(RESETS);
   for (const [what, more, hub] of CASES.filter(([, , h]) => h.listen !== 'deaf')) {
     const at = places(more, hub, claudeAt(100));
@@ -92,7 +92,7 @@ test('at the usage limit it reads Paused in grey, with the reset time everywhere
     assert.equal(at.header, `Paused: Claude’s usage limit is reached, resets ${clock}. `, what);
     assert.equal(at.menu, 'Orchestrator Paused', what);
     assert.ok(at.panel.startsWith(`Paused · resets ${clock} Claude’s usage limit is reached, so it can’t answer until ${clock}. `), `${what}: ${at.panel}`);
-    if (more !== builds) assert.match(at.row, new RegExp(`it-grey.*paused · resets ${clock}`), what);
+    if (more !== builds) assert.match(at.row, /it-grey.*>paused</, what);
   }
   assert.equal(ui.JOIN_STATES.paused.colour, 'grey');
   assert.equal(places(waits, idle, claudeAt(0)).state, 'awake');
@@ -122,7 +122,7 @@ test('the row says asleep as a plain grey dot with no duration, and keeps saying
   const needs = readNeeds(needsAnswer(shown({}, { ...idle, lastTurn: ago(61) })));
   assert.deepEqual(row(needs).status, { shape: 'dot', colour: 'grey', word: 'asleep' });
   const missed = holdNeeds(holdNeeds({ good: needs, misses: 0 }, null, true), null, true);
-  const kept = row(missed.needs, 'down');
+  const kept = row(missed.needs);
   assert.deepEqual([kept.status.word, kept.stale], ['asleep', true]);
 });
 

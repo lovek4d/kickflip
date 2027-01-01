@@ -20,10 +20,8 @@
 // → {setHere(route), setData(data), setUpdate(state), checkDevice(), close(), toggle(), keydown(e), pointerdown()}, toggle doing what the
 // logo does, checkDevice reading this device's push subscription again, and keydown and pointerdown taking a framed
 // page's events (view-frame.js), as the document's own
-// A starting board's row (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): its running
-// bar beats on every pulse's one clock (ui-progress-bar.js onePulse). When the board joins, its row fades in, and a
-// repaint during the fade carries it on from where it was. Every row's live status counts on in place each half-minute
-// (ui-progress-bar.js recount).
+// A starting board's row (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): when the board
+// joins, its row fades in, and a repaint during the fade carries it on from where it was.
 (function () {
   const DATA_KEY = 'hub:sidebar';
   // app.html reads it before the first paint, so a collapsed rail never shows for a moment.
@@ -255,7 +253,7 @@
       const { ok, why, retried, replaced, takenBack } = await changes.send({ url: '/_hub/resume-course', name: resumeOf(route), tap: true, quiet: true, body: { route } });
       if (replaced || takenBack) return;
       if (ok) {
-        setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since: new Date().toISOString() } } } : s)) });
+        setData({ ...data, sites: data.sites.map((s) => (s.route === route ? { ...s, listen: 'starting', sub: { stale: false, status: { shape: 'dot', colour: 'orange', word: 'starting' } } } : s)) });
         if (!retried) aside.querySelector(`a.sb-row[href="${CSS.escape(href)}"]`)?.click();
       } else await BoardDialogs.notice(why);
       refresh().catch(() => {});
@@ -271,8 +269,6 @@
         return;
       }
       if (e.target.closest?.('[data-new-board]')) { newBoard(); return; }
-      // The status word's button sits inside the Hub row's link, so its tap opens the sheet and not the hub page.
-      if (e.target.closest?.('[data-load-sheet]')) { e.preventDefault(); openLoad(); return; }
       const failed = e.target.closest?.('[data-failed-start]');
       if (failed) openFailed(failed.dataset.failedStart);
     });
@@ -435,6 +431,8 @@
     }
     document.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      // The Hub card's word, and the Hub page's Machine row (ui-hub.js machineRow).
+      if (e.target.closest?.('[data-load-sheet]')) { openLoad(); return; }
       if (e.target.closest?.('[data-sidebar-close]')) { e.preventDefault(); if (rail.matches) collapse(true); else close(); return; }
       if (!pageLogo(e.target.closest?.('.top a.hub'))) return;
       e.preventDefault();
@@ -535,7 +533,6 @@
     paint();
     changes.watch(paint);
     checkDevice();
-    setInterval(() => { if (!document.hidden) recount(aside); }, 30_000); // poll: sidebar-counts
     // Coming back to a page from the back-forward cache shows the drawer as it was left.
     addEventListener('pageshow', (e) => { if (e.persisted) close(); });
 

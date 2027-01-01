@@ -1,11 +1,11 @@
 // The sidebar of every site (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md), drawn from the hub's
 // /_hub/sidebar.json. It needs only ui-page-header.js, loaded before it, for its head, which is the page header itself,
-// ui-progress-bar.js for a starting board's steps and every live status's duration, and ui-icon-text.js for every status's icon and word: the app shell runs
+// ui-progress-bar.js for Host load's durations, and ui-icon-text.js for every status's icon and word: the app shell runs
 // it through sidebar.js, and hub/hub.mjs renders the shell's first sidebar with all four in a vm context.
 // Its links are root-absolute, since every site and hub page sits beside this one on the hub. sidebar.css styles it.
 (function () {
   // ui.js replaces the BoardUI global when it loads after this, so the header renderer is held here.
-  const { header, progressBar, iconText, counted, withCount } = globalThis.BoardUI || {};
+  const { header, iconText, counted, withCount } = globalThis.BoardUI || {};
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const ICONS = {
@@ -21,15 +21,9 @@
     up: '<circle cx="12" cy="12" r="9"/><path d="m8 12 4-4 4 4"/><path d="M12 16V8"/>',
   };
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}" aria-hidden="true">${svg(ICONS[key])}</span>`;
-  // A site row's status line from hub/home.mjs statusLine's data: the lane chips first, on their own line (sidebar.css .lcs),
-  // then its icon and word with how long it has run (a calm page with chips has no word); a stale line is the last answer
-  // kept, not a live one: flat grey with its pulse stilled and no duration.
-  const siteLine = ({ status, stale, chips }, now) => {
-    const lanes = chips === null ? '' : `<span class="lcs">${chips.length ? chips.map((c) => `<span class="lc lc-${esc(c.lane)}">${esc(c.text)}</span>`).join('') : '<span>nothing open</span>'}</span>`;
-    const words = status?.resets ? `${status.word} · resets ${usageClock(status.resets)}` : status?.word;
-    const word = !status ? '' : stale ? iconText('dot', 'grey', words) : counted(`it it-${status.colour}`, words, status.since, iconText(status.shape, 'current', ''), now);
-    return `<span class="sb-status${stale ? ' stale' : ''}">${word}${lanes}</span>`;
-  };
+  // hub/home.mjs statusLine's data as a card's status: a stale one is the last answer kept, not a live one, so it is flat
+  // grey with its pulse stilled. null with nothing to say.
+  const shownStatus = (sub) => (!sub?.status ? null : sub.stale ? { shape: 'dot', colour: 'grey', word: sub.status.word } : sub.status);
   // hub/home.mjs hubHealth's tones and the paused one of hostStates, in the colour priority (AGENTS.md).
   const HUB_COLOURS = { down: 'red', wait: 'orange', ok: 'green', paused: 'grey' };
   // Each of a board's links to the hub (hub/boards.mjs linksOf) by the name the board menu (ui-header.js) and Host load
@@ -55,41 +49,27 @@
     if (w.state === 'reset') return `Reset ${esc(usageClock(w.resets_at))}`;
     return `<span class="u-num">${Math.round(w.used_percentage)}%</span> · resets ${esc(usageClock(w.resets_at))}`;
   }
-  // A product's week shows as a second bar once its tone is orange or red (hub/usage.mjs toneOf), in that colour.
-  function weekBar(name, reading) {
-    const tone = usageTone(reading.seven_day);
-    if (tone !== 'high' && tone !== 'full') return '';
-    return `<span class="u-one u-tone-${tone}"><span class="u-line"><span class="u-name">${name} week</span> ${usageWords(reading, 'seven_day')}</span>${usageBar(reading.seven_day)}</span>`;
+  // Usage shows only near its line: a bar for each of a product's 5 hours and week whose tone is orange or red
+  // (hub/usage.mjs toneOf), in that colour.
+  function nearUsage(data) {
+    const near = usageProducts(data).flatMap((p) => [['five_hour', ''], ['seven_day', ' week']]
+      .filter(([key]) => ['high', 'full'].includes(usageTone(data[p][key])))
+      .map(([key, week]) => `<div class="u-one u-tone-${usageTone(data[p][key])}"><span class="u-line"><span class="u-name">${usageNames[p]}${week}</span> ${usageWords(data[p], key)}</span>${usageBar(data[p][key])}</div>`));
+    return near.length ? `<div class="sb-usage">${near.join('')}</div>` : '';
   }
-  function sidebarUsage(data) {
-    const products = usageProducts(data);
-    return products.length ? `<span class="sb-usage">${products.map((p) => {
-      const r = data[p];
-      const w = r.five_hour;
-      const name = `<span class="u-name">${usageNames[p]}</span>`;
-      const words = !w ? `${name} · no reading yet`
-        : w.state === 'stale' ? `${name} · last seen ${esc(usageClock(r.at))}`
-          : w.state === 'reset' ? `${name} · reset ${esc(usageClock(w.resets_at))}`
-            : `${name} ${usageWords(r, 'five_hour')}`;
-      return `<span class="u-one u-tone-${usageTone(w)}"><span class="u-line">${words}</span>${usageBar(w)}</span>${weekBar(usageNames[p], r)}`;
-    }).join('')}</span>` : '';
-  }
-  // The utility rows, in the order they show.
-  const UTILITY = [
-    { href: '/_hub/', title: 'Hub', icon: tile('pulse', '#64748b') },
-  ];
+  const HUB = { href: '/_hub/', title: 'Hub', icon: tile('pulse', '#64748b') };
   const siteHref = (s) => `/${encodeURIComponent(s.route)}/`;
 
   // Switch mode's keys (sidebar.js; docs/adr/2026-10-30-1102-switch-mode-letters-come-from-names-in-join-order.md): each linked row the
   // sidebar draws, boards first for numbering, as {href, title, board, num, letter, at}. The first nine boards take num '1'–'9'.
   // Every row takes as letter the first a–z letter of its title not yet taken, at index `at` of the title's characters,
   // claiming in this order: boards by `created`, then pages by `created`, a site with none after those with one, then
-  // the Hub rows. So a new board never takes another board's letter. A row with no letter left gets none.
+  // the Hub. So a new board never takes another board's letter. A row with no letter left gets none.
   function switchKeys(data) {
     const sites = data?.sites || [];
     const site = (rank) => (s) => ({ href: siteHref(s), title: String(s.title ?? s.route), board: rank === 0, rank, joined: Date.parse(s.created) });
     const rows = [...sites.filter((s) => s.board).map(site(0)), ...sites.filter((s) => !s.board).map(site(1)),
-      ...UTILITY.map((f, i) => ({ href: f.href, title: f.title, board: false, rank: 2, joined: i }))];
+      { href: HUB.href, title: HUB.title, board: false, rank: 2, joined: 0 }];
     rows.filter((r) => r.board).slice(0, 9).forEach((r, i) => { r.num = String(i + 1); });
     const when = (r) => (Number.isFinite(r.joined) ? r.joined : Infinity);
     const taken = new Set();
@@ -104,15 +84,20 @@
     return rows.map(({ href, title, board, num, letter, at }) => ({ href, title, board, num, letter, at }));
   }
 
-  // key: the row's switchKeys entry while switch mode shows, else undefined. The tile carries a board's number, or any
-  // other row's letter, and the title marks its letter; sidebar.css shows them in place of the glyph under .ks-on.
-  function row({ href, icon, title, sub = '', extra = '', ctx = '', on = false, cls = '', key, attrs = '' }) {
+  // [The sidebar is one card per board](../../docs/adr/2026-12-31-1640-the-sidebar-is-one-card-per-board.md)
+  // One card: its icon, its title and its one status under it, a {shape, colour, word} or null. A red status marks the
+  // card a fault. needs: its Action needed, a red number at its top right. aside: HTML after the status' word. tag: a
+  // with an href, button, or div for a card that opens nothing. key: the card's switchKeys entry while switch mode shows,
+  // else undefined: the card ends with a board's number, or any other's letter, and the title marks its letter, which
+  // sidebar.css shows under .ks-on.
+  function card({ tag = 'a', href = '', icon, title, status = null, aside = '', needs = 0, on = false, cls = '', key = undefined, attrs = '' }) {
     const shown = key && (key.board ? key.num : key.letter);
-    const tileHtml = shown ? icon.replace(/<\/span>$/, `<span class="ks-key">${esc(shown)}</span></span>`) : icon;
     const chars = [...title];
     const titleHtml = key?.letter ? `${esc(chars.slice(0, key.at).join(''))}<span class="ks-u">${esc(chars[key.at])}</span>${esc(chars.slice(key.at + 1).join(''))}` : esc(title);
-    return `<a class="sb-row${on ? ' on' : ''}${cls ? ` ${cls}` : ''}" href="${esc(href)}"${attrs}${on ? ' aria-current="page"' : ''}>${tileHtml}`
-      + `<span class="sb-text">${ctx ? `<span class="sb-head"><span class="sb-title">${titleHtml}</span>${ctx}</span>` : `<span class="sb-title">${titleHtml}</span>`}${sub ? `<span class="sb-sub">${sub}</span>` : ''}${extra}</span></a>`;
+    const classes = ['sb-row', on && 'on', status?.colour === 'red' && 'sb-fault', cls].filter(Boolean).join(' ');
+    return `<${tag} class="${classes}"${tag === 'a' ? ` href="${esc(href)}"` : tag === 'button' ? ' type="button"' : ''}${attrs}${on ? ' aria-current="page"' : ''}>${icon}`
+      + `<span class="sb-text"><span class="sb-title">${titleHtml}</span>${status ? `<span class="sb-status">${iconText(status.shape, status.colour, status.word)}${aside}</span>` : ''}</span>`
+      + `${needs ? `<span class="sb-needs" role="img" aria-label="${needs} action needed">${needs}</span>` : ''}${shown ? `<span class="ks-key">${esc(shown)}</span>` : ''}</${tag}>`;
   }
 
   // Action needed on every site but `here`: the count in the label of the logo that opens the drawer.
@@ -151,25 +136,15 @@
   }
 
   const ticketsLabel = (t) => (t.source === 'github' ? `GitHub issues${t.account ? ` · ${t.account}` : ''}` : t.source === 'linear' ? `Linear · ${t.team}` : 'None');
-  // A board's context window: the percent of the model's whole window its owner session last used, at the row's top right
-  // in the hub's tone (ctx.tone), dimmed once the reading is older than ten minutes by this device's clock (an age). Its
-  // tooltip adds how far the session is to auto-compact (ctx.percent), and that age.
+  // How old a context reading past CTX_STALE_MIN is by this device's clock, '' for a newer one.
   const CTX_STALE_MIN = 10;
-  function contextWords(ctx) {
-    if (ctx?.window == null) return '';
-    const words = `${Math.round(ctx.window)}% ctx`;
-    const title = `${words}, ${Math.round(ctx.percent)}% to compact`;
-    const age = staleAge(ctx);
-    const tone = ctx.tone ? ` ${ctx.tone}` : '';
-    return `<span class="sb-ctx${tone}${age && ' stale'}" title="${title}${age && `, read ${age} ago`}">${words}</span>`;
-  }
-  // How old a reading past CTX_STALE_MIN is, '' for a newer one.
   function staleAge({ at }) {
     const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
     if (!(minutes >= CTX_STALE_MIN)) return '';
     return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
   }
-  // The same reading as the board menu's Orchestrator panel says it (ui-header.js joinSheet), '' with none.
+  // A board's context window, the percent of the model's whole window its owner session last used, as the board menu's
+  // Orchestrator panel says it (ui-header.js joinSheet), in the hub's tone (ctx.tone), dimmed once stale. '' with none.
   function contextLine(ctx) {
     if (ctx?.window == null) return '';
     const age = staleAge(ctx);
@@ -193,8 +168,8 @@
   }
 
   // Host load (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
-  // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub row's
-  // status words open, in the shape of /_hub/machine.json (hub/machine-load.mjs machineLoad), or null with no reading yet:
+  // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub card's
+  // word and the Hub page's Machine row open, in the shape of /_hub/machine.json (hub/machine-load.mjs machineLoad), or null with no reading yet:
   // the load now and its average and line over the window (docs/adr/2026-12-02-0436-one-press-and-hold-module.md) against
   // the cores, then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run
   // (dialogs.js hold). groups is undefined until the processes are read, since a kept reading (load-copy.js) has none.
@@ -312,21 +287,19 @@
       + `<div class="ls-list">${loadList(data, { open, now, offline })}</div></div>`;
   }
 
-  // A New board is its clone (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): its
-  // starting row's step is always cloning, since s.stepAt, its bar one section filled to git's percent. A course
-  // (s.course) clones its source repo or writes lesson 1 (step starting).
-  // The lower row: cloning with its percent, or a course's last session activity (else writing lesson 1), and how long its
-  // step has run; a course's stalled session by how long it has been quiet instead
-  // (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md).
-  function startCaption(s, now) {
-    const caption = (words, since) => (s.course ? counted(`it it-${s.stalled ? 'grey' : 'orange'}`, words, since, iconText('dot', 'current', ''), now) : counted('', words, since, '', now));
-    if (s.stalled) return caption('stalled', s.quietSince);
-    return caption(s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || 'writing lesson 1', s.stepAt);
-  }
-  // A cloning board's bar: one section, filled to its percent.
-  function startSteps(s) {
-    const percent = s.percent || 0;
-    return `<span class="sb-steps">${progressBar({ count: 1, done: 0, percent, label: `cloning, ${percent}%` })}</span>`;
+  // A start's card, a /_hub/sidebar.json starting entry. A New board is its clone
+  // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md), at git's percent, and once the clone
+  // ends the hub draws it as a site. A course (s.course; hub/new-course.mjs) clones its source repo or writes lesson 1, and
+  // reads stalled while its session is quiet. Neither is a link; a failed one opens its sheet (failedStart).
+  function startCard(s) {
+    const mark = (key) => `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS[key], 20)}</span>`;
+    const at = ` data-starting="${esc(s.route)}"`;
+    if (s.failed) {
+      return card({ tag: 'button', icon: mark('plus'), title: s.title, status: { shape: 'dot', colour: 'red', word: 'failed to start' },
+        cls: 'sb-starting', attrs: `${at} data-failed-start="${esc(s.route)}" aria-haspopup="dialog"` });
+    }
+    const [colour, word] = s.stalled ? ['grey', 'stalled'] : ['orange', s.step === 'cloning' ? `cloning ${s.percent || 0}%` : 'writing lesson 1'];
+    return card({ tag: 'div', icon: mark(s.course ? 'book' : 'cloning'), title: s.title, status: { shape: 'dot', colour, word }, cls: 'sb-starting', attrs: at });
   }
 
   // The update row, the sidebar's one banner, only while the app's code is old: the version the hub now runs, as the Hub page's footer writes it (v0.5.1), or New version
@@ -361,72 +334,52 @@
 
   // data: /_hub/sidebar.json. here: a site's route or a hub page's path without its leading slash. device: this device's push
   // subscription as sidebar.js finds it, 'on' | 'off' | 'blocked' | 'install' (iOS outside the Home Screen app), or
-  // null while unknown or unsupported. switching: switch mode shows, each row with its key and the hint on the Boards label.
-  // update: null | 'ready' | 'reloading'. now: the time every live status counts to. A repaint draws sidebarBody alone, so
-  // the head's logo stays and its arrows fade and beat on through it.
+  // null while unknown or unsupported. switching: switch mode shows, each card with its key and the hint at the foot.
+  // update: null | 'ready' | 'reloading'. A repaint draws sidebarBody alone, so the head's logo stays and its arrows fade
+  // and beat on through it.
   function sidebar(data, options) {
     const close = `<div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards">${svg(ICONS.close, 20)}</button></div>`;
     return header({ lead: 'logo', title: 'Kickflip', level: 2, controls: false, trail: close,
       leadAttrs: { 'aria-label': 'Hide boards', title: 'Hide boards', 'data-sidebar-close': '' } })
       + `<div class="sb-body">${sidebarBody(data, options)}</div>`;
   }
-  function sidebarBody(data, { here = '', device = null, switching = false, update = null, now = Date.now() } = {}) {
+  function sidebarBody(data, { here = '', device = null, switching = false, update = null } = {}) {
     const sites = data?.sites || [];
+    const starting = data?.starting || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
     // A course being resumed whose tap the hub doesn't have yet (sidebar.js resumeCourse, changes.js of), red with the ✕
     // that takes it back once a try has failed.
-    const resumeLine = ({ state, since }, s) => (state === 'sending' ? siteLine({ stale: false, chips: null, status: { shape: 'dot', colour: 'orange', word: 'starting', since } }, now)
-      : `<span class="sb-status">${iconText('pulse', 'red', 'retrying…')}<button type="button" class="ghost send-x" data-resume-back="${esc(s.route)}" aria-label="Don’t resume ${esc(s.title)}" title="Dismiss, it stays asleep">${globalThis.BoardUI.DISMISS}</button></span>`);
-    const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.resuming ? resumeLine(s.resuming, s) : s.sub ? siteLine(s.sub, now) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
+    const resuming = (s) => (s.resuming.state === 'sending' ? { status: { shape: 'dot', colour: 'orange', word: 'starting' } }
+      : { status: { shape: 'pulse', colour: 'red', word: 'retrying…' },
+        aside: `<button type="button" class="ghost send-x" data-resume-back="${esc(s.route)}" aria-label="Don’t resume ${esc(s.title)}" title="Dismiss, it stays asleep">${globalThis.BoardUI.DISMISS}</button>` });
+    const siteCard = (s) => card({ href: siteHref(s), icon: s.icon, title: s.title, ...(s.resuming ? resuming(s) : { status: shownStatus(s.sub) }), needs: s.count, on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
       attrs: !s.board && s.listen === 'asleep' && !s.resuming ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
-    const boards = sites.filter((s) => s.board);
-    const pages = sites.filter((s) => !s.board);
-    const plus = `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`;
-    // A New board's starting row is its clone alone: its title, never a link, and its one-section bar; once the clone
-    // ends the hub draws it as a site row. A course's starting row (s.course; hub/new-course.mjs) ends the Pages group:
-    // its book, orange while /teach writes lesson 1, with no bar, and on a failure reads /teach failed.
-    const failedRow = (s) => `<button type="button" class="sb-row sb-starting sb-failed" data-starting="${esc(s.route)}" data-failed-start="${esc(s.route)}" aria-haspopup="dialog">${plus}`
-      + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub">${s.course ? '/teach failed' : 'failed to start'}</span></span></button>`;
-    const courses = (data?.starting || []).filter((s) => s.course).map((s) => (s.failed ? failedRow(s)
-      : `<div class="sb-row sb-starting sb-course" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.book, 20)}</span>`
-        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${startCaption(s, now)}</span></span></div>`)).join('');
-    const pending = (data?.starting || []).filter((s) => !s.course).map((s) => (s.failed
-      ? failedRow(s)
-      : `<div class="sb-row sb-starting" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.cloning, 20)}</span>`
-        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span>${startSteps(s)}<span class="sb-sub sb-step">${startCaption(s, now)}</span></span></div>`)).join('');
-    const newBoard = `<button type="button" class="sb-row sb-new" data-new-board aria-haspopup="dialog">${plus}<span class="sb-text"><span class="sb-title">New</span></span></button>`;
-    const turnOn = device === 'off' ? row({ href: '/_hub/#devices', icon: tile('bell', 'var(--accent)'), title: 'Turn on notifications', sub: 'Off on this device', cls: 'sb-turnon' })
-      : device === 'install' ? row({ href: '/_hub/#devices', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
-      : '';
-    const usage = sidebarUsage(data?.usage);
-    // A busy or paused host shows here only on the Hub row, never on a board's
-    // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). With nothing holding, the row
-    // reads the hub's healthy.
-    const hub = hostStates(data)[0] ?? data?.hub;
-    const n = data?.notifications || {};
-    const lower = (text) => String(text || '').replace(/^\w/, (c) => c.toLowerCase());
-    // Notifications that can't reach the owner need them now: red (AGENTS.md).
-    const notify = device === 'blocked' ? iconText('dot', 'red', 'Notifications blocked on this device')
-      : n.state === 'off' ? iconText('dot', 'red', `Notifications ${lower(n.text || 'Off')}`) : '';
-    const subs = {
-      // The status word, whatever it says, is a button that opens host load (loadSheet; sidebar.js), as the footer's version is a
-      // button beside its link; a tap on the rest of the row opens the hub page.
-      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc(hub.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button></span>` : '')
-        + (notify ? `<span class="sb-status">${notify}</span>` : ''),
-    };
-    const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;
-    const hint = switching ? '<span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"></i></span>' : '';
-    const boardsLabel = `<div class="sb-label ks-label"><span class="ks-label-text">Boards</span>${hint}</div>`;
-    // The update strip is beside the list, not in it, so it stays while the list scrolls under it.
+    // Boards in the hub's order, then the ones starting; no card moves as its status changes.
+    const boards = [...sites.filter((s) => s.board).map(siteCard), ...starting.filter((s) => !s.course).map(startCard)].join('');
+    const pages = [...sites.filter((s) => !s.board).map(siteCard), ...starting.filter((s) => s.course).map(startCard)].join('');
+    const notice = (title, words) => `<a class="sb-turnon" href="/_hub/#devices">${tile('bell', 'var(--accent)')}<span class="sb-text"><span class="sb-title">${title}</span><span class="sb-sub">${words}</span></span></a>`;
+    const turnOn = device === 'off' ? notice('Turn on notifications', 'Off on this device')
+      : device === 'install' ? notice('Add Claude to your Home Screen', 'Notifications come only to the Home Screen app') : '';
+    // The Hub card says a word only when something is wrong, beside its link: a down site, notifications that can't reach
+    // the owner, which need them now (AGENTS.md), then the rest of hostStates. A busy or paused host shows here alone, never on a
+    // board's card (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). The word opens Host
+    // load (loadSheet; sidebar.js), and the notifications' one Devices.
+    const host = hostStates(data)[0];
+    const muted = device === 'blocked' ? 'notifications blocked' : data?.notifications?.state === 'off' ? 'notifications off' : null;
+    const told = muted && host?.tone !== 'down';
+    const hubWord = told ? `<a class="sb-load" href="/_hub/#devices">${iconText('dot', 'red', muted)}</a>`
+      : host ? `<button type="button" class="sb-load" data-load-sheet aria-label="${esc(host.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[host.tone], host.word)}</button>` : '';
+    const hub = `<div class="sb-hub${told || host?.tone === 'down' ? ' sb-fault' : ''}">${card({ ...HUB, on: here.startsWith('_hub'), key: keys?.get(HUB.href) })}${hubWord}</div>`;
+    // The hint lies over New, which has no key, so nothing moves as switch mode starts or ends.
+    const hint = switching ? '<p class="ks-hint" role="status">Press a key to switch<i class="ks-bar"></i></p>' : '';
+    const newBoard = `<div class="sb-new">${card({ tag: 'button', icon: `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`, title: 'New', attrs: ' data-new-board aria-haspopup="dialog"' })}${hint}</div>`;
+    // The update strip and the foot are beside the list, not in it, so they stay while the list scrolls.
     return `<div class="sb-update" role="status">${updateRow(update)}</div>`
-      + `<div class="sb-scroll"><section class="sb-utility" aria-label="Hub"><div class="sb-group">`
-      + UTILITY.map((f) => row({ ...f, on: f.href.replace(/\/$/, '') === selected, sub: subs[f.href], ...(f.href === '/_hub/' && usage ? { extra: usage, cls: 'sb-hub-usage' } : {}), key: keys?.get(f.href) })).join('')
-      + `</div>${turnOn}</section>`
-      + (pages.length || courses ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages.map(siteRow).join('')}${courses}</div></section>` : '')
-      + `<section class="sb-boards" aria-label="Boards">${boardsLabel}`
-      + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
+      + `<div class="sb-scroll"><section class="sb-boards" aria-label="Boards"><div class="sb-group">${boards}</div></section>`
+      + `${pages ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages}</div></section>` : ''}</div>`
+      + `<section class="sb-foot" aria-label="Hub">${turnOn}${nearUsage(data?.usage)}<div class="sb-acts">${hub}${newBoard}</div></section>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadList,loadWindows, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadList,loadWindows, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });
 })();

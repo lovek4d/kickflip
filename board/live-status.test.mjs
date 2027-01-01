@@ -35,7 +35,6 @@ const cardLine = (facts) => {
 const builder = { kind: 'claude', words: 'Working · the header', at: SINCE, phase: 'working' };
 const wait = { kind: 'reply', since: SINCE };
 const threadLine = (line) => ui.threadMessages([{ ts: SINCE, who: 'love', text: 'Hello', files: [], ...line }]);
-const siteRow = (status) => /<span class="sb-status">[^]*?<\/a>/.exec(ui.sidebar({ sites: [{ route: 'a', title: 'A', board: true, icon: '', sub: { status, stale: false, chips: null } }] }, { now: NOW }))[0];
 
 // Each kind of live line with the words it ends on, whatever is drawn after it.
 /** @type {Record<string, [() => string, string]>} */
@@ -59,14 +58,9 @@ const LINES = {
   'a message waiting': [() => threadLine({ kind: 'item-message', eventId: 'e1', reply: null, state: 'waiting' }), 'waiting…'],
   'a message the orchestrator wakes for': [() => threadLine({ kind: 'item-message', eventId: 'e1', reply: null, state: 'starting' }), 'waking up'],
   'a card the orchestrator wakes for': [() => cardLine({ waits: [wait], waking: true }), 'waking up'],
-  "a board's row waking up": [() => siteRow({ shape: 'pulse', colour: 'grey', word: 'waking up', since: SINCE }), 'waking up'],
-  "a board's row waiting": [() => siteRow({ shape: 'pulse', colour: 'grey', word: 'waiting', since: SINCE }), 'waiting'],
   'a message being read':[() => threadLine({ kind: 'item-message', eventId: 'e1', reply: null, state: 'working', since: SINCE }), 'thinking…'],
   'a script running': [() => threadLine({ who: 'claude', script: { id: 's1', body: 'ls', sha: 'a', host: 'mac', user: 'love', state: 'running', since: SINCE, log: 's1.log' } }), 'Running on mac…'],
   'a wait in the waits sheet': [() => ui.waitsList([{ ...wait, step: WAIT_KINDS.reply.step, key: 'w/A1', ref: 'A1', title: 'One', tone: 'orange' }], [card], { now: NOW }), WAIT_KINDS.reply.step],
-  "a board's row working": [() => siteRow({ shape: 'pulse', colour: 'orange', word: 'working', since: SINCE }), 'working'],
-  "a board's row thinking": [() => siteRow({ shape: 'pulse', colour: 'blue', word: 'thinking', since: SINCE }), 'thinking'],
-  "a page's row down": [() => siteRow({ shape: 'dot', colour: 'red', word: 'down', since: SINCE }), 'down'],
   'a busy host': [() => context.HubUI.machineRow({ state: 'busy', reason: 'load 40', since: SINCE }), 'load 40'],
 };
 for (const [name, [draw, words]] of Object.entries(LINES)) {

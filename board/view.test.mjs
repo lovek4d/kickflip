@@ -3853,7 +3853,7 @@ test('the Hub row stays selected on old Settings URLs, hub sections, the old Pol
     assert.deepEqual(selected(), ['/_hub/']);
     win.AppShell.open('/shop/');
     assert.deepEqual(selected(), ['/shop/']);
-    tap(doc.querySelector('.sb-utility a[href="/_hub/"]'));
+    tap(doc.querySelector('.sb-hub a[href="/_hub/"]'));
     assert.deepEqual(selected(), ['/_hub/']);
   }
 });
@@ -4111,7 +4111,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.deepEqual(posted.at(-1), ['/_hub/new-board', 'POST', { name: 'Backend audit', github: 'owner/project', branch: 'release/next', purpose: 'Review changes', tickets: wide ? { source: 'none' } : { source: 'github' } }, 'application/json']);
     assert.equal(doc.getElementById('newBoardSheet'), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\)$/);
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning 0%$/);
     assert.equal(aside.querySelector('a[href="/backend-audit/"]'), null);
     assert.equal(aside.classList.contains('open'), !wide);
     const failed = { route: 'backend-audit', title: 'Backend audit', repo: repoList[0].clone, branch: 'release/next', tickets: { source: 'linear', team: 'ENG' }, askedAt: new Date(NOW).toISOString(), failed: true, error: 'claude --bg failed (1): Not logged in' };
@@ -4140,7 +4140,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.equal(doc.getElementById('failedStartSheet'), null);
     assert.equal(failedRow(), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\)$/, 'a retry starts on cloning');
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning 0%$/, 'a retry starts on cloning');
     data = { ...data, starting: [failed] };
     win.Sidebar.mount({ data });
     failedSheet = openFailed();
@@ -5281,21 +5281,28 @@ test("Board Settings' repo row reads Local only, merges don't push, for a board 
 });
 
 // [The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)
-test("an open Host load's lines change with the sidebar's data, the sheet staying open", () => {
+test("the Hub card's word opens Host load, whose lines change with the sidebar's data, the sheet staying open", () => {
   const page = repoPage();
   const { win, doc } = /** @type {any} */ (page);
   win.fetch = () => new Promise(() => {});
-  const calm ={ sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } };
-  const sidebar = win.Sidebar.mount({ data: calm, poll: false });
-  const aside = doc.getElementById('sidebar');
-  page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
+  const calm = { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } };
+  const paused = { ...calm, pause: { paused: true, resets_at: 'forever', machine: { state: 'normal' } } };
+  const sidebar = win.Sidebar.mount({ data: paused, poll: false });
+  page.fire(doc, 'click', { target: doc.getElementById('sidebar').querySelector('.sb-hub [data-load-sheet]') });
   const lines = () => doc.getElementById('loadSheet').querySelector('.ls-status').textContent;
-  assert.equal(lines(), '');
-  sidebar.setData({ ...calm, pause: { paused: true, resets_at: 'forever', machine: { state: 'normal' } } });
   assert.equal(lines(), 'paused until you resume');
   sidebar.setData(calm);
   assert.equal(lines(), '');
+  sidebar.setData(paused);
+  assert.equal(lines(), 'paused until you resume');
 });
+
+// While the hub is healthy the sidebar has no word to tap, so the Hub page's Machine row opens Host load.
+function tapHostLoad(page) {
+  const health = page.doc.createElement('div');
+  health.innerHTML = page.win.HubUI.machineRow({ state: 'normal', reason: null });
+  page.fire(page.doc, 'click', { target: health.querySelector('[data-load-sheet]') });
+}
 
 // docs/adr/2026-12-30-2240-host-load-comes-with-each-minutes-reading.md
 test('Host load opens on the kept reading with its list below on its way; out of reach it says its time with no list or Stop, and back in reach the list returns with its open groups', async () => {
@@ -5307,12 +5314,10 @@ test('Host load opens on the kept reading with its list below on its way; out of
   win.fetch = () => hub();
   win.BoardUI.loadCopy.take(reading);
   win.Sidebar.mount({ data: { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } }, poll: false });
-  const aside = doc.getElementById('sidebar');
-  const openSheet = () => page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
   const part = (cls) => doc.getElementById('loadSheet').querySelector(cls);
   const beat = async () => { page.runIntervals(15000); await tick(); };
 
-  openSheet();
+  tapHostLoad(page);
   assert.match(part('.ls-top').textContent, /4 now, 10 cores/, 'the top is there before any answer');
   assert.equal(part('.ls-list').textContent, 'Reading the host…');
   await tick();
@@ -5343,35 +5348,23 @@ test('Host load opened offline shows the last reading and its time at once, befo
   win.BoardUI.loadCopy.take({ at, load: 4, cores: 10, busy: null, memory: null, samples: [{ at, load: 4, used: null }] });
   doc.documentElement.classList.add('link-offline');
   win.Sidebar.mount({ data: { sites: [], starting: [], hub: { tone: 'ok', word: 'healthy', detail: '', failing: [] }, pause: { machine: { state: 'normal' } } }, poll: false });
-  const aside = doc.getElementById('sidebar');
-  page.fire(aside, 'click', { target: aside.querySelector('[data-load-sheet]') });
+  tapHostLoad(page);
   const sheet = doc.getElementById('loadSheet');
   assert.match(sheet.querySelector('.ls-top').textContent, new RegExp(`^As of ${win.BoardUI.usageClock(at)}`));
   assert.equal(sheet.querySelector('.ls-list').textContent, 'The process list will show once you’re back online.');
 });
 
 // docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md
-// docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
-test("a starting board's duration counts on in place each half-minute without a repaint, and at join its row turns into the board's row, which fades in", () => {
+test("at join a starting board's card turns into the board's, which fades in", () => {
   const page = repoPage();
   const { win, doc } = page;
   const aside = doc.getElementById('sidebar');
   const asked = Date.parse('2026-11-04T19:00:00.000Z');
   let clock = asked + 3000;
   win.Date = class extends Date { static now() { return clock; } };
-  const ticks = [];
-  const setInterval = win.setInterval;
-  win.setInterval = (fn, ms) => { const id = setInterval(fn, ms); ticks.push({ id, fn, ms }); return id; };
   const starting = [{ route: 'audit', title: 'Backend audit', step: 'cloning', percent: 20, stepAt: new Date(asked).toISOString(), failed: false }];
   const sidebar = win.Sidebar.mount({ data: { sites: [], starting } });
-  const caption = () => aside.querySelector('[data-starting="audit"] .sb-step');
-  const shown = caption();
-  assert.equal(shown.textContent, 'cloning (20%)');
-  clock = asked + 65_000;
-  for (const t of ticks.filter((x) => x.ms === 30_000)) t.fn();
-  assert.equal(caption(), shown, 'the count sets the text in place');
-  assert.equal(shown.textContent, 'cloning (20%) (1m)');
-  assert.equal(ticks.some((t) => t.ms === 1000), false, 'no row ticks each second');
+  assert.match(aside.querySelector('[data-starting="audit"]').textContent, /cloning 20%$/);
   clock = asked + 9000;
   sidebar.setData({ sites: [{ route: 'audit', title: 'Backend audit', board: true, icon: '<span class="icon"></span>' }], starting: [] });
   assert.equal(aside.querySelector('[data-starting="audit"]'), null);
@@ -5386,7 +5379,7 @@ test("a starting board's duration counts on in place each half-minute without a 
   assert.equal(aside.querySelector('a.sb-row[href="/audit/"]').classList.contains('sb-joined'), false);
 });
 
-test("s s shows each sidebar row's key and the Boards label's hint, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field, and over an open sheet focuses the lanes and leaves the sheet; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
+test("s s shows each sidebar card's key and the hint at the foot, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field, and over an open sheet focuses the lanes and leaves the sheet; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
   const page = fakePage(memoryStorage().localStorage);
   const { win } = page;
   win.Element = page.El;
@@ -5419,7 +5412,7 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
 
   assert.equal(sw().defaultPrevented, true);
   assert.equal(switching(), true);
-  assert.match(drawn.innerHTML, /href="\/ios\/"><span class="icon" aria-hidden="true"><svg><\/svg><span class="ks-key">2<\/span><\/span><span class="sb-text"><span class="sb-title"><span class="ks-u">i<\/span>OS</);
+  assert.match(drawn.innerHTML, /href="\/ios\/">.*?<span class="sb-title"><span class="ks-u">i<\/span>OS<\/span><\/span><span class="ks-key">2<\/span><\/a>/);
   assert.equal(press('2').defaultPrevented, true);
   assert.deepEqual([opened, switching()], [['/ios/'], false]);
   sw();
@@ -5427,17 +5420,16 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
   assert.deepEqual(opened, ['/ios/', '/hub-orchestrator/']);
 
   sw();
-  assert.match(drawn.innerHTML, /<section class="sb-boards" aria-label="Boards"><div class="sb-label ks-label"><span class="ks-label-text">Boards<\/span><span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"><\/i><\/span><\/div><div class="sb-group">/);
+  assert.match(drawn.innerHTML, /<p class="ks-hint" role="status">Press a key to switch<i class="ks-bar"><\/i><\/p>/);
   assert.equal(aside.querySelector('.ks-bar').style.animationDelay, '0ms');
   page.advance(1200);
   sidebar.setData(data);
   assert.equal(aside.querySelector('.ks-bar').style.animationDelay, '-1200ms');
   assert.equal(aside.querySelector('.ks-bar').style.animationDuration, '3000ms');
-  assert.doesNotMatch(drawn.innerHTML, /ks-hint/);
   assert.equal(press('Escape').defaultPrevented, true);
   assert.equal(switching(), false);
   sidebar.setData(data);
-  assert.doesNotMatch(drawn.innerHTML, /ks-label-hint|ks-bar/);
+  assert.doesNotMatch(drawn.innerHTML, /ks-hint|ks-bar/);
   sw();
   page.fire(win.document, 'pointerdown', { target: body });
   assert.equal(switching(), false);
@@ -14227,16 +14219,6 @@ test('an open card whose lane changes in a repaint comes back closed and forgott
   b.view.unmount();
 });
 
-// docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting course's stalled row says how long it has been quiet, with no Retry", () => {
-  const { win, doc } = repoPage(true);
-  const stepAt = new Date(NOW).toISOString();
-  win.Sidebar.mount({ data: { sites: [], starting: [{ route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt, failed: false, activity: 'running kickflip doctor', stalled: true, quietSince: new Date(NOW - 200_000).toISOString() }] } });
-  const aside = doc.getElementById('sidebar');
-  assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled \(3m\)\s*$/);
-  assert.equal(aside.querySelector('[data-start-retry]'), null, 'a stalled course has no Retry');
-});
-
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 test("a New board opens as an ordinary board with no start banner, and a board still cloning has no link to open", async () => {
   const stepAt = new Date(Date.now() - 5000).toISOString();
@@ -14253,7 +14235,7 @@ test("a New board opens as an ordinary board with no start banner, and a board s
   assert.equal(doc.querySelector('#startBanner'), null);
   assert.equal(doc.querySelector('.start-banner'), null);
   const row = doc.querySelector('#sidebar [data-starting="cafe"]');
-  assert.match(row.textContent, /Cafe\s*cloning \(30%\)$/);
+  assert.match(row.textContent, /Cafe\s*cloning 30%$/);
   assert.equal(row.querySelector('a'), null);
 });
 

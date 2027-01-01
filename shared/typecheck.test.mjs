@@ -118,7 +118,7 @@ const CEILINGS = {
   'board/public/ui-markdown.js': 1,
   'board/public/ui-page-header.js': 4,
   'board/public/ui-sheet.js': 5,
-  'board/public/ui-sidebar.js': 3,
+  'board/public/ui-sidebar.js': 1,
   'board/public/ui-waits.js': 1,
   'board/public/ui.js': 11,
   'board/public/view-frame.js': 4,

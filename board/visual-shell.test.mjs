@@ -38,7 +38,7 @@ test("the shell's task card, thread and sidebar row are the board's own markup",
     { ts: at, who: 'claude', kind: 'status', text: 'Writing the limiter test' },
   ], {}), 'thread');
   const site = { route: 'shop', title: 'Shop', board: true, count: 1, created: at, icon: '<span class="icon">S</span>',
-    sub: { status: { word: 'working', colour: 'orange', shape: 'pulse', since: null }, stale: false, chips: [{ lane: 'progress', text: '3 doing' }, { lane: 'todo', text: '9 todo' }] } };
+    sub: { status: { word: 'working', colour: 'orange', shape: 'pulse' }, stale: false } };
   const sidebar = ui.sidebar({ total: 1, sites: [site], hub: { tone: 'ok', word: 'healthy', detail: '' }, notifications: { state: 'on' } }, { here: 'shop' });
   holds(sidebar.match(/<a class="sb-row on"[^]*?<\/a>/)[0], 'sidebar row');
 });

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { boardDoing, boardStatus, pageStatus, laneChips, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, listenSince } from './home.mjs';
+import { boardDoing, boardStatus, pageStatus, readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, statusLine, listenSince } from './home.mjs';
 
 test('a failed needs read keeps the last good answer, still counted, and marks it stale once two looks in a row missed', () => {
   const good = { working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: false };
@@ -17,12 +16,10 @@ test('a failed needs read keeps the last good answer, still counted, and marks i
   assert.equal(holdNeeds(undefined, null, true).needs, null);
 });
 
-test("a row's status line is data: its status, whether it is stale, and its chips", () => {
-  const needs = { count: 0, lanes: { review: 0, progress: 0, todo: 0 }, stale: true };
+test("a card's status is data, with the chips field a page from before the cards reads, and null with nothing to say", () => {
   const status = { shape: 'dot', colour: 'grey', word: 'idle' };
-  assert.deepEqual(statusLine(status, needs), { status, stale: true, chips: [] });
-  assert.equal(statusLine(status, { ...needs, stale: undefined }).stale, false);
-  assert.equal(statusLine(null, null), null, 'nothing to say');
+  assert.deepEqual(statusLine(status, true), { status, stale: true, chips: null });
+  assert.equal(statusLine(null, false), null);
 });
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
@@ -35,32 +32,33 @@ test("a board's row says working while an agent runs, else thinking, else waking
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false }), { shape: 'pulse', colour: 'grey', word: 'waiting', since: asked });
   assert.deepEqual(boardStatus({ ...all, building: false, thinking: false, waking: false, waiting: false }), { shape: 'dot', colour: 'grey', word: 'asleep' });
   // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
-  const limit = { orchestrator: 'paused', limitResets: asked };
-  assert.deepEqual(boardStatus(limit), { shape: 'dot', colour: 'grey', word: 'paused', resets: asked });
+  const limit = { orchestrator: 'paused' };
+  assert.deepEqual(boardStatus(limit), { shape: 'dot', colour: 'grey', word: 'paused' });
   assert.equal(boardStatus({ ...limit, building: true }).word, 'working', 'an agent that still runs');
   assert.deepEqual(boardStatus({ ...all, orchestrator: 'deaf' }), { shape: 'dot', colour: 'red', word: 'not listening' }, 'a fault first');
   for (const orchestrator of ['working', 'awake', 'starting', undefined]) assert.deepEqual(boardStatus({ orchestrator }), { shape: 'dot', colour: 'grey', word: 'idle' });
   assert.deepEqual(boardStatus(null), { shape: 'dot', colour: 'grey', word: 'idle' }, 'a board that never answered');
 });
 
-test("a board's row says one of its own words whatever its server, its session or its context is doing", () => {
+test("a board's row says one of its own words whatever its session or its context is doing, and down while its server is", () => {
   const ctx = new Map([['a', { window: 90, percent: 99, at: 'x' }]]);
   for (const [needs, word] of /** @type {[any, string][]} */ ([[{ building: true }, 'working'], [{ thinking: true }, 'thinking'], [{ waking: true }, 'waking up'], [{ waiting: true }, 'waiting'], [null, 'idle']])) {
     for (const state of ['up', 'down', 'starting', 'stopped']) {
       for (const listen of ['listening', 'asleep', 'starting', 'deaf', 'logged-out']) {
         const [row] = sidebarSites([{ route: 'a', title: 'A', state }], new Map([['a', needs]]), new Set(['a']), new Map([['a', listen]]), ctx);
-        assert.equal(row.sub.status.word, word, `${state}, ${listen}`);
+        assert.equal(row.sub.status.word, state === 'down' ? 'down' : word, `${state}, ${listen}`);
       }
     }
   }
 });
 
-test("a board that stopped answering keeps its last line, stale, and a page whose server is down reads down with nothing kept", () => {
-  const kept = { count: 0, building: true, lanes: { review: 0, progress: 1, todo: 0 }, stale: true };
-  const rows = [{ route: 'a', title: 'A', state: 'down' }, { route: 'page', title: 'Page', state: 'down' }];
-  const [board, page] = sidebarSites(rows, new Map([['a', kept], ['page', { ...kept, count: 1 }]]), new Set(['a']));
-  assert.deepEqual(board.sub, { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: true, chips: [{ lane: 'progress', text: '1 in progress' }] });
-  assert.deepEqual([page.count, page.sub], [0, { status: { shape: 'dot', colour: 'red', word: 'down' }, stale: false, chips: null }]);
+test("a board that stopped answering keeps its last word, stale, and a site whose server is down reads down, a board with its count kept", () => {
+  const kept = { count: 1, building: true, stale: true };
+  const rows = [{ route: 'a', title: 'A', state: 'up' }, { route: 'b', title: 'B', state: 'down' }, { route: 'page', title: 'Page', state: 'down' }];
+  const [quiet, board, page] = sidebarSites(rows, new Map(rows.map((r) => [r.route, kept])), new Set(['a', 'b']));
+  assert.deepEqual(quiet.sub, { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: true, chips: null });
+  const down = { status: { shape: 'dot', colour: 'red', word: 'down' }, stale: false, chips: null };
+  assert.deepEqual([board.count, board.sub, page.count, page.sub], [1, down, 0, down]);
 });
 
 // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
@@ -109,15 +107,6 @@ test("a course page's row reads its lesson count, green, once it has a lesson, a
   assert.deepEqual(row.sub, { status: { shape: 'dot', colour: 'green', word: '2 lessons' }, stale: false, chips: null });
 });
 
-test('lane chips name each lane but Done as the board does, in lowercase, leaving out zero counts', () => {
-  assert.deepEqual(laneChips({ review: 2, progress: 1, todo: 10 }), [
-    { lane: 'review', text: '2 in review' }, { lane: 'progress', text: '1 in progress' }, { lane: 'todo', text: '10 todo' },
-  ]);
-  assert.deepEqual(laneChips({ review: 0, progress: 3, todo: 0 }), [{ lane: 'progress', text: '3 in progress' }]);
-  assert.deepEqual(laneChips({ review: 0, progress: 0, todo: 0 }), []);
-  assert.equal(laneChips(null), null);
-});
-
 test("a site's needs answer may leave out lanes and building", () => {
   assert.deepEqual(readNeeds({ items: [{ kind: 'Question' }, { kind: 'Question' }], working: 1 }), {
     count: 2, working: 1, summary: '2 waiting: Question', lanes: null, building: false, thinking: false, waking: false, waiting: false,
@@ -130,12 +119,10 @@ test("a site's needs answer may leave out lanes and building", () => {
 });
 
 // docs/adr/2026-12-21-0522-one-action-needed-count-and-a-lanes-mark-is-its-lanes-colour.md
-test("a board's own Action needed is its row's count and chip, its questions out of both, and no chip shows at none", () => {
+test("a board's own Action needed is its row's count, its questions out of it", () => {
   const items = [{ kind: 'Question' }, { kind: 'Question' }, { kind: 'Action needed' }, { kind: 'Prompt' }];
-  const row = (actionNeeded) => sidebarSites([{ route: 'ios', title: 'iOS', state: 'up' }], new Map([['ios', readNeeds({ items, actionNeeded, lanes: { review: 1, progress: 1, todo: 2 } })]]), new Set(['ios']))[0];
-  assert.equal(row(2).count, 2);
-  assert.deepEqual(row(2).sub.chips.map((c) => [c.lane, c.text]), [['action', '2 action needed'], ['review', '1 in review'], ['progress', '1 in progress'], ['todo', '2 todo']]);
-  assert.deepEqual([row(0).count, row(0).sub.chips.map((c) => c.lane)], [0, ['review', 'progress', 'todo']]);
+  const count = (actionNeeded) => sidebarSites([{ route: 'ios', title: 'iOS', state: 'up' }], new Map([['ios', readNeeds({ items, actionNeeded })]]), new Set(['ios']))[0].count;
+  assert.deepEqual([count(2), count(0)], [2, 0]);
 });
 
 test("the sidebar's rows carry each site's icon, status line and count, and mark which are boards", () => {
@@ -146,14 +133,13 @@ test("the sidebar's rows carry each site's icon, status line and count, and mark
   ];
   const waiting = new Map([['ios', readNeeds({ items: [{ kind: 'Question' }], lanes: { review: 1, progress: 0, todo: 2 } })], ['learn', null]]);
   const [ios, learn, gone] = sidebarSites(rows, waiting, new Set(['ios', 'gone']));
-  assert.deepEqual(ios.sub, { status: { shape: 'dot', colour: 'grey', word: 'idle' }, stale: false,
-    chips: [{ lane: 'action', text: '1 action needed' }, { lane: 'review', text: '1 in review' }, { lane: 'todo', text: '2 todo' }] });
+  assert.deepEqual(ios.sub, { status: { shape: 'dot', colour: 'grey', word: 'idle' }, stale: false, chips: null });
   assert.deepEqual([ios.board, learn.board, gone.board], [true, false, true]);
   assert.deepEqual([ios.count, learn.count, gone.count], [1, 0, 0]);
   assert.deepEqual([ios.created, learn.created], ['2026-10-22T19:19:11.878Z', null]);
   assert.match(ios.icon, /data-icon="phone"/);
   assert.equal(learn.sub, null);
-  assert.equal(gone.sub.status.word, 'idle');
+  assert.equal(gone.sub.status.word, 'down');
   const ctx = { window: 12, percent: 62, at: '2026-11-03T10:00:00.000Z' };
   const [withCtx, without] = sidebarSites(rows, waiting, new Set(['ios', 'gone']), new Map(), new Map([['ios', ctx]]));
   assert.deepEqual(withCtx.ctx, { ...ctx, tone: null });
@@ -224,13 +210,6 @@ test('the hub reads red only while a site is down, amber degraded while a board 
 test('the hub reads healthy while every site is up and no link fails, whatever code it runs', () => {
   const sites = [{ route: 'a', state: 'up' }, { route: 'b', state: 'up' }];
   assert.deepEqual(hubHealth(sites, new Map()), { tone: 'ok', word: 'healthy', detail: '', failing: [] });
-});
-
-test('a stale row lays out like a fresh one: no wrapper, so the chips stay first in the one flex line', () => {
-  const css = fs.readFileSync(new URL('../board/public/sidebar.css', import.meta.url), 'utf8');
-  assert.doesNotMatch(css, /\.held\b/);
-  assert.match(css, /\.sidebar \.sb-status \{[^}]*display: flex/);
-  assert.match(css, /\.sidebar \.lcs \{[^}]*order: -1/);
 });
 
 test("a course whose session is down reads asleep, grey, and starting, orange, while it comes back", () => {

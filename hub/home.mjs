@@ -1,6 +1,6 @@
 // The site list every board's sidebar shows, and what `/` opens (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md):
-// each site's status word and lane chips (docs/adr/2026-10-29-1639-the-hub-home-shows-status-not-descriptions.md), the hub's
-// health, and the board a first visit opens.
+// each site's one status ([The sidebar is one card per board](../docs/adr/2026-12-31-1640-the-sidebar-is-one-card-per-board.md)),
+// the hub's health, and the board a first visit opens.
 import { siteIcon } from './icons.mjs';
 import { contextFull } from './usage.mjs';
 import { JOIN_STATES } from '../board/page-enums.mjs';
@@ -9,12 +9,11 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
 // (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building, thinking, waking,
-// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, limitResets, when
-// the usage limit a paused orchestrator waits on resets, and heldBy, 'busy' or 'paused' while the busy host or a pause
-// keeps something there from running. count is the site's Action needed: its own actionNeeded,
+// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, and heldBy, 'busy' or
+// 'paused' while the busy host or a pause keeps something there from running. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, limitResets, heldBy } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, heldBy } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -26,7 +25,7 @@ export function readNeeds(body) {
     building: building === true, thinking: thinking === true, waking: waking === true, waiting: waiting === true,
     ...(typeof orchestrator === 'string' ? { orchestrator } : {}),
     ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
-    ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}), ...(isTime(limitResets) ? { limitResets } : {}),
+    ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}),
     ...(heldBy === 'busy' || heldBy === 'paused' ? { heldBy } : {}),
   };
 }
@@ -37,18 +36,21 @@ const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
-// A board's status from its readNeeds answer, or null for a board that has never answered: not listening while its
+// A board's status from its readNeeds answer, null for a board that has never answered, and its site's state and since:
+// down while its server is, else not listening while its
 // orchestrator is (board/with-hub.mjs orchestratorState), else working while any agent runs
 // on it, else thinking while anything on it reads thinking…, else waking up while anything on it does, else waiting
-// while its running orchestrator has yet to take something up, else paused, with the reset the page puts in its own
-// clock, or asleep while its orchestrator is, each in the board menu's own colour and word, else idle.
-export function boardStatus(needs) {
+// while its running orchestrator has yet to take something up, else paused or asleep while its orchestrator is, each in
+// the board menu's own colour and word, else idle.
+/** @param {any} needs @param {{state?: string, since?: string | null}} [site] */
+export function boardStatus(needs, { state, since } = {}) {
+  if (state === 'down') return status('red', 'down', since);
   if (needs?.orchestrator === 'deaf') return joinStatus('deaf');
   if (needs?.building) return status('orange', 'working', needs.buildingSince, 'pulse');
   if (needs?.thinking) return status('blue', 'thinking', needs.thinkingSince, 'pulse');
   if (needs?.waking) return status('grey', 'waking up', needs.wakingSince, 'pulse');
   if (needs?.waiting) return status('grey', 'waiting', needs.waitingSince, 'pulse');
-  if (needs?.orchestrator === 'paused') return { ...joinStatus('paused'), resets: needs.limitResets };
+  if (needs?.orchestrator === 'paused') return joinStatus('paused');
   if (needs?.orchestrator === 'asleep') return joinStatus('asleep');
   return status('grey', 'idle');
 }
@@ -91,23 +93,10 @@ export function listenSince(listen, { wake, loggedOut }) {
   return listen === 'deaf' ? wake?.deaf_since ?? wake?.down_since ?? null : null;
 }
 
-// A chip per lane but Done, in the board's order, each its count and the lane's own name in lowercase, which
-// board/public/sidebar.css draws in the lane's colour. null when the site reports no lanes; [] when every lane is empty.
-export function laneChips(lanes) {
-  if (!lanes) return null;
-  return [['review', 'in review'], ['progress', 'in progress'], ['todo', 'todo']]
-    .filter(([k]) => lanes[k] > 0).map(([lane, word]) => ({ lane, text: `${lanes[lane]} ${word}` }));
-}
-
-// The row's sub line as data, which board/public/ui-sidebar.js draws: {status, stale, chips}, status boardStatus' or
-// pageStatus' answer, chips null when the site reports no lanes and [] when it has nothing open, a red Action needed
-// chip first; null when there is nothing to say. needs is readNeeds' result or null.
-export function statusLine(status, needs) {
-  const lane = laneChips(needs?.lanes);
-  const chips = needs?.count ? [{ lane: 'action', text: `${needs.count} action needed` }, ...(lane || [])] : lane;
-  if (!status && chips === null) return null;
-  return { status, stale: needs?.stale === true, chips };
-}
+// A card's one status as data, which board/public/ui-sidebar.js draws: {status, stale}, status boardStatus' or
+// pageStatus' answer and stale whether it is a last answer kept; null when there is nothing to say. chips is for a page
+// still on code from before the cards, which draws lane chips and throws on a row without the field.
+export const statusLine = (status, stale) => (status ? { status, stale, chips: null } : null);
 
 // A board's needs read against what was held: a good answer replaces the last and clears its misses; a failed one (null)
 // keeps the last good answer, and counts a miss when the 15-second look read it. Two misses mark it stale.
@@ -125,7 +114,7 @@ export function holdNeeds(held, read, look) {
 // switchKeys orders by. ctx is the board's owner session's context reading {window, percent, at} (usage.mjs) with its
 // tone (ctxTone), else null. heardSince: when each course's listen state began (a Map by route). listen is the logo's
 // and the faults' (faults.mjs): 'full' for a board that stopped listening with its context full (usage.mjs contextFull).
-// doing is a board's boardDoing, null for a page. since is when state began, null while the site is up. A board whose server is down keeps its last answer; a page's is dropped.
+// doing is a board's boardDoing, null for a page. since is when state began, null while the site is up. A board whose server is down keeps its last answer's count; a page's is dropped.
 export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map(), heardSince = new Map()) {
   return rows.map((r) => {
     const board = boards.has(r.route);
@@ -134,10 +123,10 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
     const reading = contexts.get(r.route) ?? null;
     const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
     const listen = contextFull(heard, ctx) ? 'full' : heard;
-    const status = board ? boardStatus(needs) : pageStatus({ ...needs, state: r.state, since: r.since, listen, heardSince: heardSince.get(r.route), lessons: r.lessons });
+    const status = board ? boardStatus(needs, r) : pageStatus({ ...needs, state: r.state, since: r.since, listen, heardSince: heardSince.get(r.route), lessons: r.lessons });
     return {
       route: r.route, title: r.title, board, state: r.state, since: r.since ?? null, count: needs?.count || 0,
-      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, needs), listen, doing: board ? boardDoing(needs, { state: r.state, listen }) : null, ctx,
+      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(status, r.state !== 'down' && needs?.stale === true), listen, doing: board ? boardDoing(needs, { state: r.state, listen }) : null, ctx,
     };
   });
 }

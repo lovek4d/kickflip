@@ -585,7 +585,7 @@ test("each board serves its hub links, and the slack link passes once every revi
   assert.equal(linkState((await api('orch')).links).slack, true);
 });
 
-test("sidebar and Hub page serve usage, and the shell keeps it inside Hub", async () => {
+test("sidebar and Hub page serve usage, and the shell's first sidebar shows it once it is near its line", async () => {
   const usageFile = claude('kickflip', 'usage.json');
   const now = Date.now();
   const at = new Date(now).toISOString();
@@ -597,8 +597,11 @@ test("sidebar and Hub page serve usage, and the shell keeps it inside Hub", asyn
     const expected = { claude: { at, five_hour: { used_percentage: 42, resets_at: resets, state: 'live', tone: 'ok' }, seven_day: null }, codex: null };
     assert.deepEqual((await get('/_hub/sidebar.json')).usage, expected);
     assert.deepEqual((await get('/_hub/api/hub')).usage, expected);
-    const shell = await (await fetch(base + '/_hub/')).text();
-    assert.match(shell, /<a class="sb-row on sb-hub-usage" href="\/_hub\/"[^>]*>[^]*?<span class="sb-usage">[^]*?Claude[^]*?42%[^]*?<\/a>/);
+    const shell = async () => (await fetch(base + '/_hub/')).text();
+    assert.match(await shell(), /<a class="sb-row on" href="\/_hub\/"/);
+    assert.doesNotMatch(await shell(), /class="sb-usage"/);
+    write(usageFile, { claude: { at, five_hour: { used_percentage: 100, resets_at: resets } } });
+    assert.match(await shell(), /<div class="sb-usage">[^]*?Claude[^]*?100%/);
   } finally {
     fs.rmSync(usageFile, { force: true });
   }

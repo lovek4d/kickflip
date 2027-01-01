@@ -423,51 +423,33 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.doesNotMatch(logo, /<script>/);
 });
 
-test("a board's sidebar row shows its whole-window context at the top right beside its name, in its tone and dimmed once stale", () => {
-  const site = (route, ctx) => ({ route, title: route, board: true, count: 0, icon: '', sub: { status: { shape: 'pulse', colour: 'orange', word: 'Working' }, stale: false, chips: null }, ctx });
-  const ago = (ms) => new Date(NOW - ms).toISOString();
-  const html = ui.sidebar({ sites: [site('a', { window: 19, percent: 62, tone: null, at: ago(60_000) }), site('b', { window: 91, percent: 100, tone: 'danger', at: ago(3 * 3600_000) }), site('c', null), site('d'),
-    site('e', { window: 81, percent: 98, tone: 'notice', at: ago(60_000) }), site('f', { percent: 0, tone: null, at: ago(60_000) })] });
-  const heads = [...html.matchAll(/<span class="sb-head">(.*?<\/span>)<\/span>(?=<span class="sb-sub">|<\/span><\/a>)/g)].map((m) => m[1]);
-  assert.deepEqual(heads, [
-    '<span class="sb-title">a</span><span class="sb-ctx" title="19% ctx, 62% to compact">19% ctx</span>',
-    '<span class="sb-title">b</span><span class="sb-ctx danger stale" title="91% ctx, 100% to compact, read 3 h ago">91% ctx</span>',
-    '<span class="sb-title">e</span><span class="sb-ctx notice" title="81% ctx, 98% to compact">81% ctx</span>',
-  ]);
-  assert.equal(html.match(/sb-ctx/g).length, 3);
-  assert.doesNotMatch(html, /<span class="sb-status">.*?Working<\/span><\/span><span class="sb-ctx/);
-  assert.match(html, /<span class="sb-title">c<\/span><span class="sb-sub">/);
-});
-
-test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New last", () => {
+// [The sidebar is one card per board](../docs/adr/2026-12-31-1640-the-sidebar-is-one-card-per-board.md)
+test("the Kickflip sidebar lists Boards, then Pages, and its foot the notice, the Hub and New, the Hub with a word only while something is wrong", () => {
   const site = (route, board, count, sub = null) => ({ route, title: route.toUpperCase(), board, count, icon: `<i data-r="${route}"></i>`, sub });
   const data = {
-    sites: [site('ios', true, 2, { status: null, stale: false, chips: [{ lane: 'action', text: '2 action needed' }] }), site('learn', false, 1), site('shop', true, 0), site('hub', true, 3)],
+    sites: [site('ios', true, 2), site('learn', false, 1), site('shop', true, 0), site('hub', true, 3)],
     hub: { tone: 'ok', word: 'healthy', detail: '4 of 4 sites up' }, notifications: { state: 'on', text: 'On' }, polling: { text: 'Every 15 min · next 4:45pm' },
   };
   const html = ui.sidebar(data, { here: 'ios', device: 'on' });
-  assert.equal(text(html), 'Kickflip Hub healthy Pages LEARN Boards IOS 2 action needed SHOP HUB New');
-  const utility = (html) => /<section class="sb-utility"[^>]*>(.*?)<\/section>/.exec(html)[1];
-  assert.deepEqual([...utility(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
+  assert.equal(text(html), 'Kickflip IOS 2 SHOP HUB 3 Pages LEARN 1 Hub New');
+  const foot = (html) => /<section class="sb-foot"[^>]*>(.*?)<\/section>/.exec(html)[1];
+  assert.deepEqual([...foot(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
   assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><svg class="logo" [^>]*>.*?<\/svg><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
   assert.doesNotMatch(html, /<h1|id="refresh"|settingsLink/);
   assert.match(html, /<a class="sb-row on" href="\/ios\/" aria-current="page"><i data-r="ios"><\/i>/);
   assert.match(html, /href="\/_hub\/"[^>]*>.*Hub<\/span>/);
   assert.equal(ui.othersWaiting(data, 'ios'), 4);
   assert.equal(ui.othersWaiting(data, '_hub'), 6);
-  const turnOn = utility(ui.sidebar(data, { device: 'off' }));
-  assert.match(text(turnOn), /Turn on notifications Off on this device/);
-  assert.match(turnOn, /href="\/_hub\/#devices"/);
-  assert.doesNotMatch(turnOn, />Settings</);
-  for (const [device, notifications, status, red] of [
-    ['blocked', data.notifications, ' Notifications blocked on this device', true],
-    ['on', { state: 'off', text: 'Off' }, ' Notifications off', true],
-    ['on', { state: 'on', text: 'On' }, '', false],
-  ]) {
-    const hubRow = utility(ui.sidebar({ ...data, notifications }, { device }));
-    assert.equal(text(hubRow), `Hub healthy${status}`);
-    assert.equal(/class="it it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">Notifications/.test(hubRow), red);
-  }
+  const turnOn = foot(ui.sidebar(data, { device: 'off' }));
+  assert.equal(text(turnOn), 'Turn on notifications Off on this device Hub New');
+  assert.match(turnOn, /<a class="sb-turnon" href="\/_hub\/#devices">/);
+  const off = { state: 'off', text: 'Off' };
+  const degraded = [{ site: 'Shop', link: 'github' }];
+  const devices = (word) => `<a class="sb-load" href="/_hub/#devices"><span class="it it-red"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></a>`;
+  const shown = (more, device) => foot(ui.sidebar({ ...data, ...more }, { device }));
+  assert.ok(shown({}, 'blocked').includes(devices('notifications blocked')));
+  assert.ok(shown({ notifications: off, hub: { ...data.hub, failing: degraded } }, 'on').includes(devices('notifications off')), 'red, so before an orange degraded');
+  assert.equal(text(shown({ notifications: off, hub: { tone: 'down', word: 'down' } }, 'on')), 'Hub down New', 'a down site first');
   for (const here of ['_hub', '_hub/', '_hub/settings', '_hub/settings/polling']) {
     const selected = [...ui.sidebar(data, { here }).matchAll(/<a class="sb-row on" href="([^"]+)" aria-current="page"/g)].map((m) => m[1]);
     assert.deepEqual(selected, ['/_hub/'], here);
@@ -475,7 +457,8 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
   assert.match(ui.sidebar({ sites: [] }), /data-new-board aria-haspopup="dialog"/);
 });
 
-test("pending boards have muted non-link rows, a failed start keeps its name with failed to start and opens its sheet, and New stays last in Boards", () => {
+// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
+test("a cloning board's card is no link and has no key, and a failed start's opens its sheet", () => {
   const data = { sites: [{ route: 'page', title: 'Page', board: false, icon: '' }], starting: [
     { route: 'new', title: 'Backend <audit>', step: 'cloning', percent: 12, stepAt: new Date(NOW).toISOString(), failed: false },
     { route: 'cloning', title: 'Cloning board', step: 'cloning', stepAt: new Date(NOW).toISOString(), failed: false },
@@ -483,17 +466,14 @@ test("pending boards have muted non-link rows, a failed start keeps its name wit
     { route: 'broken', title: 'Broken', failed: true, error: 'claude --bg failed (1): <Not signed in>' },
   ] };
   const html = ui.sidebar(data, { switching: true });
-  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\)<\/span>/);
-  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\)<\/span>/);
+  assert.match(html, /<div class="sb-row sb-starting" data-starting="new"><span class="icon sb-plus" aria-hidden="true"><svg [^>]*><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"\/>.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning 12%<\/span>/);
+  assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning 0%<\/span>/);
   for (const [route, title] of [['old', 'Old board'], ['broken', 'Broken']]) {
-    const row = new RegExp(`<button type="button" class="sb-row sb-starting sb-failed" data-starting="${route}" data-failed-start="${route}" aria-haspopup="dialog">.*?</button>`).exec(html)?.[0];
-    assert.match(row, new RegExp(`<span class="sb-title">${title}</span><span class="sb-sub">failed to start</span></span></button>$`));
+    const card = new RegExp(`<button class="sb-row sb-fault sb-starting" type="button" data-starting="${route}" data-failed-start="${route}" aria-haspopup="dialog">.*?</button>`).exec(html)?.[0];
+    assert.equal(text(card), `${title} failed to start`);
   }
-  assert.doesNotMatch(html, /Didn't start|Not signed in|Dismiss|→/);
+  assert.doesNotMatch(html, /Not signed in/, 'why is its sheet’s to say');
   assert.doesNotMatch(html, /href="\/(new|old)\//);
-  assert.ok(html.indexOf('data-starting="old"') < html.indexOf('data-new-board'));
-  assert.ok(html.indexOf('>Pages<') < html.indexOf('>Boards<'));
-  assert.match(html, /data-new-board[\s\S]*?<\/button><\/div><\/section><\/div>/);
   assert.deepEqual(plain(ui.switchKeys(data)).map((r) => r.href), ['/page/', '/_hub/']);
 });
 
@@ -506,48 +486,21 @@ test("a course page whose session is down carries the tap that asks to resume it
 });
 
 // docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md
-test("a starting course's row ends the Pages group, above the Boards label, orange while /teach writes lesson 1, and a failed one reads /teach failed", () => {
+test("a starting course's card ends the Pages group, with its book, and shows that group alone", () => {
   const at = new Date(NOW - 42_000).toISOString();
   const data = { sites: [{ route: 'learn', title: 'Learn', board: false, icon: '' }, { route: 'shop', title: 'Shop', board: true, icon: '' }], starting: [
     { route: 'rust', title: 'Rust ownership', course: true, step: 'starting', stepAt: at, failed: false },
     { route: 'shop-2', title: 'Shop 2', step: 'cloning', stepAt: at, failed: false },
     { route: 'bread', title: 'Bread', course: true, failed: true, error: 'claude --bg failed (1)' },
   ] };
-  const html = ui.sidebar(data, { now: NOW });
+  const html = ui.sidebar(data);
   const pages = /<section class="sb-pages"[^>]*>(.*?)<\/section>/.exec(html)[1];
   const boards = /<section class="sb-boards"[^>]*>(.*?)<\/section>/.exec(html)[1];
-  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 Bread /teach failed');
-  assert.match(pages, /<div class="sb-row sb-starting sb-course" data-starting="rust"><span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M2 5h6/);
-  assert.match(pages, /class="it it-orange" data-since="[^"]+" data-word="writing lesson 1"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"><\/span><\/span>writing lesson 1<\/span>/);
-  assert.doesNotMatch(pages, /sb-steps/, 'a course has one step and no bars');
+  assert.equal(text(pages), 'Pages Learn Rust ownership writing lesson 1 Bread failed to start');
+  assert.match(pages, /<div class="sb-row sb-starting" data-starting="rust"><span class="icon sb-plus" aria-hidden="true"><svg [^>]*><path d="M2 5h6/);
   assert.match(pages, /data-failed-start="bread"/);
-  assert.match(text(boards), /^Boards Shop Shop 2 .*New$/);
-  assert.equal(text(ui.sidebar({ sites: [], starting: [data.starting[0]] }, { now: NOW })).includes('Pages Rust ownership'), true, 'a course alone shows the Pages label');
-  assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web (now)'), false);
-});
-
-// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test("a starting board's row is its clone alone: the download arrow, a title that is no link, one bar section filled to git's percent, and how long it has cloned", () => {
-  const now = Date.parse('2026-11-04T19:00:00.000Z');
-  const at = (seconds) => new Date(now - seconds * 1000).toISOString();
-  const row = (s) => {
-    const html = ui.sidebar({ sites: [], starting: [{ route: 'audit', title: 'Backend audit', branch: 'main', failed: false, ...s }] }, { now, here: 'audit' });
-    return /<div class="sb-row sb-starting" data-starting="audit">.*?<\/div>/.exec(html)[0];
-  };
-  const arrow = '<span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg></span>';
-  const shape = (percent, caption) => new RegExp(`^<div class="sb-row sb-starting" data-starting="audit">${arrow}<span class="sb-text"><span class="sb-title">Backend audit</span>`
-    + `<span class="sb-steps"><span class="phase-bars" role="img" aria-label="cloning, ${percent}%" title="cloning, ${percent}%"><i class="fill" style="--p:${percent}%"></i></span></span>`
-    + `<span class="sb-sub sb-step"><span data-since="[^"]+" data-word="[^"]+">${caption.replace(/[()]/g, '\\$&')}</span></span></span></div>$`);
-  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%)'));
-  assert.match(row({ step: 'cloning', stepAt: at(125) }), shape(0, 'cloning (0%) (2m)'));
-  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\)<\/span>/, "a host clock ahead of this device's shows no duration");
-  assert.equal(text(ui.startCaption({ step: 'cloning', percent: 90, stepAt: at(60) }, now)), 'cloning (90%) (1m)');
-  assert.equal(ui.startBanner, undefined, 'no banner over a board page');
-  assert.equal(ui.START_STEPS, undefined);
-  const html = ui.sidebar({ sites: [], starting: [{ route: 'bad', title: 'Bad', failed: true }] });
-  assert.doesNotMatch(html, /sb-start-icon/);
-  assert.match(html, /sb-failed[^>]*>\s*<span class="icon sb-plus" aria-hidden="true"><svg [^>]*><path d="M12 5v14M5 12h14"\/>/);
-  assert.match(html, /data-new-board[^>]*><span class="icon sb-plus" aria-hidden="true"><svg [^>]*><path d="M12 5v14M5 12h14"\/>/);
+  assert.equal(text(boards), 'Shop Shop 2 cloning 0%');
+  assert.equal(text(ui.sidebar({ sites: [], starting: [data.starting[0]] })).includes('Pages Rust ownership'), true, 'a course alone shows the Pages label');
 });
 
 test("a failed start's sheet labels its folder from home with a directory boundary, and without home shows the whole path", () => {
@@ -607,12 +560,9 @@ test("switch mode numbers the first nine boards in sidebar order, and gives ever
   assert.deepEqual([k[0], k[1], k[2], k[9]], [['Zed One', '1', 'e'], ['Zed Two', '2', 'z'], ['Q2', '3', 'q'], ['Q9', null, null]]);
 
   const html = ui.sidebar({ sites: live }, { here: 'ios-orchestrator', device: 'off', switching: true });
-  assert.match(html, /href="\/ios-orchestrator\/"[^>]*><span class="icon"[^>]*><svg><\/svg><span class="ks-key">3<\/span><\/span><span class="sb-text"><span class="sb-title"><span class="ks-u">i<\/span>OS Orchestrator</);
-  assert.match(html, /href="\/learn\/"[^>]*><span class="icon"[^>]*><svg><\/svg><span class="ks-key">y<\/span><\/span><span class="sb-text"><span class="sb-title">S<span class="ks-u">y<\/span>nc V2\.1 course</);
-  assert.doesNotMatch(html, /href="\/_hub\/settings"/);
-  assert.match(text(html), /^Kickflip u H u b Turn on notifications Off on this device Pages /);
-  assert.match(html, /<div class="sb-label ks-label"><span class="ks-label-text">Boards<\/span><span class="ks-label-hint" role="status">– press a key to switch<i class="ks-bar"><\/i><\/span><\/div>/);
-  assert.doesNotMatch(ui.sidebar({ sites: live }, { here: 'ios-orchestrator' }), /ks-(?!label(-text)?")/);
+  assert.match(html, /href="\/ios-orchestrator\/"[^>]*><span class="icon"[^>]*><svg><\/svg><\/span><span class="sb-text"><span class="sb-title"><span class="ks-u">i<\/span>OS Orchestrator<\/span><\/span><span class="ks-key">3<\/span><\/a>/);
+  assert.match(html, /href="\/learn\/"[^>]*><span class="icon"[^>]*><svg><\/svg><\/span><span class="sb-text"><span class="sb-title">S<span class="ks-u">y<\/span>nc V2\.1 course<\/span><\/span><span class="ks-key">y<\/span><\/a>/);
+  assert.match(text(html), /Turn on notifications Off on this device H u b u New Press a key to switch$/);
 });
 
 test("a back arrow goes one step back after a page on this hub, and to its href after a push, on that push's reloads, with nothing before it, or framed in the app", () => {
@@ -3138,55 +3088,25 @@ test('the GitHub mark opens the Hub links sheet, with a red dot while a link is 
   assert.equal(text(remote), 'gitlab.com/acme/firmware');
 });
 
-test('usage stays within the Hub link and its card shows both windows, reset, stale and missing readings', () => {
+test('the usage card shows both windows, reset, stale and missing readings', () => {
   const at = new Date(NOW).toISOString();
   const resets_at = new Date(NOW + 3600_000).toISOString();
   const live = (used_percentage) => ({ used_percentage, resets_at, state: 'live', tone: toneOf('live', used_percentage) });
   const usage = { claude: { at, five_hour: live(80), seven_day: live(90) }, codex: { at, five_hour: live(42), seven_day: null } };
-  const html = ui.sidebar({ usage }, { here: '_hub/' });
-  const hub = /<a class="sb-row on sb-hub-usage"[^>]*>([^]*?)<\/a>/.exec(html)[1];
-  assert.equal((hub.match(/class="u-bar"/g) || []).length, 3);
-  assert.match(text(hub), /Hub Claude 80% · resets .* Claude week 90% · resets .* Codex 42% · resets/);
-  assert.doesNotMatch(hub, /<a|<button|popover|dialog/);
   const card = context.HubUI.usageCard(usage);
   assert.match(text(card), /^Usage Claude read .*5-hour 80% · resets .*Week 90% · resets .*Codex read .*No reading/);
   assert.match(card, /u-tone-high/);
   assert.match(card, /u-tone-full/);
   assert.doesNotMatch(card, /Raw readings|<button|<details/);
   usage.claude.five_hour = { ...live(0), state: 'reset' };
-  assert.match(text(ui.sidebar({ usage })), /Claude · reset /);
   assert.match(text(context.HubUI.usageCard(usage)), /5-hour Reset /);
   usage.claude.five_hour = { ...live(95), state: 'stale', tone: toneOf('stale', 95) };
-  const stale = ui.sidebar({ usage });
-  assert.match(text(stale), /Claude · last seen/);
-  assert.match(stale, /u-tone-stale/);
-  assert.doesNotMatch(stale, /95%/);
   assert.match(text(context.HubUI.usageCard(usage)), /95% at/);
   usage.claude = null;
-  assert.doesNotMatch(ui.sidebar({ usage }), /u-name">Claude/);
   assert.doesNotMatch(context.HubUI.usageCard(usage), /title">Claude/);
   assert.equal(context.HubUI.usageCard({ claude: null, codex: null }), '');
   assert.equal(ui.usageTone(live(80)), 'high');
   assert.equal(ui.usageTone(null), 'none');
-});
-
-// [A usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](../docs/adr/2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md)
-test('the sidebar shows a product’s week as a second bar once it is orange or red, Claude’s and Codex’s alike', () => {
-  const resets_at = new Date(NOW + 3600_000).toISOString();
-  const win = (used, line, state = 'live') => ({ used_percentage: state === 'reset' ? 0 : used, resets_at, state, tone: toneOf(state, state === 'reset' ? 0 : used, line) });
-  const hub = (product, week, line, state) => {
-    const usage = { [product]: { at: resets_at, five_hour: win(34, line), seven_day: win(week, line, state) } };
-    return /<a class="sb-row on sb-hub-usage"[^>]*>([^]*?)<\/a>/.exec(ui.sidebar({ usage }, { here: '_hub/' }))[1];
-  };
-  const bars = (html) => (html.match(/class="u-bar"/g) || []).length;
-  for (const [product, name] of [['claude', 'Claude'], ['codex', 'Codex']]) {
-    assert.deepEqual([[89, 100], [90, 100], [79, 90], [80, 90], [59, 80], [60, 80]].map(([week, line]) => bars(hub(product, week, line))), [1, 2, 1, 2, 1, 2], name);
-    assert.match(text(hub(product, 86, 90)), new RegExp(`${name} 34% · resets .* ${name} week 86% · resets `));
-    assert.match(hub(product, 86, 90), new RegExp(`u-tone-high"><span class="u-line"><span class="u-name">${name} week`));
-    assert.match(hub(product, 100, 100), new RegExp(`u-tone-full"><span class="u-line"><span class="u-name">${name} week`));
-    assert.equal(bars(hub(product, 95, 90, 'stale')), 1);
-    assert.equal(bars(hub(product, 95, 90, 'reset')), 1);
-  }
 });
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
@@ -3283,16 +3203,15 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   assert.match(text(together), /^Approaching usage limit: tasks in progress back to the full cap until .* Stop$/);
   assert.match(together, /name="value" value="off"/);
   assert.equal(hub.pauseBanner(gateOf(50)), '');
-  const chips = [{ lane: 'todo', text: '3 todo' }];
-  // The Hub row alone says paused: a board's row keeps its own word (hub/home.mjs boardStatus).
-  const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'pulse', colour: 'blue', word: 'thinking', since: ago(5 / 60) }, stale: false, chips } }];
+  // The Hub card alone says paused: a board's keeps its own word (hub/home.mjs boardStatus).
+  const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'pulse', colour: 'blue', word: 'thinking' }, stale: false } }];
   const sidebar = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
   assert.equal([...sidebar.matchAll(PAUSED)].length, 1);
   assert.equal(text(sidebar).includes(`until ${until}`), false, 'the time is Host load’s to say');
-  assert.match(text(sidebar), /thinking \(5m\) 3 todo/);
-  // A stale row: the last word and chips, flat grey, with no pulse, no duration and nothing else.
+  assert.match(text(sidebar), /A thinking Hub paused/);
+  // A stale card: the last word, flat grey, with no pulse.
   const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
-  assert.match(stale, /<span class="sb-status stale"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">thinking<\/span><\/span><span class="lcs"><span class="lc lc-todo">3 todo<\/span><\/span><\/span>/);
+  assert.match(stale, /<span class="sb-status"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">thinking<\/span><\/span><\/span>/);
 });
 
 // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -3342,19 +3261,17 @@ test("Pause hub reads paused on the Hub row, with Resume on its banner, and not 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test("a busy host reads busy on the Hub row, not on a board's, and Health has a Machine row", () => {
   const machine = { state: 'busy', reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
-  const working = { status: { shape: 'pulse', colour: 'orange', word: 'working', since: ago(5 / 60) }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
+  const working = { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: false };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.equal([...busy.matchAll(/it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">busy/g)].length, 1, 'the Hub row alone');
-  assert.match(text(busy), /working \(5m\) 3 todo/, 'a board keeps its own status');
-  assert.match(busy, /<span class="it it-orange" data-since="[^"]+" data-word="working"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>working/, 'its working dot pulses');
+  assert.match(busy, /<span class="it it-orange"><span class="it-i it-pulse" aria-hidden="true"><\/span><span class="it-w">working</, 'a board keeps its own status, its dot pulsing');
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(calm, />busy</);
-  assert.match(calm, />working \(5m\)</);
   const row = context.HubUI.machineRow(machine);
-  assert.equal(text(row), 'Machine busy · memory pressure critical (42m)');
+  assert.equal(text(row), 'Machine busy · memory pressure critical (42m) Host load');
   assert.match(row, /<span class="st wait">busy<\/span>/);
-  assert.equal(text(context.HubUI.machineRow({ state: 'normal', reason: null })), 'Machine normal');
+  assert.equal(text(context.HubUI.machineRow({ state: 'normal', reason: null })), 'Machine normal Host load');
   assert.match(context.HubUI.machineRow({ state: 'normal', reason: null }), /<span class="st ok">normal<\/span>/);
 });
 
@@ -4196,19 +4113,19 @@ const hostData = (...without) => {
 const HOST_STATES = ['down', 'degraded', 'busy', 'paused'];
 
 // [The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)
-test('the Hub row is a dot and one word in every state: down, degraded, busy, paused, then healthy, the first that holds', () => {
-  const hubRow = (data) => /<a class="sb-row" href="\/_hub\/">[^]*?<span class="sb-sub">([^]*?)<\/span><\/span><\/a>/.exec(ui.sidebar(data, { now: NOW }))[1];
-  const only = (colour, word) => `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${word}, host load" aria-haspopup="dialog">`
-    + `<span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></button></span>`;
+test('the Hub card has a dot and one word beside its link, down, degraded, busy or paused, the first that holds, and none while healthy', () => {
+  const hubWord = (data) => /<div class="sb-hub[^"]*"><a class="sb-row" href="\/_hub\/">[^]*?<\/a>([^]*?)<\/div>/.exec(ui.sidebar(data))[1];
+  const only = (colour, word) => `<button type="button" class="sb-load" data-load-sheet aria-label="${word}, host load" aria-haspopup="dialog">`
+    + `<span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></button>`;
   for (const [without, colour, word] of [
     [[], 'red', 'down'],
     [['down'], 'orange', 'degraded'],
     [['down', 'degraded'], 'orange', 'busy'],
     [['down', 'degraded', 'busy'], 'grey', 'paused'],
-    [HOST_STATES, 'green', 'healthy'],
     // Each alone reads its own word.
     ...HOST_STATES.map((name, i) => [HOST_STATES.filter((n) => n !== name), ['red', 'orange', 'orange', 'grey'][i], name]),
-  ]) assert.equal(hubRow(hostData(...without)), only(colour, word), `without ${String(without) || 'nothing'}`);
+  ]) assert.equal(hubWord(hostData(...without)), only(colour, word), `without ${String(without) || 'nothing'}`);
+  assert.equal(hubWord(hostData(...HOST_STATES)), '');
 });
 
 test('Host load says the rest under its title, a line for each state that holds, before the load is read, and none when healthy', () => {
@@ -4445,27 +4362,6 @@ test("a message, a tap's line, a builder's calls, a board's question and a card 
   const card = (waking_) => workLines({ ...workCard, lane: 'progress', laneSince: '2020-01-01T10:00:00.000Z', waits: [{ kind: 'calls', since: sent, picked: null, next: 'x' }], ...(waking_ ? { waking: true } : {}) });
   assert.ok(card(true).includes(`<div class="line3 sub agent in-progress waiting-gray">${waking}`));
   assert.match(card(false), /data-word="waiting for orchestrator"/);
-});
-
-// docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting course's row shows its session's last activity, a grey stalled with no Retry, and a failed one reads /teach failed where a failed board reads failed to start", () => {
-  const now = Date.parse('2026-11-16T22:00:00.000Z');
-  const at = (seconds) => new Date(now - seconds * 1000).toISOString();
-  const base = { route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt: at(42), failed: false };
-  const row = (s) => /<div class="sb-row sb-starting sb-course" data-starting="shop">.*?<\/div>(?=<\/div><\/section>)/.exec(ui.sidebar({ sites: [], starting: [{ ...base, ...s }] }, { now }))[0];
-  const caption = (colour, words, since, age) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}" data-since="${since}" data-word="${words}"><span class="it it-current"><span class="it-i it-dot" aria-hidden="true"></span></span>${[words, age].filter(Boolean).join(' ')}</span></span>`;
-  assert.equal(text(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now)), 'loading the kickflip skill');
-  assert.equal(text(ui.startCaption({ ...base, activity: 'x', stalled: true, quietSince: at(200) }, now)), 'stalled (3m)');
-  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web', at(42), '')}</span></div>`));
-
-  const stalled = row({ activity: 'Searching the web', stalled: true, quietSince: at(180) });
-  assert.ok(stalled.endsWith(`${caption('grey', 'stalled', at(180), '(3m)')}</span></div>`));
-  assert.doesNotMatch(stalled, /Retry|data-start-retry/, 'a course has no branch, so nothing runs it again');
-
-  const course = ui.sidebar({ sites: [], starting: [{ ...base, failed: true, ended: true, error: 'Its session ended before it joined the hub.' }] }, { now });
-  assert.match(course, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">\/teach failed<\/span><\/span><\/button>/);
-  const board = ui.sidebar({ sites: [], starting: [{ route: 'shop', title: 'Shop', step: 'cloning', stepAt: at(42), branch: 'main', failed: true, error: 'git clone failed' }] }, { now });
-  assert.match(board, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">failed to start<\/span><\/span><\/button>/);
 });
 
 test("a question on a card's visual shows a See the visual link row under its context, and one with no url shows no row", () => {

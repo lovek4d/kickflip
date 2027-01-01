@@ -63,11 +63,12 @@
   }
 
   // Health's Machine row: the gate's machine (shared/machine-gate.mjs), busy with its reason and for how long, or normal, in words only
-  // (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
+  // (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md). Its button opens Host load (sidebar.js) whatever it reads.
   const machineRow = (machine) => {
     const busy = machine.state === 'busy';
     return row({ icon: tile('power', busy ? 'var(--color-notice)' : 'var(--color-success)'), title: 'Machine',
-      sub: busy ? `<span class="st wait">busy</span> · ${globalThis.BoardUI.counted('', machine.reason, machine.since, '')}` : '<span class="st ok">normal</span>' });
+      sub: busy ? `<span class="st wait">busy</span> · ${globalThis.BoardUI.counted('', machine.reason, machine.since, '')}` : '<span class="st ok">normal</span>',
+      trail: '<button type="button" class="btn quiet" data-load-sheet aria-haspopup="dialog">Host load</button>' });
   };
 
   // A stepper: a number in a box the owner can type any whole number from least to most in, which posts through a button

@@ -93,13 +93,14 @@ test('at 1280px a collapsed rail that switch mode shows is at its top', skip, as
   });
 });
 
-test('a list shorter than the screen sits at the bottom, under the Hub row at the top', skip, async () => {
+test('a list shorter than the screen sits at the bottom, on the foot with the Hub and New', skip, async () => {
   await withPage({ boards: FEW }, async ({ ev, settle }) => {
     await ev('side.toggle()');
     await settle();
     const list = await ev("box('.sb-scroll')");
-    assert.ok(list.bottom - (await ev("box('[data-new-board]')")).bottom <= 16);
-    assert.ok((await ev("box('.sb-utility a.sb-row')")).top - list.top <= 16);
+    assert.ok(list.bottom - (await ev("box('.sb-boards')")).bottom <= 16);
+    assert.ok((await ev("box('.sb-boards')")).top - list.top > 16);
+    assert.equal((await ev("box('.sb-foot')")).top, list.bottom);
   });
 });
 
@@ -108,8 +109,8 @@ for (const width of [390, 1280]) {
     await withPage({ width }, async ({ ev, settle, scrollDown }) => {
       if (width < 900) await ev('side.toggle()');
       await settle();
-      const hubRow = () => ev("box('.sb-utility a.sb-row')");
-      const before = await hubRow();
+      const firstCard = () => ev("box('.sb-boards a.sb-row')");
+      const before = await firstCard();
       // Scoped: sidebar.js also sets an sb-update class on <html>, for the header logo's dot.
       const stripBox = () => ev("box('.sidebar .sb-update')");
       assert.equal((await stripBox()).height, 0);
@@ -122,18 +123,18 @@ for (const width of [390, 1280]) {
       assert.equal(strip.top, list.top, 'it covers the head of the list, so rows slide beneath it');
       assert.ok(strip.height >= 44, `a thumb's row: ${strip.height}`);
       assert.ok(sidebar.width - strip.width <= 1, `edge to edge: ${strip.width} of ${sidebar.width}`);
-      assert.ok((await hubRow()).top >= strip.bottom, 'at the top, the Hub row is clear of it');
+      assert.ok((await firstCard()).top >= strip.bottom, 'at the top, the first card is clear of it');
       assert.deepEqual(await ev("(() => { const i = document.querySelector('.sidebar .sb-update .icon'); return [i.offsetWidth, getComputedStyle(i).backgroundColor]; })()"), [18, 'rgba(0, 0, 0, 0)'], 'a slim mark, no tile');
       assert.doesNotMatch(await ev("getComputedStyle(document.querySelector('.sidebar .sb-update')).position"), /fixed|sticky/);
 
       await scrollDown();
-      assert.ok((await hubRow()).top < before.top, 'the list moved');
+      assert.ok((await firstCard()).top < before.top, 'the list moved');
       assert.deepEqual(await stripBox(), strip, 'the strip stayed');
 
       await ev('list().scrollTop = 0; side.setUpdate(null)');
       await settle();
       assert.equal((await stripBox()).height, 0);
-      assert.deepEqual(await hubRow(), before, 'no space is kept for it');
+      assert.deepEqual(await firstCard(), before, 'no space is kept for it');
     });
   });
 }
