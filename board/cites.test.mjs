@@ -36,6 +36,14 @@ test('outside text that names a PR or issue short is refused, naming it in full;
     'the text leaves the board, where a short #N can read as another repo\'s: write #5 as o/r#5, #12 as o/r#12');
   assert.equal(shortRefFault(['Follows o/r#5, x/y#6 and https://github.com/o/r/pull/7#issuecomment-1.', undefined], 'o/r'), null);
   assert.equal(shortRefFault(['Follows #5.'], null), null);
+  assert.equal(shortRefFault(['The line turns #232323.'], 'o/r'), null);
+});
+
+test('a task key inside quotes or code is an example, and outside them still refused', () => {
+  for (const text of ['Examples: "by orchestrator", "by T-834 lander".', 'the “T-834” row', 'a key such as `T-834`', '```\nrefs T-834\n```', '~~~sh\nT-834\n~~~\n']) {
+    assert.equal(citeFault(tasks, [text]), null, text);
+  }
+  assert.match(citeFault(tasks, ['"quoted" then T-834, then `code`']), /leave T-834 out/);
 });
 
 test("a key no card holds, a ticket that is its card's own id, and a key inside a URL or a longer word pass", () => {

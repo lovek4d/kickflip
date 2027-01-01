@@ -42,13 +42,9 @@ function world(fields = {}) {
   return { site, data, answer, read, owner, resolved, thread, published, grill };
 }
 
-test('question add refuses next_gate as an unknown field, and a Start option on any question', async () => {
+test('question add refuses next_gate as an unknown field', async () => {
   const { site } = world();
   await assert.rejects(addQuestions(site, oldNext()), /next_gate/);
-  const asks = (options) => ({ ...other(), options });
-  await assert.rejects(addQuestions(site, asks([{ id: 'implement', label: 'Build it' }, { id: 'a', label: 'A' }])), /Start option.*card's Start tap.*thread t\/A1 --implement/);
-  for (const label of ['Start', 'start ', 'Implement as shown']) await assert.rejects(addQuestions(site, asks([{ id: 'go', label }])), /Start option/, label);
-  await addQuestions(site, asks([{ id: 'a', label: 'Implementation notes first' }, { id: 'b', label: 'Start over' }]));
 });
 
 test("a grill's card stays discussing once every question is answered, owing no tap until the orchestrator offers Start, unstaged", async () => {

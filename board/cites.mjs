@@ -6,6 +6,11 @@
 // tasks are the board's cards, open and archived: [{key, id, ticket, cited, prs: [{repo, number}], landed}], id the card's
 // internal key (T-12), ticket its ticket from the board's source or null, cited that ticket's long form
 // (cards.mjs boardTasks), prs cardPRs', landed its landed commit's sha.
+import { BARE_NUMBER, FENCED } from '../shared/refs.mjs';
+
+// Someone's words in double quotes, which name nothing of the writer's own.
+export const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
+const INLINE_CODE = /`[^`\n]*`/g;
 
 // A token shaped like a card key, a word of capitals, a dash and a number, with its board file when given (hub/T-12),
 // and not inside a URL or a longer word.
@@ -36,9 +41,13 @@ function named(tasks, texts) {
   return [...found.values()];
 }
 
-// Why texts can't leave the board, naming each task key in them and what to cite instead, or null when they can.
+// text without its code and quotes, where a task key is an example.
+const outsideExamples = (text) => text.replace(FENCED, ' ').replace(INLINE_CODE, ' ').replace(QUOTED, ' ');
+
+// Why texts can't leave the board, naming each task key in them outside code and quotes and what to cite instead, or
+// null when they can.
 export function citeFault(tasks, texts) {
-  const cited = named(tasks, texts);
+  const cited = named(tasks, texts.map((t) => (typeof t === 'string' ? outsideExamples(t) : t)));
   if (!cited.length) return null;
   const each = cited.map((t) => {
     const ref = externalRef(t);
@@ -70,7 +79,7 @@ const GITHUB_URL = /((?:https?:\/\/)?(?<![\w.-])(?:www\.)?github\.com\/([\w.-]+\
 const LINEAR_URL = /((?:https?:\/\/)?(?<![\w.-])linear\.app\/[\w-]+\/issue\/([a-z][a-z\d]*-[1-9]\d*))(?![\w-])(?:[/?#][^\s<>()|\]]*)?/gi;
 const ANY_URL = /https?:\/\/[^\s<>()|\]]+/g;
 const QUALIFIED = /(?<![\w/.-])([\w.-]+\/[\w.-]+)#([1-9]\d*)(?![\w-])/g;
-const NUMBERED = /(?:(?<![#&])#|(?<![\w/#.-])GH-)([1-9]\d*)(?![\w-])/g;
+const NUMBERED = new RegExp(`(?:(?<![#&])#|(?<![\\w/#.-])GH-)(${BARE_NUMBER})(?![\\w-])`, 'g');
 
 // The PRs and tickets text names → [{id, said, number?}]: id the same for every form of one (owner/repo#n in lower case,
 // a Linear id in upper), said as written, number set for a #n or GH-<n>, which names no repo and reads as repo's. teams

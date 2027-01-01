@@ -1,7 +1,7 @@
 {
-  "board/cards.mjs": 117377,
+  "board/cards.mjs": 116265,
   "board/domain.mjs": 136111,
-  "board/questions.mjs": 52172,
+  "board/questions.mjs": 51738,
   "board/runs.mjs": 93728,
   "board/server.mjs": 105532,
   "hub/hub.mjs": 114064,

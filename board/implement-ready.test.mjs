@@ -213,29 +213,3 @@ test('reply --implement marks the card; thread --implement on a staged, ready or
   const close = await board('thread', 'audit/T-1', '--text', 'Only Done is left.', '--close', '--site', 'audit');
   assert.deepEqual([close.code, t1().waits_on_owner.on], [0, 'close']);
 });
-
-// Rule D: the words and the flag agree. A reply or thread line that asks the owner to tap Start needs --implement,
-// as does one that says Implement, the button's old name, and one that asks them to tap Done needs --close; the flag
-// with no such words is fine.
-test('a reply or thread line asking the owner to tap Start or Done is refused without its flag, and posts nothing', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  const file = audit('data', 'threads', 'audit__T-1.jsonl');
-  const lines = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
-  for (const [args, flag] of [[['reply', 'audit/T-1', '--text', 'Three parts. Tap Start.'], '--implement'], [['reply', 'audit/T-1', '--text', 'Three parts. Tap Implement.'], '--implement'], [['thread', 'audit/T-1', '--text', 'Shipped; tap done.'], '--close'], [['thread', 'audit/T-1', '--text', 'Nothing to build, so Tap Done.'], '--close']]) {
-    const before = lines();
-    const r = await board(...args, '--site', 'audit');
-    assert.notEqual(r.code, 0, args.join(' '));
-    assert.match(r.err, new RegExp(flag));
-    assert.equal(lines(), before, 'nothing is posted');
-  }
-  const flagged = await board('reply', 'audit/T-1', '--text', 'Three parts. Tap Start.', '--implement', '--site', 'audit');
-  assert.deepEqual([flagged.code, flagged.err], [0, '']);
-  await s.clearOwnerWait(audit(), 'audit/T-1');
-  const bare = await board('reply', 'audit/T-1', '--text', 'Three parts, ready when you are.', '--implement', '--site', 'audit');
-  assert.deepEqual([bare.code, bare.err], [0, '']);
-  const plain = await board('thread', 'audit/T-1', '--text', 'The tap target is the Done button in review.', '--site', 'audit');
-  assert.equal(plain.code, 0, 'naming a button without asking for a tap is fine');
-});

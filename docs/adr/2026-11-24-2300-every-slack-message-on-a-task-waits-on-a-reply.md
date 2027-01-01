@@ -5,6 +5,8 @@ owner which findings to send, needed two Run taps to post the review, and never 
 (#1174): a Slack ask runs to an answer on its own, and only Implement waits on them. Rather than prompting at chosen
 stages, the owner picked the simpler shape: each incoming Slack message is a wait that needs a reply.
 
+Amended by [Checks that refuse a message for its words are dropped or narrowed](2026-12-31-2203-checks-that-refuse-a-message-for-its-words-are-dropped-or-narrowed.md): `review post` takes any PR, named on the task or not.
+
 - **One wait per Slack message.** The @kickflip ask, an ask folded in, and each Slack reply copied onto the task as a
   message (`domain.mjs` `slackOwed`, from the thread's messages via `slack`) each open a `slack` orchestrator wait:
   "Answer <who> in Slack: reply <eventId>". It lists with the owner's words, ahead of the lanes' waits, re-wakes like

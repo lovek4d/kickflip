@@ -881,6 +881,8 @@ test('a lander that exited without landing on a checked card is relaunched once 
   assert.deepEqual(holdLines(), [['held', 'Merge paused: hub paused'], ['held-ended', 'Resumed']], 'and one line when it ends');
   assert.match(runs[0].prompt, /You are the headless lander/, 'a fresh lander, not the builder resumed again');
   assert.deepEqual([landers()['t/H4'].pid, landers()['t/H4'].relaunched], [runs[0].pid, 1]);
+  // The card can be read before the launch is written, so one more pass reads it.
+  await wrote(board);
   assert.equal((await card()).land.hold.step, 'running');
   await gone(runs[0].pid);
   await wrote(board);

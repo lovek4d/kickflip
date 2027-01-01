@@ -62,7 +62,6 @@ const CEILINGS = {
   'board/headless.test.mjs': 43,
   'board/heard.mjs': 1,
   'board/hold.test.mjs': 3,
-  'board/implement-ready.test.mjs': 2,
   'board/in-page-confirm.test.mjs': 1,
   'board/item-ask.test.mjs': 3,
   'board/item-links.test.mjs': 3,

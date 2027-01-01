@@ -106,18 +106,18 @@ export const BOARD_COMMANDS = {
     run: async (site, [pr]) => (await import('./review-overlap.mjs')).reviewOverlap(site, pr),
   },
   'review post': {
-    says: "Posts the session's words as one Comment review on a PR its task names, signed and marked. Refuses a PR others posted on after read-at, and words carrying the header or marker; prints the review's link.",
+    says: "Posts the session's words as one Comment review on a PR, signed and marked. Refuses a PR others posted on after read-at, and words carrying the header or marker; prints the review's link.",
     more: 'Never an approval or a request for changes. It posts at the PR\'s head as GitHub reads it now, as the board\'s github-login (else gh\'s account), under "Claude review from the <board title> board", ending with the signature and the <!-- claude-bridge --> marker. The board records nothing.',
     args: [PR],
     flags: {
       file: file('the review, markdown', { required: true, value: '<review.md>' }),
       'read-at': value('the time review overlap printed', { required: true, value: '<time>', more: 'It is when you read the PR, so a review that landed since is caught.' }),
-      task: value('the task that named the PR, <file>/<id>', { required: true, value: '<file>/<id>', more: "Its title, notes, asks or messages name the PR, such as a teammate's \"take a look at <link>\" from Slack; reply to the task's message with the link it prints, which reaches Slack when that message names kickflip." }),
+      task: value('the task the review is for, <file>/<id>', { required: true, value: '<file>/<id>', more: "Reply to the task's message with the link it prints, which reaches Slack when that message names kickflip." }),
     },
     run: async (site, [pr], f) => {
       if (f.file === undefined) throw new UsageError('review post needs --file <review.md>');
       if (f['read-at'] === undefined) throw new UsageError('review post needs --read-at <time>, when you read the PR, so a review that landed since is caught');
-      if (f.task === undefined) throw new UsageError('review post needs --task <file>/<id>, the task that named the PR');
+      if (f.task === undefined) throw new UsageError('review post needs --task <file>/<id>, the task the review is for');
       const review = readInput(f.file);
       await store.refuseCites(site, [review]);
       return store.postTaskReview(site, pr, { words: review, readAt: f['read-at'], task: f.task });
@@ -291,8 +291,8 @@ export const BOARD_COMMANDS = {
     more: 'Words such as "push me when it\'s all done". It runs kickflip push with these flags, and exits with its code. While notifications are off every push is dropped. KICKFLIP_PUSH_CMD=\'["<cmd>","<arg>"]\' replaces `node <kickflip>/bin/kickflip.mjs push`; the flags follow it.',
     flags: {
       kind: value('reminder', { required: true, value: 'reminder' }),
-      title: words("the push's title", { required: true, to: 'owner' }),
-      body: words('its body', { to: 'owner' }),
+      title: words("the push's title", { required: true }),
+      body: words('its body'),
       url: value('the /route/path it opens', { value: '</route/path>' }),
       tag: value('a tag a later push replaces it by', { value: '<tag>' }),
     },

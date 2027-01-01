@@ -50,7 +50,7 @@ const FLAGS = {
     said: () => 'done',
     more: "The text is its closing line, then come a line naming the Close switch and a record on the task (audit <key>). Only the orchestrator, while the Close switch is on (Board settings' Overrides, else Hub settings' Autonomous). Refused on a task already Done, one the owner reopened, one with an open question, one waiting on the owner's step or a release, and while an agent runs on it.",
   }),
-  text: words(`with done, its closing line; with phase ready on a re-check, what you re-checked, ${LINE_WORDS}; with from-ask, the item's first line`, { to: 'owner' }),
+  text: words(`with done, its closing line; with phase ready on a re-check, what you re-checked, ${LINE_WORDS}; with from-ask, the item's first line`),
   ref: REF,
   next: words('its Next, a few words starting with a verb; "" clears it. On a landed task, what is left: it waits In Review on it', {
     said: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),

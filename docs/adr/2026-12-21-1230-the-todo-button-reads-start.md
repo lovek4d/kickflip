@@ -1,6 +1,6 @@
 # The Todo button reads Start, and what follows is working
 
-Status: accepted, 2026-12-21 (#1803)
+Status: accepted, 2026-12-21 (#1803); its checks on an agent's words go, by [Checks that refuse a message for its words are dropped or narrowed](2026-12-31-2203-checks-that-refuse-a-message-for-its-words-are-dropped-or-narrowed.md)
 
 Amends [a Todo card's button reads Implement, and Build and Serve only mean the package](2026-11-03-1549-a-todo-cards-button-reads-implement.md):
 its split stands, so Build, Serve and Install still mean only a package, but its words for work on a task change.

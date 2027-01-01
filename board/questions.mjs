@@ -88,8 +88,6 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     if (VISUAL_PAGE.test(q.url ?? '')) await pageServed(site, q.url, `${name}.url`);
     for (const k of ['urgent', 'no_page']) optional(q[k], (v) => bool(v, `${name}.${k}`));
     checkOptions(q.options, name);
-    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: Start alone, since "Start over" is a real answer.
-    if (q.options.some((o) => o.id === 'implement' || /^(implement\b|start$)/i.test(o.label.trim()))) fail(`${name} has a Start option; Start is only the card's Start tap: end the round with thread ${q.topic.startsWith('item:') ? q.topic.slice(5) : '<task>'} --implement --text "<what to answer, then tap Start>"`);
     for (const flag of Object.keys(GATES)) if (q[flag] !== undefined && checkGate(flag, q, `${name}.${flag}`)) await checkGateFact(site, q, flag, name);
     optional(q.suggested, (v) => checkSuggested(v, q.options, `${name}.suggested`));
     await checkPrototype(site, q, name);

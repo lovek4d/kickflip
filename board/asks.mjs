@@ -21,7 +21,7 @@ import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
-import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes } from './questions.mjs';
+import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, leadNotes } from './questions.mjs';
 import { placeBrief } from './written-briefs.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
@@ -568,25 +568,17 @@ export async function fileTicketFor(site, key, { to, title, body }, options = {}
 }
 
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
-// The PR ref names (its link, owner/repo#n, or n in the board's repo) when task key names it, by link or owner/repo#n,
-// in its title, notes, asks or messages, as a teammate's "can you take a look at <link>" does: its repo, number and
-// head, read from GitHub as login. → {repo, number, head}
-async function taskPR(site, ref, key, login) {
+// The PR ref names (its link, owner/repo#n, or n in task key's repo): its repo, number and head, read from GitHub as
+// login. → {repo, number, head}
+async function reviewedPR(site, ref, key, login) {
   const link = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/.exec(String(ref).trim());
   const parsed = link ? { repo: link[1], number: Number(link[2]) } : parsePRRef(ref) || fail(`review post takes the PR's link, owner/repo#n or its number, not "${ref}"`);
-  const { source, itemFile, item } = await loadToChange(site, key);
+  const { itemFile } = await loadToChange(site, key);
   const repo = parsed.repo || boardRepoOf(site, itemFile) || fail('review post needs a board on GitHub for a bare PR number; pass owner/repo#n');
-  const asks = new Set([item.from_ask, ...Object.entries(await readAskLinks(site)).filter(([, k]) => k === key).map(([id]) => id)]);
-  const said = (await readEvents(site))
-    .filter((e) => (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'item-message' && e.data?.key === key))
-    .map((e) => String(e.data?.text ?? ''));
-  const words = [item.title, await itemNotes(source.dir, item), ...said].filter(Boolean).join('\n').toLowerCase();
-  const names = [`github.com/${repo}/pull/${parsed.number}`, `${repo}#${parsed.number}`].map((n) => n.toLowerCase());
-  if (!names.some((n) => new RegExp(`${n.replace(/[.]/g, '\\.')}(?!\\d)`).test(words))) fail(`${repo}#${parsed.number} is not named on ${key}: its title, notes, asks and messages name no link to it`);
   return { repo, number: parsed.number, head: await prHead({ repo, pr: parsed.number, login }) };
 }
 
-// `review post`: the session's words as one Comment review on the PR ref, which task's key names (taskPR), at its head
+// `review post`: the session's words as one Comment review on the PR ref (reviewedPR), for task, at its head
 // now, as the board's github-login, under the board's header and the claude-bridge marker. It refuses, posting nothing,
 // when a review or comment not ours came after readAt, which it requires. The board stores nothing: the reply on the
 // task links the review. → {lines}
@@ -598,7 +590,7 @@ export async function postTaskReview(site, ref, { words, readAt, task }) {
   if (text.split('\n').at(-1) === githubSignOffLine() || text.includes('Claude review from') || text.includes(CLAUDE_MARK)) fail('review post adds the header, the signature and the claude-bridge marker itself; pass only your words');
   if (Number.isNaN(Date.parse(readAt))) fail('--read-at takes the time you read the PR, such as 2026-11-05T09:30:00Z');
   try {
-    const { repo, number, head } = await taskPR(site, ref, task, login);
+    const { repo, number, head } = await reviewedPR(site, ref, task, login);
     const newer = (await reviewsSince({ repo, pr: number, since: readAt, login })).filter((r) => !r.ours);
     if (newer.length) fail(`PR #${number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
     const url = await postReview({ repo, pr: number, head, body: signed(`${header}\n\n${text}`), login });

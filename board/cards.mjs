@@ -17,7 +17,7 @@ import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
-import { citeFault, shortRefFault } from './cites.mjs';
+import { citeFault, QUOTED, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRef } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
@@ -131,21 +131,6 @@ export async function readAgents(dir, ids) {
   return out;
 }
 
-// docs/adr/2026-11-15-2350-text-to-the-owner-names-a-questions-task-not-its-id.md: a question's id is internal, the owner
-// sees a question by its words on its task's thread. Text that names the id of any question owner.json or the done
-// archive holds is refused, with the task to name instead.
-export async function refuseQuestionIds(site, texts) {
-  const said = texts.filter((t) => typeof t === 'string' && t);
-  if (!said.length) return;
-  const owner = await readOwner(site, { items: [] });
-  const known = [...(owner.items || []), ...(await readArchive(site)).flatMap((a) => a.questions || [])];
-  for (const q of known) {
-    const named = new RegExp(`(?<![\\w-])${q.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
-    if (!said.some((t) => named.test(t))) continue;
-    const task = String(q.topic || '').startsWith('item:') ? q.topic.slice(5) : 'its task';
-    fail(`the text names the question "${q.id}"; name its task instead, e.g. "the question on ${task}", and quote its words if needed: the owner sees a question by its words, never its id`);
-  }
-}
 // docs/adr/2026-12-21-0227-a-visual-is-an-html-page-and-a-written-answer-is-a-thread-message.md
 // A thread line names no path on the machine the owner can't open: the session scratchpad (/private/tmp/claude-…), /tmp
 // and ~/.claude/jobs.
@@ -1225,7 +1210,6 @@ const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --
 // <file>/<id>, matching a card's id, ref, ticket or key, or a ref's long form, <owner>/<repo>#<n>, matching the ticket
 // #<n> of a card on that repo: the board writes a --ref's words out in long form, bare or as a link's text
 // (shared/refs.mjs). A name inside double quotes is someone's quoted words, the owner's mostly, and names nothing.
-const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
 const TASK_NAME = /(?<![\w/#.-])(?:[\w.-]+\/[\w.-]+#\d+|[\w.-]+\/[\w.-]+|[A-Z][A-Z0-9]*-\d+|#\d+)/g;
 export async function namedTasks(site, words) {
   const said = new Set((String(words).replace(QUOTED, ' ').match(TASK_NAME) || []).map((n) => n.replace(/\.+$/, '')));

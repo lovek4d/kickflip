@@ -54,7 +54,7 @@ export const ITEM_COMMANDS = {
         value: 'discussing',
         more: 'As item set\'s --phase, discussing in backlog. A task goes ready only from staging.',
       }),
-      text: words("with phase discussing, its first thread line, required; with from-ask, the item's first line", { to: 'owner', more: "It comes after Created from, in the same write, and the task reads the owner's turn." }),
+      text: words("with phase discussing, its first thread line, required; with from-ask, the item's first line", { more: "It comes after Created from, in the same write, and the task reads the owner's turn." }),
       relate: { ...RELATE, more: 'Shown as Related to on both: worth reading together, neither causing the other. Nothing is inherited.' },
       parent: { ...PARENT, more: 'A split, a follow-up, something found while building it. Its Parent lists it in Children, and the threads read Created ticket and Created from, blue. A task from the + or New task has none.' },
       'from-event': value('the suite-passed event a release task is filed from, in place of parent', { value: '<eventId>', more: 'Refuses any other kind of event, and --parent or --from-ask beside it.' }),
@@ -94,7 +94,6 @@ export const ITEM_COMMANDS = {
       }
       if (f.by !== undefined) throw new UsageError('--by names who asked, with --ask');
       if (f.request !== undefined) throw new UsageError('--request names the agent an ask is for, with --ask');
-      store.refuseUnflaggedTap(f.text, { implement: false, close: false }, true);
       if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
       if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
       const added = await store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], look: f.look, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], fromEvent: f['from-event'], text: f.text, refs: refsGiven(f), intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag, noTicket: noTicketOf(f) }, options);
@@ -109,7 +108,7 @@ export const ITEM_COMMANDS = {
     args: [KEY],
     flags: {
       with: value('the task that does its work, <file>/<id>', { value: '<file>/<id>', required: true }),
-      text: words('why it is no longer needed, one line', { required: true, to: 'owner' }),
+      text: words('why it is no longer needed, one line', { required: true }),
       'reply-on': REPLY_ON,
       ref: REF,
     },
@@ -203,7 +202,7 @@ export const ITEM_COMMANDS = {
       ...TICKET_MARK_FLAGS,
       tag: value("the board's live tags that obviously fit it, a Tagged line each; most tasks get none", { value: '<name>', list: true, more: 'The intake wait lists them with cards that carry each. Refuses a name that is no live tag, so it makes none.' }),
       'fold-into': value('the task a duplicate merges into, <file>/<id>', { value: '<file>/<id>', more: 'It merges as item relate-ask does, the ask\'s thread naming the task and its thread reading "Triaged: folded in <ref> "<title>"; <text>".' }),
-      text: words('with fold-into, a line after the fold', { to: 'owner' }),
+      text: words('with fold-into, a line after the fold'),
       'reply-on': REPLY_ON,
       ref: REF,
     },
@@ -283,7 +282,7 @@ export const ITEM_COMMANDS = {
     says: "Takes a Done task back to In Review, or to Todo when nothing was ever built for it, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder resume instead. Refuses a task not in Done.",
     more: 'The line reads "Moved to In Review: reopened, <why>". A task with no build, branch, PR, push, land or merge reads "Moved to Todo: reopened, <why>" instead, and is discussing, its Start owed. builder resume takes a Done task that was built straight to In Progress with its builder, whatever its last build came to.',
     args: [KEY],
-    flags: { text: words(`why it reopens, which the line gives, ${LINE_WORDS}`, { required: true, to: 'owner' }), ref: REF },
+    flags: { text: words(`why it reopens, which the line gives, ${LINE_WORDS}`, { required: true }), ref: REF },
     acts: onCard,
     run: async (site, [key], f, options) => {
       const to = await (await moves()).reopenItem(site, key, plainText(f), options);
@@ -294,7 +293,7 @@ export const ITEM_COMMANDS = {
     says: "Sends an In Progress task with no builder running to In Review, yours to do with no switch, where it waits for the owner's Done; a thread line says why, and its worktree stays for builder resume. Refuses while a build runs, is handed back or waits to land, or the task has a PR.",
     more: "The line reads \"Moved to In Review: sent to review, <why>\". It clears the task's Next and closes the record of a build you stopped. Refuses too while a build is about to resume, or the task has a pushed branch.",
     args: [KEY],
-    flags: { text: words(`why it goes to review, which the line gives, ${LINE_WORDS}`, { required: true, to: 'owner' }), ref: REF },
+    flags: { text: words(`why it goes to review, which the line gives, ${LINE_WORDS}`, { required: true }), ref: REF },
     acts: onCard,
     run: async (site, [key], f) => {
       await (await moves()).sendToReview(site, key, plainText(f));
@@ -347,7 +346,7 @@ export const ITEM_COMMANDS = {
     says: "Writes the owner's one notification for a task whose bell is on, which goes once the task waits on them or is Done; it is no thread line.",
     more: "What the summary wait asks for. With a message of yours, pass --summary on that thread line or reply instead. A newer one replaces one not sent yet, and one written before more work on the task ran is out of date. Refused on a task with no bell.",
     args: [KEY],
-    flags: { text: words('what the owner needs to do, then what happened since the last notification, one to three short sentences', { to: 'owner', required: true }), ref: REF },
+    flags: { text: words('what the owner needs to do, then what happened since the last notification, one to three short sentences', { required: true }), ref: REF },
     said: async (site, [key]) => `summary kept for ${await card(site, key)}'s bell`,
     run: async (site, [key], f) => (await import('./bell-pass.mjs')).writeSummary(site, key, plainText(f)),
   },

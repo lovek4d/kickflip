@@ -76,7 +76,7 @@ test('a refused image leaves no upload, line or reply, though another image was 
 
 test('a command refused for another reason leaves no upload', async () => {
   const image = picture('one.png');
-  for (const args of [['thread', 'w/A1', '--text', 'x'.repeat(20_000)], ['thread', 'w/A1', '--text', 'Tap Start.'], ['reply', 'e9', '--text', 'x'], ['reply', 'w/A1', '--text', 'x']]) {
+  for (const args of [['thread', 'w/A1', '--text', 'x'.repeat(20_000)], ['reply', 'e9', '--text', 'x'], ['reply', 'w/A1', '--text', 'x']]) {
     const r = await board(...args, '--site', 'orch', '--image', image);
     assert.notEqual(r.code, 0, args.join(' '));
     assert.deepEqual(uploads(), [], args.join(' '));

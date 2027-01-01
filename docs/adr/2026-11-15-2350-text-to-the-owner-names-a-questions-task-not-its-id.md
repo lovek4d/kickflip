@@ -1,5 +1,7 @@
 # Text to the owner names a question's task, not its id
 
+Superseded by [Checks that refuse a message for its words are dropped or narrowed](2026-12-31-2203-checks-that-refuse-a-message-for-its-words-are-dropped-or-narrowed.md).
+
 Card #807. A session told the owner to "answer t461-audit"; the owner filed an ask, "t461-audit is useless to me, what does this mean?" A question's id is internal: the owner sees a question by its words, on its task's thread or the ? page.
 
 ## Decision

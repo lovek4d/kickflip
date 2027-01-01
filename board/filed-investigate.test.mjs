@@ -74,13 +74,11 @@ test('a split owes one only where its parent\'s is still owed', async () => {
   assert.equal(investigate('S2'), undefined);
 });
 
-test('item add --implement is refused and names thread --implement, as is a first line asking for the tap', async () => {
-  for (const args of [['--text', 'Words.', '--implement'], ['--text', 'Tap Start to build it.']]) {
-    const r = await add('R1', '--parent', 'audit/A1', '--phase', 'discussing', ...args);
-    assert.notEqual(r.code, 0);
-    assert.match(r.err, /thread <key> --implement/);
-    assert.equal(found('R1'), undefined);
-  }
+test('item add --implement is refused and names thread --implement', async () => {
+  const r = await add('R1', '--parent', 'audit/A1', '--phase', 'discussing', '--text', 'Words.', '--implement');
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /thread <key> --implement/);
+  assert.equal(found('R1'), undefined);
 });
 
 test('the investigation, the staging step and the instructions say the same sentence on a cause', () => {

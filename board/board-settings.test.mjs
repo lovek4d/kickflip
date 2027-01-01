@@ -552,7 +552,7 @@ test("review post posts the session's words as one Comment review at the PR's he
 });
 
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
-test("review post --task posts on any PR the task names, at the head GitHub reads now, and says to reply with the link", async () => {
+test("review post --task posts on the PR, at the head GitHub reads now, and says to reply with the link", async () => {
   const dir = path.join(home, 'fake-gh-task');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   writeAccounts(dir, { owner: 'token-owner' });
@@ -571,10 +571,6 @@ test("review post --task posts on any PR the task names, at the head GitHub read
     assert.equal(done.out, "posted review on PR #7: https://github.com/o/other/pull/7#pullrequestreview-1; reply to audit/T-1's message with it\n");
   }
   assert.deepEqual(posts(), [['repos/o/other/pulls/7/reviews', 'commit_id=def456'], ['repos/o/other/pulls/7/reviews', 'commit_id=def456']]);
-  // A PR the task doesn't name, or named on another task, is refused, nothing posted.
-  for (const [ref, key] of [['o/other#8', 'audit/T-1'], ['o/other#70', 'audit/T-1'], ['o/other#7', 'audit/T-2']]) {
-    assert.match((await cli('review', 'post', ref, '--task', key, '--file', file, '--read-at', '2026-11-24T10:05:00Z')).err, new RegExp(`${ref} is not named on ${key}`), `${ref} on ${key}`);
-  }
   assert.match((await cli('review', 'post', 'seven', '--task', 'audit/T-1', '--file', file, '--read-at', '2026-11-24T10:05:00Z')).err, /review post takes the PR's link, owner\/repo#n or its number/);
   assert.equal(posts().length, 2);
 });

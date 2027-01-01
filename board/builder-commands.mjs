@@ -16,7 +16,7 @@ const ETA = value('an ISO time the agent expects to finish', { value: '<ISO time
 /** @type {import('./command-record.mjs').Arg} */
 const ASK = { ...value("the ask's id"), name: 'ask' };
 // A message to another agent: its line in the thread, over the whole message.
-const SUMMARY = words(`the message in ${LINE_WORDS}, which its thread line shows; a tap on it opens the whole message`, { to: 'owner', more: "The agent's notes keep the message whole. Without it the line shows the whole message." });
+const SUMMARY = words(`the message in ${LINE_WORDS}, which its thread line shows; a tap on it opens the whole message`, { more: "The agent's notes keep the message whole. Without it the line shows the whole message." });
 const HELPER = value("the helper's name", { required: true, value: '<name>' });
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
@@ -127,7 +127,7 @@ export const BUILDER_COMMANDS = {
     says: "Answers a builder's ask, as a status line in the thread.",
     more: 'The line leaves the task quiet.',
     args: [KEY, ASK],
-    flags: { text: words('the answer, whole', { required: true, to: 'owner' }), summary: SUMMARY },
+    flags: { text: words('the answer, whole', { required: true }), summary: SUMMARY },
     acts: onCard,
     said: async (site, [key, id]) => `${await card(site, key)}: ${id} answered`,
     run: (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { summary: f.summary }),

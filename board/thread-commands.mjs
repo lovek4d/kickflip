@@ -15,7 +15,7 @@ const askedOn = (site, _, f) => (f.questions === undefined ? [] : itemTopics(rea
 
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
 const SUMMARY = words("on a task whose bell is on, the owner's one notification once this leaves it to them or done: what they need to do, then what happened since the last one, one to three short sentences", {
-  to: 'owner', more: 'It is kept for the push and is no thread line. The command asks for it when it is left out; item summary writes it alone.',
+  more: 'It is kept for the push and is no thread line. The command asks for it when it is left out; item summary writes it alone.',
 });
 const bellPass = () => import('./bell-pass.mjs');
 // The task a reply or thread line named by id is on: the task itself, or the one its event is on.
@@ -62,7 +62,7 @@ export const THREAD_COMMANDS = {
     run: async (site, [key]) => (await import('../bin/event-lines.mjs')).readInbox(site, key ?? null),
   },
   reply: {
-    says: "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New. Text asking the owner to tap Start or Done is refused without implement or close.",
+    says: "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New.",
     helpHas: 'every rule',
     more: [
       'Takes --text or --file. A reply to an event is data/replies/<eventId>.md, markdown the board draws. A reply to an ask answers the task it became, as reply <file>/<id> does, and resolves that task\'s answered questions, noting "Acted on: replied". A reply to overnight-triage ends that triage.',
@@ -71,11 +71,11 @@ export const THREAD_COMMANDS = {
     ].join(' '),
     args: [{ ...value("the ask's event id, or the task, <file>/<id>"), name: 'event', label: 'eventId|file/id', task: true }],
     flags: {
-      text: words('the reply, markdown', { to: 'owner' }),
+      text: words('the reply, markdown'),
       file: path('the reply, markdown, in place of text'),
       image: IMAGE,
       title: words('retitles the discussing task the ask became'),
-      implement: on('the reply ends at "tap Start": marks the task waiting on the owner\'s Start', {
+      implement: on("the reply leaves the owner's Start next: marks the task waiting on it", {
         more: 'Its Start goes orange and it reads Action needed until the next thing anyone says or does on the task: the owner, you, an agent, or a move to another phase or lane. Pass it again on your next line if the ask still stands.',
       }),
       close: on("the reply leaves only the owner's Done: marks the task waiting on it", {
@@ -120,12 +120,8 @@ export const THREAD_COMMANDS = {
         return { question, answer };
       });
       const images = await readImages(f.image);
-      await store.refuseQuestionIds(site, notes.map((n) => n.answer));
-      const md =f.text ?? (f.file === undefined ? '' : readInput(f.file));
-      if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
-      const all = [md, ...notes.map((n) => n.answer)].join('\n\n');
-      store.refuseUnflaggedTap(all, f);
-      await store.refuseUnborn(site, all);
+      const md = f.text ?? (f.file === undefined ? '' : readInput(f.file));
+      await store.refuseUnborn(site, [md, ...notes.map((n) => n.answer)].join('\n\n'));
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
       const refs = refsWith(f, [md, f.title, f.summary, ...notes.map((n) => n.answer), ...questionWords(asked)]);
       const title = titleWith(f.title, refs);
@@ -142,11 +138,11 @@ export const THREAD_COMMANDS = {
     },
   },
   thread: {
-    says: "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Start or Done, and the tap words need their flag; with script it offers a shell script for the owner to Run or Decline.",
+    says: "Writes one line in the task's thread (ask:<eventId> in place of the key writes in an ask's). With implement or close it marks the task waiting on the owner's Start or Done; with script it offers a shell script for the owner to Run or Decline.",
     more: "The marks are reply's, for any ticket. Each line records who ran the command as its actor: the agent the board launched, or the orchestrator. The thread's unread mark carries the line; it pushes nothing by itself.",
     args: [KEY],
     flags: {
-      text: words('the line', { to: 'owner' }),
+      text: words('the line'),
       link: value('a url the line links', { value: '<url>' }),
       image: IMAGE,
       who: value("the author of a comment brought in with via; the owner's words go quoted in your own line, never in their name", { value: '<name>', more: 'Only a comment brought in takes it.' }),
@@ -164,7 +160,6 @@ export const THREAD_COMMANDS = {
       }),
       ref: REF,
     },
-    ownWords,
     passes: (f) => !ownWords(f),
     writes: (site, [key], f) => (ownWords(f) ? [key] : []),
     names: askedOn,
@@ -176,7 +171,6 @@ export const THREAD_COMMANDS = {
       const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
       let refs = [];
       if (ownWords(f) && f.via === undefined) {
-        store.refuseUnflaggedTap(f.text, f);
         await store.refuseUnborn(site, f.text);
         refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
       } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);

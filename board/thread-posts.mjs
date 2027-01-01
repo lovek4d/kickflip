@@ -7,7 +7,7 @@ import { actorNow } from './actor.mjs';
 import { ANSWER, BRIEF_KINDS, PAST_READERS, REPORT, rowOf, VISUAL } from './agent-kinds.mjs';
 import { agentName } from './agent-names.mjs';
 import { fail, needSite, pageUrl, replacedPage, text } from './checks.mjs';
-import { appendThreadLine, cardName, loadToChange, parseKey, readThreadLog, refuseLocalPaths, refuseQuestionIds, refuseUnborn, threadFile } from './cards.mjs';
+import { appendThreadLine, cardName, loadToChange, parseKey, readThreadLog, refuseLocalPaths, refuseUnborn, threadFile } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
 import { runNotesDir } from './run-notes.mjs';
 import { builderFile, readRecord } from './runs.mjs';
@@ -66,7 +66,6 @@ export async function postAnswer(site, key, { words, refs }) {
   if (!PAST_READERS.includes(record?.kind)) fail('answer post is for a run from before readers posted reports; the orchestrator writes with thread, and a reader or a skill posts its report with report post');
   const answer = text(words, 'the answer in --text or --file');
   refuseLocalPaths([answer], key);
-  await refuseQuestionIds(site, [answer]);
   await refuseUnborn(site, answer);
   await appendThreadLine(site, key, { ts: new Date().toISOString(), who: run.label, kind: ANSWER, text: answer, ...(refs.length ? { refs } : {}) });
   return { lines: [`${await cardName(site, key)}: the answer is in its thread`] };

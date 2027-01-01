@@ -15,8 +15,7 @@
  * @property {boolean} [list] it repeats, and run gets its values as a list
  * @property {boolean} [required] a flag its command always needs
  * @property {boolean} [shown] its value is shown as written, so a bare file path there is refused as a slip
- * @property {'owner'|'outside'} [to] who reads its words: owner refuses a question's id, outside (they leave the board)
- *   a task key
+ * @property {'outside'} [to] its words leave the board, so a task key in them is refused
  * @property {(flags: any) => string} [said] item set's: the words it adds to the line the command prints
  * @property {string|number} [toolDefault] what a tool call that leaves it out passes
  */
@@ -42,8 +41,6 @@
  * @property {boolean} [needsSite] it is refused without --site
  * @property {boolean} [noStore] it reads no card, so it runs without loading the store
  * @property {boolean} [refusesCopy] it builds, lands or calls the hub, which a board copied under another HOME refuses
- * @property {(flags: any) => boolean} [ownWords] whether its words are the caller's own: another's, brought in, are not
- *   checked by who reads them
  * @property {(site: string, args: string[], flags: any) => any} [writes] gives the cards it writes to, which must be
  *   sorted: one still New or Triaging takes nothing until item triage
  * @property {(site: string, args: string[], flags: any, result?: any) => any} [acts] gives the cards the orchestrator

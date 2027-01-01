@@ -92,10 +92,12 @@ export function saying(said, write) {
 export const spoken = (said) => { const { text, refs } = placed(said); return fillRefs(text, refs); };
 
 // Fenced code and URLs, whose #N is no ref: blanked before the words are searched.
-const FENCED = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm;
+export const FENCED = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm;
 const URL = /\b(?:https?:\/\/|www\.)[^\s<>()|\]]+/g;
+// The number of a PR or issue written bare: five digits at most, so a colour of six, such as #232323, is none.
+export const BARE_NUMBER = '[1-9]\\d{0,4}';
 // A PR or issue written bare: #N, repo#N or owner/repo#N, not inside a longer word or an HTML entity (&#38;).
-const BARE = /(?<![\w&#/.-])(?:([\w.-]+(?:\/[\w.-]+)?))?#([1-9]\d*)(?![\w-])/g;
+const BARE = new RegExp(`(?<![\\w&#/.-])(?:([\\w.-]+(?:\\/[\\w.-]+)?))?#(${BARE_NUMBER})(?![\\w-])`, 'g');
 
 // Why words with refs can't be written, or null when they can: a {refN} with no Nth ref, a ref no {refN} places, or a PR
 // or issue written bare, each named with what to pass instead. texts are the words, undefined ones skipped.

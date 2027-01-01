@@ -9,6 +9,8 @@ Supersedes [a grill ends asking to implement, prototype or discuss](2026-11-12-1
 and [an Implement option is only a last-wave closing question](2026-11-17-2100-an-implement-option-is-only-a-last-wave-closing-question.md).
 [A final visual ends on the card's Implement](2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md) stands.
 
+No check reads a choice's label or id for Start now, by [Checks that refuse a message for its words are dropped or narrowed](2026-12-31-2203-checks-that-refuse-a-message-for-its-words-are-dropped-or-narrowed.md).
+
 ## Decision
 
 - **No question offers Implement.** `question add` and `--questions` (checkQuestions, board/questions.mjs) refuse any

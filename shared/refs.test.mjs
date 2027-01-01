@@ -30,6 +30,9 @@ test('words and their refs agree: each {refN} has its ref, each ref a place, and
   assert.equal(refsFault(['T-123 and ENG-45 stay as written'], []), null);
   assert.match(refsFault(['inline `#12`'], []), /pass #12 as --ref/);
   assert.equal(refsFault(['```\ngit log: fix (#1496)\n```\nsee https://x.dev/page#12 and &#38;'], []), null);
+  // A number of six digits is longer than any PR's, and a colour's letters end no number.
+  assert.equal(refsFault(['Between (panel #141416, line #2a2a2e), or #232323'], []), null);
+  assert.match(refsFault(['Fixed in #99999'], []), /pass #99999 as --ref/);
   assert.match(refsFault(['{ref1} and {ref3}'], [pr]), /^\{ref3\} has no --ref: 1 --ref was given/);
   assert.match(refsFault(['{ref1}'], [pr, issue]), /^--ref 2 \(lovek4d\/other#7\) is placed nowhere: write \{ref2\}/);
   const fault = refsFault(['Fixed in #12, see kickflip#3 and lovek4d/other#7 after {ref1}'], [pr]);

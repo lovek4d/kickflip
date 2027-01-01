@@ -79,9 +79,7 @@ async function runNamed(name, args, flags, { route, site: dir, options = {} }) {
   // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md: words that
   // leave the board cite a ticket, PR or commit. review post's file, a builder's --body-file and a reply into Slack are
   // checked where they're read.
-  const wordsTo = (reader) => Object.keys(fields).filter((flag) => fields[flag].to === reader).map((flag) => opts[flag]);
-  if (began && (command.ownWords?.(opts) ?? true)) await store.refuseQuestionIds(site, wordsTo('owner'));
-  if (began) await store.refuseCites(site, wordsTo('outside'));
+  if (began) await store.refuseCites(site, Object.keys(fields).filter((flag) => fields[flag].to === 'outside').map((flag) => opts[flag]));
   if (began && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   if (began) await store.refuseLeaving(site, name, args, opts, acts);
   if (began) await store.refuseUnseen(site, command, args, opts);

@@ -4,7 +4,6 @@
 // reply to an event, a brief, an agent's start, or a move to another phase or lane (todo-phase.mjs moveTodo, cards.mjs setPhase).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ANSWER, REPORT, VISUAL } from './agent-kinds.mjs';
-import { fail } from './checks.mjs';
 import { BUILDER_ASK } from './domain.mjs';
 import { HUB } from './hub-lines.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
@@ -17,19 +16,6 @@ export { askOwner, tapOn } from './done-ask.mjs';
 const SPOKEN = [ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, BUILDER_ASK.ask, BUILDER_ASK.answer];
 /** @param {import('./stored.d.ts').ThreadLine} line */
 export const endsAsk = (line) => (line.kind ? SPOKEN.includes(line.kind) || (line.kind === HUB && line.line === 'questions-added') : !line.command && !line.bot);
-
-// docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
-// agree. The orchestrator's reply or thread line asking the owner to tap Start is refused without --implement, and
-// one asking them to tap Done without --close: the flag marks the card, so the board owes the tap and pushes it.
-const TAP_WORDS = /\btap\s+(start|implement|done)\b/i;
-// filing: the words are item add's first line, which marks nothing: the tap is offered once the task is filed.
-export function refuseUnflaggedTap(words, { implement, close }, filing = false) {
-  const asked = TAP_WORDS.exec(String(words ?? ''))?.[1];
-  if (!asked) return;
-  const flag = asked.toLowerCase() === 'done' ? 'close' : 'implement';
-  if (filing) fail(`the text asks the owner to tap ${asked}, which a first line can't: reword it, and offer it once investigated with thread <key> --${flag}`);
-  if (!(flag === 'implement' ? implement : close)) fail(`the text asks the owner to tap ${asked}: pass --${flag}, which marks the task so its card owes that tap, or reword it`);
-}
 
 // The asks a command ended, each {key, on}, gathered while fn runs (commands.mjs runCommand says them).
 /** @type {AsyncLocalStorage<{key: string, on: string}[]>} */
