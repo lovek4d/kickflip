@@ -8,8 +8,8 @@
 // sidebar starting to show over the page closes the open popup (popup.js cover). This device remembers a collapsed
 // rail, and <html> carries sb-collapsed meanwhile
 // (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
-// The drawer and the rail open at their top, and a repaint keeps the place
-// (docs/adr/2026-12-26-0200-a-banner-lives-on-the-board-or-in-the-sidebar.md).
+// The list is at its end the first time the sidebar shows after the app opens, then keeps its place through a repaint, a
+// closed drawer and a reload of the page (docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md).
 // Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
 // row's key (ui-sidebar.js switchKeys), opening the drawer or showing a collapsed rail until it ends; the next key opens
 // that row through open(href). Escape, a click, a held modifier, typing in a field or 3 seconds with no key end it
@@ -26,6 +26,8 @@
   const DATA_KEY = 'hub:sidebar';
   // app.html reads it before the first paint, so a collapsed rail never shows for a moment.
   const COLLAPSED_KEY = 'hub:sidebarCollapsed';
+  // app.html reads this tab's copy too, so the list is in its place at the first paint.
+  const PLACE_KEY = 'hub:sidebarPlace';
   const RAIL = '(min-width: 900px)';
   // A phone has no keys to press, so it never shows the shortcuts sheet.
   const DESKTOP = '(hover: hover) and (pointer: fine)';
@@ -117,17 +119,41 @@
       const list = aside.querySelector('.sb-scroll');
       list?.classList.toggle('sb-more', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
     }
-    // The sidebar opens at its top, wherever it was left.
-    function toTop() {
-      const list = aside.querySelector('.sb-scroll');
-      if (list) list.scrollTop = 0;
+    // The list's place: how far it is scrolled, less the height of the top above it, so its cards stay where they are on
+    // screen as the top grows or shrinks. null, until the sidebar has shown, is the list's end. This tab keeps it over a
+    // reload.
+    let place = null;
+    try { place = JSON.parse(sessionStorage.getItem(PLACE_KEY)); } catch { /* no storage: the list starts at its end */ }
+    // The scrollTop last set or read here: any other is the owner's scroll.
+    let scrolled = null;
+    const showing = () => (rail.matches ? !collapsed || Boolean(switching) : isOpen());
+    const topHeight = () => /** @type {HTMLElement} */ (aside.querySelector('.sb-top')).offsetHeight;
+    // A window so short that the top would take over half of it scrolls the whole sidebar as one (sidebar.css sb-short).
+    const tooShort = () => topHeight() > innerHeight / 2;
+    const isShort = () => aside.querySelector('.sb-body').classList.contains('sb-short');
+    const scroller = () => aside.querySelector(isShort() ? '.sb-body' : '.sb-scroll');
+    function readPlace() {
+      if (scrolled === null || scroller().scrollTop === scrolled) return;
+      scrolled = scroller().scrollTop;
+      place = scrolled - topHeight();
+    }
+    function putBack() {
+      if (!data) return;
+      aside.querySelector('.sb-body').classList.toggle('sb-short', tooShort());
+      const box = scroller();
+      box.scrollTop = place === null ? box.scrollHeight : place + topHeight();
+      scrolled = box.scrollTop;
+      if (showing()) place ??= scrolled - topHeight();
       markMore();
     }
-    // A repaint keeps the drawer's scroll, so a new copy doesn't move the list under a finger, and its head, so the
+    function keepPlace() {
+      try { if (place !== null) sessionStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch { /* no storage: a reload starts at the list's end */ }
+    }
+    // A repaint keeps the list's place, so a new copy doesn't move it under a finger, and the sidebar's head, so the
     // logo's arrows fade from state to state.
     function paint() {
       if (!data) { paintLogos(); return; }
-      const top = aside.querySelector('.sb-scroll')?.scrollTop;
+      readPlace();
       // Screen readers announce a role="status" node only when its own content changes, so the node outlives the repaint.
       const held = aside.querySelector('.sb-update');
       const body = aside.querySelector('.sb-body');
@@ -146,9 +172,7 @@
       const row = updateRow(update, data.version && data.version !== bootVersion ? data.version : null);
       if (!held || row !== updateHTML) (held || fresh).innerHTML = row;
       updateHTML = row;
-      const list = aside.querySelector('.sb-scroll');
-      if (list) list.scrollTop = top ?? 0;
-      markMore();
+      putBack();
       paintJoined();
       paintLogos();
     }
@@ -180,7 +204,7 @@
       globalThis.Popup.cover();
       stand();
       aside.classList.add('open');
-      toTop();
+      putBack();
       scrim?.classList.add('on');
     }
     function close() {
@@ -192,8 +216,8 @@
     // doesn't slide it.
     let settle = null;
     function collapse(on, { slide = true } = {}) {
-      if (collapsed && !on) toTop();
       collapsed = on;
+      if (!on) putBack();
       write(COLLAPSED_KEY, on ? '1' : '0');
       html.classList.toggle('sb-anim', slide);
       html.classList.toggle('sb-collapsed', on);
@@ -451,7 +475,6 @@
       if (rail.matches && collapsed) globalThis.Popup.cover();
       aside.classList.add('ks-on');
       paint();
-      if (rail.matches && collapsed) toTop();
     }
     function endSwitch({ keepDrawer = false } = {}) {
       if (!switching) return;
@@ -488,7 +511,10 @@
         const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
         const row = switchKeys(data).find((k) => k.num === key || k.letter === key);
         endSwitch({ keepDrawer: Boolean(row) });
-        if (row) openRow(row.href);
+        if (row) {
+          aside.querySelector(`a.sb-row[href="${row.href}"]`).scrollIntoView({ block: 'nearest' });
+          openRow(row.href);
+        }
         return;
       }
       const key = e.key.toLowerCase();
@@ -511,7 +537,7 @@
     // Capturing, so switch mode sees a key before any view's own shortcut does.
     document.addEventListener('keydown', keydown, true);
     document.addEventListener('pointerdown', pointerdown, true);
-    rail.addEventListener?.('change', () => { endSwitch(); close(); });
+    rail.addEventListener?.('change', () => { endSwitch(); close(); putBack(); });
     // A swipe opens from the left edge and closes back toward it; a mostly vertical drag is a scroll.
     let swipe = null;
     addEventListener('touchstart', (e) => {
@@ -528,8 +554,11 @@
 
     const checkDevice = () => deviceState().then((d) => { device = d; paint(); });
     // Scroll doesn't bubble, so it is heard on the way down; a turned phone or a dragged rail resizes the list.
-    aside.addEventListener('scroll', markMore, true);
-    if (globalThis.ResizeObserver) new ResizeObserver(markMore).observe(aside);
+    aside.addEventListener('scroll', () => { readPlace(); markMore(); }, true);
+    if (globalThis.ResizeObserver) new ResizeObserver(() => { if (data && isShort() !== tooShort()) putBack(); else markMore(); }).observe(aside);
+    // A phone drops a hidden page with no pagehide.
+    addEventListener('pagehide', keepPlace);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlace(); });
     paint();
     changes.watch(paint);
     checkDevice();

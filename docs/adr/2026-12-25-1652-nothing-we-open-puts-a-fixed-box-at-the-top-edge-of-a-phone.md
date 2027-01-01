@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2075. Amends [each layer of a stack dims what is beneath it](2026-12-21-0616-each-layer-of-a-stack-dims-what-is-beneath-it.md): each layer still dims, but no longer by its own backdrop.
 
+Amended by [the hub stays at the sidebar's top, over Pages, the boards and New](2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md): the sidebar's top stays put as a plain box over its own scrolling list, which keeps to this rule.
+
 ## Context
 
 iPhone Safari blurs the page under the clock. While the board menu, a sheet, a confirm or the drawer was open, it drew a flat strip there instead. The owner: "Always blur, as long as it's consistent".

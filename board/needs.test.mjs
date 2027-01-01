@@ -44,14 +44,14 @@ test("the needs answer's lanes leave out a task still in the New strip, as the l
 test("the needs answer says any agent's open record is building, and a task or another board's question reading thinking… is thinking, each from the first", () => {
   const [early, late] = ['2026-12-21T10:00:00Z', '2026-12-21T10:05:00Z'];
   const answer = (items, boardAsks = []) => {
-    const { building, buildingSince, thinking, thinkingSince } = needsAnswer({ items, boardAsks, needs: [], actionNeeded: 0, needsSummary: '' });
-    return { building, buildingSince, thinking, thinkingSince };
+    const { building, buildingCount, buildingSince, thinking, thinkingCount, thinkingSince } = needsAnswer({ items, boardAsks, needs: [], actionNeeded: 0, needsSummary: '' });
+    return { building, buildingCount, buildingSince, thinking, thinkingCount, thinkingSince };
   };
-  const none = { building: false, buildingSince: null, thinking: false, thinkingSince: null };
+  const none = { building: false, buildingCount: 0, buildingSince: null, thinking: false, thinkingCount: 0, thinkingSince: null };
   assert.deepEqual(answer([task('progress', null, { agents: [{ started: early, done: late }] })], [{ state: 'waiting' }]), none);
   for (const kind of ['claude', 'grill', 'reader', 'lander', 'visual']) {
-    assert.deepEqual(answer([task('todo', null, { agents: [{ kind, started: late }, { kind, started: early }] })]), { ...none, building: true, buildingSince: early }, kind);
+    assert.deepEqual(answer([task('todo', null, { agents: [{ kind, started: late }, { kind, started: early }] })]), { ...none, building: true, buildingCount: 2, buildingSince: early }, `${kind}: two on one task count as two`);
   }
-  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })], [{ state: 'working', since: early }]), { ...none, thinking: true, thinkingSince: early });
-  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })]), { ...none, thinking: true, thinkingSince: late });
+  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })], [{ state: 'working', since: early }]), { ...none, thinking: true, thinkingCount: 2, thinkingSince: early });
+  assert.deepEqual(answer([task('todo', null, { working: true, workingSince: late })]), { ...none, thinking: true, thinkingCount: 1, thinkingSince: late });
 });

@@ -93,6 +93,7 @@ function fakePage(localStorage) {
     closest() { return null; }
     matches() { return false; }
     focus() {}
+    scrollIntoView() {}
     blur() {}
     showModal() { this.open = true; this.modal = true; }
     show() { this.open = true; this.modal = false; }
@@ -3226,12 +3227,13 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   const aside = Object.assign(el(), { style: { setProperty() {} } });
   const list = { classList: classes(), scrollTop: 0, scrollHeight: 1200 };
   const update = { innerHTML: '', replaceWith() {} };
-  aside.querySelector = (sel) => sel === '.sb-scroll' ? list : sel === '.sb-update' ? update : null;
+  const parts = { '.sb-scroll': list, '.sb-update': update, '.sb-body': el(), '.sb-top': { offsetHeight: 90 } };
+  aside.querySelector = (sel) => parts[sel] ?? null;
   const scrim = el();
   const logo = el();
   const html = el();
   const wide = { matches: true, addEventListener() {} };
-  const win = { localStorage, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, addEventListener() {}, navigator: { userAgent: 'Mac' }, URL,
+  const win = { localStorage, innerHeight: 800, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, addEventListener() {}, navigator: { userAgent: 'Mac' }, URL,
     matchMedia: (q) => (q === '(min-width: 900px)' ? wide : { matches: false }),
     fetch: () => new Promise(() => {}),
     document: { documentElement: html, hidden: false, getElementById: (id) => ({ sidebar: aside, sidebarScrim: scrim })[id] || null,
@@ -3243,7 +3245,6 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   win.BoardUI.changes = { of: () => null, watch() {} };
   const data = { sites: [{ route: 'a', title: 'A', board: true, count: 1 }, { route: 'b', title: 'B', board: true, count: 2 }, { route: 'learn', title: 'Learn', board: false, count: 0 }] };
   const sidebar = win.Sidebar.mount({ here: 'a', data, poll: false });
-  assert.equal(list.scrollTop, 0);
   const tap = (target) => { for (const h of handlers.filter((x) => x.type === 'click')) h.fn({ target: { closest: (sel) => (sel === target ? (sel === '.top a.hub' ? logo : {}) : null) }, preventDefault() {} }); };
   const state = () => ({ collapsed: html.classList.contains('sb-collapsed'), stored: storage.get('hub:sidebarCollapsed') ?? null, drawer: aside.classList.contains('open') });
 
@@ -3268,13 +3269,8 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   handlers.find((h) => h.type === 'sidebar-collapse').fn();
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: false }, "a drag past the rail's minimum, let go, collapses it as the logo does");
   wide.matches = false;
-  list.scrollTop = 150;
   tap('.top a.hub');
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: true });
-  assert.equal(list.scrollTop, 0);
-  list.scrollTop = 420;
-  sidebar.setData(data);
-  assert.equal(list.scrollTop, 420);
   tap('.top a.hub');
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: false });
   tap('.top a.hub');
@@ -5343,7 +5339,7 @@ test("at join a starting board's card turns into the board's, which fades in", (
   assert.equal(aside.querySelector('a.sb-row[href="/audit/"]').classList.contains('sb-joined'), false);
 });
 
-test("s s shows each sidebar card's key and the hint at the foot, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field, and over an open sheet focuses the lanes and leaves the sheet; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
+test("s s shows each sidebar card's key and the hint over usage, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field, and over an open sheet focuses the lanes and leaves the sheet; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
   const page = fakePage(memoryStorage().localStorage);
   const { win } = page;
   win.Element = page.El;

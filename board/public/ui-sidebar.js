@@ -49,13 +49,20 @@
     if (w.state === 'reset') return `Reset ${esc(usageClock(w.resets_at))}`;
     return `<span class="u-num">${Math.round(w.used_percentage)}%</span> · resets ${esc(usageClock(w.resets_at))}`;
   }
-  // Usage shows only near its line: a bar for each of a product's 5 hours and week whose tone is orange or red
-  // (hub/usage.mjs toneOf), in that colour.
-  function nearUsage(data) {
-    const near = usageProducts(data).flatMap((p) => [['five_hour', ''], ['seven_day', ' week']]
-      .filter(([key]) => ['high', 'full'].includes(usageTone(data[p][key])))
-      .map(([key, week]) => `<div class="u-one u-tone-${usageTone(data[p][key])}"><span class="u-line"><span class="u-name">${usageNames[p]}${week}</span> ${usageWords(data[p], key)}</span>${usageBar(data[p][key])}</div>`));
-    return near.length ? `<div class="sb-usage">${near.join('')}</div>` : '';
+  // [The hub stays at the sidebar's top](../../docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md)
+  // A line for each usage window, its bar in its tone's colour (hub/usage.mjs toneOf): Claude's two always, and Codex's two
+  // while it has a reading. One that isn't live says so in place of its percent and reset time. hint: HTML over the lines.
+  function usageLines(data, hint) {
+    const lines = ['claude', ...(data?.codex ? ['codex'] : [])].flatMap((p) => [['five_hour', '5h'], ['seven_day', 'week']].map(([key, label], i) => {
+      const reading = data?.[p] ?? {};
+      const w = reading[key];
+      const live = w && w.state !== 'stale' && w.state !== 'reset';
+      const [used, resets] = live ? [`${Math.round(w.used_percentage)}%`, esc(usageClock(w.resets_at))] : [];
+      const said = live ? `${used} used, resets ${resets}` : usageWords(reading, key);
+      return `<div class="u-one u-tone-${usageTone(w)}" role="img" aria-label="${usageNames[p]} ${label}, ${said}"><span class="u-name">${i ? '' : usageNames[p]}</span><span>${label}</span>${usageBar(w)}`
+        + `${live ? `<span class="u-num">${used}</span><span class="u-at">${resets}</span>` : `<span class="u-at u-off">${said}</span>`}</div>`;
+    }));
+    return `<div class="sb-usage">${lines.join('')}${hint}</div>`;
   }
   const HUB = { href: '/_hub/', title: 'Hub', icon: tile('pulse', '#64748b') };
   const siteHref = (s) => `/${encodeURIComponent(s.route)}/`;
@@ -84,9 +91,15 @@
     return rows.map(({ href, title, board, num, letter, at }) => ({ href, title, board, num, letter, at }));
   }
 
+  // A status' icon and word, and after a live one how many things it is about: "working (3)", which a screen reader hears
+  // as "working, 3 agents".
+  function statusWord({ shape, colour, word, count, of }) {
+    return count ? `<span role="img" aria-label="${esc(word)}, ${count} ${of}${count === 1 ? '' : 's'}">${iconText(shape, colour, `${word} (${count})`)}</span>` : iconText(shape, colour, word);
+  }
+
   // [The sidebar is one card per board](../../docs/adr/2026-12-31-1640-the-sidebar-is-one-card-per-board.md)
-  // One card: its icon, its title and its one status under it, a {shape, colour, word} or null. A red status marks the
-  // card a fault. needs: its Action needed, a red number at its top right. aside: HTML after the status' word. tag: a
+  // One card: its icon, its title and its one status under it, a {shape, colour, word, count?, of?} or null.
+  // needs: its Action needed, a red number at its top right. aside: HTML after the status' word. tag: a
   // with an href, button, or div for a card that opens nothing. key: the card's switchKeys entry while switch mode shows,
   // else undefined: the card ends with a board's number, or any other's letter, and the title marks its letter, which
   // sidebar.css shows under .ks-on.
@@ -94,9 +107,9 @@
     const shown = key && (key.board ? key.num : key.letter);
     const chars = [...title];
     const titleHtml = key?.letter ? `${esc(chars.slice(0, key.at).join(''))}<span class="ks-u">${esc(chars[key.at])}</span>${esc(chars.slice(key.at + 1).join(''))}` : esc(title);
-    const classes = ['sb-row', on && 'on', status?.colour === 'red' && 'sb-fault', cls].filter(Boolean).join(' ');
+    const classes = ['sb-row', on && 'on', cls].filter(Boolean).join(' ');
     return `<${tag} class="${classes}"${tag === 'a' ? ` href="${esc(href)}"` : tag === 'button' ? ' type="button"' : ''}${attrs}${on ? ' aria-current="page"' : ''}>${icon}`
-      + `<span class="sb-text"><span class="sb-title">${titleHtml}</span>${status ? `<span class="sb-status">${iconText(status.shape, status.colour, status.word)}${aside}</span>` : ''}</span>`
+      + `<span class="sb-text"><span class="sb-title">${titleHtml}</span>${status ? `<span class="sb-status">${statusWord(status)}${aside}</span>` : ''}</span>`
       + `${needs ? `<span class="sb-needs" role="img" aria-label="${needs} action needed">${needs}</span>` : ''}${shown ? `<span class="ks-key">${esc(shown)}</span>` : ''}</${tag}>`;
   }
 
@@ -334,7 +347,7 @@
 
   // data: /_hub/sidebar.json. here: a site's route or a hub page's path without its leading slash. device: this device's push
   // subscription as sidebar.js finds it, 'on' | 'off' | 'blocked' | 'install' (iOS outside the Home Screen app), or
-  // null while unknown or unsupported. switching: switch mode shows, each card with its key and the hint at the foot.
+  // null while unknown or unsupported. switching: switch mode shows, each card with its key and the hint over usage.
   // update: null | 'ready' | 'reloading'. A repaint draws sidebarBody alone, so the head's logo stays and its arrows fade
   // and beat on through it.
   function sidebar(data, options) {
@@ -355,7 +368,7 @@
     const siteCard = (s) => card({ href: siteHref(s), icon: s.icon, title: s.title, ...(s.resuming ? resuming(s) : { status: shownStatus(s.sub) }), needs: s.count, on: s.route === here, key: keys?.get(siteHref(s)),
       // A course whose session is down asks before it opens (sidebar.js resumeCourse).
       attrs: !s.board && s.listen === 'asleep' && !s.resuming ? ` data-resume-course="${esc(s.route)}" data-title="${esc(s.title)}"` : '' });
-    // Boards in the hub's order, then the ones starting; no card moves as its status changes.
+    // Pages over boards, each in the hub's order, then the ones starting, and New last; no card moves as its status changes.
     const boards = [...sites.filter((s) => s.board).map(siteCard), ...starting.filter((s) => !s.course).map(startCard)].join('');
     const pages = [...sites.filter((s) => !s.board).map(siteCard), ...starting.filter((s) => s.course).map(startCard)].join('');
     const notice = (title, words) => `<a class="sb-turnon" href="/_hub/#devices">${tile('bell', 'var(--accent)')}<span class="sb-text"><span class="sb-title">${title}</span><span class="sb-sub">${words}</span></span></a>`;
@@ -370,15 +383,14 @@
     const told = muted && host?.tone !== 'down';
     const hubWord = told ? `<a class="sb-load" href="/_hub/#devices">${iconText('dot', 'red', muted)}</a>`
       : host ? `<button type="button" class="sb-load" data-load-sheet aria-label="${esc(host.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[host.tone], host.word)}</button>` : '';
-    const hub = `<div class="sb-hub${told || host?.tone === 'down' ? ' sb-fault' : ''}">${card({ ...HUB, on: here.startsWith('_hub'), key: keys?.get(HUB.href) })}${hubWord}</div>`;
-    // The hint lies over New, which has no key, so nothing moves as switch mode starts or ends.
+    // The hint lies over usage, which always shows and has no key, so nothing moves as switch mode starts or ends.
     const hint = switching ? '<p class="ks-hint" role="status">Press a key to switch<i class="ks-bar"></i></p>' : '';
-    const newBoard = `<div class="sb-new">${card({ tag: 'button', icon: `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`, title: 'New', attrs: ' data-new-board aria-haspopup="dialog"' })}${hint}</div>`;
-    // The update strip and the foot are beside the list, not in it, so they stay while the list scrolls.
-    return `<div class="sb-update" role="status">${updateRow(update)}</div>`
-      + `<div class="sb-scroll"><section class="sb-boards" aria-label="Boards"><div class="sb-group">${boards}</div></section>`
-      + `${pages ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages}</div></section>` : ''}</div>`
-      + `<section class="sb-foot" aria-label="Hub">${turnOn}${nearUsage(data?.usage)}<div class="sb-acts">${hub}${newBoard}</div></section>`;
+    const hub = `<div class="sb-hub"><div class="sb-hubline">${card({ ...HUB, on: here.startsWith('_hub'), key: keys?.get(HUB.href) })}${hubWord}</div>${usageLines(data?.usage, hint)}</div>`;
+    const newBoard = card({ tag: 'button', icon: `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`, title: 'New', attrs: ' data-new-board aria-haspopup="dialog"' });
+    // The top is beside the list, not in it, so it stays while the list scrolls.
+    return `<section class="sb-top" aria-label="Hub"><div class="sb-update" role="status">${updateRow(update)}</div>${turnOn}${hub}</section>`
+      + `<div class="sb-scroll">${pages ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages}</div></section>` : ''}`
+      + `<section class="sb-boards" aria-label="Boards">${pages ? '<div class="sb-label">Boards</div>' : ''}<div class="sb-group">${boards}${newBoard}</div></section></div>`;
   }
 
   Object.assign(globalThis.BoardUI ||= {}, { sidebar, sidebarBody, contextLine, failedStart, loadSheet, loadStatus, LINK_NAMES, loadTop, loadList,loadWindows, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, logoState });

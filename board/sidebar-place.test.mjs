@@ -1,6 +1,6 @@
-// The sidebar opens at its top, and its one banner, the update strip, is pinned above what scrolls
-// (docs/adr/2026-12-26-0200-a-banner-lives-on-the-board-or-in-the-sidebar.md). A real Chrome, with the shared sidebar.js
-// and sidebar.css, as a phone's drawer and as a desktop's rail.
+// The sidebar's top stays put over the list, which starts at its end and keeps its place
+// (docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md). A real Chrome, with the shared sidebar.js and
+// sidebar.css, as a phone's drawer and as a desktop's rail.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,18 +30,18 @@ BoardUI.focusLeftPane = () => {}; // ui.js's, which the app shell loads besides
 BoardUI.changes = { of: () => null, watch() {} }; // changes.js's, likewise
 const sites = Array.from({ length: ${boards} }, (_, i) => ({ route: 'b' + i, title: 'Board ' + i, board: true, icon: '<span class="icon"></span>' }));
 window.data = { sites, hub: { tone: 'ok', word: 'healthy' }, pause: { paused: true, resets_at: new Date(Date.now() + 3600000).toISOString() } };
-window.side = Sidebar.mount({ data: window.data, reload: () => { window.reloads++; } });
+window.side = Sidebar.mount({ data: window.data, open: () => {}, reload: () => { window.reloads++; } });
 window.list = () => document.querySelector('.sb-scroll');
 window.box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height), left: Math.round(r.left), width: Math.round(r.width) }; };
 window.ready = true;
 </script></body></html>`;
 
-async function withPage({ width = 390, boards = MANY }, run) {
-  const file = path.join(tempDir('sidebar-top-'), 'page.html');
+async function withPage({ width = 390, height = 700, boards = MANY }, run) {
+  const file = path.join(tempDir('sidebar-place-'), 'page.html');
   fs.writeFileSync(file, FIXTURE(boards));
   const tab = await openTab(chrome.port);
   try {
-    await setScreen(tab, { width, height: 700, touch: width < 900 });
+    await setScreen(tab, { width, height, touch: width < 900 });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await tab.cdp('Page.enable');
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(undefined); } }); });
@@ -51,64 +51,76 @@ async function withPage({ width = 390, boards = MANY }, run) {
     assert.equal(await ev('window.ready'), true);
     // Past a scroll's event and a resize observer's report.
     const settle = () => ev('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(1))))');
-    const scrollDown = async () => { await ev('list().scrollTop = 1e6'); await settle(); };
+    const scrollTo = async (y) => { await ev(`list().scrollTop = ${y}`); await settle(); };
     await settle();
-    await run({ ev, settle, scrollDown });
+    await run({ ev, settle, scrollTo });
   } finally { await tab.close(); }
 }
 
 const skip = { skip: !chromeInstalled };
 
-for (const boards of [FEW, MANY]) {
-  test(`at 390px the drawer opens at its top every time, with ${boards} boards`, skip, async () => {
-    await withPage({ boards }, async ({ ev, settle, scrollDown }) => {
-      for (let i = 0; i < 2; i++) {
-        await ev('side.toggle()');
-        await settle();
-        assert.equal(await ev('list().scrollTop'), 0);
-        await scrollDown();
-        await ev('side.close()');
-      }
-    });
-  });
+const ATEND = 'Math.round(list().scrollHeight - list().clientHeight - list().scrollTop)';
 
-  test(`at 1280px the rail opens at its top at first paint and each time it is brought back, with ${boards} boards`, skip, async () => {
-    await withPage({ width: 1280, boards }, async ({ ev, settle, scrollDown }) => {
-      assert.equal(await ev('list().scrollTop'), 0);
-      await scrollDown();
-      await ev('side.toggle(); side.toggle()');
-      await settle();
-      assert.equal(await ev('list().scrollTop'), 0);
-    });
-  });
-}
-
-test('at 1280px a collapsed rail that switch mode shows is at its top', skip, async () => {
-  await withPage({ width: 1280 }, async ({ ev, settle, scrollDown }) => {
-    await scrollDown();
+test('at 390px the drawer first opens with its list at the end, New in view, and then where it was left', skip, async () => {
+  await withPage({}, async ({ ev, settle, scrollTo }) => {
+    assert.equal(await ev(ATEND), 0, 'in place before it opens');
     await ev('side.toggle()');
-    await ev("for (const key of ['s', 's']) side.keydown(new KeyboardEvent('keydown', { key }))");
     await settle();
-    assert.equal(await ev('list().scrollTop'), 0);
+    assert.equal(await ev(ATEND), 0);
+    assert.ok((await ev("box('[data-new-board]')")).bottom <= (await ev("box('.sb-scroll')")).bottom);
+    await scrollTo(300);
+    await ev('side.close(); side.setHere("b1"); side.toggle()');
+    await settle();
+    assert.equal(await ev('list().scrollTop'), 300);
   });
 });
 
-test('a list shorter than the screen sits at the bottom, on the foot with the Hub and New', skip, async () => {
+test('at 1280px the rail starts at the end, and keeps its place as it is collapsed, brought back, or shown by switch mode, whose key brings its card into view', skip, async () => {
+  await withPage({ width: 1280 }, async ({ ev, settle, scrollTo }) => {
+    assert.equal(await ev(ATEND), 0);
+    await scrollTo(300);
+    await ev('side.toggle(); side.toggle()');
+    await settle();
+    assert.equal(await ev('list().scrollTop'), 300);
+    await ev('side.toggle()');
+    await ev("window.press = (...keys) => { for (const key of keys) side.keydown(new KeyboardEvent('keydown', { key })); }; press('s', 's')");
+    await settle();
+    assert.equal(await ev('list().scrollTop'), 300);
+    await ev("press('1')");
+    await settle();
+    assert.ok((await ev("box('a.sb-row[href=\"/b0/\"]')")).top >= (await ev("box('.sb-scroll')")).top);
+  });
+});
+
+test('a list shorter than the screen sits at its top, right under the Hub and usage', skip, async () => {
   await withPage({ boards: FEW }, async ({ ev, settle }) => {
     await ev('side.toggle()');
     await settle();
     const list = await ev("box('.sb-scroll')");
-    assert.ok(list.bottom - (await ev("box('.sb-boards')")).bottom <= 16);
-    assert.ok((await ev("box('.sb-boards')")).top - list.top > 16);
-    assert.equal((await ev("box('.sb-foot')")).top, list.bottom);
+    assert.equal((await ev("box('.sb-top')")).bottom, list.top);
+    assert.ok((await ev("box('.sb-boards')")).top - list.top <= 16);
+  });
+});
+
+test('a phone on its side scrolls the whole sidebar as one', skip, async () => {
+  await withPage({ width: 700, height: 200 }, async ({ ev, settle }) => {
+    await ev('side.toggle()');
+    await settle();
+    const top = () => ev("box('.sb-top')");
+    await ev("document.querySelector('.sb-body').scrollTop = 0");
+    await settle();
+    const before = await top();
+    await ev("document.querySelector('.sb-body').scrollTop = 60");
+    await settle();
+    assert.equal((await top()).top, before.top - 60);
   });
 });
 
 for (const width of [390, 1280]) {
-  test(`at ${width}px the update strip is pinned above the list, which scrolls beneath it, and takes no space with no update`, skip, async () => {
-    await withPage({ width }, async ({ ev, settle, scrollDown }) => {
+  test(`at ${width}px the update strip is at the head of the top, moves no card as it comes or goes, and takes no space with no update`, skip, async () => {
+    await withPage({ width }, async ({ ev, settle, scrollTo }) => {
       if (width < 900) await ev('side.toggle()');
-      await settle();
+      await scrollTo(300);
       const firstCard = () => ev("box('.sb-boards a.sb-row')");
       const before = await firstCard();
       // Scoped: sidebar.js also sets an sb-update class on <html>, for the header logo's dot.
@@ -118,20 +130,21 @@ for (const width of [390, 1280]) {
       await ev("side.setUpdate('ready')");
       await settle();
       const strip = await stripBox();
-      const list = await ev("box('.sb-scroll')");
       const sidebar = await ev("box('.sidebar')");
-      assert.equal(strip.top, list.top, 'it covers the head of the list, so rows slide beneath it');
+      assert.equal(strip.top, (await ev("box('.sb-body')")).top);
       assert.ok(strip.height >= 44, `a thumb's row: ${strip.height}`);
       assert.ok(sidebar.width - strip.width <= 1, `edge to edge: ${strip.width} of ${sidebar.width}`);
-      assert.ok((await firstCard()).top >= strip.bottom, 'at the top, the first card is clear of it');
+      assert.ok((await ev("box('.sb-hub')")).top >= strip.bottom);
+      assert.deepEqual(await firstCard(), before, 'no card moved');
       assert.deepEqual(await ev("(() => { const i = document.querySelector('.sidebar .sb-update .icon'); return [i.offsetWidth, getComputedStyle(i).backgroundColor]; })()"), [18, 'rgba(0, 0, 0, 0)'], 'a slim mark, no tile');
       assert.doesNotMatch(await ev("getComputedStyle(document.querySelector('.sidebar .sb-update')).position"), /fixed|sticky/);
 
-      await scrollDown();
+      await scrollTo(1e6);
       assert.ok((await firstCard()).top < before.top, 'the list moved');
       assert.deepEqual(await stripBox(), strip, 'the strip stayed');
 
-      await ev('list().scrollTop = 0; side.setUpdate(null)');
+      await scrollTo(300 + strip.height);
+      await ev('side.setUpdate(null)');
       await settle();
       assert.equal((await stripBox()).height, 0);
       assert.deepEqual(await firstCard(), before, 'no space is kept for it');
@@ -158,13 +171,13 @@ test('a paused hub puts no pause banner in the sidebar', skip, async () => {
 
 for (const width of [390, 1280]) {
   test(`at ${width}px the list fades at its bottom edge only while more follows`, skip, async () => {
-    await withPage({ width }, async ({ ev, settle, scrollDown }) => {
+    await withPage({ width }, async ({ ev, settle, scrollTo }) => {
       if (width < 900) await ev('side.toggle()');
       await settle();
       const fade = () => ev("getComputedStyle(list()).maskImage");
-      assert.match(await fade(), /linear-gradient/);
-      await scrollDown();
       assert.equal(await fade(), 'none');
+      await scrollTo(300);
+      assert.match(await fade(), /linear-gradient/);
     });
     await withPage({ width, boards: FEW }, async ({ ev, settle }) => {
       if (width < 900) await ev('side.toggle()');

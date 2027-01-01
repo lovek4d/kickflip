@@ -64,6 +64,12 @@ window.BoardBoot = (function () {
 </head>
 <body class="has-sidebar">
 <aside id="sidebar" class="sidebar" aria-label="Boards">{{sidebar}}</aside>
+<script>{ // The list's place (sidebar.js putBack) before the first paint, so it never shows a scroll: this tab's, else the list's end.
+  const list = document.querySelector('#sidebar .sb-scroll');
+  let place = null;
+  try { place = JSON.parse(sessionStorage.getItem('hub:sidebarPlace')); } catch {}
+  if (list) list.scrollTop = place === null ? list.scrollHeight : place + list.previousElementSibling.offsetHeight;
+}</script>
 <div id="sidebarScrim" class="sidebar-scrim"></div>
 <div class="col-handle" data-col="sidebar" role="separator" aria-orientation="vertical" aria-label="Resize the boards sidebar" tabindex="0"></div>
 <script id="sidebarData" type="application/json">{{sidebarData}}</script>

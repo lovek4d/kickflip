@@ -30,42 +30,43 @@
 @media (hover: hover) { .sidebar .sb-close:hover { background: var(--chip); color: var(--text); } }
 .sidebar .sb-label { margin: 10px 8px 4px; font-size: var(--size-small); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .sidebar .sb-group { display: flex; flex-direction: column; gap: 6px; }
-.sidebar .sb-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.sidebar .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; padding: 8px 0; display: flex; flex-direction: column; }
+.sidebar .sb-body { --right-pad: max(8px, var(--scrollbar-w, 0px)); flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* The list reaches the drawer's right edge, its bar in the gap there, so its cards line up with the Hub's. */
+.sidebar .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overflow-wrap: anywhere; overscroll-behavior: contain; margin-right: -8px; padding: 8px calc(var(--right-pad) - var(--scrollbar-w, 0px)) max(8px, env(safe-area-inset-bottom)) 0; display: flex; flex-direction: column; }
 /* More of the list follows below (sidebar.js): its bottom edge fades. */
 .sidebar .sb-scroll.sb-more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), rgba(0,0,0,.15)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), rgba(0,0,0,.15)); }
 .sidebar .sb-scroll > section { flex: none; }
-/* A list shorter than the screen sits at the bottom, by the foot. */
-.sidebar .sb-boards { margin-top: auto; }
+.sidebar .sb-pages .sb-label { margin-top: 0; }
+.sidebar .sb-boards .sb-label { margin-top: 16px; }
 /* A card (ui-sidebar.js card): its icon at the left, its title over its one status, its Action needed at the top right.
-   The Hub's (.sb-hub) is a card around its link and its word. */
+   The Hub's (.sb-hub) is a card around its link, its word and usage. */
 .sidebar .sb-row { position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 7px 12px; font: inherit; line-height: 1.35; text-align: left; color: var(--text); text-decoration: none; }
 .sidebar :is(.sb-row, .sb-hub) { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
 .sidebar :is(a, button).sb-row { cursor: pointer; }
 @media (hover: hover) { .sidebar :is(a.sb-row, button.sb-row, .sb-hub):hover { border-color: var(--muted); text-decoration: none; } }
 .sidebar :is(a, button).sb-row:active { background: color-mix(in srgb, var(--text) 10%, var(--panel)); }
-.sidebar :is(.sb-row.on, .sb-hub:has(> .on)) { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+/* The selected card is filled grey, with no border of its own; colors.css has the colours its words take on that grey. */
+.sidebar :is(.sb-row.on, .sb-hub:has(.on)) { background: var(--selected); border-color: transparent; }
 .sidebar .sb-row.on .sb-title { font-weight: 700; }
-/* A red border is a fault's alone, the open card's included. */
-.sidebar :is(.sb-row, .sb-hub).sb-fault { border-color: var(--color-danger); }
 .sidebar .sb-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar .sb-needs { flex: none; align-self: flex-start; box-sizing: border-box; min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--color-danger); color: var(--on-accent); font-size: var(--size-small); font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-/* The foot, which stays while the list scrolls: the notices, usage near its line, then the Hub and New. */
-.sidebar .sb-foot { flex: none; display: flex; flex-direction: column; gap: 6px; margin: 0 -8px 0 calc(-1 * max(8px, env(safe-area-inset-left))); padding: 6px 8px max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--line); }
-.sidebar .sb-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-.sidebar .sb-acts > * { flex: 1 0 auto; min-width: 0; }
-.sidebar .sb-acts .sb-row { min-height: 44px; gap: 8px; padding: 6px 12px; }
-.sidebar .sb-hub { display: flex; align-items: center; }
-.sidebar .sb-hub .sb-row { flex: 1; width: auto; border: 0; background: none; box-shadow: none; }
+/* The top, which stays while the list scrolls: the update strip, the notice, then the Hub and usage in one card. It is a
+   plain box in the drawer, never fixed or sticky (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md). */
+.sidebar .sb-top { --top-pad: 8px; flex: none; display: flex; flex-direction: column; gap: 6px; margin: 0 -8px 0 calc(-1 * max(8px, env(safe-area-inset-left))); padding: var(--top-pad) var(--right-pad) 8px max(8px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+/* A window so short that the top would take over half of it, as a phone on its side is, scrolls it all as one (sidebar.js). */
+.sidebar .sb-body.sb-short { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+.sidebar .sb-short .sb-top { margin: 0; padding-left: 0; padding-right: 0; }
+.sidebar .sb-short .sb-scroll { flex: none; overflow: visible; margin-right: 0; padding-right: 0; }
+.sidebar .sb-hubline { display: flex; align-items: center; }
+.sidebar .sb-hub .sb-row { flex: 1; width: auto; min-height: 44px; padding: 6px 12px; border: 0; background: none; }
 .sidebar .sb-turnon { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border-radius: var(--radius-l); color: var(--text); text-decoration: none;
   background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
-/* The update strip: tinted glass, edge to edge, pinned over the head of the list, which scrolls beneath it and starts
-   below it (--sb-strip). It is absolute in the drawer, never fixed or sticky (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md). */
-.sidebar { --sb-strip: 45px; }
-.sidebar .sb-update:not(:empty) { position: absolute; z-index: 1; top: 0; left: calc(-1 * max(8px, env(safe-area-inset-left))); right: -8px; padding-left: env(safe-area-inset-left);
-  background: linear-gradient(color-mix(in srgb, var(--accent) 13%, transparent) 0 0), color-mix(in srgb, var(--panel) 68%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
-.sidebar .sb-update:not(:empty) ~ .sb-scroll { padding-top: var(--sb-strip); scroll-padding-top: var(--sb-strip); }
+/* The update strip: tinted, edge to edge, at the head of the top, its tint reaching up under a phone's clock. With no
+   update it stays in the page for a screen reader, and takes no space, the top's gap after it included. */
+.sidebar .sb-update:empty { margin-bottom: -6px; }
+.sidebar .sb-update:not(:empty) { margin: calc(-1 * var(--top-pad)) calc(-1 * var(--right-pad)) 2px calc(-1 * max(8px, env(safe-area-inset-left))); padding: calc(var(--top-pad) - 8px) 0 0 env(safe-area-inset-left);
+  background: color-mix(in srgb, var(--accent) 13%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.sidebar .sb-short .sb-update:not(:empty) { margin-left: 0; margin-right: 0; padding-left: 0; }
 .sidebar .sb-update-row { width: 100%; min-height: 44px; gap: 9px; margin: 0; padding: 5px 10px 5px 14px; border: 0; border-radius: var(--radius-none); text-align: left; font: inherit; color: var(--text); background: none; cursor: pointer; }
 .sidebar .sb-update-row:disabled { opacity: 1; cursor: default; }
 .sidebar .sb-update .sb-update-row .icon { width: 18px; height: 18px; background: none; color: var(--accent); }
@@ -248,7 +249,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .sidebar .icon svg { display: block; width: 16px; height: 16px; }
 
 /* Switch mode (sidebar.js): while .ks-on, each card's key at its right end, under its Action needed, the title's letter in
-   builder orange, and the hint over New with a bar that drains over the 3 seconds switch mode waits for a key.
+   builder orange, and the hint over usage with a bar that drains over the 3 seconds switch mode waits for a key.
    Its marks stay in the markup until the next paint, so they fade out on toasts.js timing; @starting-style fades them in.
    Neither the keys nor the hint take space, so no card moves when switch mode starts or ends: a card with no number keeps
    its title clear of its key. */
@@ -257,8 +258,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 .sidebar.ks-on .ks-key { display: grid; }
 .sidebar .sb-needs ~ .ks-key { top: auto; bottom: 4px; translate: none; }
 .sidebar a.sb-row > .sb-text:not(:has(+ .sb-needs)) { margin-right: 20px; }
-.sidebar .sb-new { display: flex; position: relative; }
-.sidebar .ks-hint { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); font-size: var(--size-small); text-align: center; pointer-events: none;
+.sidebar .ks-hint { position: absolute; inset: 0 8px 6px; display: grid; place-items: center; margin: 0; padding: 0 8px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--panel); font-size: var(--size-small); text-align: center; pointer-events: none;
   opacity: 0; visibility: hidden; transition: opacity 200ms linear, visibility 0s linear 200ms; }
 .sidebar.ks-on .ks-hint { opacity: 1; visibility: visible; transition: opacity 150ms linear; }
 @starting-style { .sidebar.ks-on .ks-hint { opacity: 0; } }
@@ -344,23 +344,23 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 @media (max-width: 899px) {
   .sidebar > .top { position: static; order: 2; margin-bottom: 0; border-bottom: 0; border-top: 1px solid var(--line);
     padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
-  .sidebar .sb-scroll { padding-top: max(8px, env(safe-area-inset-top)); }
-  .sidebar .sb-foot { padding-bottom: 6px; }
-  /* The strip's tint reaches up under the clock. */
-  .sidebar .sb-update:not(:empty) { padding-top: env(safe-area-inset-top); }
-  .sidebar .sb-update:not(:empty) ~ .sb-scroll { padding-top: calc(var(--sb-strip) + env(safe-area-inset-top)); scroll-padding-top: calc(var(--sb-strip) + env(safe-area-inset-top)); }
+  .sidebar .sb-top { --top-pad: max(8px, env(safe-area-inset-top)); }
+  .sidebar .sb-scroll { padding-bottom: 8px; }
 }
 
-/* Usage near its line (ui-sidebar.js nearUsage). */
+/* Usage, a line for each window, their columns lined up (ui-sidebar.js usageLines). */
+.sidebar :is(.u-tone-ok, .u-tone-stale, .u-tone-none) { --u: var(--muted); }
 .sidebar .u-tone-high { --u: var(--color-notice); }
 .sidebar .u-tone-full { --u: var(--color-danger); }
-.sidebar .u-bar { display: block; height: 4px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+.sidebar .u-bar { display: block; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 13%, transparent); overflow: hidden; }
 .sidebar .u-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--u); }
-.sidebar .u-num { color: var(--u); font-weight: 600; font-variant-numeric: tabular-nums; }
-.sidebar .sb-usage { display: flex; flex-direction: column; gap: 7px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); color: var(--muted); font-size: var(--size-status); line-height: 1.3; }
-.sidebar .sb-usage .u-one { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.sidebar .sb-usage .u-line { display: block; overflow-wrap: anywhere; }
+.sidebar .u-num { color: var(--u); font-weight: 600; }
+.sidebar .u-tone-ok .u-num { color: inherit; font-weight: 400; }
+.sidebar .sb-usage { position: relative; display: grid; grid-template-columns: auto auto minmax(12px, 1fr) auto auto; gap: 3px 6px; padding: 0 12px 9px; color: var(--muted); font-size: var(--size-status); line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sidebar .sb-usage .u-one { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .sidebar .sb-usage .u-name { color: var(--text); font-weight: 600; }
+.sidebar .sb-usage :is(.u-num, .u-at) { text-align: right; }
+.sidebar .sb-usage .u-off { grid-column: span 2; }
 
 /* The shortcuts sheet (sidebar.js, h h): centred near the top of the window over the dimmed page, never on a phone. */
 .sheet.shortcuts-sheet { inset: 12vh 0 auto; max-width: 440px; max-height: 76vh; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-xl);

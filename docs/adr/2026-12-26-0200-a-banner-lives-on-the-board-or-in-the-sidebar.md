@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#2098. Amends [phone headers sit at the bottom, with boards nearest the thumb](2026-10-31-1532-phone-headers-sit-at-the-bottom.md) on where the sidebar opens, and [the update row shows only New version and Reload](2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md) on where the row sits.
 
+Amended by [the hub stays at the sidebar's top, over Pages, the boards and New](2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md): the list starts at its end and then keeps its place, and the update strip is the head of the top, which the list doesn't scroll beneath.
+
 ## Context
 
 The drawer opened at its list's bottom, so the boards were by the thumb. With enough boards the Hub row and the update row then started out of sight. The owner: "Sidebar should always open scrolled to the top, so banners are always visible and it's consistent."

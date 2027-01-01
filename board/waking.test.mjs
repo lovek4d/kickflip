@@ -11,8 +11,8 @@ const asksUs = (id, minute) => ({ id, ts: at(minute), kind: 'board-ask', data: {
 const board = (events, more = {}) => buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'One' }, { id: 'T-2', title: 'Two' }] } }], events, ...more });
 const footer = (b, id) => b.items.flatMap((i) => b.threadViews[i.key]).find((m) => m.eventId === id).state;
 const row = (b) => boardStatus(readNeeds(needsAnswer(b)));
-const waking = (since) => ({ shape: 'pulse', colour: 'grey', word: 'waking up', since });
-const waiting = (since) => ({ shape: 'pulse', colour: 'grey', word: 'waiting', since });
+const waking = (since, count = 1) => ({ shape: 'pulse', colour: 'grey', word: 'waking up', since, count, of: 'task' });
+const waiting = (since, count = 1) => ({ shape: 'pulse', colour: 'grey', word: 'waiting', since, count, of: 'task' });
 const AWAKENING = [{ listen: 'asleep' }, { listen: 'starting' }];
 const LISTENING = [{ listen: 'listening', busy: true }, { listen: 'listening', busy: false }];
 
@@ -45,7 +45,9 @@ test('of two messages to an asleep board the first wakes it and the second waits
     const b = withHub(board(events), hub);
     assert.deepEqual(both(b), ['starting', 'waiting'], JSON.stringify(hub));
     assert.deepEqual(b.items.filter((i) => i.waking).map((i) => i.key), ['w/T-1']);
+    assert.deepEqual(row(b), waking(at(0), 2), 'the row counts the one behind it too');
   }
+  assert.deepEqual(row(withHub(board([...events, asksUs('q1', 2)]), { listen: 'listening', busy: false })), waiting(at(0), 3), "another board's question counts");
   const awake = { listen: 'listening', busy: true };
   const first = withHub(board(events, { delivered: { events: { m1: at(2) } }, topic: { key: 'w/T-1', since: at(2) } }), awake);
   assert.deepEqual([both(first), row(first).word], [['working', 'waiting'], 'thinking']);

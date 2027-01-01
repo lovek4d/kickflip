@@ -9,11 +9,12 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
 // One site's GET /_claude/needs body as the hub keeps it, or null when it isn't the contract
 // (docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md). lanes, working, building, thinking, waking,
-// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, and heldBy, 'busy' or
+// waiting and orchestrator are optional, and so is when each but lanes and orchestrator began, how many things building,
+// thinking, waking and waiting are about, which a board on older code leaves out, and heldBy, 'busy' or
 // 'paused' while the busy host or a pause keeps something there from running. count is the site's Action needed: its own actionNeeded,
 // which a board makes without its open questions (board/needs.mjs), or every item of a site that makes no such count.
 export function readNeeds(body) {
-  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, heldBy } = body || {};
+  const { items, actionNeeded, working, summary, lanes, building, thinking, waking, waiting, orchestrator, workingSince, buildingSince, thinkingSince, wakingSince, waitingSince, buildingCount, thinkingCount, wakingCount, waitingCount, heldBy } = body || {};
   if (!Array.isArray(items)) return null;
   const kinds = [...new Set(items.map((i) => String(i?.kind || '').trim()).filter(Boolean))];
   const laneOk = lanes && typeof lanes === 'object' && ['review', 'progress', 'todo'].every((k) => lanes[k] === undefined || (Number.isInteger(lanes[k]) && lanes[k] >= 0));
@@ -26,6 +27,8 @@ export function readNeeds(body) {
     ...(typeof orchestrator === 'string' ? { orchestrator } : {}),
     ...(isTime(workingSince) ? { workingSince } : {}), ...(isTime(buildingSince) ? { buildingSince } : {}), ...(isTime(thinkingSince) ? { thinkingSince } : {}),
     ...(isTime(wakingSince) ? { wakingSince } : {}), ...(isTime(waitingSince) ? { waitingSince } : {}),
+    ...(count(buildingCount) ? { buildingCount } : {}), ...(count(thinkingCount) ? { thinkingCount } : {}),
+    ...(count(wakingCount) ? { wakingCount } : {}), ...(count(waitingCount) ? { waitingCount } : {}),
     ...(heldBy === 'busy' || heldBy === 'paused' ? { heldBy } : {}),
   };
 }
@@ -34,6 +37,9 @@ const isTime = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 // A row's status as {shape, colour, word, since?}, the shape and colour from board/public/ui-icon-text.js's enums, which
 // draws them, and since the start its row counts from (docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md).
 const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ...(from ? { since: from } : {}) });
+// A board's live status, which carries how many things it is about too: count, each an `of`, 'agent' or 'task'; neither
+// with no count sent ([The hub stays at the sidebar's top](../docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md)).
+const live = (colour, word, from, n, of) => ({ ...status(colour, word, from, 'pulse'), ...(n ? { count: n, of } : {}) });
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
 // A board's status from its readNeeds answer, null for a board that has never answered, and its site's state and since:
@@ -46,10 +52,10 @@ const status = (colour, word, from, shape = 'dot') => ({ shape, colour, word, ..
 export function boardStatus(needs, { state, since } = {}) {
   if (state === 'down') return status('red', 'down', since);
   if (needs?.orchestrator === 'deaf') return joinStatus('deaf');
-  if (needs?.building) return status('orange', 'working', needs.buildingSince, 'pulse');
-  if (needs?.thinking) return status('blue', 'thinking', needs.thinkingSince, 'pulse');
-  if (needs?.waking) return status('grey', 'waking up', needs.wakingSince, 'pulse');
-  if (needs?.waiting) return status('grey', 'waiting', needs.waitingSince, 'pulse');
+  if (needs?.building) return live('orange', 'working', needs.buildingSince, needs.buildingCount, 'agent');
+  if (needs?.thinking) return live('blue', 'thinking', needs.thinkingSince, needs.thinkingCount, 'task');
+  if (needs?.waking) return live('grey', 'waking up', needs.wakingSince, needs.wakingCount, 'task');
+  if (needs?.waiting) return live('grey', 'waiting', needs.waitingSince, needs.waitingCount, 'task');
   if (needs?.orchestrator === 'paused') return joinStatus('paused');
   if (needs?.orchestrator === 'asleep') return joinStatus('asleep');
   return status('grey', 'idle');

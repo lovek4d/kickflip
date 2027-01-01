@@ -85,6 +85,14 @@ test("a needs answer passes on when its work began, and drops a start that isn't
   assert.ok(!('buildingSince' in read));
 });
 
+// [The hub stays at the sidebar's top](../docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md)
+test('a needs answer passes on how many things each status is about, and a board that sends no count has a word alone', () => {
+  const read = readNeeds({ items: [], building: true, buildingCount: 3, thinkingCount: 0, waitingCount: 'many' });
+  assert.deepEqual([read.buildingCount, 'thinkingCount' in read, 'wakingCount' in read, 'waitingCount' in read], [3, false, false, false]);
+  assert.deepEqual(boardStatus(read), { shape: 'pulse', colour: 'orange', word: 'working', count: 3, of: 'agent' });
+  assert.deepEqual(boardStatus(readNeeds({ items: [], building: true })), { shape: 'pulse', colour: 'orange', word: 'working' });
+});
+
 test("a page's status word is the most urgent of down, starting, stopped, working and asleep, every word lowercase", () => {
   const up = { state: 'up', working: 1 };
   const word = (s) => pageStatus(s)?.word ?? null;

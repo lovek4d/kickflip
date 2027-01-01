@@ -23,8 +23,8 @@ export const actionNeeded = (items) => items.filter((it) => !it.isNew && it.lane
 // whether any agent's run is working or verifying (run-steps.mjs), a finished build's until it merges or goes to the owner,
 // and never a paused or briefed one; thinking is any task, New ask or other board's question that reads thinking…;
 // waking is whether one reads waking up, and waiting whether a running orchestrator has yet to take one up (with-hub.mjs
-// wakingSince, waitingSince). orchestrator is its state, as the board's own menu reads it (with-hub.mjs orchestratorState),
-// and limitResets when the usage limit that pauses it resets. heldBy is 'busy' or 'paused' while the busy host or a pause
+// wakingSince, waitingSince). Each comes with its count: the agents running, what reads thinking…, and what nobody has
+// taken up. orchestrator is its state, as the board's own menu reads it (with-hub.mjs orchestratorState), and limitResets when the usage limit that pauses it resets. heldBy is 'busy' or 'paused' while the busy host or a pause
 // keeps something here from running (with-hub.mjs withHub), else null.
 export function needsAnswer(b) {
   const count = (lane) => b.items.filter((i) => !i.isNew && i.lane === lane).length;
@@ -34,10 +34,10 @@ export function needsAnswer(b) {
   return {
     items: b.needs.map(({ kind, text, url }) => ({ kind, text, url })), actionNeeded: b.actionNeeded, summary: b.needsSummary,
     lanes: { review: count('review'), progress: count('progress'), todo: count('todo') },
-    building: going.length > 0, buildingSince: first(going.map((run) => run.started)),
-    thinking: thinking.length > 0, thinkingSince: first(thinking),
-    waking: Boolean(b.wakingSince), wakingSince: b.wakingSince ?? null,
-    waiting: Boolean(b.waitingSince), waitingSince: b.waitingSince ?? null,
+    building: going.length > 0, buildingCount: going.length, buildingSince: first(going.map((run) => run.started)),
+    thinking: thinking.length > 0, thinkingCount: thinking.length, thinkingSince: first(thinking),
+    waking: Boolean(b.wakingSince), wakingCount: b.wakingCount ?? 0, wakingSince: b.wakingSince ?? null,
+    waiting: Boolean(b.waitingSince), waitingCount: b.waitingCount ?? 0, waitingSince: b.waitingSince ?? null,
     orchestrator: b.orchestrator, limitResets: b.limitResets ?? null, heldBy: b.heldBy ?? null,
   };
 }

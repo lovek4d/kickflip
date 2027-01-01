@@ -599,7 +599,7 @@ test("sidebar and Hub page serve usage, and the shell's first sidebar shows it o
     assert.deepEqual((await get('/_hub/api/hub')).usage, expected);
     const shell = async () => (await fetch(base + '/_hub/')).text();
     assert.match(await shell(), /<a class="sb-row on" href="\/_hub\/"/);
-    assert.doesNotMatch(await shell(), /class="sb-usage"/);
+    assert.match(await shell(), /<div class="sb-usage">[^]*?Claude[^]*?42%/);
     write(usageFile, { claude: { at, five_hour: { used_percentage: 100, resets_at: resets } } });
     assert.match(await shell(), /<div class="sb-usage">[^]*?Claude[^]*?100%/);
   } finally {

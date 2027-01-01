@@ -1,6 +1,6 @@
 # The sidebar shows the week once it is near the line
 
-Amended by [a usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md): the week also shows once 10% of it is left, the line Off included, and Codex's week shows by the same rule.
+Amended by [a usage bar turns orange by twice the buffer left or 10% left, and red at the buffer](2026-12-30-2213-a-usage-bar-turns-orange-by-twice-the-buffer-or-10-percent-left.md): the week also shows once 10% of it is left, the line Off included, and Codex's week shows by the same rule. Then by [the hub stays at the sidebar's top, over Pages, the boards and New](2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md): every window always shows.
 
 The Hub row's usage showed only the 5-hour bars, so the owner could not see the week closing in until it paused work.
 

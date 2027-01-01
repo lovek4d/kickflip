@@ -844,7 +844,8 @@ test('the needs answer counts open cards by lane and says when a builder works o
   const quiet = needsAnswer(board());
   assert.deepEqual(quiet, {
     items: [{ kind: 'Tap Ready', text: 'A1: One · Ready on GitHub', url: '#selectedCard=w%2FA1' }], summary: '1 draft waiting on Ready',
-    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingSince: null, thinking: false, thinkingSince: null, waking: false, wakingSince: null, waiting: false, waitingSince: null, orchestrator: 'deaf', limitResets: null, heldBy: null,
+    actionNeeded: 1, lanes: { review: 1, progress: 0, todo: 1 }, building: false, buildingCount: 0, buildingSince: null, thinking: false, thinkingCount: 0, thinkingSince: null,
+    waking: false, wakingCount: 0, wakingSince: null, waiting: false, waitingCount: 0, waitingSince: null, orchestrator: 'deaf', limitResets: null, heldBy: null,
   });
   const started = { label: 'Opus builder', started: '2026-10-23T10:00:00Z' };
   const fixing = needsAnswer(board({ pr: { ...greenDraft, isDraft: false }, agents: { A1: { main: started } } }));
