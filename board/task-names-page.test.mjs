@@ -15,7 +15,7 @@ function scenario() {
   const AT = '2026-10-30T10:00:00.000Z';
   const card = (id, ref, over = {}) => ({ key: `w/${id}`, file: 'w', id, kind: 'work', lane: 'todo', phase: 'ready', title: `Task ${ref}`, ref, deps: [], manualSteps: [], othersAt: [], footer: [], related: [], blockers: [], tags: [], ...over });
   const one = card('T-1', '#101', { lane: 'progress' });
-  const two = card('T-2', '#102', { title: SAYS, next: SAYS, condition: SAYS, footer: [{ kind: 'pause', paused: true, words: SAYS }],
+  const two = card('T-2', '#102', { title: SAYS, next: SAYS, condition: SAYS, refusal: SAYS, refusedAt: AT, footer: [{ kind: 'pause', paused: true, words: SAYS }],
     questions: { topic: 'item:w/T-2', first: 'q1', open: 2, state: 'open' } });
   const question = (id, over) => ({ id, topic: 'item:w/T-2', question: SAYS, context: SAYS, source: 'Planner', answers: [], state: 'open', options: [{ id: 'A', label: SAYS, detail: SAYS, recommended: true }, { id: 'B', label: `Not ${SAYS}`, detail: SAYS }], ...over });
   const asked = [question('q1'), question('q2')];
@@ -60,6 +60,13 @@ function scenario() {
     const item = () => root.querySelector('details.item[data-key="w/T-2"]');
     out.stage = 'card';
     await drawn(item);
+    // A tap on a name in a closed card's live status line opens that task, not this card.
+    const other = () => root.querySelector('details.item[data-key="w/T-1"]');
+    item().closest('details.lane').open = true;
+    await drawn(() => item().querySelector('summary .line3.refused a'));
+    item().querySelector('summary .line3.refused a').click();
+    await drawn(() => other()?.open);
+    out.tapped = { hash: location.hash, own: item().open };
     item().open = true;
     await drawn(() => item().querySelector('.status-line button[data-questions]'));
     out.card = read(item());
@@ -110,6 +117,7 @@ for (const width of [390, 1280]) {
       assert.ok(rings > 0, `${place} draws rings`);
       assert.ok(sideways <= 0, `${place} scrolls ${sideways}px sideways`);
     }
+    assert.deepEqual(got.tapped, { hash: '#selectedCard=w%2FT-1', own: false });
     assert.match(got.title, /data-task="w%2FT-1">#101<span class="status link-lane progress">/);
     assert.equal(got.head, '#102 · Once #101 lands, as #109 did');
     assert.match(got.round, /^Once #101 lands, as #109 did/);

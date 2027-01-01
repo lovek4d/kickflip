@@ -388,7 +388,8 @@ BoardView.part((B) => {
   // A card the owner opens is the URL's selected card.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-card-reviewers], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
+    // A link in the summary opens what it names, not this card.
+    if (!card || ev.target.closest('a[href], button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-card-force], button[data-card-reviewers], button[data-confirm], button[data-build-unread], [data-try], [data-unsend]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);

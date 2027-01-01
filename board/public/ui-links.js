@@ -187,10 +187,11 @@
   }
   const shownOf = (part, ctx) => (typeof part === 'string' ? part : part.shown || record(ctx.current || {}, part.key) || part.was);
   // Plain text in, escaped HTML out, with each ref linked.
-  const linkText = (text, ctx = {}) => partsOf(text, ctx).map((p) => (typeof p === 'string' ? escText(p)
+  const linkParts = (parts, ctx) => parts.map((p) => (typeof p === 'string' ? escText(p)
     : p.href ? anyLink(p.href, p.shown)
     : p.shown ? taskLink(p.key, p.shown, record(ctx.lanes || {}, p.key), { base: ctx.base || '' })
     : cardRef(p.key, ctx, { was: p.was }))).join('');
+  const linkText = (text, ctx = {}) => linkParts(partsOf(text, ctx), ctx);
   // The same for text inside a button or another link, which can't hold one: each card its current ref and lane ring in a
   // span that carries its key, every other ref as text.
   const refParts = (parts, ctx) => parts.map((p) => (p.key
@@ -202,12 +203,13 @@
   const refWords = (text, ctx = {}) => wordsOf(partsOf(text, ctx), ctx);
   // What the board search matches a text on: its words as shown, then as stored, so a card's old id still finds it.
   const searchText = (text, ctx = {}) => `${refWords(text, ctx)}\n${text ?? ''}`;
-  // A live status line (ui-progress-bar.js counted) whose words may name cards: the words up to its last card are drawn
-  // once, and a recount rewords only what follows.
-  function countedText(cls, words, since, ctx = {}, dot = globalThis.BoardUI.iconText('pulse', 'current', '')) {
+  // A live status line (ui-progress-bar.js counted) whose words may name cards: the words up to its last card or page are
+  // drawn once, as linkText draws them, and a recount rewords only what follows. inLink: the line is itself a link, which
+  // can't hold one, so its names are drawn as refText does.
+  function countedText(cls, words, since, ctx = {}, dot = globalThis.BoardUI.iconText('pulse', 'current', ''), inLink = false) {
     const parts = partsOf(words, ctx);
-    const named = parts.findLastIndex((p) => p.key) + 1;
-    return globalThis.BoardUI.counted(cls, wordsOf(parts.slice(named), ctx), since, dot + refParts(parts.slice(0, named), ctx));
+    const named = parts.findLastIndex((p) => typeof p !== 'string') + 1;
+    return globalThis.BoardUI.counted(cls, wordsOf(parts.slice(named), ctx), since, dot + (inLink ? refParts : linkParts)(parts.slice(0, named), ctx));
   }
 
   const TAG = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/g;

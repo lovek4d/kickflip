@@ -95,6 +95,8 @@ button.chip { border: 0; }
 .toast:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .toast-row { transition: none; } }
 .status.link-lane { width: .8em; height: .8em; border-width: 1.5px; box-sizing: border-box; margin-left: .3em; vertical-align: -.05em; }
+/* A live line ending in a name holds its age off the ring: the recount words it with no space of its own. */
+[data-word=""] > :is(a, .task-ref):last-child { margin-right: .3em; }
 .status.done, .status.asks { border-color: var(--color-quiet); background: var(--color-quiet); }
 
 button.link { background: none; border: 0; color: var(--accent); padding: 8px 12px; font-size: var(--size-control); cursor: pointer; }

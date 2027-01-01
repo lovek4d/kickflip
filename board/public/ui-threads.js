@@ -354,7 +354,8 @@
     const kids = run.subagents;
     const stepped = ['verifying', 'paused'].includes(run.state);
     const kidsRun = Boolean(kids?.running) && run.state !== 'running' && !stepped;
-    const says = (state, since) => (since ? counted('run-count', state, since, '') : esc(state));
+    // Why a run couldn't start is the server's words, which may name a task.
+    const says = (state, since) => (since ? counted('run-count', state, since, '') : linkText(state, links));
     const { waitsFor, taskNotes } = run.lines[0];
     const word = waitsFor ? linkText(`briefed · ${waitsFor}`, links)
       : kids?.failed && run.state !== 'failed' ? says('subagent failed') : kidsRun ? says('working', kids.since)

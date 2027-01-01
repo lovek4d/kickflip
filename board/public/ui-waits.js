@@ -38,10 +38,11 @@
     const stepOf = (w) => counted(`waits-step it-${w.tone}`, w.step, w.since, '', now);
     return `<ul class="waits-list">${rows.map((w) => {
       const comment = w.kind === 'pr-comment';
-      const title = comment ? `<strong>${esc(w.who)}</strong>: “${linkText(w.words, links(w.key))}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : refText(w.title, links(w.key));
+      const button = cards.has(w.key) && !comment;
+      const title = comment ? `<strong>${esc(w.who)}</strong>: “${linkText(w.words, links(w.key))}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : (button ? refText : linkText)(w.title, links(w.key));
       const inner = `<span class="waits-ref">${esc(w.ref)}</span><span class="waits-main"><span class="waits-title">${title}</span>`
         + `<span class="waits-sub">${[w, ...(w.others || [])].map(stepOf).join('')}</span></span>`;
-      return `<li class="waits-row">${cards.has(w.key) && !comment ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;
+      return `<li class="waits-row">${button ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;
     }).join('')}</ul>`;
   }
   Object.assign(globalThis.BoardUI ||= {}, { waitsRows, waitsList, waitsTitle });

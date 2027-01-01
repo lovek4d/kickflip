@@ -39,6 +39,8 @@
 /* A release card's line (ui-cards.js releaseLine): publishing orange, published green, failed red, its run's link in its colour. */
 .sub.release-published { color: var(--color-success); }
 .sub.release a, .sub.release-published a { color: inherit; }
+/* A task named in a live status line is a link in the line's colour, as a "blocked by" link is. */
+.line3 > span > a { color: inherit; }
 
 .detail { padding: 4px 12px 14px 38px; }
 .grid { display: grid; grid-template-columns: 110px 1fr; align-items: baseline; gap: 4px 10px; font-size: var(--size-control); margin: 6px 0 10px; }

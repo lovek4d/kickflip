@@ -29,7 +29,8 @@ BoardView.part((B) => {
   B.tick(() => { if (!document.hidden && state.board) renderWaits(state.board); }, 2);
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
   B.on(sheet, 'click', (ev) => {
-    if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('#waitsClose')) { sheet.close(); return; }
+    // A task link closes the sheet, which would else cover the task it opens.
+    if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('#waitsClose, a[href^="#selectedCard="]')) { sheet.close(); return; }
     const open = ev.target.closest('[data-wait-open]');
     if (open) { sheet.close(); B.focusCard(open.dataset.waitOpen); }
   });

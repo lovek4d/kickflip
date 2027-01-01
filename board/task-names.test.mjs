@@ -216,7 +216,44 @@ test('a name with no link is watched as a link is: its ring follows the card, an
   assert.notEqual(ui.ringLanes(keys, moved({ ref: '#110' })), ui.ringLanes(keys, links));
 });
 
-test('a live line recounts only the words after its last name, so each name keeps its ring', () => {
+const LINK = /<a href="#selectedCard=w%2FT-1" title="was T-1">#101<span class="status link-lane progress"><\/span><\/a>/;
+const LIVE = ['a host hold', 'a brief being written', 'an agent beside the work', 'a land under way', 'a held land', 'a land fault', 'a failed rebase', 'a builder', 'a failed builder', 'a refusal', 'a stopped land'];
+const lines = (html) => [...html.matchAll(/<div class="line3 [^"]*">(.*?)<\/div>/gs)].map((m) => m[1]).join('');
+test("a name in a card's live status line is a link to its task", () => {
+  const places = { ...Object.fromEntries(LIVE.map((p) => [p, CARDS[p]])), verifying: { verifying: { words: SAYS, since: AT } }, 'a failed release with no run to link': CARDS['a failed release'] };
+  for (const [place, over] of Object.entries(places)) {
+    const html = lines(ui.workLines(card({ title: 'feat: two', ...over }), { links }));
+    assert.match(html, LINK, place);
+    assert.doesNotMatch(html, /class="task-ref"/, place);
+  }
+});
+
+test("a failed release's line that is one link to its run keeps each name's ring and holds no link of its own", () => {
+  const release = { ...CARDS['a failed release'].release, url: 'https://x.test/run' };
+  const html = lines(ui.workLines(card({ title: 'feat: two', release }), { links }));
+  assert.match(html, /<span class="task-ref" data-task="w%2FT-1">/);
+  assert.equal(html.match(/<a /g).length, 1);
+});
+
+test("a live line links another board's task, named after this board's last one", () => {
+  const words = { text: 'after T-1 and {ref1}', refs: [{ type: 'task', shown: '/shop · #5', url: '/shop/#selectedCard=w%2FT-5' }] };
+  assert.match(ui.countedText('', words, AT, links, ''), /<a href="\/shop\/#selectedCard=w%2FT-5">\/shop · #5<\/a>/);
+});
+
+test("a run's row links the names in its state, while it verifies or couldn't start", () => {
+  const row = (over) => ui.threadMessages([say({ kind: 'agent', run: 'r1', agent: 'Builder', ...over })], links);
+  assert.match(row({ why: SAYS }), LINK, "couldn't start");
+  assert.match(row({ running: true, step: { state: 'verifying', words: SAYS, since: AT } }), LINK, 'verifying');
+});
+
+test('a waits row that opens no card links the names in its title, and one that is a button holds none', () => {
+  const wait = { key: 'x/gone', ref: 'ask', kind: 'reply', since: AT, tone: 'orange', title: SAYS };
+  const list = (w) => ui.waitsList([w], ITEMS, { links: () => links, now: NOW });
+  assert.match(list(wait), LINK);
+  assert.doesNotMatch(list({ ...wait, key: 'w/T-2' }), /<a /);
+});
+
+test('a live line recounts only the words after its last name, so each name keeps its ring and its link', () => {
   const html = ui.countedText('', 'landing T-1 behind w/T-3 now', AT, links, '');
   assert.match(html, /data-word=" now"/);
   assert.equal(visible(html), 'landing #101 behind #103 now (5m)');

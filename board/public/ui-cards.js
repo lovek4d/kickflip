@@ -268,7 +268,7 @@
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
   // A paused build's word and cause, which stand in for the block that caused it: "pausing · blocked by #61" in
   // orange while its builder runs on to its stopping point, then "paused · blocked by #61" in grey, with how long. The
-  // words link the tasks they name, so the age counts in a span of its own (countedText's words hold no link).
+  // words link the tasks they name, and the age counts in a span of its own.
   // A card's footer words, each drawn by its kind from the entry the server sends (domain.mjs footerOf).
   const footerWord = (e, links) => ({
     'owner-block': ownerBlockWords,
@@ -449,7 +449,7 @@
   function releaseLine(r, links) {
     if (!r) return '';
     const run = (words) => (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${words} ${LINK_ARROW}</a>` : words);
-    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(countedText('', `release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`, r.since, links, ''))}</div>`;
+    if (r.state === 'failed') return `<div class="line3 sub refused release">${run(countedText('', `release v${r.version} failed${r.failure ? `: ${r.failure}` : ''}`, r.since, links, '', Boolean(r.url)))}</div>`;
     if (r.state === 'published') return `<div class="line3 sub release-published">${run(esc(`published ${r.version}`))}</div>`;
     return `<div class="line3 sub agent release">${run(counted('', `${r.state === 'untagged' ? 'waits on tag' : 'publishing'} v${r.version}`, r.since))}</div>`;
   }
