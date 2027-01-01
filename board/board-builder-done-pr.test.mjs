@@ -51,7 +51,16 @@ test("builder done --body-file is the draft PR's body, apart from --text, the th
   fs.writeFileSync(body, '');
   const empty = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body);
   assert.deepEqual([empty.code, empty.err], [1, `--body-file ${body} is empty: write the PR's body there\n`]);
-  const text = `## Summary\n\n${'A long line of the body. '.repeat(100)}\n\n## Verification\n\nRan it.\n`;
+  // docs/adr/2027-01-01-1430-a-prs-body-keeps-every-heading-of-the-repos-template.md
+  fs.mkdirSync(path.join(worktree(), '.github'));
+  commit(worktree(), '.github/PULL_REQUEST_TEMPLATE.md', '## Summary\n\n## Screenshots\n', 'chore: a template\n\nRefs: A1');
+  const bodiless = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'feat(board): the work');
+  assert.deepEqual([bodiless.code, bodiless.err], [1, "the repo's PR guide is its template, .github/PULL_REQUEST_TEMPLATE.md, and a new PR's body would be --text alone: read the template, write the body to a file under every one of its headings and pass `\"body-file\":\"<path>\"`\n"]);
+  fs.writeFileSync(body, '## Summary\n\nThe work.\n');
+  const lacking = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body, '--title', 'feat(board): the work');
+  assert.deepEqual([lacking.code, lacking.err], [1, `--body-file ${body} lacks \`## Screenshots\` of the repo's PR template, .github/PULL_REQUEST_TEMPLATE.md: read the template and rewrite the body under every one of its headings\n`]);
+  assert.equal(calls(ghDir).some((a) => a[0] === 'pr' && a[1] === 'create'), false);
+  const text = `## Summary\n\n${'A long line of the body. '.repeat(100)}\n\n## Screenshots\n\nNone.\n\n## Verification\n\nRan it.\n`;
   fs.writeFileSync(body, text);
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--body-file', body, '--title', 'feat(board): the work');
   assert.equal(r.code, 0, r.err);
@@ -61,14 +70,14 @@ test("builder done --body-file is the draft PR's body, apart from --text, the th
   // A later build on the card pushes to its open PR; its --body-file replaces the PR's body, and none keeps it.
   commit(worktree(), 'more.txt', 'more\n', 'fix: more\n\nRefs: A1');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
-  fs.writeFileSync(body, '## Summary\n\nThe work, fixed.\n');
+  fs.writeFileSync(body, '## Summary\n\nThe work, fixed.\n\n## Screenshots\n');
   const again = await b('builder', 'done', 'w/A1', '--summary', 'Fixed it.', '--text', 'Checked the fix.', '--body-file', body);
   assert.equal(again.code, 0, again.err);
-  assert.deepEqual(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'edit'), [['pr', 'edit', '100', '--repo', 'owner/project', '--body', '## Summary\n\nThe work, fixed.\n']]);
+  assert.deepEqual(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'edit'), [['pr', 'edit', '100', '--repo', 'owner/project', '--body', '## Summary\n\nThe work, fixed.\n\n## Screenshots\n']]);
   commit(worktree(), 'last.txt', 'last\n', 'fix: last\n\nRefs: A1');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Again.', '--text', 'Checked.')).code, 0);
-  assert.equal(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'edit').length, 1, 'a done with no --body-file leaves the body');
+  assert.equal(calls(ghDir).filter((a) => a[0] === 'pr' && a[1] === 'edit').length, 1, 'a done with no --body-file leaves the body, the template aside');
 });
 
 test("a handed-back build keeps its --body-file for builder verified's PR, and verified's own --body-file replaces it", async () => {

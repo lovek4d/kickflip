@@ -13,7 +13,9 @@ import { LANDER } from './domain.mjs';
 import { beside, ownsBuild } from './agent-kinds.mjs';
 import { buildersCommands } from './brief-commands.mjs';
 import { parseKey } from './cards.mjs';
+import { cardPR } from './card-pr.mjs';
 import { pageFiles } from './affected.mjs';
+import { missingHeadings } from './pr-guide.mjs';
 import { handOff, pushesToPR, recordSummary } from './hand-back-calls.mjs';
 import { handingBack } from './land-marker.mjs';
 import { unverifiedCalls } from './land-records.mjs';
@@ -30,7 +32,24 @@ export async function keepBody(site, key, file, f) {
   const body = readInput(file);
   if (!body.trim()) throw new BoardError(`--body-file ${file} is empty: write the PR's body there`);
   await store.refuseCites(site, [body]);
+  // docs/adr/2027-01-01-1430-a-prs-body-keeps-every-heading-of-the-repos-template.md
+  if ((await store.readBoardSettings(site)).prs) {
+    const lacks = missingHeadings((await runs.recordedWorktree(site, key))?.path, body);
+    if (lacks) throw new BoardError(`--body-file ${file} lacks ${lacks.missing.map((h) => `\`## ${h}\``).join(', ')} of the repo's PR template, ${lacks.template}: read the template and rewrite the body under every one of its headings`);
+  }
   await store.keepPRBody(site, key, body);
+}
+
+// A main build's done with no --body-file, refused where the task's new PR would open with --text as its body in place
+// of the repo's template. A rebase or fix run pushes to an open PR, and a kept body is the PR's.
+async function refuseNoBody(site, key, agent = 'main') {
+  if (agent !== 'main' || !(await store.readBoardSettings(site)).prs) return;
+  const record = await recordOf(site, key);
+  if (!record?.started || record.done || !record.worktree?.path || pushesToPR(record)) return;
+  const needed = missingHeadings(record.worktree.path, '');
+  if (!needed || await cardPR(site, key) || await store.keptPRBody(site, key) !== null) return;
+  const flag = buildersCommands(record.kind).flag('builder done', 'body-file', '<path>');
+  throw new BoardError(`the repo's PR guide is its template, ${needed.template}, and a new PR's body would be --text alone: read the template, write the body to a file under every one of its headings and pass ${flag}`);
 }
 
 // --split-file is the split agent's answer, checked and kept (split-build.mjs takeSplit) before its record closes.
@@ -63,6 +82,7 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
   if ((summary !== undefined || calls !== undefined) && !onBoard) throw new UsageError(`${summary !== undefined ? '--summary' : '--calls'} goes on a board task: pass --site, not --dir`);
   if (onBoard) await recordSummary(site, key, { summary, calls, title }, f);
   if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
+  else if (onBoard && f.next === undefined) await refuseNoBody(site, key, f.agent);
   if (onBoard && f.next === undefined) await testPushRun(site, key, f.agent);
   const handed = onBoard && await store.handBackCalls(site, key, f);
   if (handed) return handed;

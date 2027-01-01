@@ -135,7 +135,7 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   assert.match(fallback, /the repo's own guidance, and the session's CLAUDE\.md/);
   fs.mkdirSync(path.join(wt, '.github'));
   fs.writeFileSync(path.join(wt, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What\n');
-  assert.match(bodyLine(builderBrief({ ...card, worktree: wt })), /Write the body by the repo's PR guide, \.github\/PULL_REQUEST_TEMPLATE\.md, in the worktree: read it first\.$/);
+  assert.match(bodyLine(builderBrief({ ...card, worktree: wt })), /Write the body by the repo's PR guide, \.github\/PULL_REQUEST_TEMPLATE\.md, in the worktree: read it first\. A board with pull requests needs this body to open the PR, under every `## ` heading of that template\.$/);
   fs.mkdirSync(path.join(wt, 'docs'));
   fs.writeFileSync(path.join(wt, 'docs', 'pull-requests.md'), '# PRs\n');
   fs.writeFileSync(path.join(wt, 'AGENTS.md'), '# Agents\n\nSee [the style guide](docs/style.md).\nPR descriptions follow [our guide](docs/pull-requests.md).\n');

@@ -80,6 +80,8 @@ test('a branch whose later commits changed the approach lands with the final --t
   for (const [id, call] of [['A1', false], ['A2', true]]) {
     launched('orch', `w/${id}`);
     assert.equal((await onOrch('builder', 'start', `w/${id}`, '--kind', 'build')).code, 0);
+    // A board that opens no PR takes a body that lacks the template's headings.
+    write(path.join(treeOf(id), '.github', 'pull_request_template.md'), '## Screenshots\n');
     commit(treeOf(id), `${id}.txt`, 'link\n', 'feat: a link\n\nA link opens it.');
     commit(treeOf(id), `${id}.txt`, 'button\n', 'fix: a button in its place\n\nThe owner asked.');
     if (call) assert.equal((await onOrch('builder', 'call', `w/${id}`, 'Kept the old colour')).code, 0);

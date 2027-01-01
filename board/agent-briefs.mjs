@@ -5,7 +5,7 @@
 // the agent runs them (brief-commands.mjs): its tools, or with tools false the shell's.
 import { fileURLToPath } from 'node:url';
 import { LINE_LENGTH, LINE_WORDS } from './line-length.mjs';
-import { guideWords } from './pr-guide.mjs';
+import { bodyNeeded, guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
 import { READER } from './agent-kinds.mjs';
 import { commandsFor } from './brief-commands.mjs';
@@ -88,7 +88,7 @@ const helperSteps = (c, key) => [
 
 const bodyLine = (c, worktree, fix) => (fix
   ? `- ${c.flag('builder done', 'body-file', '<path>')} replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${guideWords(worktree)}.`
-  : `- ${c.flag('builder done', 'body-file', '<path>')} is the draft PR's body on a board with pull requests, and the landed commit's detail on one without, markdown with no length cap; ${c.flag('builder done', 'text')} stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
+  : `- ${c.flag('builder done', 'body-file', '<path>')} is the draft PR's body on a board with pull requests, and the landed commit's detail on one without, markdown with no length cap; ${c.flag('builder done', 'text')} stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.${bodyNeeded(worktree)}`);
 
 const takeoverLines = (c, { pr, news, lines, worktree, base }) => [
   `This build takes the place of an earlier one, whose session can't be resumed. Its work so far is in ${worktree}: read its commits (\`git log ${base}..HEAD\`), their diff and any uncommitted change before you change anything, and carry on from there.${pr ? ` Its PR #${pr} is open, and your ${c.named('builder done')} pushes to it.` : ''} What you are started for:`,
