@@ -1,13 +1,13 @@
 // The page's tables of taps and requests (public/ui-requests.js) and of a thread's command lines (public/ui-icon-text.js),
 // run here as the page runs them, so the board names each tap and request by the one table (its event, its line, the
-// brief kind an ask carries) and shows a skill's words as the page does.
+// brief kind an ask carries), and shows a skill's words and when something was written as the page does.
 // docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md
 import fs from 'node:fs';
 import vm from 'node:vm';
 
 const page = vm.createContext({});
 for (const file of [new URL('./public/ui-icon-text.js', import.meta.url), new URL('./public/ui-requests.js', import.meta.url)]) vm.runInContext(fs.readFileSync(file, 'utf8'), page);
-export const { LINES, REQUESTS, TAPS, describeTap, requestBy, typedText } = page.BoardUI;
+export const { LINES, REQUESTS, TAPS, describeTap, requestBy, typedText, whenWritten } = page.BoardUI;
 
 // The request events that send a question to a prototype or the grill (domain.mjs ownerQuestion's requestEvents).
 export const sendsAway = (e) => e.kind === 'prototype-request' || e.kind === 'grill-more';

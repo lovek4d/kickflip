@@ -262,13 +262,15 @@ export const MISDIRECTED = 421;
 // stand for it), an answer that isn't ok, or a dropped connection
 // (docs/adr/2026-11-05-0820-a-hub-event-a-board-took-is-never-written-twice.md,
 // docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md).
+// made is when the words the event passes on were written, which it keeps.
 // → the event id
-export async function appendEvent(board, kind, data, { timeout = 30000, signal = AbortSignal.timeout(timeout) } = {}) {
+/** @param {any} board @param {string} kind @param {any} [data] @param {{made?: string, timeout?: number, signal?: AbortSignal}} [options] */
+export async function appendEvent(board, kind, data, { made, timeout = 30000, signal = AbortSignal.timeout(timeout) } = {}) {
   if (board.port) {
     let r;
     try {
       r = await fetch(`http://127.0.0.1:${board.port}/_claude/events?board=0`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-board': encodeURIComponent(board.dir) }, body: JSON.stringify({ kind, ...data }), signal,
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-board': encodeURIComponent(board.dir), ...(made ? { 'x-kickflip-made': made } : {}) }, body: JSON.stringify({ kind, ...data }), signal,
       });
     } catch (e) {
       if (e.name === 'TimeoutError') throw new Error(`/${board.route} didn't answer within ${timeout / 1000} s, so it may already have the ${kind} event`);
@@ -285,7 +287,8 @@ export async function appendEvent(board, kind, data, { timeout = 30000, signal =
   }
   // docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md
   const { recordEvents } = await import('../board/talked.mjs');
-  return (await recordEvents(board.dir, [[kind, data]]))[0];
+  const record = async () => (await recordEvents(board.dir, [[kind, data]]))[0];
+  return made ? (await import('../board/made.mjs')).writtenAt(made, record) : record();
 }
 
 // One `kind` event on each board, as a hub rules save sends `rules {scope: "hub"}`. → {events: [{route, id}], failed: [message]}

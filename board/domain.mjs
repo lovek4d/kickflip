@@ -31,7 +31,7 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
-import { describeTap, sendsAway } from './requests.mjs';
+import { describeTap, sendsAway, whenWritten } from './requests.mjs';
 import { briefNext } from './brief-next.mjs';
 import { endedRuns, investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
@@ -788,9 +788,6 @@ export function buildBoard(snapshot) {
       // An offered script waits on the owner's Run or Decline (actionOf).
       card.archivedTags = card.tags.filter((t) => archivedTags.has(t.toLowerCase()));
       card.scriptWaiting = msgs.some((m) => m.script?.state === 'waiting');
-      // A card filed from an ask takes the ask's place: Todo sorts it by when the ask was sent
-      // (docs/adr/2026-11-10-1200-an-ask-is-titled-in-place-and-wears-an-ask-badge.md).
-      if (asks.has(it.from_ask)) card.created = asks.get(it.from_ask).ts;
       card.askMsg = msgs.find((m) => m.kind === 'ask' && m.eventId === it.from_ask) || null;
       // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: when the orchestrator sorted the ask
       // (todo-phase.mjs), and the person's message and files, for the New strip's line to the card.
@@ -841,7 +838,7 @@ export function buildBoard(snapshot) {
     if (merged && into) {
       const message = String(e.data?.text ?? '').trim();
       const text = merged.title || message.split('\n')[0] || 'Ask';
-      merges.push({ key: into.key, ref: into.ref, text, at: String(merged.ts), id: e.id, askedAt: String(e.ts), message, files: e.data?.files || [] });
+      merges.push({ key: into.key, ref: into.ref, text, at: String(merged.ts), id: e.id, askedAt: whenWritten(e), message, files: e.data?.files || [] });
     }
   }
   const declared = new Set((owner.topics || []).map((t) => t.id));

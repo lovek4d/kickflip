@@ -6,7 +6,8 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
 import { actorNow } from '../board/actor.mjs';
-import { sourceOf } from '../board/ask-from.mjs';
+import { arrivedLate, sourceOf } from '../board/ask-from.mjs';
+import { whenWritten } from '../board/requests.mjs';
 import { READER, kindNow } from '../board/agent-kinds.mjs';
 import { readDelivered } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -290,8 +291,8 @@ export async function unreadWords(dir, key = null) {
   }
   return unread;
 }
-// board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as its sent time, age and
-// plain line, then its event line; each is stamped read before they print (board/messages.mjs handOver), which picks up
+// board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as when it was written, its
+// age and plain line, then its event line; each is stamped read before they print (board/messages.mjs handOver), which picks up
 // its waits and reads thinking… on the orchestrator's topic (board/topic.mjs), an edit's as its ask's text read now.
 export async function readInbox(dir, key = null, now = Date.now()) {
   const found = await unreadWords(dir, key);
@@ -311,5 +312,5 @@ export async function eventSaid(dir, e, line = JSON.stringify(e), now = Date.now
   // A comment under a question's own answers that question, so "A" alone names what it picks.
   const under = e.data?.linear?.question;
   if (under) lines.push(`written on Linear under the question "${under.question}" (${under.id}).`);
-  return [...lines, `sent ${e.ts}, ${age(e.ts, now)}: ${await plainLine(dir, line)}`, `event data/events.jsonl ${line}`];
+  return [...lines, `sent ${whenWritten(e)}, ${age(whenWritten(e), now)}${arrivedLate(e)}: ${await plainLine(dir, line)}`, `event data/events.jsonl ${line}`];
 }

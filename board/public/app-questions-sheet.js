@@ -74,8 +74,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, unre
   }
   // The Resolved section's questions: the topic's sent and resolved ones the sheet doesn't draw below, oldest first.
   const resolvedOf = () => questionsOf(topic).filter((q) => isSent(q) && !kept.has(q.id)).sort(byAsked);
-  // When the owner last sent an answer or request on a question, else when Claude resolved it.
-  const submittedAt = (q) => BoardUI.lastSent(q)?.ts || q.resolved_at || '';
+  // When the owner wrote the answer or request they last sent on a question, else when Claude resolved it.
+  const { lastSent, whenWritten } = globalThis.BoardUI;
+  const submittedAt = (q) => { const sent = lastSent(q); return sent ? whenWritten(sent) : q.resolved_at || ''; };
 
   // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?}, with
   // what its tries leave on it (app-sends.js), answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's

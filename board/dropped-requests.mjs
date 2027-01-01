@@ -3,6 +3,7 @@
 import { saveDraft } from '../shared/drafts.mjs';
 import { editOwner } from './edit-item.mjs';
 import { cardQuestions } from './questions.mjs';
+import { whenWritten } from './requests.mjs';
 import { requestsOf } from './todo-phase.mjs';
 
 // The question each request was tapped on stores its event as withdrawn, so it asks nothing more (question-state.mjs)
@@ -23,9 +24,9 @@ async function openAgain(site, key, held) {
   });
   const open = new Set((await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id));
   for (const { id, request } of asked.filter((q) => q.state === 'requested' && open.has(q.id))) {
-    const { note, choice, made, ts } = request;
+    const { note, choice } = request;
     const now = new Date().toISOString();
-    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}), times: { text: now, choice: now } }, { unlessTypedSince: made ?? ts });
+    if (note || choice) await saveDraft(site, { id: `q:${id}`, text: note, files: [], ...(choice ? { choice } : {}), times: { text: now, choice: now } }, { unlessTypedSince: whenWritten(request) });
   }
 }
 

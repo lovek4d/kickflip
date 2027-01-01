@@ -2,7 +2,7 @@
 (function () {
   // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md: a sent question (isSent) draws
   // as resolvedCard, locked.
-  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, refText, refWords, badge, opensHere, LINK_ARROW, isSent } = globalThis.BoardUI;
+  const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, refText, refWords, badge, opensHere, LINK_ARROW, isSent, whenWritten } = globalThis.BoardUI;
   // ui-markdown.js loads after this file, so markdown is looked up when a question draws.
   const markdown = (src, links) => globalThis.BoardUI.markdown(src, links);
   // A short id such as A or C2 leads the label; a word id such as "inline" would repeat it.
@@ -278,7 +278,7 @@
   const repliesOf = (a, links) => (a.replies?.length ? a.replies : a.reply ? [a.reply] : []).map((r) => `<div class="rep${r.md ? ' md' : ''}"><div class="muted small">Claude</div>${replyBody(r, links)}</div>`).join('');
   function answerHistory(q, links = {}) {
     if (!q.answers.length) return '';
-    const body = q.answers.map((a) => `<div class="ans"><div class="muted small">You · ${esc(time(a.ts))}</div>${linkText(choiceLabel(q, a.choice), links)}${a.note ? `<div>${linkText(a.note, links)}</div>` : ''}${sentFiles(a.files, a.uploads)}</div>
+    const body = q.answers.map((a) => `<div class="ans"><div class="muted small">You · ${esc(time(whenWritten(a)))}</div>${linkText(choiceLabel(q, a.choice), links)}${a.note ? `<div>${linkText(a.note, links)}</div>` : ''}${sentFiles(a.files, a.uploads)}</div>
       ${repliesOf(a, links)}`).join('');
     const last = q.answers[q.answers.length - 1];
     return q.state === 'open' || !last.reply ? body : `<details><summary>Your answer and Claude's reply</summary>${body}</details>`;
@@ -349,7 +349,7 @@
     const outcome = !resolution ? '' : !request && q.resolved_link ? `<a href="${esc(q.resolved_link)}">${esc(resolution)} ${LINK_ARROW}</a>.`
       : `${linkText(resolution, links)}${/[.!?]$/.test(resolution) ? '' : '.'}`;
     const acted = (q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '') + byWords('resolved', q.resolvedBy, links);
-    const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
+    const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(whenWritten(last)))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';
     return `<section class="q resolved" id="${esc(q.id)}" data-q="${esc(q.id)}">
       <div class="row" style="margin:0"><span class="muted small">${askedLine(q, n, links)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>

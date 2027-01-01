@@ -10,7 +10,7 @@ import { SCRIPT_EVENTS, TAP_KINDS, itemRefs } from './domain.mjs';
 import { eventId, readEvents, readJSON } from './files.mjs';
 import { stopAgents } from './headless.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
-import { lateTap } from './made.mjs';
+import { lateTap, madeBefore } from './made.mjs';
 import { tapPRMerge } from './merge-card.mjs';
 import { moveToRank } from './owner-marks.mjs';
 import { clearOwnerWait, followUp, handedOver, planAgain, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, stageImplement, unrecorded } from './questions.mjs';
@@ -251,7 +251,10 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     // before its event is written, so the watcher's line names the card. An ask from the page is stored under its
     // send id, so one id runs from the tap to the card's from_ask, and a Delete names it before the board answers.
     const preset = kind === 'ask' ? (sendId && /^[\w.-]{1,64}$/.test(sendId) ? sendId : eventId(now())) : undefined;
-    if (preset) await fileAsk(site, preset, { id: preset, ts: now().toISOString(), kind, data: body });
+    if (preset) {
+      const ts = now().toISOString();
+      await fileAsk(site, preset, { id: preset, ts, ...madeBefore(ts), kind, data: body });
+    }
     const id = (await appendEvents([[kind, body, preset]]))[0];
     // A deleted ask's New card goes with it.
     if (kind === 'ask-withdrawn') { await dropAskCard(site, of); await setHidden(site, of, true); }

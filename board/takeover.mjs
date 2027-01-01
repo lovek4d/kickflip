@@ -1,6 +1,7 @@
 // [A build with no session to resume gets a new one in its place](../docs/adr/2026-12-24-0758-a-build-with-no-session-to-resume-gets-a-new-one-in-its-place.md)
 // The new build builder resume starts where the card's build has no session of its own to resume (build-resume.mjs
 // resumable): a Codex one, or a Claude one whose session was never recorded.
+import { entryLines } from './ask-from.mjs';
 import { newsLines } from './builder-news.mjs';
 import { appendStatus, threadEntries } from './cards.mjs';
 import { editRecord } from './edit-item.mjs';
@@ -39,5 +40,5 @@ export async function takeoverFacts(site, key) {
   if (!record?.takes_over) return null;
   const { run, pr } = record.takes_over;
   const since = (await threadEntries(site, key)).filter((m) => String(m.ts) >= run);
-  return { pr, news: newsLines(key, await unreadNews(site, record), record.kind), lines: since.map((m) => `${m.ts} ${m.who}: ${m.whole ?? m.text}`) };
+  return { pr, news: newsLines(key, await unreadNews(site, record), record.kind), lines: entryLines(since) };
 }

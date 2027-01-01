@@ -132,5 +132,9 @@
     'recommend-cleared': { words: 'Recommended reply cleared', tone: 'grey', icon: 'check' },
     'recommend-dismissed': { words: 'Dismissed the recommended reply', tone: 'grey', icon: 'x' },
   };
-  Object.assign(globalThis.BoardUI ||= {}, { iconText, ICON_SHAPES, ICON_COLOURS, LINES });
+  // [Everything you send shows when you wrote it, by one rule](../../docs/adr/2026-12-31-1832-everything-you-send-shows-when-you-wrote-it.md)
+  // When source, an event, a thread line or what was made from one, was written: made where it has one (board/made.mjs),
+  // else ts, its arrival. Whatever shows a time for the owner's words, or orders them as written, asks this.
+  const whenWritten = (source) => String(source.made ?? source.ts);
+  Object.assign(globalThis.BoardUI ||= {}, { iconText, ICON_SHAPES, ICON_COLOURS, LINES, whenWritten });
 })();

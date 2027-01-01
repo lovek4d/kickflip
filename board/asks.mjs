@@ -27,6 +27,7 @@ import { IMPLEMENT_STAGES } from './ask-start.mjs';
 import { takeStart } from './implement-on-record.mjs';
 import { moveTodo, oweRequest, refuseAgentPhase, requestOf } from './todo-phase.mjs';
 import { askSource, askSourceOf, createItem } from './create-item.mjs';
+import { whenWritten } from './requests.mjs';
 import { askedOriginal } from './lead-notes.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
 import { unansweredOn } from './messages.mjs';
@@ -206,7 +207,7 @@ const askNotes = (ask) => ({ from: askSource(ask, askText(ask)), working: ask.da
 // The fields of a T-<n> card for ask, New for a person's, else Triaging. A reader ask is discussing at once, owing its
 // brief (fileAsk writes it). A skill's owes its run.
 async function askItemOf(site, { source }, ask, title, vetted) {
-  const created = new Date().toISOString();
+  const created = whenWritten(ask);
   const item = { id: undefined, title, created, lane: 'todo', lane_at: created, from_ask: ask.id, onboarding: ask.data?.onboarding, no_ticket: ask.data?.no_ticket };
   await askLinks(site, item, source.slug, ask.data?.links);
   if (ask.data?.asked?.by === 'triage') item.triage = true;
@@ -222,9 +223,9 @@ async function askItemOf(site, { source }, ask, title, vetted) {
 // which also holds an archived card's own ask), not moved to another board (its thread's ask-moved line), and no live
 // card's from_ask. One answered before every ask was a card (a reply, an orchestrator line, a done mark in the retired
 // data/ask-progress.json, or the owner's retired ask-done) becomes a Done card closed at its answer time: its newest
-// reply or line, else that mark. One still New becomes its card, as fileAsk files it. Each takes the title triage
-// gave it in the retired data/ask-titles.json, else its first line, and its item:ask:<id> questions move to its card's
-// topic. Then both retired files go. The server runs it at start or when an ask is unfiled. → keys filed.
+// reply or line, else that mark. Each takes the title triage gave it in data/ask-titles.json, else its first
+// line, and its item:ask:<id> questions move to its card's topic. Both files go. The server runs it at start or
+// when one is unfiled. → keys filed.
 export const fileAsks = (site) => ticketWrite(site, async () => {
   needSite(site);
   const data = (...p) => path.join(site, 'data', ...p);
@@ -249,7 +250,6 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
     const item = await askItemOf(site, target, ask, routeRecord(titles, ask.id) || askTitle(ask), false);
-    item.created = ask.ts;
     if (answeredAt) placeIn(item, 'done', answeredAt, 'closed', 'earlier');
     const key = await createItem(site, target, item, askNotes(ask));
     carded.set(ask.id, key);
@@ -456,7 +456,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   const files = [];
   for (const f of ask.data?.files || []) files.push(await copyUpload(site, target.dir, f));
   const from = { route: path.basename(site), title: (await boardConfig(site)).title, id: eventId };
-  const id = await appendEvent(target, 'ask', { text: ask.data?.text || '', ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) });
+  const id = await appendEvent(target, 'ask', { text: ask.data?.text || '', ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) }, { made: whenWritten(ask) });
   const link = `/${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
   for (const key of state?.items || []) {
@@ -493,7 +493,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
     const files = [];
     for (const f of ask.data.files || []) files.push(await copyUpload(site, target.dir, f));
     const id = await appendEvent(target, 'ask', { text: ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here),
-      routed: { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] } });
+      routed: { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] } }, { made: whenWritten(ask) });
     link = `/${target.route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
     await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
     await notePassed(routed.id, passed, { route: target.route, eventId: id });

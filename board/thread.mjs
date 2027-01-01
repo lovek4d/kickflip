@@ -13,6 +13,7 @@ import { agentsOf } from './card-agents.mjs';
 import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf } from './hub-lines.mjs';
 import { closedAt, isLanding, landUnderWay, lastClosedAt } from './land-records.mjs';
 import { waitsOver } from './landing-line.mjs';
+import { madeOf } from './made.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './message-state.mjs';
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
 import { isSent } from './page-enums.mjs';
@@ -178,10 +179,6 @@ export const runWaits = (a, agents, lines, replies, closed) => plans(a) && a.kin
 // run waited on: each one from before it. A task that landed and still owes something can run another since.
 const endedBy = (closed, started) => Boolean(closed) && String(started || '') < String(closed);
 
-// [A task's sends go in the order written](../docs/adr/2026-12-30-2357-a-tasks-sends-go-in-the-order-written-and-each-line-shows-when.md)
-// When the owner wrote a line's source, where it says so: the page draws and item thread prints by it, and every other
-// reader goes by ts, when it arrived.
-const madeOf = (source) => (source.made ? { made: source.made } : {});
 const intentLabel = (e) => INTENT_LABELS[e.data.intent];
 const actionText = (e, asked) => {
   if (e.kind === SKILL_RUN) return typedText(e.data);

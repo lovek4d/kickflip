@@ -14,24 +14,26 @@ import { editJSON, readEvents } from './files.mjs';
 import { askedOriginal, ledNotes, quoted } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
 import { freeNotesName, noteStamp, writeNotesFile } from './questions.mjs';
+import { whenWritten } from './requests.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { assignTicket, stranded } from './task-ticket.mjs';
 
 /**
  * Where a task came from, which its Original task says: an ask's words; an imported ticket's, read from the ticket when
  * the caller has none; the task it was filed from; a reviewer's day-thread message; or the board, with why it made it.
- * @typedef {{ kind: 'ask', asked: string, words: string }
+ * @typedef {{ kind: 'ask', at: string, asked: string, words: string }
  *   | { kind: 'ticket', words?: { title: string, url: string, body?: string } }
  *   | { kind: 'task', key: string, split?: boolean }
  *   | { kind: 'slack', by: string, at: Date, words: string }
  *   | { kind: 'board', why: string }} Source
  */
 
-// Who asked ask event e and when, with words, its text, as the source of its task.
+// Who asked ask event e and when it was written (at), with words, its text, as the source of its task.
 export function askSource(e, words) {
   const slack = outsideOf(e);
   const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : authorOf(e).who === 'external' ? 'Filed by an external session' : slack ? `Asked on Slack${slack.by ? ` by ${slack.by}` : ''}` : 'Asked by the owner';
-  return { kind: /** @type {const} */ ('ask'), asked: `${asker}, ${noteStamp(new Date(e.ts))}`, words };
+  const at = whenWritten(e);
+  return { kind: /** @type {const} */ ('ask'), at, asked: `${asker}, ${noteStamp(new Date(at))}`, words };
 }
 // The source ask eventId is; undefined with no such ask.
 export async function askSourceOf(site, eventId) {

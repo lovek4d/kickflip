@@ -2,6 +2,8 @@
 // message is drawn under.
 import { HUB, hubLine, hubLineOf, hubText } from './hub-lines.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
+import { madeOf } from './made.mjs';
+import { whenWritten } from './requests.mjs';
 import { drawnRef } from './task-ref.mjs';
 import { TASK, fillRefs, spoken } from '../shared/refs.mjs';
 
@@ -143,13 +145,14 @@ function writerOf({ who, by, via }) {
 // their line's text.
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
 const wholeOf = (m) => (m.line === 'builder-told' && m.detail ? { whole: `${m.text}\n${m.detail}` } : {});
-export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, ...(m.made ? { made: m.made } : {}), who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim(), ...wholeOf(m), kind: m.kind, deferred: m.deferred, summary: m.summary }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, ...madeOf(m), who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim(), ...wholeOf(m), kind: m.kind, deferred: m.deferred, summary: m.summary }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 
 // One written this long before the board got it says when it arrived too, so a late one is never taken for one read.
 const LATE_MS = 60_000;
-const writtenAt = (m) => String(m.made ?? m.ts);
-// Card thread, one "<time> <who>: <text>" line per message and reply, in the order written, at the times written, the
-// owner's own with its event id after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
-export const threadLines = (thread) => entriesOf(thread).sort((a, b) => writtenAt(a).localeCompare(writtenAt(b)))
-  .map((m) => `${writtenAt(m)} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}${m.made && Date.parse(m.ts) - Date.parse(m.made) > LATE_MS ? ` [arrived ${m.ts}]` : ''}: ${m.whole ?? m.text}`);
+export const arrivedLate = (m) => (Date.parse(m.ts) - Date.parse(whenWritten(m)) > LATE_MS ? ` [arrived ${m.ts}]` : '');
+// A thread's entries (entriesOf), one "<time> <who>: <text>" line per message and reply, in the order written, at the
+// times written, the owner's own with its event id after who, "love (<id>)", which owner-words.mjs ownerMessage takes.
+export const entryLines = (entries) => [...entries].sort((a, b) => whenWritten(a).localeCompare(whenWritten(b)))
+  .map((m) => `${whenWritten(m)} ${m.who}${m.ids?.length ? ` (${m.ids.join(', ')})` : ''}${arrivedLate(m)}: ${m.whole ?? m.text}`);
+export const threadLines = (thread) => entryLines(entriesOf(thread));

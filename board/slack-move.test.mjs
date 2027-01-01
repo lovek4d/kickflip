@@ -69,11 +69,12 @@ test('a Slack ask the router passes on keeps its sender and thread', async () =>
   assert.deepEqual([routed.via, routed.by, routed.link, routed.slack], ['slack', 'Sam', LINK, ROUTED.slack]);
 });
 
-test("the owner's own ask moves with no sender or thread", async () => {
+test("the owner's own ask moves with no sender or thread, and with the time they wrote it", async () => {
   boardsManifest();
   addEvents({ id: 'k1', ts: '2026-12-22T10:00:00Z', kind: 'ask', data: { text: 'Fix the header' } });
   await move('k1', '--to', 'audit');
   const moved = await slackAsk('audit');
   assert.equal(moved.data.routed, undefined);
   assert.equal(outsideOf(moved), null);
+  assert.equal(moved.made, '2026-12-22T10:00:00Z');
 });

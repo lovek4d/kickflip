@@ -1497,7 +1497,9 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const tags = tag === undefined ? [] : await liveTagsNamed(needSite(site, 'item add --tag'), tag);
   const { source, itemFile } = await loadItemFile(site, slug);
   if (id !== undefined && itemFile.items.some((it) => it.id === id)) fail(`item file "${slug}" already has an item "${id}"`);
-  const created = new Date().toISOString();
+  const now = new Date().toISOString();
+  const asked = ask && await askSourceOf(site, ask);
+  const created = asked ? asked.at : now;
   // An agent's card is titled Conventionally.
   const item = { id, title: text(titled, '--title'), created, lane: 'todo', lane_at: created };
   if (intake) Object.assign(item, cardTitle(titled));
@@ -1534,21 +1536,21 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (pulled) item.ticket_pulled = true;
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
-  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: created, by: phase === 'staging' ? 'split' : undefined });
+  if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: now, by: phase === 'staging' ? 'split' : undefined });
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);
   if (named && newTicket) fail(`${id} names ticket ${named}, so --new-ticket would make another; drop --new-ticket`);
-  const from = given || !site ? given : ask ? await askSourceOf(site, ask) : reported ?? (imported ? { kind: 'ticket' } : item.parent ? { kind: 'task', key: item.parent, split } : undefined);
+  const from = given || !site ? given : asked || reported || (imported ? { kind: 'ticket' } : item.parent ? { kind: 'task', key: item.parent, split } : undefined);
   const added = await createItem(site, { source, itemFile }, item, { from, body, whole: notesFrom !== undefined, ticket: ticket ?? named ?? undefined, newTicket }, options);
   await writeReply();
   // A staged task's lines carry the moment it was staged, so Marked as staged, written last, is its newest, and shares
-  // that moment with its wait, as stage writes them (domain.mjs markWaitStarts).
+  // that moment with its wait (domain.mjs markWaitStarts).
   const ts = item.staged_at;
   await blockLines(site, added, blocked, intake ? item.deps || [] : [], options, ts);
   if (ask) {
     await appendMessage(site, added, { text: said, refs });
-    // An ask is in one card's thread: becoming this item moves it out of a card it was folded into.
+    // An ask is in one card's thread, so it leaves one it was in.
     await unlinkAsk(site, ask);
   }
   if (site) await postLinkLines(site, added, { related: new Set(), parent: null }, await linksOf(site, added), { spunOut: true, ts });
@@ -1556,7 +1558,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (phase === 'staging') await appendCommand(site, added, { command: 'staged', ts });
   if (said !== undefined && !ask) await appendMessage(site, added, { text: said, refs });
   if (implement) await markWaiting(site, added, 'implement');
-  if (proposes) await markDescription(site, { description_proposal: added, description_checked_at: created });
+  if (proposes) await markDescription(site, { description_proposal: added, description_checked_at: now });
   return { file: source.file, key: added, lines: [] };
 }
 

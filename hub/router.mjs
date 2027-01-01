@@ -29,6 +29,7 @@ import { readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf, sortedPhase } from '../board/ask-from.mjs';
 import { refOf } from '../board/domain.mjs';
 import { LINE_WORDS } from '../board/line-length.mjs';
+import { whenWritten } from '../board/requests.mjs';
 import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
 import { dayFilesOf } from '../shared/retention.mjs';
@@ -269,11 +270,12 @@ export async function placeRow(id, route, { manifest = readManifest() } = {}) {
   const target = boards.find((b) => b.route === route);
   if (!target) throw refused(404, `no board at /${route} in the hub's manifest`);
   const last = boards.find((b) => b.route === entry.route);
-  const data = (last && (await readEvents(last.dir)).find((e) => e.id === entry.eventId && e.kind === 'ask')?.data) || {};
+  const ask = last && (await readEvents(last.dir)).find((e) => e.id === entry.eventId && e.kind === 'ask');
+  const data = ask?.data || {};
   const files = await Promise.all((data.files || []).map((f) => copyUpload(last.dir, target.dir, f)));
   const { passed: _, ...routed } = data.routed || { via: entry.via, by: entry.by, id };
   const intent = Object.fromEntries(['request', 'quick'].filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
-  const eventId = await appendEvent(target, 'ask', { text: data.text || entry.text, ...(files.length ? { files } : {}), ...intent, ...askedOf(routed.via), routed: { ...routed, reason: PLACED, at: new Date().toISOString(), next: [] } });
+  const eventId = await appendEvent(target, 'ask', { text: data.text || entry.text, ...(files.length ? { files } : {}), ...intent, ...askedOf(routed.via), routed: { ...routed, reason: PLACED, at: new Date().toISOString(), next: [] } }, { made: ask && whenWritten(ask) });
   await changeEntry(id, ({ unplaced: _u, ...e }) => ({ ...e, route, eventId, reason: PLACED, placed: true }));
 }
 

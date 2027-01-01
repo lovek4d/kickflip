@@ -22,6 +22,12 @@ export function madeBefore(ts) {
   return own?.open && own.made < ts ? { made: own.made } : {};
 }
 
+// [Everything you send shows when you wrote it, by one rule](../docs/adr/2026-12-31-1832-everything-you-send-shows-when-you-wrote-it.md)
+// The made of source, an event or a thread line, as a field for what is made from it to carry, which whenWritten
+// (requests.mjs) reads; nothing where it has none.
+/** @param {{made?: string}} source @returns {{made?: string}} */
+export const madeOf = (source) => (source.made ? { made: source.made } : {});
+
 // The change a page sent that the running code is taking, open until it has run: made as above, when each setting was
 // last changed (times), the list it is to (list, for a list whose entries each keep a time), what it changed (entries),
 // each kept as changed at made once it is in (page-changes.mjs), and late, whether what it sets was changed since made.

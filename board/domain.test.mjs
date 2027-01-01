@@ -1005,24 +1005,13 @@ test('a new task is a New card in Todo with no action while it waits or works, a
 test('Todo lists bumped cards first, then the rest, each oldest first, so a New ask\'s card sits below the older work', () => {
   const bump = (key, ts) => ({ id: 'b' + ts, ts, kind: 'card-bump', data: { key }, reply: null });
   const asks = [askAt('a1', '2026-10-23T09:00:00Z'), askAt('a2', '2026-10-23T10:00:00Z'), askAt('a3', '2026-10-23T11:00:00Z')];
-  const items = [{ id: 'T1', title: 'Planned' }, ...['a1', 'a2', 'a3'].map((id, n) => ({ id: `T-${n + 1}`, title: id, created: '2026-10-23T11:59:00Z', from_ask: id }))];
+  const items = [{ id: 'T1', title: 'Planned' }, ...asks.map(({ id, ts }, n) => ({ id: `T-${n + 1}`, title: id, created: ts, from_ask: id }))];
   const order = (events) => askBoard([...asks, ...events, bump('w/T1', '2026-10-23T11:50:00Z')], { items }).items.filter((i) => i.lane === 'todo').map((i) => i.key);
   assert.deepEqual(order([]), ['w/T1', 'w/T-1', 'w/T-2', 'w/T-3']);
   // Whichever was bumped first, the bumped keep their lane's order: by when each was made, w/T1, with no time, last.
   for (const [t3, t2] of [['11:10', '11:20'], ['11:30', '11:20']]) {
     assert.deepEqual(order([bump('w/T-3', `2026-10-23T${t3}:00Z`), bump('w/T-2', `2026-10-23T${t2}:00Z`)]), ['w/T-2', 'w/T-3', 'w/T1', 'w/T-1']);
   }
-});
-
-// docs/adr/2026-11-10-1200-an-ask-is-titled-in-place-and-wears-an-ask-badge.md
-test("a card filed from an ask takes the ask's place in Todo, by when it was sent", () => {
-  const asks = [askAt('a2', '2026-10-23T09:00:00Z'), askAt('a3', '2026-10-23T10:00:00Z')];
-  const items = [{ id: 'T1', title: 'Sent between', created: '2026-10-23T09:30:00Z' }, { id: 'F1', title: 'Filed from a2', created: '2026-10-23T11:00:00Z', from_ask: 'a2' },
-    { id: 'F2', title: 'Filed from a3', created: '2026-10-23T10:00:01Z', from_ask: 'a3' }];
-  const b = buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [{ slug: 'w', itemFile: { items } }], events: asks });
-  const of = (key) => b.items.find((i) => i.key === key);
-  assert.deepEqual([of('w/F1').created, of('w/F1').sortAt], ['2026-10-23T09:00:00Z', '2026-10-23T09:00:00Z']);
-  assert.deepEqual(b.items.filter((i) => i.lane === 'todo').map((i) => i.key), ['w/F1', 'w/T1', 'w/F2']);
 });
 
 test("an ask that became work or was folded into a card has no row of its own: that card's thread holds it and its thread, a folded one marked Moved, its old links open that card, and one with no card yet is unfiled", () => {
@@ -1650,7 +1639,7 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
     { id: 'D4', title: 'd', created: made(1) },
     { id: 'ENG-1', title: 'f', created: at(2), parent: 'T1' }, { id: 'ENG-2', title: 'f', created: at(6), parent: 'T1' },
     // Cards from asks: New ones, and answered ones closed at their answer.
-    { id: 'Q1', title: 'one', from_ask: 'a1', created: at(10) }, { id: 'Q2', title: 'two', from_ask: 'a2', created: at(10) },
+    { id: 'Q1', title: 'one', from_ask: 'a1', created: at(7) }, { id: 'Q2', title: 'two', from_ask: 'a2', created: at(10) },
     { id: 'Q3', title: 'three', from_ask: 'a3', lane: 'done', closed_at: at(9), created: at(9) }, { id: 'Q4', title: 'four', from_ask: 'a4', lane: 'done', closed_at: at(10), created: at(8) },
   ];
   // Neither a card's builds, its moves between lanes nor its latest activity move it: only when it was made.
