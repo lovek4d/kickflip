@@ -281,9 +281,10 @@ const PLAIN = {
   // And a shown prototype's title in the viewer's sheet of pages, which names the design, not a task.
   'ui-questions.js': ['esc(sending.request.said)', 'esc(p.title)'],
   'ui-sidebar.js': null,
-  // A fault's output, a failed land's or check's in a run's notes, and the words a recommended reply would send, each as
-  // written.
-  'ui-threads.js': ['esc(e.text)', 'esc(m.detail)', 'esc(m.text)'],
+  // A failed land's or check's output in a run's notes, as written.
+  'ui-run-notes.js': ['esc(e.text)'],
+  // A fault's output and the words a recommended reply would send, each as written.
+  'ui-threads.js': ['esc(m.detail)', 'esc(m.text)'],
   // Git's own refusal of a pull.
   'ui-try.js': ['esc(pull.error)'],
 };

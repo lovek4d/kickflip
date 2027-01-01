@@ -33,9 +33,10 @@ export const text = (v, name) => (typeof v === 'string' && v.trim() ? v.trim() :
 // A reply's answer to an owner's note, under the note quoted: refused when it only repeats the note (compared with
 // whitespace collapsed and curly quotes folded to straight), since the answer goes under the quote.
 const plain = (s) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g, ' ').trim();
-export const underNote = (question, note, answer) => {
+// number: the question's own, which starts the quote, or 0 for none.
+export const underNote = (question, note, answer, number) => {
   if (plain(text(answer, "the note's answer")) === plain(note)) fail(`${question}'s answer only repeats the owner's note; the answer goes under the quote`);
-  return `${note.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text(answer, "the note's answer")}`;
+  return `${`${number ? `**Q${number}** ` : ''}${note}`.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text(answer, "the note's answer")}`;
 };
 export const optional = (v, check) => (v === undefined ? undefined : check(v));
 // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a --title a card takes is a Conventional subject or an ask.

@@ -190,7 +190,7 @@ const actionText = (e, asked) => {
 // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
 // A question's number on its card: its place among the card's questions in owner.json, which only appends, so a new
 // round's questions number on after the earlier ones. asked: the card's questions by id, in owner.json order.
-const numberOf = (asked, id) => [...asked.keys()].indexOf(id) + 1;
+export const numberOf = (asked, id) => [...asked.keys()].indexOf(id) + 1;
 const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.question}`;
 // An ask no person sent, from its event's asked {by, key?, ref?}: who asked, by name, under its message, and a blue From
 // line a moment before it, linked to the task whose builder, planner or land asked (ask-item.mjs askItem).

@@ -21,6 +21,7 @@ import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
 import { settingsOf, boardRepoOf } from './settings.mjs';
+import { numberOf } from './thread.mjs';
 import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, leadNotes } from './questions.mjs';
 import { placeBrief } from './written-briefs.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
@@ -68,11 +69,15 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     if (String(event.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM) [event] = submission;
     eventId = event.id;
     answersOn = cardOfTopic(topicOf(event));
+    const topic = topicOf(event);
+    const asked = new Map([...questions].filter(([, q]) => q.topic === topic));
     const noted = submission.filter((e) => e.data?.note);
     const quoted = notes.map(({ question, answer }) => {
       const answered = noted.find((e) => e.data.id === question);
       if (!answered) fail(`${question} has no note in this submission; its notes are on ${noted.map((e) => e.data.id).join(', ') || 'no question'}`);
-      return underNote(question, answered.data.note, answer);
+      // Each quoted note in a reply to several answers starts with its question's number:
+      // [A reply quotes only past another message, and the quote goes back](../docs/adr/2027-01-01-1410-a-reply-quotes-only-past-another-message-and-the-quote-goes-back.md).
+      return underNote(question, answered.data.note, answer, submission.length > 1 ? numberOf(asked, question) : 0);
     });
     const replied = (await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length > 0;
     const unanswered = replied ? [] : noted.filter((e) => !notes.some((n) => n.question === e.data.id));

@@ -60,7 +60,8 @@ test('reply answers a known event in markdown, naming its card, and refuses an u
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
 test("a reply to the owner's answers goes under their submission, each --note quoting its note above its answer", async () => {
   const ask = (id, question) => ({ id, topic: 'item:w/A1', question, options: [{ id: 'a', label: 'A' }] });
-  write(site('orch', 'data', 'owner.json'), { topics: [], items: [{ ...ask('q0', 'Elsewhere?'), topic: 'item:w/B1' }, ask('q1', 'Which?'), ask('q2', 'How?'), ask('q3', 'When?')] });
+  // qa is an earlier round's question, which q1 numbers on after.
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [{ ...ask('q0', 'Elsewhere?'), topic: 'item:w/B1' }, ask('qa', 'Earlier?'), ask('q1', 'Which?'), ask('q2', 'How?'), ask('q3', 'When?')] });
   const answer = (id, q, note = '') => ({ id, ts: '2026-12-05T10:05:00.000Z', kind: 'owner-answer', data: { id: q, choice: 'a', note } });
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), [answer('a0', 'q0', 'another task'), answer('a1', 'q1', 'why not both?'), answer('a2', 'q2', 'line one\nline two'), answer('a3', 'q3')].map((e) => JSON.stringify(e) + '\n').join(''));
   const rep = (n) => site('orch', 'data', 'replies', n);
@@ -83,7 +84,8 @@ test("a reply to the owner's answers goes under their submission, each --note qu
   // A reply to any answer of the submission is written under its first.
   const r = await board('reply', 'a2', '--site', 'orch', '--text', 'Both, then.', '--note', 'q1: Both cost the same.', '--note', 'q2:Fine.');
   assert.equal(r.code, 0, r.err);
-  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), 'Both, then.\n\n> why not both?\n\nBoth cost the same.\n\n> line one\n> line two\n\nFine.');
+  // Each quoted note starts with its question's number on the task, as its submission reads it.
+  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), 'Both, then.\n\n> **Q2** why not both?\n\nBoth cost the same.\n\n> **Q3** line one\n> line two\n\nFine.');
   assert.equal(fs.existsSync(rep('a2.md')), false);
   // Once replied, a follow-up owes no note again.
   assert.equal((await board('reply', 'a1', '--site', 'orch', '--text', 'One more thing.')).code, 0);
@@ -102,7 +104,11 @@ test('a reply that answers every note needs no --text; a submission with no note
   assert.match((await reply('a1', '--text', '')).err, /unanswered: q1 /);
   const r = await reply('a1', '--note', 'q1: Because.', '--note', 'q2: Dropped.');
   assert.equal(r.code, 0, r.err);
-  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), '> why?\n\nBecause.\n\n> n/a\n\nDropped.');
+  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), '> **Q1** why?\n\nBecause.\n\n> **Q2** n/a\n\nDropped.');
+  // An answer sent alone needs no number to be told apart.
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify(answer('a4', 'q3', '2026-12-05T10:07:00.000Z', 'soon?')) + '\n');
+  assert.equal((await reply('a4', '--note', 'q3: Yes.')).code, 0);
+  assert.equal(fs.readFileSync(rep('a4.md'), 'utf8'), '> soon?\n\nYes.');
   assert.match((await reply('a3')).err, /reply takes --text or --file/);
   assert.notEqual((await reply('a3', '--text', '')).code, 0);
   assert.equal((await reply('a3', '--text', 'Noted.')).code, 0);

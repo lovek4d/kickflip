@@ -74,11 +74,13 @@ BoardView.part((B) => {
     watching.get(key)?.observer.disconnect();
     watching.delete(key);
   }
-  B.on(B.root, 'click', (ev) => {
-    const key = ev.target.closest('[data-thread-more]')?.closest('[data-thread]')?.dataset.thread;
-    if (key == null) return;
+  const showMore = (key) => {
     moreTaps.set(key, (moreTaps.get(key) || 0) + 1);
     B.holdBelow($(`[data-thread="${CSS.escape(key)}"]`), () => B.repaintThread(key));
+  };
+  B.on(B.root, 'click', (ev) => {
+    const key = ev.target.closest('[data-thread-more]')?.closest('[data-thread]')?.dataset.thread;
+    if (key != null) showMore(key);
   });
 
   // The outbox's entries (app-outbox.js), which this file draws, sends and takes back.
@@ -257,6 +259,7 @@ BoardView.part((B) => {
     B.steady(() => setHTML(el.querySelector('.msgs'), html));
     markTaps(key, el);
     B.flashChanged?.(el);
+    B.signQuotes?.(key, el);
     watchUnread(key, el);
   }
 
@@ -728,7 +731,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, forgetThread, takeThreads, threadsFill, resendOutbox, linkChanged, trySend, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
+    thread, showMore, renderThread, loadThread,forgetThread, takeThreads, threadsFill, resendOutbox, linkChanged, trySend, enqueue, flip, sendQueued, tapFromBox, soloTap, unsentAsks, heldAsks, deletingIn, startingOf, sendBox, answerChanged,
     soloSends: () => solo,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },

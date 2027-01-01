@@ -2503,16 +2503,16 @@ test("a request with text, a question's prototype request and an answer are the 
   assert.equal(ui.threadMessages([answer('a1', ago(2)), answer('a2', ago(1))]).match(/answers submitted/g).length, 2);
   // A member's reply draws under the message, quoting its own answer.
   const replied = ui.threadMessages([{ ...submit, answers: [submit.answers[0], { ...submit.answers[1], state: 'replied', reply: { html: 'Done B', at: ago(0) } }] }]);
-  assert.match(replied, /<blockquote class="quote">a2\?\n→ B<\/blockquote>/);
-  assert.doesNotMatch(replied, /<blockquote class="quote">a1/);
+  assert.match(replied, /<blockquote class="quote"[^>]*>a2\?\n→ B<\/blockquote>/);
+  assert.doesNotMatch(replied, /<blockquote class="quote"[^>]*>a1/);
   // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the first
   // answer is the submission's, drawn under it with no quote, also once other lines came between, or quoting the whole
   // submission while it still draws last, apart from that reply.
   const whole = { ...submit, answers: [{ ...submit.answers[0], state: 'replied', reply: { md: 'Both, then.', at: ago(0) } }, submit.answers[1]] };
   const later = { ts: ago(0.5), who: 'claude', text: 'On it.', html: null };
-  assert.doesNotMatch(ui.threadMessages([{ ...whole, state: 'replied' }, later]), /<blockquote class="quote">/);
+  assert.doesNotMatch(ui.threadMessages([{ ...whole, state: 'replied' }, later]), /<blockquote class="quote"/);
   const between = ui.threadMessages([whole, later]);
-  assert.match(between, /<blockquote class="quote">a1\?\n→ A\n\na2\?\n→ B<\/blockquote>/);
+  assert.match(between, /<blockquote class="quote"[^>]*>a1\?\n→ A\n\na2\?\n→ B<\/blockquote>/);
   // An owner message with no tap behind it keeps its plain footer.
   assert.equal(foot(ui.threadMessages([msg({ kind: 'item-message', status: undefined })])), waiting);
 });
@@ -2613,7 +2613,7 @@ test("an open card's thread shows its newest 3 messages with the lines between t
 
   const unread = ui.threadMessages(msgs, {},{ seenAt: at(2), more: 0 });
   assert.deepEqual(shown(unread), ['Two.', 'Opus builder started', 'Three', 'Four', 'Opened #1', 'Five', 'Opus builder finished', 'Six', 'CI green']);
-  assert.match(unread, /<blockquote class="quote">Two\?<\/blockquote>/);
+  assert.match(unread, /<blockquote class="quote"[^>]*>Two\?<\/blockquote>/);
   assert.equal(more(unread), 'Show more · 2 previous messages');
 
   const slack = ui.threadMessages(msgs, {},{ seenAt: at(4), more: 0 });

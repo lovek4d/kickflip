@@ -68,8 +68,8 @@
   };
   // The owner's messages, the board's events and the outbox's, also show where they are in their footer.
   const footed = (m) => Boolean(m.eventId || m.sendId);
-  // Each reply becomes Claude's own message at the time it was written, quoting the owner's message unless that sits
-  // directly above it. A reply with no time follows its message. A reply to a Slack message, which posts to its Slack
+  // Each reply becomes Claude's own message at the time it was written. A reply with no time follows its message. A
+  // reply to a Slack message, which posts to its Slack
   // thread, or to a Linear or GitHub issue comment, which posts on its issue, carries outside: slack, linear or github,
   // and to: who it answered, '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
@@ -102,10 +102,14 @@
     const out = msgs.flatMap((m, i) => {
       const j = above(msgs, m);
       const own = j < 0 ? { m, last: isUnseen(m), at: takenAtOf(m), i, part: 0 } : { m, last: true, at: takenAtOf(msgs[j]), i: j, part: 0.5 };
-      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, keptAt: m.keptAt, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
+      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, keptAt: m.keptAt, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
-    return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
+    // [A reply quotes only past another message, and the quote goes back](../../docs/adr/2027-01-01-1410-a-reply-quotes-only-past-another-message-and-the-quote-goes-back.md):
+    // none where the nearest message above is the one it answers, the board's own lines aside. A folded submit's other
+    // answers each quote their own block. goesTo: the event its quote goes to; answered: the words it would quote.
+    const under = (of, n) => out.slice(0, n).findLast((o) => o.m === of || (isMessage(o.m) && !folds(o.m)))?.m === of;
+    return out.map(({ m, of, whole, quoted, last, at }, n) => ({ ...m, ...(of ? { goesTo: of.eventId, answered: quoted || '', quote: whole && under(of, n) ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
   };
   // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); threads.css
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.
@@ -115,9 +119,9 @@
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
   // The words draw whole at any length ([A status line shows its full text](../../docs/adr/2026-12-22-1828-a-status-line-shows-its-full-text.md)).
-  const statusLine = (cls, head, ts, { by, after, wordless, rest, summary = '', sendId } = /** @type {{by?: string, after?: string, wordless?: boolean, rest?: string, summary?: string, sendId?: string}} */ ({})) => {
+  const statusLine = (cls, head, ts, { by, after, wordless, rest, summary = '', sendId, eventId } = /** @type {{by?: string, after?: string, wordless?: boolean, rest?: string, summary?: string, sendId?: string, eventId?: string}} */ ({})) => {
     const words = `${head} <span class="muted">· ${by ? `${by} · ` : ''}${esc(time(ts))}${after ? `${wordless ? ' ' : ' · '}${after}` : ''}</span>`;
-    return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
+    return rest === undefined ? `<div class="msg status-line ${cls}"${eventId ? ` data-event="${esc(eventId)}"` : ''}${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted on a line (domain.mjs threadOf's actedBy),
@@ -201,10 +205,12 @@
   const STOP_TESTS = '<button type="button" class="link-text" data-tests-stop>stop</button>';
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
   const named = (m, links) => `${linkText(m.words, links)} ${cardRef(m.card, links, { ref: m.ref })}${linkText(m.after, links)}`;
+  // The event a tap's line stands for, once a reply can quote it.
+  const repliedId = (m) => (m.reply ? m.eventId : undefined);
   // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
   const line = (m, links, folded = false) => lineHtml(m, m.refs ? { ...links, stored: m.refs } : links, folded);
   const lineHtml = (m, links, folded) => (m.kind === 'reply'
-    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
+    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote" data-to="${esc(m.goesTo)}" role="button" tabindex="0" title="Go to this message">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
     : m.folded ? runRow(m, links)
     : m.began ? resumedLine(m, links)
@@ -213,10 +219,10 @@
     : m.kind === 'report' ? reportLine(m, links, byOf(m, links, folded))
     : isPage(m) ? statusLine(`link ${m.kind}${m.earlier ? ' earlier' : ''}`, statusMark(m.kind) + linked(m.link, `${refText(m.text, links)} →`), m.ts, { by: byOf(m, links, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
-    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded) })
+    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, links, folded), eventId: repliedId(m) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
     // board's own lines (a Block's, a bare Start's) have no state, as no session picks them up.
-    : m.request ? statusLine(`request${tone(m)}`, globalThis.BoardUI.tapMark(m, statusMark(m.mark || m.text)) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: (m.state || m.stays) && pickUp(m), wordless: m.state === 'retrying' && !m.back, sendId: m.sendId })
+    : m.request ? statusLine(`request${tone(m)}`, globalThis.BoardUI.tapMark(m, statusMark(m.mark || m.text)) + linkText(m.text, links), m.ts, { by: byOf(m, links, folded), after: (m.state || m.stays) && pickUp(m), wordless: m.state === 'retrying' && !m.back, sendId: m.sendId, eventId: repliedId(m) })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault. One that tells of an open wait on the orchestrator carries
     // where that stands (domain.mjs markWaitStarts).
@@ -293,49 +299,6 @@
       const part = () => ({ from, to: next ? startOf(next) : null, toldFrom: lines[0].section ? lines[0].resume.toldFrom : undefined, toldTo: next?.[0].resume.toldFrom });
       return { ...runSummary(lines, { agent: own[0][0].agent, title: own[0].find((f) => f.title)?.title, ended: later.length > 0 }), notes: own.length > 1 && from !== null ? part() : null };
     });
-  }
-  // [An agent's notes show everything it was told](../../docs/adr/2026-12-24-0200-an-agents-notes-show-everything-it-was-told.md)
-  // Who sent each thing a run is told, by its from (run-notes.mjs).
-  const TOLD_BY = {
-    brief: 'Brief', pause: 'The board: its pause cleared', ask: 'Its question to the orchestrator', orchestrator: 'The orchestrator', owner: 'The owner',
-    notes: "The orchestrator added to the task's notes", land: "The board: it couldn't merge", check: 'The board: its quick check failed',
-  };
-  // An entry's heading: who sent it and when, and whether its agent has yet to read it. The brief that opens the notes is
-  // headed Brief alone.
-  const toldHeading = (e, first) => (first && e.from === 'brief' ? TOLD_BY.brief : `${TOLD_BY[e.from]} · ${time(e.at)}`) + (e.read ? '' : ' · not read yet');
-  // A failed land's or check's message is a command's output, shown as it was written; the rest is prose. Each is drawn
-  // apart from what is around it, so a fence one leaves open ends with it.
-  const OUTPUT = ['land', 'check'];
-  // A run's notes: md, its agent's log (null with none), with told, what it was told, each entry after as many of the
-  // log's lines as it held when that was sent. part, as runsOf gives it, marks one row's. source: as written, not drawn.
-  function runNotes(md, told, { part = null, links = null, source = false } = {}) {
-    const lines = md === null ? [] : md.split('\n');
-    const draw = (text) => (source ? esc(text) : globalThis.BoardUI.markdown(text, links));
-    const drawEntry = (e, i) => {
-      const heading = toldHeading(e, i === 0);
-      if (source) return draw(`## ${heading}\n\n${e.text}\n\n`);
-      return `<section class="told"><h2>${esc(heading)}</h2>${OUTPUT.includes(e.from) ? `<pre>${esc(e.text)}</pre>` : markdown(e.text, links)}</section>`;
-    };
-    // The log's lines from to to, with the entries first to last in their places. A log its agent has since shortened
-    // holds its later entries at its end.
-    const stretch = (from, to, first, last) => {
-      const out = [];
-      let at = from;
-      const log = (end) => { if (end > at) out.push(draw(lines.slice(at, end).join('\n') + (source && end < lines.length ? '\n' : ''))); at = Math.max(at, end); };
-      told.slice(first, last).forEach((e, i) => { log(Math.min(e.line, to)); out.push(drawEntry(e, first + i)); });
-      log(to);
-      return out.join('');
-    };
-    const end = lines.length;
-    if (source) return `<pre class="reader-raw">${stretch(0, end, 0, told.length)}</pre>`;
-    if (!part) return `<article class="plan reader-md">${stretch(0, end, 0, told.length)}</article>`;
-    // A resume from before the board kept what a run is told finds its place by its lines.
-    const byLine = (line) => { const i = told.findIndex((e) => e.line >= line); return i < 0 ? told.length : i; };
-    const from = Math.min(part.from, end);
-    const to = Math.min(part.to ?? end, end);
-    const first = part.toldFrom ?? byLine(part.from);
-    const last = part.toldTo ?? (part.to === null ? told.length : byLine(part.to));
-    return `<article class="plan reader-md">${stretch(0, from, 0, first)}<div class="reader-resumed">${stretch(from, to, first, last)}</div>${stretch(to, end, last, told.length)}</article>`;
   }
   // [A running run's row is pinned to the bottom of its thread](../../docs/adr/2026-12-23-1735-a-running-runs-row-is-pinned-to-the-bottom-of-its-thread.md)
   // [One line is an agent's whole run, from its brief to its end](../../docs/adr/2026-12-26-0230-one-line-is-an-agents-whole-run-from-its-brief-to-its-end.md)
@@ -465,7 +428,10 @@
     const { start, hidden } = view ? threadWindow(lines, view) : { start: 0, hidden: 0 };
     const pinned = lines.slice(0, start).filter(waitingRun);
     const shown = lines.slice(start);
-    if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
+    // A reply whose message is behind Show more, no message drawn above it, quotes it.
+    const first = start ? shown.findIndex(isMessage) : -1;
+    const reply = shown[first];
+    if (reply?.kind === 'reply' && !reply.quote && !shown.slice(0, first).some((m) => m.eventId === reply.goesTo)) shown[first] = { ...reply, quote: reply.answered };
     // With view.named the lines carry data-line, a name from stored fields that stays through repaints, which the page
     // finds a line it holds again by (app-core.js placesIn).
     const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${(m.joined?.[0] ?? m).ts}`);
@@ -501,5 +467,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${globalThis.BoardUI.tapBusy(it, 'finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, threadPages, runNotes, runLines, DISMISS, pickUp, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, threadPages, runLines,DISMISS, pickUp, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

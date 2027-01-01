@@ -212,13 +212,14 @@ BoardView.part((B) => {
   }
   const texts = (els) => Object.fromEntries([...els].map(([id, el]) => [id, el.textContent.replace(/\s+/g, ' ').trim()]));
   let before = null;
-  // The one highlight: every changed line, moved card and updated card takes the full tint of base.css .tint. Re-adding
-  // the class after a layout read restarts the animation, from the delay's point.
-  function highlight(el, elapsed = 0) {
-    el.classList.remove('tint');
+  // The one highlight: every changed line, moved card and updated card takes the full tint of base.css .tint, and a
+  // message gone to from a quote takes cls, its own flash (app-quotes.js). Re-adding the class after a layout read
+  // restarts the animation, from the delay's point.
+  function highlight(el, elapsed = 0, cls = 'tint') {
+    el.classList.remove(cls);
     el.style.setProperty('--sign-delay', `-${elapsed}ms`);
     void el.offsetWidth;
-    el.classList.add('tint');
+    el.classList.add(cls);
   }
   const holdForFlash = () => { before = texts(lines()); };
   function flashChanged() {
