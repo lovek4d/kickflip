@@ -24,7 +24,7 @@ const ASKS = {
   builder: { text: 'Cache the address lookup', asked: { by: 'builder', key: 'shop/B1', ref: 'B1' } },
   session: { text: 'Finish the address autocomplete', routed: { via: 'handoff', by: LABEL, reason: `${LABEL} named this board`, at: ago(4) } },
   owner: { text: 'The checkout button jumps when the keyboard opens' },
-  slack: { text: 'Maya: can the receipt show the gift note?', routed: { via: 'slack', by: 'Maya', reason: 'Receipts are this board’s.', at: ago(2) } },
+  slack: { text: 'Mia: can the receipt show the gift note?', routed: { via: 'slack', by: 'Mia', reason: 'Receipts are this board’s.', at: ago(2) } },
 };
 
 /** @type {{server: import('node:http').Server, settled: () => Promise<any>, close: () => Promise<any>}} */

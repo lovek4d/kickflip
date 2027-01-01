@@ -989,28 +989,28 @@ test("a New card asked whether to move waits on the owner in Todo, then a move d
 });
 
 test("a handed ask reads as its sending board's orchestrator in the thread and on its Todo row, not as the owner's", () => {
-  const from = { route: 'paddock-web', title: 'Paddock Web', key: 'pad/PAD-3359', ref: 'PAD-3359' };
-  const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'fix: checkout 500s', from, asked: { by: 'orchestrator', route: 'paddock-web' } } });
+  const from = { route: 'product-web', title: 'Product Web', key: 'prod/PROD-3359', ref: 'PROD-3359' };
+  const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'fix: checkout 500s', from, asked: { by: 'orchestrator', route: 'product-web' } } });
   const msgs = threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' });
-  assert.deepEqual(msgs.map(({ who, line, by, asked }) => [who, line, by, asked]), [['claude', 'handed-from', undefined, undefined], ['claude', undefined, "/paddock-web's orchestrator", true]]);
+  assert.deepEqual(msgs.map(({ who, line, by, asked }) => [who, line, by, asked]), [['claude', 'handed-from', undefined, undefined], ['claude', undefined, "/product-web's orchestrator", true]]);
   const card = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'fix: checkout 500s', phase: 'triaging', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
-  assert.deepEqual([card.isNew, card.ask.by], [false, "/paddock-web's orchestrator"]);
+  assert.deepEqual([card.isNew, card.ask.by], [false, "/product-web's orchestrator"]);
 });
 
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
 test("a handed ticket's thread opens with a blue line naming its source board and ticket, linked there, and its ask carries the sender's note", () => {
-  const from = { route: 'paddock-web', title: 'Paddock Web', key: 'pad/PAD-3359', ref: 'PAD-3359' };
+  const from = { route: 'product-web', title: 'Product Web', key: 'prod/PROD-3359', ref: 'PROD-3359' };
   const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'fix: checkout 500s', from, note: 'Yours: the hub owns checkout' } });
   const msgs = threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' });
-  const link = '/paddock-web/#selectedCard=pad%2FPAD-3359';
+  const link = '/product-web/#selectedCard=prod%2FPROD-3359';
   assert.deepEqual(msgs.map(({ who, kind, line, text, link: l, ts, note }) => [who, kind, line, text, l, ts, note]), [
     ['claude', 'hub', 'handed-from', 'Handed from {ref1}', null, '2026-10-23T09:39:59.999Z', undefined],
     ['love', 'ask', undefined, 'fix: checkout 500s', undefined, '2026-10-23T09:40:00Z', 'Yours: the hub owns checkout'],
   ]);
-  assert.deepEqual(msgs[0].refs, [{ type: 'task', route: 'paddock-web', key: 'pad/PAD-3359', ref: 'PAD-3359', board: 'Paddock Web', shown: 'Paddock Web PAD-3359', url: link }]);
+  assert.deepEqual(msgs[0].refs, [{ type: 'task', route: 'product-web', key: 'prod/PROD-3359', ref: 'PROD-3359', board: 'Product Web', shown: 'Product Web PROD-3359', url: link }]);
   assert.equal(msgs[0].mark, 'ask-link');
   const card = buildBoard({ fromWaves: false, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'fix: checkout 500s', from_ask: 'b1' }] } }], events: [arrived] }).items[0];
-  assert.deepEqual([card.ask.from, card.ask.note], [{ words: 'Paddock Web PAD-3359', link }, 'Yours: the hub owns checkout']);
+  assert.deepEqual([card.ask.from, card.ask.note], [{ words: 'Product Web PROD-3359', link }, 'Yours: the hub owns checkout']);
 });
 
 // docs/adr/2026-11-21-1700-a-replys-route-follows-the-message-it-names.md
@@ -1022,7 +1022,7 @@ test("a Slack-filed ask reads as a Slack message from its sender, as a copied Sl
 
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 test("a routed ask's thread opens with a blue status line naming where it came from and the router's reason, above the ask", () => {
-  const routed = { reason: 'checkout is the shop', via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1', at: '2026-10-23T09:39:59Z' };
+  const routed = { reason: 'checkout is the shop', via: 'slack', by: 'Mia', link: 'https://slack.com/archives/D1/p1', at: '2026-10-23T09:39:59Z' };
   const arrived = askAt('b1', '2026-10-23T09:40:00Z', { data: { text: 'The checkout 500s', routed } });
   const msgs = threadOf('w/T-1', { events: [arrived], fromAsk: 'b1' });
   assert.deepEqual(msgs.map(({ who, kind, line, text, link, ts }) => [who, kind, line, text, link, ts]), [
@@ -1036,7 +1036,7 @@ test("a routed ask's thread opens with a blue status line naming where it came f
   const typed = askAt('b4', '2026-10-23T09:42:00Z', { data: { text: 'Retry checkout', routed: { reason: 'checkout is the shop', via: 'hub', by: 'love', at: '2026-10-23T09:41:59Z' } } });
   assert.equal(threadOf('w/T-3', { events: [typed], fromAsk: 'b4' })[0].text, 'Routed here from the hub: checkout is the shop');
   // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
-  const passed = askAt('b5', '2026-10-23T09:43:00Z', { data: { text: 'Retry checkout', routed: { reason: 'next best', via: 'slack', by: 'Maya', at: '2026-10-23T09:42:59Z', passed: [{ route: 'shop', reason: 'not checkout' }, { route: 'web', reason: 'not this repo' }] } } });
+  const passed = askAt('b5', '2026-10-23T09:43:00Z', { data: { text: 'Retry checkout', routed: { reason: 'next best', via: 'slack', by: 'Mia', at: '2026-10-23T09:42:59Z', passed: [{ route: 'shop', reason: 'not checkout' }, { route: 'web', reason: 'not this repo' }] } } });
   const [line] = threadOf('w/T-4', { events: [passed], fromAsk: 'b5' });
   assert.deepEqual([line.line, line.text, line.tone], ['ask-passed-on', 'Passed on by /web: not this repo', 'blue'], 'a passed-on ask names the last board that passed and why');
 });

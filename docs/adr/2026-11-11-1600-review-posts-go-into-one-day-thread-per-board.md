@@ -8,7 +8,7 @@ Superseded in part by [a day thread carries only each PR's link](2026-11-12-0044
 
 Under #277, each PR's link went to each reviewer as a top-level DM, and its pushes, comments and Updated went in that link's own thread. A reviewer on a busy board got a stream of top-level messages. The owner pivoted #505 (11/09): "they always go into a digest thread. This avoids spamming reviewers and keeps the messages contained. One thread per board, use morning digest if present else start one." #505 split into this card (the posts go into the thread) and a second one (reviewers ask the board there).
 
-Slack threads don't nest. Once a link is a reply in the day's thread, it can't carry its own thread, so the owner chose (11/10) brief bumps in the day's thread, labelled with the PR: "@forlefac showroom#435 updated for your comments" etc, "but keep it brief".
+Slack threads don't nest. Once a link is a reply in the day's thread, it can't carry its own thread, so the owner chose (11/10) brief bumps in the day's thread, labelled with the PR: "@riley shipyard#435 updated for your comments" etc, "but keep it brief".
 
 The owner's answers on #522 (11/11):
 - With no digest yet that day, a header line opens the thread.

@@ -113,7 +113,7 @@ test('a Start written straight into the log of a board whose server is down coun
 test("a Start on a New ask is stored on its card; one on a Slack message isn't", async (t) => {
   onHome(t);
   addEvent({ id: 'a1', ts: AT, kind: 'ask', data: { text: 'Fix the basket' } });
-  addEvent({ id: 's1', ts: AT, kind: 'ask', data: { text: 'Maya: fix it', routed: { via: 'slack', by: 'Maya' } } });
+  addEvent({ id: 's1', ts: AT, kind: 'ask', data: { text: 'Mia: fix it', routed: { via: 'slack', by: 'Mia' } } });
   for (const id of ['a1', 's1']) {
     await fileAsk(site('audit'), id);
     await startAsk(site('audit'), `ask:${id}`);

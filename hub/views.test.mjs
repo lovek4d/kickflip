@@ -1213,7 +1213,7 @@ test("the hub page's New strip sits at the top, drawn by the board's own New str
   document.body = root;
   context.AppViews.hub.create(root, '/_hub', {});
   const now = t(19);
-  const row = { id: 'r1', at: now.toISOString(), text: 'checkout', via: 'slack', by: 'Maya', reason: 'shop', to: { route: 'alpha', ref: 'T-1', title: 'Checkout', href: '/alpha/#selectedCard=w%2FT-1' } };
+  const row = { id: 'r1', at: now.toISOString(), text: 'checkout', via: 'slack', by: 'Mia', reason: 'shop', to: { route: 'alpha', ref: 'T-1', title: 'Checkout', href: '/alpha/#selectedCard=w%2FT-1' } };
   const sites = [{ route: 'alpha', title: 'Alpha', state: 'up' }, { route: 'page', title: 'Page', state: 'up' }];
   const view = (routed, rows = sites) => hubView({ st: status(now, DEFAULTS), routed, rows,
     sidebar: { pause: CALM_GATE, sites: rows.map((r) => ({ route: r.route, board: r.route === 'alpha' })), hub: { tone: 'ok', word: 'healthy', detail: '' }, notifications: {}, total: 0 },

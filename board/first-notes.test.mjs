@@ -21,7 +21,7 @@ const originalOf = (notes) => notes.slice(notes.indexOf('## Original task'), not
 const ASKS = {
   board: [ask('a1', 'Fix the header\n## It jumps'), `Asked by the owner, ${at}:\n\n> Fix the header\n> ## It jumps`],
   slack: [ask('a2', 'Ann: pin the sidebar', { routed: { via: 'slack', by: 'Ann', slack: { channel: 'D1', thread_ts: '1.1', ts: '1.1' } } }), `Asked on Slack by Ann, ${at}:\n\n> Ann: pin the sidebar`],
-  session: [ask('a3', 'Cache the config', { routed: { via: 'handoff', by: 'Maya', reason: 'r', at: TS } }), `Filed by an external session, ${at}:\n\n> Cache the config`],
+  session: [ask('a3', 'Cache the config', { routed: { via: 'handoff', by: 'Mia', reason: 'r', at: TS } }), `Filed by an external session, ${at}:\n\n> Cache the config`],
 };
 for (const [from, [event, original]] of Object.entries(ASKS)) {
   test(`an ask from ${from} has its lead sections as it is filed, and triage leaves its Original task as it was`, async () => {

@@ -179,12 +179,12 @@ test("a post is Markdown for Claude's Slack tool: bold, italics, strikes, links 
 // docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
 test("a PR's Slack message is one Markdown quote: the ticket linked, the title bold and linked, the size, risk and age in italics", async () => {
   const { prLink } = await import('../board/slack-store.mjs');
-  const gh = { title: 'perf(pdk): write [fast] <now>*', additions: 207, deletions: 119, files: 4 };
-  const ticket = { id: 'PAD-4681', url: 'https://linear.app/a/issue/PAD-4681' };
+  const gh = { title: 'perf(app): write [fast] <now>*', additions: 207, deletions: 119, files: 4 };
+  const ticket = { id: 'PROD-4681', url: 'https://linear.app/a/issue/PROD-4681' };
   assert.equal(prLink('o/r#7', gh, { risk: 'low' }, { ticket }).text,
-    '> [PAD-4681](https://linear.app/a/issue/PAD-4681)\n> **[perf(pdk): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 4 files · low risk_');
+    '> [PROD-4681](https://linear.app/a/issue/PROD-4681)\n> **[perf(app): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 4 files · low risk_');
   assert.equal(prLink('o/r#7', { ...gh, files: 1 }, {}, { old: 3 }).text,
-    '> **[perf(pdk): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 1 file (3 days old)_', 'its age inside the italics');
+    '> **[perf(app): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 1 file (3 days old)_', 'its age inside the italics');
   assert.equal(prLink('o/r#7', { title: 'T' }, {}, { old: 3 }).text, '> **[T](https://github.com/o/r/pull/7)**\n> _(3 days old)_');
   assert.equal(prLink('o/r#7', { title: 'T' }, {}).text, '> **[T](https://github.com/o/r/pull/7)**', 'no size, risk or age, no third line');
 });

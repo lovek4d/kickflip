@@ -7,7 +7,7 @@ as a bullet. A spike on the connector's own session (12/14) found why:
 
 - `slack_send_message` takes text only: `channel_id`, `message`, `thread_ts`, `reply_broadcast`, `unfurl_app_links`,
   `draft_id`. No attachments, colour or Block Kit blocks, so no coloured sidebar.
-- It reads standard Markdown and Slack stores the result as mrkdwn: `[PAD-1](url)` became `<url|PAD-1>`, `**…**`
+- It reads standard Markdown and Slack stores the result as mrkdwn: `[PROD-1](url)` became `<url|PROD-1>`, `**…**`
   became `*…*` (bold), `_x_` stayed italic, and a line starting "- " became a • bullet. So the mrkdwn we wrote was read
   as Markdown: `*title*` is Markdown italics.
 - Lines each starting "> " are stored as one quote, which Slack draws with its grey bar.
@@ -16,7 +16,7 @@ as a bullet. A spike on the connector's own session (12/14) found why:
 
 - **A PR's message is one Markdown quote** (`board/slack-store.mjs` `prLink`), so Slack draws its grey bar:
   ```
-  > [PAD-1](ticket url)
+  > [PROD-1](ticket url)
   > **[title](pr url)**
   > _+207/-119 · 4 files · low risk_
   ```

@@ -63,7 +63,7 @@ const ENDS = {
       assert.equal(a1().waits_on_owner, undefined, kind);
     }
   },
-  "someone's comment brought in": () => appendMessage(audit(), KEY, { text: 'Is this still on?', who: 'Maya', via: 'slack' }),
+  "someone's comment brought in": () => appendMessage(audit(), KEY, { text: 'Is this still on?', who: 'Mia', via: 'slack' }),
   'a move to another phase': () => editItem(audit(), KEY, (item) => { moveTodo(item, 'staging', { by: 'tap' }); }),
   'a move to another lane': () => moveCard(audit(), KEY, 'progress', 'a build started', 'reading'),
   'a move to another phase of its lane': async () => {

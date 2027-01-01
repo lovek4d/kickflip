@@ -39,7 +39,7 @@ test("a New ask reads the owner's Start from a stored field: its quick or the St
   const s = await shop(t);
   const plain = await s.ask('Fix the header');
   const quick = await s.ask('Fix the footer', { quick: true });
-  const slack = await s.ask('Maya: receipts?', { routed: { via: 'slack', by: 'Maya', reason: 'Receipts.', at: new Date().toISOString() } });
+  const slack = await s.ask('Mia: receipts?', { routed: { via: 'slack', by: 'Mia', reason: 'Receipts.', at: new Date().toISOString() } });
   await s.settled();
   assert.deepEqual([(await s.onBoard(plain)).ask.start, (await s.onBoard(quick)).ask.start, (await s.onBoard(slack)).ask.start], [false, true, undefined]);
   assert.equal((await s.start(plain)).status, 200);

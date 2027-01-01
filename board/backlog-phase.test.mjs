@@ -56,7 +56,7 @@ test("the owner's answer to a task's question moves it, as do their words from S
   write(site('audit', 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:audit/B1', question: 'Which?' }] });
   await recordEvents(dir(), [['owner-answer', { id: 'q1', choice: 'A' }]]);
   await say('audit/B2', { slack: { link: 'https://x.slack.com/1' } });
-  await say('audit/B3', { slack: { by: 'Maya', link: 'https://x.slack.com/2' } });
+  await say('audit/B3', { slack: { by: 'Mia', link: 'https://x.slack.com/2' } });
   await say('audit/B3', { github: { by: 'octocat', link: 'https://github.com/o/r/issues/1' } });
   await say('audit/B3', { who: 'claude' });
   await recordEvents(dir(), [['card-bump', { key: 'audit/B3' }], ['visual-request', { key: 'audit/B3' }]]);

@@ -82,7 +82,7 @@ test("the hub page at 390px and 1280px lists a Slack request in New and no board
   write(path.join(site, 'data', 'events.jsonl'), `${JSON.stringify({ id: 'a1', ts: at, kind: 'board-ask', data: { text: 'why is it built so', from: { route: 'other', title: 'Other' } } })}\n`);
   write(path.join(web, 'manifest.json'), { sites: { shop: { dir: site, port: 1, cmd: ['node', 'board/server.mjs'] } } });
   write(path.join(web, 'route-queue.json'), { queue: [] });
-  write(path.join(web, 'routed.json'), { routed: [{ id: 'r1', at, text: 'checkout is slow', via: 'slack', by: 'Maya', route: 'shop', eventId: 'e1', reason: 'the shop' }] });
+  write(path.join(web, 'routed.json'), { routed: [{ id: 'r1', at, text: 'checkout is slow', via: 'slack', by: 'Mia', route: 'shop', eventId: 'e1', reason: 'the shop' }] });
   const hub = await inProcessHub(t);
   for (const width of [390, 1280]) {
     const page = await hubPage(t, hub, width);

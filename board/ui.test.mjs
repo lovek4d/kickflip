@@ -710,7 +710,7 @@ test("the owner's, a handed ask's, Slack's and GitHub's thread messages draw as 
     { ts: ago(5), who: 'love', text: 'Make it **bold**, use `code`:\n\n- one\n- two' },
     { ts: ago(4), who: 'love', via: 'questions', kind: 'owner-answer', text: 'Question 2 · Which colour?\n→ Red' },
     { ts: ago(3), who: 'love', via: 'ask', kind: 'ask', text: '## Goal\n\n- **ship** it' },
-    { ts: ago(2), who: 'love', via: 'slack', by: 'Maya', text: 'Seen *this*?' },
+    { ts: ago(2), who: 'love', via: 'slack', by: 'Mia', text: 'Seen *this*?' },
     { ts: ago(1), who: 'Jamie', via: 'github', text: '**theirs**' },
     { ts: ago(0), who: 'claude', text: 'One\ntwo' },
   ]);
@@ -743,7 +743,7 @@ test("a New strip row draws its text as markdown, sent, unsent, another board's 
   const at = ago(2);
   const to = { route: 'shop', ref: 'T-5', title: 'T', href: '/shop/#selectedCard=items%2FT-5' };
   const rows = [
-    { id: 'r1', at, text, via: 'slack', by: 'Maya', reason: 'r', to },
+    { id: 'r1', at, text, via: 'slack', by: 'Mia', reason: 'r', to },
     { id: 'u1', at, text, via: 'hub', by: 'love', reason: 'r', unplaced: true, passed: [], answer: null, places: [], to },
   ];
   const hub = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
@@ -1979,7 +1979,7 @@ test("the hub's Routed section is the New strip under its own head: each row lin
   const at = ago(3);
   const rows = [
     { id: 'q1', at, text: 'held one', via: 'slack', by: 'Quinn', waiting: true },
-    { id: 'r1', at, text: 'checkout <500s>', via: 'slack', by: 'Maya', reason: 'checkout is the shop', to: { route: 'shop', ref: 'T-5', title: 'Checkout 500s', href: '/shop/#selectedCard=items%2FT-5' } },
+    { id: 'r1', at, text: 'checkout <500s>', via: 'slack', by: 'Mia', reason: 'checkout is the shop', to: { route: 'shop', ref: 'T-5', title: 'Checkout 500s', href: '/shop/#selectedCard=items%2FT-5' } },
     { id: 'r2', at, text: 'rename it', via: 'slack', by: 'Sam', reason: 'nearest board', to: { route: 'shop', ref: null, title: null, href: '/shop/#selectedCard=ask%3Ae2' }, moved: { route: 'other', ref: 'T-9', title: 'Rename', href: '/other/#selectedCard=items%2FT-9' } },
     { id: 'r3', at, text: 'also this', via: 'slack', by: 'Sam', reason: 'same work', to: { route: 'shop', ref: 'T-5', title: 'Checkout 500s', href: '/shop/#selectedCard=items%2FT-5', into: true } },
   ];
@@ -1992,7 +1992,7 @@ test("the hub's Routed section is the New strip under its own head: each row lin
     ['/shop/#selectedCard=items%2FT-5', 'Added to /shop T-5 · Checkout 500s'],
   ]);
   const whys = [...html.matchAll(/<div class="new-line sub new-why">(.*?)<\/div>/g)].map((m) => text(m[1]));
-  assert.deepEqual(whys, ['Quinn · Slack', 'Maya · Slack — checkout is the shop', 'Sam · Slack — was routed to /shop: nearest board', 'Sam · Slack — same work']);
+  assert.deepEqual(whys, ['Quinn · Slack', 'Mia · Slack — checkout is the shop', 'Sam · Slack — was routed to /shop: nearest board', 'Sam · Slack — same work']);
   const firsts = [...html.matchAll(/<div class="new-line sub[^"]*">(<span class="new-time">.*?)<\/div>/g)].map((m) => text(m[1]));
   assert.equal(firsts.length, 4, 'every row opens its first line with its time');
   assert.ok(firsts.every((f) => f.startsWith(`${ui.time(at)} · `)));
@@ -2015,7 +2015,7 @@ test("the hub's New strip: an ask still routing reads trying with each pass; one
   const rows = [
     { id: 't1', at, text: 'which Mac?', via: 'hub', by: 'love', reason: 'site', trying: true, passed, to: { route: 'kickflip-site', ref: 'T-1', title: 'which Mac?', href: '/kickflip-site/#selectedCard=items%2FT-1' } },
     { id: 'u1', at, text: 'keep my Mac awake?', via: 'hub', by: 'love', reason: 'hub', unplaced: true, passed, answer: { text: 'Run it under caffeinate -i.', at, slack: false }, places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/hub-orchestrator/#selectedCard=ask%3Ae4' } },
-    { id: 'u2', at, text: 'same, from Slack', via: 'slack', by: 'Maya', link: 'https://slack.com/x', reason: 'hub', unplaced: true, passed: three, answer: { text: 'Run it under caffeinate -i.', at, slack: true }, places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/hub-orchestrator/#selectedCard=ask%3Ae5' } },
+    { id: 'u2', at, text: 'same, from Slack', via: 'slack', by: 'Mia', link: 'https://slack.com/x', reason: 'hub', unplaced: true, passed: three, answer: { text: 'Run it under caffeinate -i.', at, slack: true }, places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/hub-orchestrator/#selectedCard=ask%3Ae5' } },
     { id: 'u3', at, text: 'answering', via: 'hub', by: 'love', reason: 'hub', unplaced: true, passed, answer: null, places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/x' } },
     { id: 'u4', at, text: 'no answer', via: 'hub', by: 'love', reason: 'hub', unplaced: true, passed, answer: null, answerError: 'claude -p timed out', places, to: { route: 'hub-orchestrator', ref: null, title: null, href: '/x' } },
     { id: 'p1', at, text: 'placed', via: 'hub', by: 'love', reason: 'you put it here after no board took it', placed: true, passed, to: { route: 'kickflip-site', ref: 'T-7', title: 'placed', href: '/kickflip-site/#selectedCard=items%2FT-7' } },
@@ -2829,10 +2829,10 @@ test("the owner's typed #n links to the board's repo from a thread with no repo 
 });
 
 test("a bare #n on a card's own cross-repo PR links to that PR's repo, and one not on the card links to the card's repo", () => {
-  const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', repo: 'o/r', prs: [{ repo: 'Ever-Cars/evercars-backend', number: 4750 }, { repo: 'o/r', number: 12 }] }];
+  const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', repo: 'o/r', prs: [{ repo: 'acme/app', number: 4750 }, { repo: 'o/r', number: 12 }] }];
   const line = [{ ts: ago(1), who: 'claude', text: 'PR #4750, #12 and #99' }];
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(items, 'w/A1'))), [
-    ['https://github.com/Ever-Cars/evercars-backend/pull/4750', '#4750', true], ['https://github.com/o/r/pull/12', '#12', true], ['https://github.com/o/r/pull/99', '#99', true],
+    ['https://github.com/acme/app/pull/4750', '#4750', true], ['https://github.com/o/r/pull/12', '#12', true], ['https://github.com/o/r/pull/99', '#99', true],
   ]);
 });
 
@@ -4003,10 +4003,10 @@ test('a fault line with an error draws as a closed section: its title shows, the
 });
 
 test('a link to a card shows its current ref, with the id as written as the hover title', () => {
-  const items = [{ key: 'w/A1', file: 'w', id: 'T-57', ref: 'PAD-123', lane: 'review' }];
-  const html = ui.linkText('see T-57 and PAD-123', ui.linkContext(items, 'w/A1'));
-  assert.match(html, /<a href="#selectedCard=w%2FA1" title="was T-57">PAD-123<span/);
-  assert.match(html, /<a href="#selectedCard=w%2FA1">PAD-123<span/);
+  const items = [{ key: 'w/A1', file: 'w', id: 'T-57', ref: 'PROD-123', lane: 'review' }];
+  const html = ui.linkText('see T-57 and PROD-123', ui.linkContext(items, 'w/A1'));
+  assert.match(html, /<a href="#selectedCard=w%2FA1" title="was T-57">PROD-123<span/);
+  assert.match(html, /<a href="#selectedCard=w%2FA1">PROD-123<span/);
   assert.doesNotMatch(html, />T-57</);
 });
 

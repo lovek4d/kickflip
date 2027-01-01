@@ -40,8 +40,8 @@ test('the prompt carries each text exactly, and reads no DMs before intake has a
 });
 
 test("a react item only reacts, and no send's log label reaches the connector to be posted", () => {
-  const prompt = slackPrompt({ ...batch, sends: [{ id: 's', what: 'paddock-web wave/T-67: :white_check_mark:', react: { channel: 'D1', ts: '1.0', name: 'white_check_mark' } }] });
-  assert.ok(!prompt.includes('paddock-web'));
+  const prompt = slackPrompt({ ...batch, sends: [{ id: 's', what: 'product-web wave/T-67: :white_check_mark:', react: { channel: 'D1', ts: '1.0', name: 'white_check_mark' } }] });
+  assert.ok(!prompt.includes('product-web'));
   assert.match(prompt, /never post a message for a "react" item/);
   assert.match(prompt, /post nothing in its place/);
 });

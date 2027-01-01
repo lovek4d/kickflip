@@ -37,7 +37,7 @@ test("with the host's tailnet address on no interface, the host is the request w
   assert.equal(await at(served('100.70.1.2')), false);
   assert.equal(await at(served('100.81.98.101', 'someone@else')), false);
   assert.equal(await at({ 'x-forwarded-for': '100.81.98.101' }), false);
-  assert.equal(await at({ 'x-forwarded-for': '100.81.98.101', 'tailscale-node-name': 'loves-macbook-pro' }), false);
+  assert.equal(await at({ 'x-forwarded-for': '100.81.98.101', 'tailscale-node-name': 'mac' }), false);
   assert.equal(await at(served('100.81.98.101'), null), false);
   assert.equal(await at({ 'tailscale-user-login': 'lovek4d@github' }), true);
 });

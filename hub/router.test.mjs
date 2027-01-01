@@ -37,29 +37,29 @@ beforeEach(() => {
 test('a board for routing is its route, title, description and its 15 most recently changed open card titles', async () => {
   const items = Array.from({ length: 18 }, (_, i) => item(`T-${i + 1}`, `Card ${i + 1}`, 'todo', `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00Z`));
   items.push(item('T-99', 'Finished', 'done', '2026-11-30T00:00:00Z'));
-  const [only] = routingBoards(manifestOf(board('shop', { description: 'The paddock shop', items, title: 'Paddock' })));
+  const [only] = routingBoards(manifestOf(board('shop', { description: 'The product shop', items, title: 'Product' })));
   assert.equal(only.route, 'shop');
-  assert.equal(only.title, 'Paddock');
-  assert.equal(only.description, 'The paddock shop');
+  assert.equal(only.title, 'Product');
+  assert.equal(only.description, 'The product shop');
   assert.deepEqual(only.recent, Array.from({ length: 15 }, (_, i) => `Card ${18 - i}`));
 });
 
 test('the board listing a session reads is the one inside the router prompt', async () => {
   const boards = routingBoards(manifestOf(
-    board('shop', { description: 'The paddock shop', items: [item('T-1', 'Fix the basket', 'todo', '2026-11-01T00:00:00Z')], title: 'Paddock' }),
+    board('shop', { description: 'The product shop', items: [item('T-1', 'Fix the basket', 'todo', '2026-11-01T00:00:00Z')], title: 'Product' }),
     board('hub', { description: '', items: [], title: 'Hub' }),
   ));
   const listing = boardsListing(boards);
-  assert.match(listing, /^\/shop · Paddock\nDescription: The paddock shop\nRecent active tasks:\n- Fix the basket\n\n\/hub · Hub\nDescription: none\nRecent active tasks: none$/);
+  assert.match(listing, /^\/shop · Product\nDescription: The product shop\nRecent active tasks:\n- Fix the basket\n\n\/hub · Hub\nDescription: none\nRecent active tasks: none$/);
   assert.ok(routePrompt('anything', boards).includes(listing));
 });
 
 test('the prompt names every board with its description and recent titles, and the request', async () => {
   const prompt = routePrompt('the checkout 500s', [
-    { route: 'shop', title: 'Paddock', description: 'The paddock shop', recent: ['Fix the basket'] },
+    { route: 'shop', title: 'Product', description: 'The product shop', recent: ['Fix the basket'] },
     { route: 'hub', title: 'Hub', description: '', recent: [] },
   ]);
-  assert.match(prompt, /\/shop · Paddock\nDescription: The paddock shop\nRecent active tasks:\n- Fix the basket/);
+  assert.match(prompt, /\/shop · Product\nDescription: The product shop\nRecent active tasks:\n- Fix the basket/);
   assert.match(prompt, /\/hub · Hub\nDescription: none\nRecent active tasks: none/);
   assert.match(prompt, /the checkout 500s/);
 });
@@ -67,33 +67,33 @@ test('the prompt names every board with its description and recent titles, and t
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 test("Haiku's answer is a ranking of known routes, best first, each with a one-line reason; unknown and repeated routes drop, and none left is refused", async () => {
   const routes = ['shop', 'hub', 'web'];
-  assert.deepEqual(parseRanking({ ranking: [{ route: '/shop', reason: '  the shop owns checkout\nand more ' }, { route: 'paddock', reason: 'x' }, { route: 'hub', reason: 'maybe the hub' }, { route: 'shop', reason: 'again' }, { route: 'web', reason: '' }] }, routes),
+  assert.deepEqual(parseRanking({ ranking: [{ route: '/shop', reason: '  the shop owns checkout\nand more ' }, { route: 'product', reason: 'x' }, { route: 'hub', reason: 'maybe the hub' }, { route: 'shop', reason: 'again' }, { route: 'web', reason: '' }] }, routes),
     [{ route: 'shop', reason: 'the shop owns checkout and more' }, { route: 'hub', reason: 'maybe the hub' }]);
   const long = 'the shop owns the checkout and every page it opens, '.repeat(6).trim();
   assert.equal(parseRanking({ ranking: [{ route: 'shop', reason: long }] }, routes)[0].reason, long, 'a reason past the length asked for is kept whole');
-  assert.throws(() => parseRanking({ ranking: [{ route: 'paddock', reason: 'x' }] }, routes), /paddock/);
+  assert.throws(() => parseRanking({ ranking: [{ route: 'product', reason: 'x' }] }, routes), /product/);
   assert.throws(() => parseRanking({ ranking: [] }, routes), /no board/);
   assert.throws(() => parseRanking(null, routes), /answer/);
   assert.match(routePrompt('x', [{ route: 'shop', title: 'Shop', description: '', recent: [] }]), /Rank/);
 });
 
 test('a request is filed as an ask on the board Haiku picks, carrying the reason, and logged for the hub page', async () => {
-  const shop = board('shop', { description: 'The paddock shop' });
+  const shop = board('shop', { description: 'The product shop' });
   const hub = board('hub', { description: 'The hub' });
   const prompts = [];
   const ask = async (prompt) => { prompts.push(prompt); return { ranking: [{ route: 'shop', reason: 'checkout is the shop' }, { route: 'hub', reason: 'the hub next' }] }; };
-  const out = await queueAndDrain({ text: 'the checkout 500s', from: { via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1' } },
+  const out = await queueAndDrain({ text: 'the checkout 500s', from: { via: 'slack', by: 'Mia', link: 'https://slack.com/archives/D1/p1' } },
     { manifest: manifestOf(shop, hub), ask, paused: () => false });
   assert.equal(prompts.length, 1);
   assert.deepEqual(out.routed.map((r) => r.route), ['shop']);
   const [e] = events(shop[1].dir);
   assert.equal(e.kind, 'ask');
   assert.equal(e.data.text, 'the checkout 500s');
-  assert.deepEqual(e.data.routed, { reason: 'checkout is the shop', via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1', at: e.data.routed.at, id: out.routed[0].id, next: [{ route: 'hub', reason: 'the hub next' }] });
+  assert.deepEqual(e.data.routed, { reason: 'checkout is the shop', via: 'slack', by: 'Mia', link: 'https://slack.com/archives/D1/p1', at: e.data.routed.at, id: out.routed[0].id, next: [{ route: 'hub', reason: 'the hub next' }] });
   assert.ok(Date.parse(e.data.routed.at) <= Date.parse(e.ts), 'the routed line sorts above the ask');
   assert.equal(eventLogText(hub[1].dir), '');
   const [logged] = read(ROUTED_LOG).routed;
-  assert.deepEqual({ ...logged, id: 'x', at: 'x' }, { id: 'x', at: 'x', text: 'the checkout 500s', via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1', route: 'shop', eventId: e.id, reason: 'checkout is the shop' });
+  assert.deepEqual({ ...logged, id: 'x', at: 'x' }, { id: 'x', at: 'x', text: 'the checkout 500s', via: 'slack', by: 'Mia', link: 'https://slack.com/archives/D1/p1', route: 'shop', eventId: e.id, reason: 'checkout is the shop' });
   assert.deepEqual(read(ROUTE_QUEUE).queue, []);
 });
 
@@ -105,7 +105,7 @@ test('the router ranks a request without its kickflip address word and greeting,
   const prompts = [];
   const ask = async (prompt) => { prompts.push(prompt); return { ranking: [{ route: 'shop', reason: 'checkout is the shop' }] }; };
   const readTitle = async () => assert.fail('no link to read');
-  await queueAndDrain({ text: 'Hey @KickFlip, the checkout 500s', from: { via: 'slack', by: 'Maya' } }, { manifest: manifestOf(shop, hub), ask, readTitle, paused: () => false });
+  await queueAndDrain({ text: 'Hey @KickFlip, the checkout 500s', from: { via: 'slack', by: 'Mia' } }, { manifest: manifestOf(shop, hub), ask, readTitle, paused: () => false });
   assert.equal(requestOf(prompts[0]), 'the checkout 500s');
   assert.equal(events(shop[1].dir)[0].data.text, 'Hey @KickFlip, the checkout 500s');
 });
@@ -118,7 +118,7 @@ test('a request that is only a GitHub PR or issue link ranks on its title and re
   const readTitle = async (repo, number) => { reads.push([repo, number]); if (number === 13) throw new Error('gh: not found'); return 'Fix the basket total'; };
   const opts = { manifest: manifestOf(shop, hub), ask, readTitle, paused: () => false };
   await queueAndDrain({ text: '@kickflip https://github.com/acme/shop/pull/12', from: { via: 'hub' } }, opts);
-  await queueAndDrain({ text: 'Maya: hey kickflip <https://github.com/acme/shop/issues/13|acme/shop#13>', from: { via: 'slack', by: 'Maya' } }, opts);
+  await queueAndDrain({ text: 'Mia: hey kickflip <https://github.com/acme/shop/issues/13|acme/shop#13>', from: { via: 'slack', by: 'Mia' } }, opts);
   await queueAndDrain({ text: 'kickflip look at https://github.com/acme/shop/pull/12', from: { via: 'hub' } }, opts);
   assert.deepEqual(reads, [['acme/shop', 12], ['acme/shop', 13]]);
   assert.deepEqual(prompts.map(requestOf), ['acme/shop: Fix the basket total', 'acme/shop', 'look at https://github.com/acme/shop/pull/12']);
@@ -165,7 +165,7 @@ test("the hub page's rows: newest first, each linked to the card its ask became,
   fs.writeFileSync(path.join(shop[1].dir, 'data', 'threads', 'ask__e2.jsonl'),
     JSON.stringify({ who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Other.', link: '/other/#selectedCard=ask%3Ae9' }) + '\n');
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [
-    { id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'slack', by: 'Maya', route: 'shop', eventId: 'e1', reason: 'shop' },
+    { id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'slack', by: 'Mia', route: 'shop', eventId: 'e1', reason: 'shop' },
     { id: 'r2', at: '2026-11-12T09:30:00Z', text: 'rename', via: 'slack', by: 'Sam', route: 'shop', eventId: 'e2', reason: 'nearest' },
     { id: 'r3', at: '2026-11-12T09:40:00Z', text: 'not yet a task', via: 'slack', by: 'Sam', route: 'shop', eventId: 'e3', reason: 'shop again' },
   ] }));
@@ -191,7 +191,7 @@ test("the hub page's rows are the router's requests alone: a question another bo
     ev('a2', '2026-11-12T09:45:00Z', 'board-ask', { text: 'and Y?', from: { route: 'other', title: 'Other' } }),
     ev('x1', '2026-11-12T08:30:00Z', 'board-ask-answered', { id: 'a1', text: 'because' }),
   ].join('\n') + '\n');
-  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'slack', by: 'Maya', route: 'shop', eventId: 'e1', reason: 'shop' }] }));
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'slack', by: 'Mia', route: 'shop', eventId: 'e1', reason: 'shop' }] }));
   const rows = await routedRows({ manifest: manifestOf(shop, other) });
   assert.deepEqual(rows.map((r) => r.id), ['r1']);
 });
@@ -213,7 +213,7 @@ test("a board's events are read once and then only what was appended, and a repl
   const ev = (id, kind, data) => JSON.stringify({ id, ts: '2026-11-12T08:00:00Z', kind, data }) + '\n';
   // A row reads trying until its ask is taken; a deleted ask's ask-withdrawn event takes it, which only the events tell.
   const gone = (id) => ev(`w-${id}`, 'ask-withdrawn', { id });
-  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: ['e1', 'e2', 'e3', 'e4'].map((id) => ({ id, at: '2026-11-12T09:00:00Z', text: id, via: 'slack', by: 'Maya', route: 'shop', eventId: id, reason: 'shop' })) }));
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: ['e1', 'e2', 'e3', 'e4'].map((id) => ({ id, at: '2026-11-12T09:00:00Z', text: id, via: 'slack', by: 'Mia', route: 'shop', eventId: id, reason: 'shop' })) }));
   const takenRows = async () => (await routedRows({ manifest })).filter((r) => !r.trying).map((r) => r.id).sort();
   fs.writeFileSync(file, gone('e1') + gone('e2'));
   const reads = [];
@@ -278,14 +278,14 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   const manifest = manifestOf(a, b, c);
   const boards = listBoards(manifest);
   const slack = { channel: 'D1', thread_ts: '1792801001.000100', ts: '1792801003.000100' };
-  const { routed: [entry] } = await queueAndDrain({ text: 'keep my Mac awake', fields: { quick: true }, from: { via: 'slack', by: 'Maya', slack } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
+  const { routed: [entry] } = await queueAndDrain({ text: 'keep my Mac awake', fields: { quick: true }, from: { via: 'slack', by: 'Mia', slack } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
   const [first] = events(a[1].dir);
   await assert.rejects(passAsk(a[1].dir, first.id, '', { boards }), /--next needs/);
   await passAsk(a[1].dir, first.id, 'not this repo', { boards });
   const [second] = events(b[1].dir);
   assert.equal(second.data.text, 'keep my Mac awake');
   assert.equal(second.data.quick, true, "the ask's intent rides on");
-  assert.deepEqual({ ...second.data.routed, at: 'x' }, { reason: 'b might', via: 'slack', by: 'Maya', slack, at: 'x', id: entry.id, next: [], passed: [{ route: 'a', reason: 'not this repo' }] });
+  assert.deepEqual({ ...second.data.routed, at: 'x' }, { reason: 'b might', via: 'slack', by: 'Mia', slack, at: 'x', id: entry.id, next: [], passed: [{ route: 'a', reason: 'not this repo' }] });
   assert.equal(second.data.from, undefined, 'a passed ask reads as routed, not handed');
   assert.deepEqual(thread(a[1].dir, first.id).map((m) => [m.line, m.link]), [['ask-moved', `/b/#selectedCard=${encodeURIComponent(`ask:${second.id}`)}`]]);
   let [logged] = read(ROUTED_LOG).routed;
@@ -305,7 +305,7 @@ test("Haiku answers an ask every board passed, once, from the passes and the ask
   const a = board('a', {}); const b = board('b', {});
   const manifest = manifestOf(a, b);
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [
-    { id: 'r1', at: '2026-11-21T09:00:00Z', text: 'keep my Mac awake?', via: 'slack', by: 'Maya', route: 'b', eventId: 'e2', reason: 'b might', unplaced: true, passed: [{ route: 'a', reason: 'not this repo' }, { route: 'b', reason: 'a macOS question' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } },
+    { id: 'r1', at: '2026-11-21T09:00:00Z', text: 'keep my Mac awake?', via: 'slack', by: 'Mia', route: 'b', eventId: 'e2', reason: 'b might', unplaced: true, passed: [{ route: 'a', reason: 'not this repo' }, { route: 'b', reason: 'a macOS question' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } },
     { id: 'r2', at: '2026-11-21T09:10:00Z', text: 'fix the basket', via: 'hub', by: 'love', route: 'a', eventId: 'e3', reason: 'a' },
   ] }));
   fs.rmSync(SLACK_QUEUE, { force: true });
@@ -336,7 +336,7 @@ test("Haiku answers an ask every board passed, once, from the passes and the ask
 test('a failed answer is retried each tick until the last try, which keeps the error', async () => {
   const a = board('a', {});
   const manifest = manifestOf(a);
-  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-21T09:00:00Z', text: 'q?', via: 'slack', by: 'Maya', route: 'a', eventId: 'e1', reason: 'a', unplaced: true, passed: [{ route: 'a', reason: 'no' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } }] }));
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-21T09:00:00Z', text: 'q?', via: 'slack', by: 'Mia', route: 'a', eventId: 'e1', reason: 'a', unplaced: true, passed: [{ route: 'a', reason: 'no' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } }] }));
   const broken = async () => { throw new Error('claude -p timed out'); };
   for (let i = 0; i < ROUTE_TRIES + 1; i++) await answerUnplaced({ manifest, ask: broken, paused: () => false });
   let [logged] = read(ROUTED_LOG).routed;
@@ -356,7 +356,7 @@ test("the hub page's rows: a routed ask its board hasn't sorted reads trying wit
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [
     { id: 'r1', at: '2026-11-21T09:00:00Z', text: 'trying', via: 'hub', by: 'love', route: 'b', eventId: 'e2', reason: 'b might', passed },
     { id: 'r2', at: '2026-11-21T09:05:00Z', text: 'taken', via: 'hub', by: 'love', route: 'b', eventId: 'e3', reason: 'b might' },
-    { id: 'r3', at: '2026-11-21T09:10:00Z', text: 'nobody', via: 'slack', by: 'Maya', link: 'https://slack.com/x', route: 'b', eventId: 'e4', reason: 'b might', unplaced: true, passed, slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' }, answer: { text: 'Use caffeinate.', at: '2026-11-21T09:11:00Z', slack: '1.3' } },
+    { id: 'r3', at: '2026-11-21T09:10:00Z', text: 'nobody', via: 'slack', by: 'Mia', link: 'https://slack.com/x', route: 'b', eventId: 'e4', reason: 'b might', unplaced: true, passed, slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' }, answer: { text: 'Use caffeinate.', at: '2026-11-21T09:11:00Z', slack: '1.3' } },
   ] }));
   const rows = await routedRows({ manifest: manifestOf(a, b) });
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
@@ -373,9 +373,9 @@ test("the owner puts an unplaced ask on a board: it's filed there with its words
   fs.mkdirSync(path.join(b[1].dir, 'data', 'uploads'), { recursive: true });
   fs.writeFileSync(path.join(b[1].dir, 'data', 'uploads', '1700-shot.png'), 'png');
   const slack = { channel: 'D1', thread_ts: '1.1', ts: '1.2' };
-  fs.writeFileSync(path.join(b[1].dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'e4', ts: '2026-11-21T09:10:00Z', kind: 'ask', data: { text: 'nobody', request: 'grill', files: [{ name: 'shot.png', url: 'uploads/1700-shot.png' }], routed: { reason: 'b might', via: 'slack', by: 'Maya', slack, at: '2026-11-21T09:10:00Z', id: 'r3', next: [] } } }) + '\n');
+  fs.writeFileSync(path.join(b[1].dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'e4', ts: '2026-11-21T09:10:00Z', kind: 'ask', data: { text: 'nobody', request: 'grill', files: [{ name: 'shot.png', url: 'uploads/1700-shot.png' }], routed: { reason: 'b might', via: 'slack', by: 'Mia', slack, at: '2026-11-21T09:10:00Z', id: 'r3', next: [] } } }) + '\n');
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [
-    { id: 'r3', at: '2026-11-21T09:10:00Z', text: 'nobody', via: 'slack', by: 'Maya', route: 'b', eventId: 'e4', reason: 'b might', unplaced: true, passed: [{ route: 'b', reason: 'no' }], slack, answer: { text: 'x', at: '2026-11-21T09:11:00Z' } },
+    { id: 'r3', at: '2026-11-21T09:10:00Z', text: 'nobody', via: 'slack', by: 'Mia', route: 'b', eventId: 'e4', reason: 'b might', unplaced: true, passed: [{ route: 'b', reason: 'no' }], slack, answer: { text: 'x', at: '2026-11-21T09:11:00Z' } },
     { id: 'r4', at: '2026-11-21T09:20:00Z', text: 'routed', via: 'hub', by: 'love', route: 'a', eventId: 'e5', reason: 'a' },
   ] }));
   await assert.rejects(placeRow('r4', 'b', { manifest }), /isn't waiting for a board/);
@@ -385,7 +385,7 @@ test("the owner puts an unplaced ask on a board: it's filed there with its words
   assert.equal(e.data.text, 'nobody');
   assert.equal(e.data.request, 'grill');
   assert.match(e.data.files[0].url, /^uploads\/\d+-shot\.png$/);
-  assert.deepEqual({ ...e.data.routed, at: 'x' }, { reason: 'you put it here after no board took it', via: 'slack', by: 'Maya', slack, at: 'x', id: 'r3', next: [] });
+  assert.deepEqual({ ...e.data.routed, at: 'x' }, { reason: 'you put it here after no board took it', via: 'slack', by: 'Mia', slack, at: 'x', id: 'r3', next: [] });
   const [logged] = read(ROUTED_LOG).routed;
   assert.deepEqual([logged.route, logged.eventId, logged.unplaced, logged.placed], ['a', e.id, undefined, true]);
   const row = (await routedRows({ manifest })).find((r) => r.id === 'r3');

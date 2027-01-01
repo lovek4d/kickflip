@@ -4,7 +4,7 @@
 
 ## What tailscale serve sends (checked live, 11/04)
 
-A throwaway echo server was joined as a plain page (`kickflip join --name gh162-echo --port 4799`), curled, then removed with `kickflip leave`. The host was Tailscale 1.102.4 on macOS, with `https://loves-macbook-pro.myth-alkaline.ts.net` proxying `/` to `http://127.0.0.1:4500`.
+A throwaway echo server was joined as a plain page (`kickflip join --name gh162-echo --port 4799`), curled, then removed with `kickflip leave`. The host was Tailscale 1.102.4 on macOS, with `https://mac.tailnet-name.ts.net` proxying `/` to `http://127.0.0.1:4500`.
 
 - **From the host through the tailnet URL**, the site saw the request arrive from `127.0.0.1` with:
   - `X-Forwarded-For: 100.81.98.101`, which is the host node's own IPv4 address and is on its `utun` interface;

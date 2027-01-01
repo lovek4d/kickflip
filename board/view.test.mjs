@@ -13318,7 +13318,7 @@ for (const kind of ['an open task', 'a shut task', 'a lane', 'Done', 'New', 'a f
 
 test("the hub page's New stays as tapped through a redraw that comes before the browser's toggle event", async () => {
   const hub = stampedHub();
-  const routed = (text) => ({ id: 'r1', at: new Date(NOW).toISOString(), text, via: 'slack', by: 'Maya', reason: 'shop', to: { route: 'shop', ref: 'T-1', title: 'Checkout', href: '/shop/' } });
+  const routed = (text) => ({ id: 'r1', at: new Date(NOW).toISOString(), text, via: 'slack', by: 'Mia', reason: 'shop', to: { route: 'shop', ref: 'T-1', title: 'Checkout', href: '/shop/' } });
   hub.state.routed = [routed('drawn 0')];
   const device = hubDevice(hub);
   const at = await device.open();
