@@ -27,7 +27,7 @@
      (docs/adr/2026-12-21-0155-borders-are-a-step-firmer-in-both-themes.md).
      The semantic colours and their priority read the same on the panel. */
   :root { --bg: #000000; --panel: #0b0b0d; --line: #2a2a30; --text: #f2f2f5; --muted: #85858f;
-    --accent: #68bbff; --accent-soft: #0e1621; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #f0ad54; --bad: #ff453a; --purple: #ab7df8;
+    --accent: #68bbff; --accent-soft: #0e1621; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #f0ad54; --bad: #ff6051; --purple: #ab7df8;
     --chip: #101012; --band: #0e0e10; --claude: #13100d;
     --selected: color-mix(in srgb, var(--text) 17%, var(--panel)); --hub-fill: rgb(21 21 24); color-scheme: dark; }
 }
