@@ -252,6 +252,8 @@ export async function fetchPR({ repo, pr, since, comments = true, login = undefi
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). GraphQL has no `since`,
 // so each PR brings its last 50 comments, reviews and review threads of 20 comments, and reportOf filters them by time.
 const AUTHOR = 'author { __typename login }';
+// A post's author, and who they are to its repo.
+const POSTER = `${AUTHOR} authorAssociation`;
 // Title, size and whether anyone approved are for the PR's Slack link and its reactions; url, merge
 // time, branch, update time and each reviewer's latest state are for the board's badges, and its base and its tip for its fix runs
 // (docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md). Each inline comment's review folds it into that review's one wait
@@ -260,9 +262,9 @@ const AUTHOR = 'author { __typename login }';
 const PR_QUERY_FIELDS = `state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName baseRefName baseRef { target { oid } } updatedAt ${AUTHOR}`
   + ` latestReviews(first: 50) { nodes { state ${AUTHOR} } }`
   + ' commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } ... on StatusContext { context state createdAt } } } } } } }'
-  + ` comments(last: 50) { nodes { databaseId ${AUTHOR} createdAt body url } }`
-  + ` reviews(last: 50) { nodes { databaseId ${AUTHOR} submittedAt body state url } }`
-  + ` reviewThreads(last: 50) { nodes { comments(first: 20) { nodes { databaseId ${AUTHOR} createdAt body url path line replyTo { databaseId } pullRequestReview { databaseId } } } } }`;
+  + ` comments(last: 50) { nodes { databaseId ${POSTER} createdAt body url } }`
+  + ` reviews(last: 50) { nodes { databaseId ${POSTER} submittedAt body state url } }`
+  + ` reviewThreads(last: 50) { nodes { comments(first: 20) { nodes { databaseId ${POSTER} createdAt body url path line replyTo { databaseId } pullRequestReview { databaseId } } } } }`;
 
 // gh api graphql answers a query that partly failed with its data and errors on stdout and a non-zero exit. A query
 // with no data throws, its reason gh's first line, for the board's GitHub link to name.
@@ -318,13 +320,13 @@ const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderB
 export const FEED_ISSUES = 50;
 export const FEED_COMMENTS = 50;
 export const FEED_EVENTS = 20;
-const COMMENT_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { databaseId ${AUTHOR} createdAt body url }`;
+const COMMENT_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { databaseId ${POSTER} createdAt body url }`;
 const ASSIGNEE = 'assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } }';
 const EVENT_FIELDS = `timelineItems(last: ${FEED_EVENTS}, itemTypes: [RENAMED_TITLE_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes { __typename ... on Node { id }`
   + ' ... on RenamedTitleEvent { createdAt actor { login } previousTitle currentTitle }'
   + ` ... on AssignedEvent { createdAt actor { login } ${ASSIGNEE} } ... on UnassignedEvent { createdAt actor { login } ${ASSIGNEE} }`
   + ' ... on ClosedEvent { createdAt actor { login } stateReason } ... on ReopenedEvent { createdAt actor { login } } } }';
-const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } body comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
+const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } authorAssociation body comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
 // A timeline event as the feed's change: {field: title | assignee | state, from, to, login: its actor's or null, at,
 // ours: whether kickflip made it, by the event's noted id (our-posts.mjs)}, a state open, closed, or closed as the reason
 // GitHub gives when it isn't completed (closed as not planned).
@@ -382,7 +384,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
   const issues = Object.fromEntries(issueRepos.flatMap((repo, i) => (data[`issues${i}`]?.issues ? [[repo, { total: data[`issues${i}`].issues.totalCount, nodes: data[`issues${i}`].issues.nodes }]] : [])));
   const mine = new Set([data.viewer?.login, ...logins].filter(Boolean));
   const ours = (post) => isOurs({ place: 'github', text: post.body ?? '', mine: mine.has(post.author?.login) });
-  const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null, ours: ours(c) }));
+  const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, association: c.authorAssociation ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null, ours: ours(c) }));
   // An issue's comments still short: a page that goes on before its oldest, which is after the mark. → the next read, or none
   const shortOf = (feed, issue, page) => (page?.pageInfo?.hasPreviousPage && issue.comments[0]?.at > feed.since ? [{ ...feed, issue, before: page.pageInfo.startCursor }] : []);
   const fed = {};
@@ -400,7 +402,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
   const takePage = (feed, answer, i) => {
     const page = answer[`feed${i}`]?.issues;
     if (!page) { delete fed[feed.repo]; return []; }
-    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, ours: ours(n), comments: commentsOf(n.comments), changes: (n.timelineItems?.nodes ?? []).map(changeOf) }));
+    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, association: n.authorAssociation ?? null, ours: ours(n), comments: commentsOf(n.comments), changes: (n.timelineItems?.nodes ?? []).map(changeOf) }));
     page.nodes.forEach((n, k) => short.push(...shortOf(feed, got[k], n.comments)));
     fed[feed.repo] = [...(fed[feed.repo] || []), ...got];
     return page.pageInfo?.hasNextPage ? [{ ...feed, after: page.pageInfo.endCursor }] : [];
@@ -439,7 +441,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
   }
   const results = nodes.map((p) => {
     if (p.error) return p;
-    const comment = (c) => ({ id: c.databaseId ?? null, user: user(c.author), created_at: c.createdAt ?? null, body: c.body ?? null, html_url: c.url ?? null, ours: ours(c) });
+    const comment = (c) => ({ id: c.databaseId ?? null, user: user(c.author), author_association: c.authorAssociation ?? null, created_at: c.createdAt ?? null, body: c.body ?? null, html_url: c.url ?? null, ours: ours(c) });
     const reviewComments = (p.reviewThreads?.nodes ?? []).flatMap((t) => t.comments?.nodes ?? []).map((c) => ({ ...comment(c), path: c.path ?? null, line: c.line ?? null, in_reply_to_id: c.replyTo?.databaseId ?? null, pull_request_review_id: c.pullRequestReview?.databaseId ?? null }));
     return {
       view: { state: p.state, isDraft: p.isDraft, reviewDecision: p.reviewDecision, mergeable: p.mergeable, mergeStateStatus: p.mergeStateStatus, headRefOid: p.headRefOid,
@@ -451,24 +453,34 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
         reviews: Object.fromEntries((p.latestReviews?.nodes ?? []).filter((r) => r.author?.login).map((r) => [r.author.login, r.state])) },
       issueComments: (p.comments?.nodes ?? []).map(comment),
       reviewComments,
-      reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null, ours: ours(r) })),
+      reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), author_association: r.authorAssociation ?? null, submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null, ours: ours(r) })),
     };
   });
   return { login: data.viewer?.login ?? null, rate, results, open, issues, feeds: fed };
 }
 
+// [Only a repo's owner, members and collaborators wake an agent from GitHub](../docs/adr/2027-01-01-1445-only-a-repos-own-people-wake-an-agent-from-github.md)
+// Whether GitHub's authorAssociation puts a post's author outside its repo, one GitHub gives none for with them. The
+// owner's own login and Codex's bot are never asked about.
+const INSIDE = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+export const fromOutside = (association) => !INSIDE.includes(association);
+// A GitHub login as a thread line's author: one that spells the owner's or an agent's own name takes an @, so it never
+// reads as them.
+export const authorName = (login) => (['love', 'claude', 'builder', 'external'].includes(login.toLowerCase()) ? `@${login}` : login);
+
 // The report of a PR as fetchPR or fetchPRs read it, for a board whose login is me: ours under another login reads as
-// that login's.
+// that login's. An outsider's comment or review carries outsider.
 export function reportOf({ view, issueComments, reviewComments, reviews }, { pr, since, me }) {
-  const comment = (c, kind) => ({ kind, id: c.id ?? null, login: c.user?.login ?? null, at: c.created_at ?? null, body: c.body ?? null, ours: c.ours });
+  const comment = (c, kind) => ({ kind, id: c.id ?? null, login: c.user?.login ?? null, at: c.created_at ?? null, body: c.body ?? null, ours: c.ours, association: c.author_association });
   const events = [
     ...issueComments.map((c) => ({ ...comment(c, 'issue_comment'), url: c.html_url ?? null })),
     ...reviewComments.map((c) => ({ ...comment(c, 'review_comment'), path: c.path ?? null, line: c.line ?? null, in_reply_to: c.in_reply_to_id ?? null, review_id: c.pull_request_review_id ?? null, url: c.html_url ?? null })),
-    ...reviews.map((r) => ({ kind: 'review', id: r.id ?? null, login: r.user?.login ?? null, at: r.submitted_at ?? null, body: r.body ?? null, state: r.state ?? null, url: r.html_url ?? null, ours: r.ours })),
-  ].filter((e) => e.at != null && e.at > since).map(({ ours, ...e }) => ({
-    ...e, who: e.login === me ? (ours ? 'me' : 'user')
-      : /codex/.test(e.login) ? 'codex' : /\[bot\]$|^linear/.test(e.login) ? 'bot' : 'reviewer',
-  })).filter((e) => e.who !== 'me' && e.who !== 'bot').sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+    ...reviews.map((r) => ({ kind: 'review', id: r.id ?? null, login: r.user?.login ?? null, at: r.submitted_at ?? null, body: r.body ?? null, state: r.state ?? null, url: r.html_url ?? null, ours: r.ours, association: r.author_association })),
+  ].filter((e) => e.at != null && e.at > since).map(({ ours, association, ...e }) => {
+    const who = e.login === me ? (ours ? 'me' : 'user')
+      : /codex.*\[bot\]$/.test(e.login) ? 'codex' : /\[bot\]$|^linear/.test(e.login) ? 'bot' : 'reviewer';
+    return { ...e, who, ...(who === 'reviewer' && fromOutside(association) ? { outsider: true } : {}) };
+  }).filter((e) => e.who !== 'me' && e.who !== 'bot').sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
   const checks = view.statusCheckRollup ?? [];
   const latest = latestRuns(checks);
   return {

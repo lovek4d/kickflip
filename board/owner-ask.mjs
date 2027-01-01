@@ -12,10 +12,11 @@ import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 export { askOwner, tapOn } from './done-ask.mjs';
 
 // The kinds of line an agent speaks in. A line with no kind and no command is a message, somebody's words unless a bot
-// wrote it; every other line is the board's own, which says nothing about the plan.
+// or someone outside the task's GitHub repo wrote it; every other line is the board's own, which says nothing about the
+// plan.
 const SPOKEN = [ANSWER, REPORT, VISUAL, PROTOTYPE_LINE, BUILDER_ASK.ask, BUILDER_ASK.answer];
 /** @param {import('./stored.d.ts').ThreadLine} line */
-export const endsAsk = (line) => (line.kind ? SPOKEN.includes(line.kind) || (line.kind === HUB && line.line === 'questions-added') : !line.command && !line.bot);
+export const endsAsk = (line) => (line.kind ? SPOKEN.includes(line.kind) || (line.kind === HUB && line.line === 'questions-added') : !line.command && !line.bot && !line.outsider);
 
 // The asks a command ended, each {key, on}, gathered while fn runs (commands.mjs runCommand says them).
 /** @type {AsyncLocalStorage<{key: string, on: string}[]>} */

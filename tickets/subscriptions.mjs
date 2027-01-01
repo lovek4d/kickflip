@@ -24,7 +24,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { liveSessions } from '../hub/live.mjs';
-import { githubIssues, signed } from '../hub/pr-report.mjs';
+import { fromOutside, githubIssues, signed } from '../hub/pr-report.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 const dir = () => path.join(os.homedir(), '.claude', 'kickflip', 'tickets');
@@ -180,10 +180,19 @@ export function subscriberHearings() {
 const marked = (read) => (read.ours ? { ours: true } : {});
 const changeEntry = (ticket, c, by, url) => ({ kind: 'change', ticket, field: c.field, from: c.from, to: c.to, ...(by ? { by } : {}), ...marked(c), at: c.at, url });
 
+// Whether GitHub news e is an outsider's (hub/pr-report.mjs fromOutside), login the owner's. A change carries no
+// association, and GitHub lets only an issue's author or someone with access to its repo make one, so it is an
+// outsider's only when its issue's outside author made it.
+function outsiders(e, login) {
+  if (e.ours || !e.login || e.login === login) return false;
+  if (e.kind !== 'change') return fromOutside(e.association);
+  return e.login === e.opener.login && fromOutside(e.opener.association);
+}
+
 // The GitHub check's listener for each session following a GitHub repo or issue (github-comments.mjs hearIssueFeeds):
-// {repos, since, heard(e), mark(at), failed}. A repo's followers hear its new issues and every comment on and change to
-// its issues, an issue's the comments on it and its changes; a comment any kickflip process posted, ours, is passed
-// over. Entries take the feed's one shape, the ticket owner/repo#n.
+// {repos, since, heard(e, login), mark(at), failed}. A repo's followers hear its new issues and every comment on and
+// change to its issues, an issue's the comments on it and its changes; a comment any kickflip process posted, ours, is
+// passed over. Entries take the feed's one shape, the ticket owner/repo#n, an outsider's marked outsider.
 export function subscriberGithubHearings() {
   return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.repo || x.issue)).map(([session, s]) => {
     const repos = s.to.filter((x) => x.repo).map((x) => x.repo);
@@ -191,13 +200,14 @@ export function subscriberGithubHearings() {
     return {
       repos: [...new Set([...repos, ...issues.map((i) => i.split('#')[0])])], since: s.heard.github,
       failed: `session ${session}: could not write a GitHub issue comment to its feed`,
-      heard: (e) => {
+      heard: (e, login) => {
         const followed = repos.includes(e.repo);
-        if (e.kind === 'ticket') { if (followed) append(session, { kind: 'ticket', ticket: e.ref, title: e.title, by: e.login || 'GitHub', ...marked(e), url: e.url, at: e.at }); return; }
+        const outside = outsiders(e, login) ? { outsider: true } : {};
+        if (e.kind === 'ticket') { if (followed) append(session, { kind: 'ticket', ticket: e.ref, title: e.title, by: e.login || 'GitHub', ...marked(e), ...outside, url: e.url, at: e.at }); return; }
         if (!(followed || issues.includes(`${e.repo}#${e.number}`))) return;
-        if (e.kind === 'change') { append(session, changeEntry(e.ref, e, e.login, e.url)); return; }
+        if (e.kind === 'change') { append(session, { ...changeEntry(e.ref, e, e.login, e.url), ...outside }); return; }
         if (e.ours) return;
-        append(session, { kind: 'comment', ticket: e.ref, id: e.id, by: e.login || 'GitHub', text: e.body, url: e.url, at: e.at });
+        append(session, { kind: 'comment', ticket: e.ref, id: e.id, by: e.login || 'GitHub', ...outside, text: e.body, url: e.url, at: e.at });
       },
       mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.github = at; }),
     };
@@ -258,10 +268,10 @@ export async function commentAs(session, { ticket, text, answers = undefined }, 
 // An entry as one line of text: what came in, on which ticket, by whom, kickflip for ours. With words, a comment's words
 // follow, and a change's link.
 export function newsLine(e, { words = false } = {}) {
-  const by = e.ours ? 'kickflip' : e.by;
+  const by = e.ours ? 'kickflip' : e.outsider ? `${e.by} (from outside the repo)` : e.by;
   if (e.kind === 'ticket') return `new ticket ${e.ticket} by ${by}: ${e.title} ${e.url}`;
   if (e.kind === 'change') return `${e.field} of ${e.ticket}${by ? ` by ${by}` : ''}: ${e.from ?? 'none'} → ${e.to ?? 'none'}${words ? ` ${e.url}` : ''}`;
-  return `comment ${e.id} on ${e.ticket} by ${e.by}${words ? ` ${e.url}\n${e.text.replace(/^/gm, '  ')}` : ''}`;
+  return `comment ${e.id} on ${e.ticket} by ${by}${words ? ` ${e.url}\n${e.text.replace(/^/gm, '  ')}` : ''}`;
 }
 
 // What heads the feed's words wherever they are printed.
@@ -292,6 +302,9 @@ export async function showTicket(session, ticket, { linear, github = githubIssue
 }
 
 const lineOf = (file) => readState(file, { line: 0 }).line;
+// An outsider's entries wake no session: they wait in its feed for one that isn't, or for a read.
+const wakes = (entries) => entries.some((e) => !e.outsider);
+const unreadOf = (session) => feedOf(session).slice(lineOf(readFile(session)));
 // The entries of session's feed it hasn't read, and marks them read. → [entry]
 export function readNews(session) {
   const feed = feedOf(session);
@@ -299,22 +312,22 @@ export function readNews(session) {
   if (news.length) saveJSON(readFile(session), { line: feed.length });
   return news;
 }
-// `kickflip tickets wait`'s loop: reads session's news, and while there is none, and the session follows something
-// and isn't gone, waits out pause() and reads again. → the news, or [] when it follows nothing or is gone
+// `kickflip tickets wait`'s loop: reads session's news once some of it wakes, and until then, while the session follows
+// something and isn't gone, waits out pause() and looks again. → the news, or [] when it follows nothing or is gone
 export async function waitNews(session, { pause, gone }) {
   for (;;) {
     if (!subscriptionsOf(session).length) return [];
-    const news = readNews(session);
-    if (news.length || await gone()) return news;
+    if (wakes(unreadOf(session))) return readNews(session);
+    if (await gone()) return [];
     await pause();
   }
 }
 
-// The entries the hook hasn't signalled yet, unread, and marks them signalled. → [entry]
+// The entries the hook hasn't signalled yet, unread, once some of them wake, and marks them signalled. → [entry]
 export function signalNews(session) {
   const feed = feedOf(session);
-  const from = Math.max(lineOf(readFile(session)), lineOf(shownFile(session)));
-  if (feed.length <= from) return [];
+  const news = feed.slice(Math.max(lineOf(readFile(session)), lineOf(shownFile(session))));
+  if (!wakes(news)) return [];
   saveJSON(shownFile(session), { line: feed.length });
-  return feed.slice(from);
+  return news;
 }

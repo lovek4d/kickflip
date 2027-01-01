@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchPR, fetchPRs, prForReview, reportOf, reviewsSince, checksPassed, githubLogin, PR_VIEW_FIELDS, PR_BATCH } from './pr-report.mjs';
+import { fetchPR, fetchPRs, prForReview, reportOf, reviewsSince, checksPassed, githubLogin, fromOutside, PR_VIEW_FIELDS, PR_BATCH } from './pr-report.mjs';
 import { fakeGh, prView, writePR, writePRFiles, writeMergeBase, writeUser, writeIssueComments, writeIssueFeed, writeReviewComments, writeReviews,writeRate, writeTimeout, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -34,6 +34,27 @@ after(() => {
   process.env.HOME = priorHome;
   process.env.PATH = priorPath;
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+// [Only a repo's owner, members and collaborators wake an agent from GitHub](../docs/adr/2027-01-01-1445-only-a-repos-own-people-wake-an-agent-from-github.md)
+test('only an owner, a member or a collaborator of a repo is not from outside it', () => {
+  for (const association of ['OWNER', 'MEMBER', 'COLLABORATOR']) assert.equal(fromOutside(association), false, association);
+  for (const association of ['CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', 'NONE', null, undefined]) assert.equal(fromOutside(association), true, String(association));
+});
+
+test("a PR's report marks an outsider's comment and review, never the owner's or Codex's bot", async () => {
+  const by = (c, author_association) => ({ ...c, author_association });
+  writeIssueComments(dir, 7, [
+    by(comment(1, 'owner', '2026-10-23T11:00:00Z'), 'NONE'),
+    by(comment(2, 'chatgpt-codex-connector[bot]', '2026-10-23T11:01:00Z'), 'NONE'),
+    by(comment(3, 'codex-fan', '2026-10-23T11:02:00Z'), 'NONE'),
+    by(comment(4, 'ann', '2026-10-23T11:03:00Z'), 'MEMBER'),
+  ]);
+  writeReviewComments(dir, 7, [by({ ...comment(5, 'mallory', '2026-10-23T11:04:00Z'), path: 'app.mjs', line: 1 }, null)]);
+  writeReviews(dir, 7, [{ id: 6, user: { login: 'mallory' }, author_association: 'CONTRIBUTOR', submitted_at: '2026-10-23T11:05:00Z', body: 'LGTM', state: 'APPROVED' }]);
+  const report = reportOf(await fetchPR({ ...input, login: 'owner' }), { ...input, me: 'owner' });
+  assert.deepEqual(report.events.map((e) => [e.id, e.who, Boolean(e.outsider)]),
+    [[1, 'user', false], [2, 'codex', false], [3, 'reviewer', true], [4, 'reviewer', false], [5, 'reviewer', true], [6, 'reviewer', true]]);
 });
 
 test('labels and maps each REST event shape, drops Claude and bots, and merges by string time', async () => {
@@ -91,8 +112,8 @@ test('state fields follow null fallthrough, and failing and pending read each ch
   const missing = reportOf({ view: {}, issueComments: [{ user: { login: 'ann' }, created_at: '2026-10-23T11:00:00Z' }], reviewComments: [{ created_at: '2026-10-23T12:00:00Z' }], reviews: [{ submitted_at: '2026-10-23T13:00:00Z' }] }, { ...input, me: 'owner' });
   assert.equal(missing.head, null);
   assert.equal(missing.state, null);
-  assert.deepEqual(missing.events[0], { kind: 'issue_comment', id: null, login: 'ann', at: '2026-10-23T11:00:00Z', body: null, url: null, who: 'reviewer' });
-  assert.deepEqual(missing.events[1], { kind: 'review_comment', id: null, login: null, at: '2026-10-23T12:00:00Z', body: null, path: null, line: null, in_reply_to: null, review_id: null, url: null, who: 'reviewer' });
+  assert.deepEqual(missing.events[0], { kind: 'issue_comment', id: null, login: 'ann', at: '2026-10-23T11:00:00Z', body: null, url: null, who: 'reviewer', outsider: true });
+  assert.deepEqual(missing.events[1], { kind: 'review_comment', id: null, login: null, at: '2026-10-23T12:00:00Z', body: null, path: null, line: null, in_reply_to: null, review_id: null, url: null, who: 'reviewer', outsider: true });
   assert.equal(missing.events[2].state, null);
 });
 

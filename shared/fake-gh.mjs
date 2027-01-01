@@ -270,6 +270,8 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
   }
   const user = read(path.join(dir, 'user.json'), null);
   const author = (u) => (u?.login ? (/\\[bot\\]$/.test(u.login) ? { __typename: 'Bot', login: u.login.replace(/\\[bot\\]$/, '') } : { __typename: 'User', login: u.login }) : null);
+  // A fixture that names no author_association reads as a collaborator's; null stands for none given.
+  const association = (x) => (x.author_association === undefined ? 'COLLABORATOR' : x.author_association);
   const list = (folder, repo, n) => { const v = read(fixture(folder, repo, n), []); return Array.isArray(v) ? v : []; };
   const data = { viewer: user ? { login: user.login } : null, rateLimit: rate };
   const errors = [];
@@ -284,7 +286,7 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
   // issue with its last 50 comments, and an older alias an issue's 50 comments before the cursor (a comment's index).
   const commentPage = (comments, before) => {
     const from = Math.max(0, before - 50);
-    return { pageInfo: { hasPreviousPage: from > 0, startCursor: String(from) }, nodes: comments.slice(from, before).map((c) => ({ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url })) };
+    return { pageInfo: { hasPreviousPage: from > 0, startCursor: String(from) }, nodes: comments.slice(from, before).map((c) => ({ databaseId: c.id, author: author(c.user), authorAssociation: association(c), createdAt: c.created_at, body: c.body, url: c.html_url })) };
   };
   const feedNodes = (owner, name) => { const f = read(path.join(dir, 'issue-feed', owner + '__' + name + '.json'), []); return Array.isArray(f) ? f : f.nodes || []; };
   for (const [, alias, owner, name, n, before] of args[3].matchAll(/(older\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ issue\\(number: (\\d+)\\) \\{ comments\\(last: \\d+, before: "(\\d+)"\\)/g)) {
@@ -298,7 +300,7 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
     const nodes = Array.isArray(fixture) ? fixture : fixture.nodes;
     const from = after ? Number(after[1]) : 0;
     const to = from + Number(/first: (\\d+)/.exec(given)[1]);
-    data[alias] = { issues: { pageInfo: { hasNextPage: to < nodes.length, endCursor: String(to) }, nodes: nodes.slice(from, to).map(({ comments = [], timeline = [], ...i }) => ({ ...i, comments: commentPage(comments, comments.length), timelineItems: { nodes: timeline.slice(-20) } })) } };
+    data[alias] = { issues: { pageInfo: { hasNextPage: to < nodes.length, endCursor: String(to) }, nodes: nodes.slice(from, to).map(({ comments = [], timeline = [], ...i }) => ({ ...i, authorAssociation: association(i), comments:commentPage(comments, comments.length), timelineItems: { nodes: timeline.slice(-20) } })) } };
   }
   for (const [, alias, owner, name, n] of args[3].matchAll(/(\\w+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ pullRequest\\(number: (\\d+)\\)/g)) {
     const repo = owner + '/' + name;
@@ -310,9 +312,9 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
       commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: statusCheckRollup.map(({ workflowName, startedAt, ...c }) => (c.__typename === 'StatusContext'
         ? { ...c, ...(startedAt ? { createdAt: startedAt } : {}) }
         : { ...c, ...(startedAt ? { startedAt } : {}), ...(workflowName ? { checkSuite: { workflowRun: { workflow: { name: workflowName } } } } : {}) })) } } } }] },
-      comments: { nodes: list('issue-comments', repo, n).map((c) => ({ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url })) },
-      reviews: { nodes: list('reviews', repo, n).map((r) => ({ databaseId: r.id, author: author(r.user), submittedAt: r.submitted_at, body: r.body, state: r.state, url: r.html_url })) },
-      reviewThreads: { nodes: list('review-comments', repo, n).map((c) => ({ comments: { nodes: [{ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url, path: c.path, line: c.line, replyTo: c.in_reply_to_id == null ? null : { databaseId: c.in_reply_to_id }, pullRequestReview: c.pull_request_review_id == null ? null : { databaseId: c.pull_request_review_id } }] } })) },
+      comments: { nodes: list('issue-comments', repo, n).map((c) => ({ databaseId: c.id, author: author(c.user), authorAssociation: association(c), createdAt: c.created_at, body: c.body, url: c.html_url })) },
+      reviews: { nodes: list('reviews', repo, n).map((r) => ({ databaseId: r.id, author: author(r.user), authorAssociation: association(r), submittedAt: r.submitted_at, body: r.body, state: r.state, url: r.html_url })) },
+      reviewThreads: { nodes: list('review-comments', repo, n).map((c) => ({ comments: { nodes: [{ databaseId: c.id, author: author(c.user), authorAssociation: association(c), createdAt: c.created_at, body: c.body, url: c.html_url, path: c.path, line: c.line, replyTo: c.in_reply_to_id == null ? null : { databaseId: c.in_reply_to_id }, pullRequestReview: c.pull_request_review_id == null ? null : { databaseId: c.pull_request_review_id } }] } })) },
     } };
   }
   console.log(JSON.stringify(errors.length ? { data, errors } : { data }));
@@ -431,6 +433,8 @@ try { value = fs.readFileSync(file, 'utf8'); } catch { if (!list) fail(); value 
 if (list) {
   value = JSON.parse(value);
   if (value.fail) fail();
+  // A PR's comment or review fixture that names no author_association reads as a collaborator's, as the query's does.
+  if (/\\/(comments(\\?since=.+)?|reviews)$/.test(args[3])) value = value.map((p) => ({ author_association: 'COLLABORATOR', ...p }));
   const pages = [];
   for (let i = 0; i < value.length; i += 2) pages.push(value.slice(i, i + 2));
   console.log(JSON.stringify(pages));

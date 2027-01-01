@@ -21,6 +21,12 @@ kickflip is a single-owner tool. It runs on the owner's Mac and serves the owner
 - Web pages in the owner's browser. The previews a board shows (prototypes and visuals) run in a sandboxed frame with an opaque origin, isolated from the app's origin. A site's own public/ files never replace the board's: the board's scripts and styles are looked up first, and the site's files serve only the paths the board doesn't use.
 - A file inside a served directory that points outside it (symlinks are refused).
 
+**Who can wake an agent from GitHub**
+
+On a public repo anyone can comment. An agent is woken by a comment or review only when GitHub counts its author as the repo's owner, a member of its organization or a collaborator, when it comes from the account the board reads GitHub with, or from Codex's review bot on a task's pull request. Anyone else's, and anyone's GitHub gives no association for, still shows on the task marked as from outside the repo, or in the feed of a session following the repo, and wakes no one. Its words are still read by an agent that is working on the task, so they are words from a stranger. [Only a repo's owner, members and collaborators wake an agent from GitHub](docs/adr/2027-01-01-1445-only-a-repos-own-people-wake-an-agent-from-github.md) has the rule.
+
+A new issue from a stranger on a board that pulls in open issues still becomes a task.
+
 **What stays outside the model**
 
 A process running as the same OS user can read anything the hub keeps on disk, and can run `kickflip link` and use its PIN. The sign-in stops a web page, or a one-line request from a builder, acting as the owner; it doesn't stop a process set on doing so. An agent is trusted not to approve, but nothing stops a determined one. If you run an agent you don't trust, run it as another user.

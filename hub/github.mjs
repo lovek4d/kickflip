@@ -28,7 +28,7 @@
 // its reviewers' reviews requested on GitHub (review-requests.mjs), a stack of PRs is brought up to date, and a board
 // with Auto merge on has its finished PRs merged (auto-merge.mjs).
 import path from 'node:path';
-import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
+import { authorName, checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { saidIn } from './review-words.mjs';
 import { githubStateFile, wavesDir, listBoards, eachBoard, prKey, readState, saveJSON } from './boards.mjs';
@@ -266,7 +266,7 @@ function lineText(event) {
 }
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a comment that says something waits on
-// the orchestrator, unless it is an approval or a review with no body and no inline comment; its first words for the
+// the orchestrator, unless its author is from outside the repo or it is an approval or a review with no body and no inline comment; its first words for the
 // waits sheet, and kickflip when its whole text names the codeword, the only comment words may go back to
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A review's inline comments (findings) wait in its one wait, which reads its body, else its first finding's title.
@@ -316,13 +316,13 @@ async function recordOnCard(board, { p, key }, report, siblings, { state, merged
   for (const e of eligible) {
     if (e.at <= p.since || written.has(idOf(e))) continue;
     const said = lineText(e);
-    const who = e.who === 'user' ? 'love' : names[String(e.login).toLowerCase()] || e.login;
+    const who = e.who === 'user' ? 'love' : names[String(e.login).toLowerCase()] || authorName(String(e.login));
     const link = e.url || `https://github.com/${p.repo}/pull/${p.pr}`;
     try {
       // Queued before its line, so a failed write retries both next check and the queue keeps it once.
       const findings = findingsOf(e);
-      if (!folded(e) && waitsOnUs(e, findings)) await queuePRComment(board.dir, card, queued(e, findings, { who, link, p }));
-      if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
+      if (!e.outsider && !folded(e) && waitsOnUs(e, findings)) await queuePRComment(board.dir, card, queued(e, findings, { who, link, p }));
+      if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, outsider: e.outsider, link });
       if (e.who === 'user') await clearRecommends(board.dir, card, { source: 'github', at: e.at, repo: p.repo, pr: p.pr, thread: e.kind === 'review_comment' ? e.in_reply_to ?? e.id : null });
       written.add(idOf(e));
     } catch (err) {

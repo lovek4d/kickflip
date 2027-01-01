@@ -246,13 +246,13 @@ export const markRead = (site, keys, marks = {}) => editJSON(readMarksFile(site)
   file.cards = Object.fromEntries([...new Set(keys)].sort().map((key) => [key, later(file.cards?.[key] || now, marks[key])]));
 });
 
-// board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.
+// board: another board's orchestrator's answer (answerBoardAsk), who naming its route.
 const VIA = ['github', 'slack', 'linear', 'board'];
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
 // A thread takes the board's status lines (appendStatus) and messages (appendMessage), the orchestrator's own words or
-// comments brought in; board-threads.test.mjs holds the code to it.
+// comments brought in; board-threads.test.mjs checks it.
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
-// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself, and ends the
+// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer does, and ends the
 // task's ask for the owner's tap on a line that does (owner-ask.mjs), but for one marked, which makes the ask.
 /** @type {(site: string, key: string, line: ThreadLine, options?: {told?: boolean, marked?: boolean}) => Promise<void>} */
 export async function appendThreadLine(site, key, line, { marked, ...options } = {}) {
@@ -339,10 +339,10 @@ export async function readThreadLog(file) {
 /**
  * @param {string} site
  * @param {string} key
- * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, bot?: boolean, close?: boolean, implement?: boolean, marked?: boolean, script?: string, triaged?: boolean, images?: import('./message-images.mjs').Image[]}} message
+ * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, bot?: boolean, outsider?: boolean, close?: boolean, implement?: boolean, marked?: boolean, script?: string, triaged?: boolean, images?: import('./message-images.mjs').Image[]}} message
  * bot: a bot wrote the comment brought in. marked: its caller marked the ask it makes.
  */
-export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, bot, close, implement, marked, script: scriptFile, triaged, images }) {
+export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, bot, outsider, close, implement, marked, script: scriptFile, triaged, images }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
   if ((close || implement) && (who !== 'claude' || via !== undefined)) fail(`thread --${close ? 'close' : 'implement'} is the orchestrator marking a task: it takes no --who or --via`);
@@ -365,12 +365,12 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
   }
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
-  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, script, triaged, files: await storeImages(site, images) };
+  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, outsider, script, triaged, files: await storeImages(site, images) };
   await appendThreadLine(site, key, line, { marked: marked || close || implement });
   return { file };
 }
 // command is a button's key (domain.mjs COMMANDS), which makes the line its status line; card, on a link's line, the other
-// card's key, whose ref and title the thread draws when it renders (domain.mjs threadOf).
+// card's key, whose ref and title the thread draws as it renders (domain.mjs threadOf).
 /**
  * @param {string} site
  * @param {string} key

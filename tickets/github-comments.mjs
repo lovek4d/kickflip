@@ -9,7 +9,7 @@
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A PR's comments are not here: the issues connection holds none, and they stay with the PR flow.
 import { appendEvent, eachBoard } from '../hub/boards.mjs';
-import { postToPR, signed } from '../hub/pr-report.mjs';
+import { authorName, fromOutside, postToPR, signed } from '../hub/pr-report.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { appendMessage } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
@@ -33,10 +33,11 @@ async function boardHearing(board, now) {
   return {
     repos: [repo.toLowerCase()], since, failed: `${board.route}: could not write a GitHub issue comment onto its task`,
     mark: (at) => markGithubIssuesHeard(board.dir, at),
-    // A comment on a task's issue lands on the task: a person's, anyone's, as an item-message carrying github {by?,
-    // link, issue}, which wakes the orchestrator; a bot's as a line via GitHub, which wakes no one. The hub's own posts,
-    // ours, are passed over. The owner's own is their word when it names kickflip; their other comments carry their
-    // name, as anyone's do, and clear each recommended reply waiting on a comment on that issue.
+    // A comment on a task's issue lands on the task: a person's who belongs to the repo (pr-report.mjs fromOutside) as
+    // an item-message carrying github {by?, link, issue, association}, which wakes the orchestrator; an outsider's as a
+    // line marked outsider and a bot's as a line via GitHub, which wake no one. The hub's own posts, ours, are passed
+    // over. The owner's own is their word when it names kickflip; their other comments carry their name, as anyone's
+    // do, and clear each recommended reply waiting on a comment on that issue.
     // login: the account the check's query ran as, the owner's unless the board names its own.
     async heard(e, login) {
       const task = e.kind === 'comment' && tasks.find((t) => t.ticket === `#${e.number}`);
@@ -44,8 +45,9 @@ async function boardHearing(board, now) {
       const me = board.githubLogin || login;
       const mine = Boolean(e.login) && e.login === me;
       if (!e.login || /\[bot\]$/.test(e.login)) { await appendMessage(board.dir, task.key, { text: e.body, who: 'GitHub', via: 'github', bot: true, link: e.url }); return; }
+      if (!mine && fromOutside(e.association)) { await appendMessage(board.dir, task.key, { text: e.body, who: authorName(e.login), via: 'github', outsider: true, link: e.url }); return; }
       const theirs = mine && namesKickflip(e.body) ? null : e.login;
-      await appendEvent(board, 'item-message', { key: task.key, text: e.body, sendId: `github:${e.id}`, github: { ...(theirs ? { by: theirs } : {}), link: e.url, issue: e.ref } });
+      await appendEvent(board, 'item-message', { key: task.key, text: e.body, sendId: `github:${e.id}`, github: { ...(theirs ? { by: theirs } : {}), link: e.url, issue: e.ref, association: e.association } });
       if (mine) await clearRecommends(board.dir, task.key, { source: 'github', at: e.at, repo: e.ref.split('#')[0], pr: e.number, thread: null });
     },
   };
@@ -71,9 +73,10 @@ export function issueFeeds(hearings) {
 }
 
 // The hearing: each listener gets what came in after its since in its repos, oldest first, heard and then marked, so a
-// failure part way writes none twice: each comment {kind: comment, ref, repo, number, id, login, body, url, at, ours},
-// and each issue created then {kind: ticket, ref, repo, number, title, login, url, at, ours}, and each change made to one
-// then {kind: change, ref, repo, number, field, from, to, login, url, at, ours}. A listener one of whose repos the query
+// failure part way writes none twice: each comment {kind: comment, ref, repo, number, id, login, association, body, url,
+// at, ours}, and each issue created then {kind: ticket, ref, repo, number, title, login, association, url, at, ours},
+// and each change made to one then {kind: change, ref, repo, number, field, from, to, login, opener: its issue's author
+// and association, url, at, ours}. A listener one of whose repos the query
 // didn't answer hears nothing this check. feeds: fetchPRs's feeds, by repo as issueFeeds named it; login: its viewer.
 export async function hearIssueFeeds(hearings, { feeds, login }, failed) {
   for (const h of hearings) {
@@ -83,9 +86,9 @@ export async function hearIssueFeeds(hearings, { feeds, login }, failed) {
       const ref = refOf(i.url, i.number);
       const base = { ref, repo, number: i.number };
       return [
-        ...(i.createdAt > h.since ? [{ ...base, kind: 'ticket', title: i.title, login: i.author, url: i.url, at: i.createdAt, ours: i.ours }] : []),
-        ...i.comments.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'comment', id: String(c.id), login: c.login, body: c.body, url: c.url, at: c.at, ours: c.ours })),
-        ...i.changes.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'change', ...c, url: i.url })),
+        ...(i.createdAt > h.since ? [{ ...base, kind: 'ticket', title: i.title, login: i.author, association: i.association, url: i.url, at: i.createdAt, ours: i.ours }] : []),
+        ...i.comments.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'comment', id: String(c.id), login: c.login, association: c.association, body: c.body, url: c.url, at: c.at, ours: c.ours })),
+        ...i.changes.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'change', ...c, opener: { login: i.author, association: i.association }, url: i.url })),
       ];
     })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     try {

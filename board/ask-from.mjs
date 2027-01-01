@@ -139,7 +139,8 @@ export const intakeFrom = (e) => (outsideOf(e) ? 'outside' : e.kind === 'ask' &&
 const ownerIds = (m) => (m.who === 'love' && !m.by ? (m.answers || [m]).map((a) => a.eventId).filter(Boolean) : []);
 // Who thread message m is printed under. One under another's name (by) reads that name, never the owner's, with where it
 // was written when that is outside the board.
-function writerOf({ who, by, via }) {
+function writerOf({ who, by, via, outsider }) {
+  if (outsider) return `${who} (from outside the repo)`;
   if (!by || who === 'claude') return who;
   return OUTSIDE[via] ? `${by} on ${OUTSIDE[via].name}` : by;
 }
@@ -150,7 +151,9 @@ function writerOf({ who, by, via }) {
 // their line's text.
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
 const wholeOf = (m) => (m.line === 'builder-told' && m.detail ? { whole: `${m.text}\n${m.detail}` } : {});
-export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, ...madeOf(m), who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: fillRefs(m.text, m.refs).trim(), ...wholeOf(m), kind: m.kind, deferred: m.deferred, summary: m.summary }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+// An outsider's later lines are indented, so none of them prints as a line of its own.
+const textOf = (m) => { const text = fillRefs(m.text, m.refs).trim(); return m.outsider ? text.replace(/\r\n?|[\n\u2028\u2029]/g, '\n  ') : text; };
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, ...madeOf(m), who: writerOf(m), ids: ownerIds(m), via: m.via ?? null, text: textOf(m), ...wholeOf(m), kind: m.kind, deferred: m.deferred, summary: m.summary }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 
 // One written this long before the board got it says when it arrived too, so a late one is never taken for one read.
