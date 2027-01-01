@@ -5,7 +5,7 @@ import { appendEvent } from '../hub/boards.mjs';
 import { fileAsk } from './asks.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
-import { loadItemFile, cardName, askCardOf, depKey, depList, parentKey, relatedKeys, refuseUnborn, replyFirst, refuseUnlinked, refuseUnplaced } from './cards.mjs';
+import { loadItemFile, cardName, askCardOf, depKey, depList, parentKey, relatedKeys, refuseUnborn, replyFirst, unlinkedNames, refuseUnplaced } from './cards.mjs';
 
 // [A task nobody asked for by hand arrives in Todo as Triaging](../docs/adr/2026-12-18-1430-a-task-nobody-asked-for-by-hand-arrives-in-todo-as-triaging.md)
 // The task it becomes is Triaging, in Todo, until the orchestrator sorts it. The ask event carries asked {by, key, ref},
@@ -14,8 +14,8 @@ import { loadItemFile, cardName, askCardOf, depKey, depList, parentKey, relatedK
 // keys, which its card is born with (askLinks): source is its Parent, or for a land, whose fix is no follow-up of it, a
 // related task. Every link is checked before the event is written. Filed at once, as handoff files on a board that may
 // be down. → its card's key.
-// docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: it links every task its
-// request names.
+// docs/adr/2026-12-31-2248-the-board-links-the-tasks-a-filed-tasks-words-name.md: it is Related to each task its request
+// names that no other link holds.
 export const ASKERS = ['builder', 'planner'];
 /**
  * @param {string} site
@@ -37,7 +37,9 @@ export async function askItem(site, file, { text: asking, request, by, source, r
   if (deps !== undefined) links.deps = (await depList(site, file, deps)).map((d) => depKey(file, d));
   if (before !== undefined) links.before = (await depList(site, file, before)).map((d) => depKey(file, d));
   const linked = [key, ...links.related || [], ...links.deps || [], ...links.before || []];
-  await refuseUnlinked(site, 'the request', words, linked);
+  const byName = await unlinkedNames(site, words, new Set(linked));
+  if (byName.length) links.related = [...links.related || [], ...byName];
+  linked.push(...byName);
   await refuseUnplaced(site, 'the request', words, { links: linked, ticket: undefined, repo: boardRepoOf(site, (await loadItemFile(site, file)).itemFile), canTicket: false });
   await refuseUnborn(site, words);
   // The reply goes before the ask's event, which a running board may file, and post its link lines, at once.
@@ -45,5 +47,5 @@ export async function askItem(site, file, { text: asking, request, by, source, r
   const asked = { by, key, ref: await cardName(site, key) };
   const id = await appendEvent(boardTarget(site), 'ask', { text: words, asked, file, ...(request ? { request } : {}), links });
   // A running board may file it first, as it takes the event.
-  return { key: await fileAsk(site, id, undefined, options) || (await askCardOf(site, id)).key, lines: [] };
+  return { key: await fileAsk(site, id, undefined, options) || (await askCardOf(site, id)).key, lines: byName.map((k) => `related: ${k}`) };
 }

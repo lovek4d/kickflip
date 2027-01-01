@@ -17,8 +17,8 @@ import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
-import { citeFault, QUOTED, shortRefFault } from './cites.mjs';
-import { fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRef } from '../shared/refs.mjs';
+import { citeFault, outsideExamples, QUOTED, shortRefFault } from './cites.mjs';
+import { BARE_NUMBER, fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRef } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -1208,10 +1208,10 @@ const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --
 // The cards words name, [{key, name}] in board order: by T-<n>, GH-<n> or another id of that shape, #<ticket>, or
 // <file>/<id>, matching a card's id, ref, ticket or key, or a ref's long form, <owner>/<repo>#<n>, matching the ticket
 // #<n> of a card on that repo: the board writes a --ref's words out in long form, bare or as a link's text
-// (shared/refs.mjs). A name inside double quotes is someone's quoted words, the owner's mostly, and names nothing.
+// (shared/refs.mjs). A name inside double quotes or code names nothing (cites.mjs outsideExamples).
 const TASK_NAME = /(?<![\w/#.-])(?:[\w.-]+\/[\w.-]+#\d+|[\w.-]+\/[\w.-]+|[A-Z][A-Z0-9]*-\d+|#\d+)/g;
 export async function namedTasks(site, words) {
-  const said = new Set((String(words).replace(QUOTED, ' ').match(TASK_NAME) || []).map((n) => n.replace(/\.+$/, '')));
+  const said = new Set((outsideExamples(String(words)).match(TASK_NAME) || []).map((n) => n.replace(/\.+$/, '')));
   if (!said.size) return [];
   const { tickets } = settingsOf(await boardConfig(site));
   const named = [];
@@ -1284,13 +1284,9 @@ async function postHeldLinks(site, key) {
     if (last?.command !== command) await appendCommand(site, other, { command, card: key });
   }
 }
-// A new task's words (what) must link each task they name, by any link in links (keys): → refuses naming the rest.
-export async function refuseUnlinked(site, what, words, links) {
-  const unlinked = (await namedTasks(site, words)).filter((n) => !links.includes(n.key));
-  if (!unlinked.length) return;
-  const one = unlinked.length === 1;
-  fail(`${what} names ${listed(unlinked.map((n) => `${n.name} (${n.key})`))} without linking ${one ? 'it' : 'them'}: add --relate ${unlinked.map((n) => n.key).join(',')}, or link ${one ? 'it' : 'each'} as --parent, --blocked-by or --blocks`);
-}
+// docs/adr/2026-12-31-2248-the-board-links-the-tasks-a-filed-tasks-words-name.md
+// The keys of the tasks words name that linked (a Set of keys) doesn't hold, which become Related to.
+export const unlinkedNames = async (site, words, linked) => (await namedTasks(site, words)).map((n) => n.key).filter((k) => !linked.has(k));
 // The words of ask eventId, '' with no such ask.
 export async function askWordsOf(site, eventId) {
   return (await readEvents(site)).find((e) => e.id === eventId && e.kind === 'ask')?.data?.text || '';
@@ -1300,7 +1296,7 @@ export async function askWordsOf(site, eventId) {
 async function issuesNamed(words, repo) {
   const bare = String(words).replace(QUOTED, ' ');
   const prs = Object.keys((await readJSON(githubStateFile(), {})).prs || {}).map((k) => /^(.+)#(\d+)$/.exec(k)).filter((m) => m && m[1].toLowerCase() === String(repo).toLowerCase()).map((m) => Number(m[2]));
-  const found = [...bare.matchAll(/(?<![\w/#.-])(?:#|GH-)([1-9]\d*)(?![\w-])/g)].map((m) => Number(m[1])).filter((n) => !prs.includes(n));
+  const found = [...bare.matchAll(new RegExp(`(?<![\\w/#.-])(?:#|GH-)(${BARE_NUMBER})(?![\\w-])`, 'g'))].map((m) => Number(m[1])).filter((n) => !prs.includes(n));
   for (const m of bare.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/([1-9]\d*)(?!\d)/g)) if (m[1].toLowerCase() === String(repo).toLowerCase()) found.push(Number(m[2]));
   return [...new Set(found)];
 }
@@ -1508,9 +1504,11 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   const blocked = before === undefined ? [] : await depList(site, slug, before);
   if (later && ask) item.filed_held = true;
   if (relate !== undefined) item.related = (await relatedKeys(site, key, relate, '--relate')).filter((r) => r !== item.parent);
-  if (!item.related?.length) delete item.related;
   const linked = [item.parent, ...item.related || [], ...depCards(slug, [...item.deps || [], ...blocked])];
-  if (filed) await refuseUnlinked(site, 'the new task', `${item.title}\n${body}`, linked);
+  const byName = filed ? await unlinkedNames(site, `${item.title}\n${body}`, new Set(linked)) : [];
+  if (byName.length) item.related = [...item.related || [], ...byName];
+  if (!item.related?.length) delete item.related;
+  linked.push(...byName);
   const writeReply = await replyFirst(site, linked.filter(Boolean), replyOn);
   // dry (item split's check): every refusal of this add has run, and nothing is written.
   if (dry) return { file: source.file, key: undefined, lines: [] };
@@ -1542,7 +1540,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (said !== undefined && !ask) await appendMessage(site, added, { text: said, refs });
   if (implement) await markWaiting(site, added, 'implement');
   if (proposes) await markDescription(site, { description_proposal: added, description_checked_at: now });
-  return { file: source.file, key: added, lines: [] };
+  return { file: source.file, key: added, lines: byName.map((k) => `related: ${k}`) };
 }
 
 // docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md

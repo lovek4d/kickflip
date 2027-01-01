@@ -1,6 +1,6 @@
 // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: a task carries the links the
 // card shows (Parent, Related to, Blocked by, Blocks), one flag each; one the orchestrator files names where it came
-// from, and every task its words name is linked.
+// from, and the board relates it to every task its words name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,20 +64,33 @@ test("the owner's own tasks need no link: an ask through New, its --from-ask fil
   assert.doesNotMatch(imported.err, /name the task it came from/);
 });
 
-test('a request or notes naming a task must link it; the refusal names each one and --relate', async () => {
-  card('T-2'); card('T-3', { ticket: '#43' });
+test('item add and item add --ask relate each task their words name that they have no link with, and say so', async () => {
+  card('T-2'); card('T-3', { ticket: '#43' }); card('T-5');
   const file = site('audit', 'data', 'items.json');
   write(file, { ...read(file), repo: 'o/audit' });
   const r = await ask('Like T-2 and {ref1}, cache the config', '--parent', 'A1', '--ref', '{"type":"issue","project":"o/audit","id":43}');
-  assert.notEqual(r.code, 0);
-  assert.match(r.err, /names T-2 \(audit\/T-2\) and o\/audit#43 \(audit\/T-3\) without linking them: add --relate audit\/T-2,audit\/T-3, or link each as --parent, --blocked-by or --blocks/);
-  assert.equal(asks().length, 0);
-  // Any link counts, and a name in quotes is the owner's words, which name nothing for you to link.
-  assert.equal((await ask('Like T-2 and audit/T-3, after "the T-9 thing"', '--parent', 'A1', '--blocked-by', 'T-2', '--relate', 'T-3')).code, 0);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /related: audit\/T-2\nrelated: audit\/T-3/);
+  assert.deepEqual([born().parent, born().related], ['audit/A1', ['audit/T-2', 'audit/T-3']]);
+  assert.ok(named(born().id, 'related', 'audit/T-2'));
+
   const notes = path.join(home, 'draft.md');
-  fs.writeFileSync(notes, '# feat: mine\n\nFound while building ENG-1.\n');
-  assert.match((await own('--notes-from', notes, '--parent', 'A1')).err, /names ENG-1 \(audit\/ENG-1\) without linking it: add --relate audit\/ENG-1/);
-  assert.equal((await own('--notes-from', notes, '--parent', 'A1', '--relate', 'ENG-1')).code, 0);
+  fs.writeFileSync(notes, '# feat: mine\n\nFound while building ENG-1, after T-2 and under A1.\n');
+  const mine = await board('item', 'add', 'audit', '--site', 'audit', '--title', 'feat: mine, like T-5', '--phase', 'discussing', '--text', 'First.', '--notes-from', notes, '--parent', 'A1', '--blocked-by', 'T-2');
+  assert.equal(mine.code, 0, mine.err);
+  const t = items().at(-1);
+  assert.deepEqual([t.parent, t.deps, t.related], ['audit/A1', ['T-2'], ['audit/ENG-1', 'audit/T-5']]);
+  assert.match(mine.out, /related: audit\/ENG-1\nrelated: audit\/T-5/);
+  assert.ok(named(t.id, 'related', 'audit/ENG-1') && named('ENG-1', 'related', `audit/${t.id}`));
+});
+
+test('a name in quotes or code names no task, and a linked one is not listed', async () => {
+  card('T-2'); card('T-3'); card('T-4'); card('T-5');
+  process.env.HOME = home;
+  const { unlinkedNames } = await import('./cards.mjs');
+  const words = 'Like T-2.\n"see T-3", “and T-3”, `T-4`\n```\nT-5\n```\nT-2 again';
+  assert.deepEqual(await unlinkedNames(site('audit'), words, new Set()), ['audit/T-2']);
+  assert.deepEqual(await unlinkedNames(site('audit'), words, new Set(['audit/T-2'])), []);
 });
 
 test('item notes on a task links the tasks a new section names as Related, with a line in both threads', async () => {

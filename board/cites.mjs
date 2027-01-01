@@ -41,8 +41,8 @@ function named(tasks, texts) {
   return [...found.values()];
 }
 
-// text without its code and quotes, where a task key is an example.
-const outsideExamples = (text) => text.replace(FENCED, ' ').replace(INLINE_CODE, ' ').replace(QUOTED, ' ');
+// text without its code and quotes, where a task's key or name is an example or someone else's.
+export const outsideExamples = (text) => text.replace(FENCED, ' ').replace(INLINE_CODE, ' ').replace(QUOTED, ' ');
 
 // Why texts can't leave the board, naming each task key in them outside code and quotes and what to cite instead, or
 // null when they can.

@@ -170,9 +170,10 @@ test('a staged split whose last slice has a title no card takes files no slice',
 });
 
 for (const [path_, board] of /** @type {[string, object][]} */ ([['staged', { auto_start: true }], ['ask', {}]])) {
-  test(`${path_} split: a last slice naming a task it doesn't link files no slice`, async (t) => {
+  test(`${path_} split: a slice naming a task it has no link with is related to it`, async (t) => {
     const w = world(t, { board });
-    await refusesWhole(w, { notesFrom: w.draft('c.md', 'After t/W1.') }, /without linking it/);
+    const { keys } = await splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('c.md', 'After t/W1.') }] });
+    assert.deepEqual(w.read(keys[0].split('/')[1]).related, ['t/W1']);
   });
 
   test(`${path_} split: a slice naming the key another slice is about to take files no slice`, async (t) => {

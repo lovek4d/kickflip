@@ -105,7 +105,7 @@ test('item split and slack task take --ref with their notes and refuse a bare re
   assert.match(fs.readFileSync(at('waves', 'w', plan), 'utf8'), /Like \[lovek4d\/kickflip#1478\]\(https:\/\/github.com\/lovek4d\/kickflip\/pull\/1478\)\./);
 });
 
-test('a task named through --ref by its ticket on the board repo is related by item notes and must be linked by item add', async () => {
+test('a task named through --ref by its ticket on the board repo is related by item notes and by item add', async () => {
   const wave = read(at('waves', 'w', 'wave.json'));
   wave.repo = 'o/r';
   wave.items.push({ id: 'B5', title: 'feat: five', ticket: '#5' });
@@ -116,5 +116,6 @@ test('a task named through --ref by its ticket on the board repo is related by i
   const r = await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Read', '--file', draft, '--ref', TICKET);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /related: w\/B5/);
-  refused(await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: d', '--parent', 'A1', '--phase', 'discussing', '--text', 'First.', '--notes', 'Like {ref1}.', '--ref', TICKET), /names o\/r#5 \(w\/B5\) without linking it/);
+  const added = await board('item', 'add', 'w', '--site', 'orch', '--title', 'feat: d', '--parent', 'A1', '--phase', 'discussing', '--text', 'First.', '--notes', 'Like {ref1}.', '--ref', TICKET);
+  assert.match(added.out, /related: w\/B5/);
 });

@@ -26,7 +26,7 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion } from './runs.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { readItem } from './done-archive.mjs';
-import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, unlinkedNames, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
@@ -438,8 +438,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   const lines = await resolveAnswered(site, key, "Recorded in the task's notes");
   // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: a named, unlinked task
   // becomes Related, but not on a triage's (item.triage).
-  const linked = await linkedWith(site, key);
-  const unlinked = (await loadToChange(site, key)).item.triage ? [] : (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
+  const unlinked = (await loadToChange(site, key)).item.triage ? [] : await unlinkedNames(site, `${heading ?? ''}\n${body}`, new Set([key, ...await linkedWith(site, key)]));
   if (unlinked.length) await setItem(site, key, { relate: unlinked.join(',') });
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }

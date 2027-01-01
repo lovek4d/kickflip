@@ -329,6 +329,8 @@ test('item add --ask refuses words naming an issue no linked task holds', async 
   assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1} and {ref2}', ...issue(43), ...issue(50), ...builders), 1);
   assert.match(err.at(-1), /the request names issue #50 without placing it: link the task that holds it as --relate, --parent or --blocked-by/);
   assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on {ref1}', ...issue(43), ...builders), 0);
+  // A number of six digits is a colour, and names no issue.
+  assert.equal(await cli('item', 'add', 'audit', '--ask', 'Tint it #232323', ...builders), 0);
   assert.equal(await cli('item', 'add', 'audit', '--ask', 'Follow up on #43', ...builders), 1);
   assert.match(err.at(-1), /pass #43 as --ref/);
 });
