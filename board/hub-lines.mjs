@@ -185,6 +185,8 @@ export const HUB_LINES = {
   // hub's poll found a task's issue closed or gone upstream (tickets/issue-pull.mjs closeGone).
   'issue-closed': { tone: 'grey', mark: DONE, text: ({ ticket }) => `Issue ${ticket} closed upstream, so this task closed`, longest: { ticket: TICKET } },
   'issue-closed-started': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Issue ${ticket} closed upstream; this task was already started`, longest: { ticket: TICKET } },
+  // A relation in Linear that no link line tells, why saying more (tickets/linear-relations.mjs).
+  'linear-relation': { tone: 'blue', mark: MOVE, text: ({ from, is, to, why }) => say(`Linear: ${from} ${is} ${to}`, why), longest: { from: TICKET, is: 'is a duplicate of', to: TICKET } },
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: one per batch published on a
   // card, holding its question ids; orange while any of them is open (domain.mjs threadOf), grey once none is.
   'questions-added': { tone: 'grey', mark: QUESTIONS, text: ({ count }) => `${count} question${count === 1 ? '' : 's'} added`, longest: { count: 1000 } },

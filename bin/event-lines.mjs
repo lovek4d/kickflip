@@ -108,6 +108,8 @@ export const EVENT_KINDS = {
   'card-added': { wakes: true, opens: ['intake'], came: (e, c) => `${c} added by an agent`, line: (e, c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes` },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   'issue-pulled': { wakes: true, opens: ['intake'], line: (e, c) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}): read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task` },
+  // [Linear's relations and a board's match, both ways](../docs/adr/2026-12-31-2210-linears-relations-and-a-boards-match-both-ways.md)
+  'linear-duplicate': { wakes: true, line: (e, c) => `${c} was marked a duplicate of ${e.data?.of} in Linear: read both, then fold it with item replace ${e.data?.key} --with ${e.data?.of}, or close it or carry on; its closed issue leaves it open until then` },
   'reask-request': { wakes: true, line: (e, c) => `question asked again on ${c}: ask it again with question add reask_of` },
 
   // The owner's taps on a card, which the board server applies itself, but for a bump.

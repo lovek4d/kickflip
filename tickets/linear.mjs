@@ -24,6 +24,26 @@ export const NEWS_HISTORY = 10;
 export const NEWS_HISTORY_READS = 20;
 // issueStates's issues a query.
 const ISSUES_READ = 100;
+// [Linear's relations and a board's match, both ways](../docs/adr/2026-12-31-2210-linears-relations-and-a-boards-match-both-ways.md)
+// An issue's relations as a query reads them, count of them each way. About 2.3 points a relation, so 100 open issues
+// with OPEN_RELATIONS each way cost some 3,200 of Linear's 10,000, and RELATIONS_READ issues with ISSUE_RELATIONS some 9,400.
+const OPEN_RELATIONS = 5;
+const ISSUE_RELATIONS = 50;
+const RELATIONS_READ = 40;
+const relationFields = (count) => `parent { identifier } relations(first: ${count}) { nodes { id type relatedIssue { identifier } } pageInfo { hasNextPage } } inverseRelations(first: ${count}) { nodes { id type issue { identifier } } pageInfo { hasNextPage } }`;
+// The relation types kickflip has a use for: Linear's similar is its own suggestion.
+const RELATION_TYPES = ['related', 'blocks', 'duplicate'];
+// The relations of an issue relationFields read, its state's type with them: {open, parent: its identifier or null,
+// relations: [{id, kind, from, to}], from the one that blocks or is the duplicate of to, whole: whether these are all it
+// has}. Linear moves an issue marked a duplicate to a state of that type.
+function relationsOf({ identifier, state, parent, relations, inverseRelations }) {
+  const all = [...relations.nodes.map((r) => ({ id: r.id, kind: r.type, from: identifier, to: r.relatedIssue.identifier })),
+    ...inverseRelations.nodes.map((r) => ({ id: r.id, kind: r.type, from: r.issue.identifier, to: identifier }))];
+  return {
+    open: !['completed', 'canceled', 'duplicate'].includes(state.type), parent: parent?.identifier ?? null,
+    relations: all.filter((r) => RELATION_TYPES.includes(r.kind)), whole: !relations.pageInfo.hasNextPage && !inverseRelations.pageInfo.hasNextPage,
+  };
+}
 const HISTORY_FIELDS = 'nodes { id createdAt actor { name } fromState { name } toState { id name } fromAssignee { name } toAssignee { id name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md): an edit of
 // ours is noted as the history entry it made, the field it set and the id of the value it set. Linear groups nearby edits
@@ -125,11 +145,40 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return d.issueCreate.issue;
     },
     // The open issues (not completed or canceled) of the source's project, newest first, up to 100. project is by id or name.
-    // → {issues: [{identifier, title, url, createdAt, state: its state's name, place: placeOf its state, assignee: id or null, creator: name or null}], more: whether the project holds more}
-    async openIssues({ team: teamKey, project }) {
+    // → {issues: [{identifier, title, url, createdAt, state: its state's name, place: placeOf its state, assignee: id or null, creator: name or null, links: relationsOf it, when relations asks}], more: whether the project holds more}
+    async openIssues({ team: teamKey, project }, { relations = false } = {}) {
       const p = projectOf(await team(teamKey), project);
-      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name type } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
-      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, place: placeOf(i.state), assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
+      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name type } assignee { id } creator { name } ${relations ? relationFields(OPEN_RELATIONS) : ''} } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
+      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, place: placeOf(i.state), assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null, ...(relations ? { links: relationsOf(i) } : {}) })), more: d.issues.pageInfo.hasNextPage };
+    },
+    // The relations of tickets (TEAM-n), in any state or project, RELATIONS_READ a query. → a Map of identifier →
+    // relationsOf it, without one Linear no longer has
+    async issueRelations(tickets) {
+      const found = new Map();
+      for (let k = 0; k < tickets.length; k += RELATIONS_READ) {
+        const asked = tickets.slice(k, k + RELATIONS_READ);
+        const { issues } = await call(`query($filter: IssueFilter!, $count: Int!) { issues(first: $count, filter: $filter) { nodes { identifier state { type } ${relationFields(ISSUE_RELATIONS)} } } }`, { filter: { or: asked.map(ticketFilter) }, count: asked.length });
+        for (const i of issues.nodes) found.set(i.identifier, relationsOf(i));
+      }
+      return found;
+    },
+    // Links two issues, from and to (TEAM-n), by kind: related, or blocks, from the blocker. A new relation takes the place
+    // of one between the two that it conflicts with, and one that is there already stays (Linear's schema).
+    async relateIssues({ kind, from, to }) {
+      const d = await call('mutation($input: IssueRelationCreateInput!) { issueRelationCreate(input: $input) { success } }', { input: { issueId: from, relatedIssueId: to, type: kind } });
+      if (!d.issueRelationCreate.success) throw new LinearError('Linear did not link the issues.');
+    },
+    // Takes relation id off both its issues; one that is gone already is off.
+    async unrelateIssues(id) {
+      try {
+        const d = await call('mutation($id: String!) { issueRelationDelete(id: $id) { success } }', { id });
+        if (!d.issueRelationDelete.success) throw new LinearError('Linear did not unlink the issues.');
+      } catch (e) { if (!e.notFound) throw e; }
+    },
+    // Makes identifier a sub-issue of parent (TEAM-n), or of none with null.
+    async setParent(identifier, parent) {
+      const d = await call('mutation($id: String!, $parentId: String) { issueUpdate(id: $id, input: { parentId: $parentId }) { success } }', { id: identifier, parentId: parent });
+      if (!d.issueUpdate.success) throw new LinearError('Linear did not change the parent issue.');
     },
     // The state each of tickets (TEAM-n) is in and whose it is, ISSUES_READ a query, each query's page as long as its
     // tickets. → a Map of identifier → {name: its state's, place: placeOf that state, assignee: id or null}, without one

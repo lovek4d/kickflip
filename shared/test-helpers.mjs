@@ -142,7 +142,8 @@ export const ended = (pids) => until(() => !pids.some(pidAlive), `one of ${pids.
 // 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
 // issues or of history after the first, failComments?: refuse every issue comment with that message, failStates?:
 // refuse the read of issues' states and assignees with that message, lateHistory?: leave an edit's own history entry out
-// of its answer, for the next read to find}, answering by the operation each query names.
+// of its answer, for the next read to find, relations?: [{id, type, from, to}], the issues' relations by identifier, as an
+// issue's own parent? is, failRelations?: refuse every read of relations with that message}, answering by the operation each query names.
 // A page of issues or of history goes by its first, from the cursor after names (the index it starts at). fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
@@ -229,6 +230,37 @@ export function fakeLinear(world) {
       const from = after ? Number(after) : 0;
       return { nodes: all.slice(from, from + first), pageInfo: { hasNextPage: from + first < all.length, endCursor: String(from + first) } };
     };
+    // Linear puts a new relation in the place of any other between the same two issues.
+    if (query.includes('issueRelationCreate')) {
+      const { issueId: from, relatedIssueId: to, type } = /** @type {any} */ (variables).input;
+      world.relations = (world.relations || []).filter((r) => !([r.from, r.to].includes(from) && [r.from, r.to].includes(to)));
+      world.relations.push({ id: `relation-${++next}`, type, from, to });
+      return ok({ issueRelationCreate: { success: true } });
+    }
+    if (query.includes('issueRelationDelete')) {
+      const { id } = /** @type {any} */ (variables);
+      const held = world.relations || [];
+      if (!held.some((r) => r.id === id)) return missing('IssueRelation');
+      world.relations = held.filter((r) => r.id !== id);
+      return ok({ issueRelationDelete: { success: true } });
+    }
+    if (query.includes('parentId: $parentId')) {
+      const { id, parentId } = /** @type {any} */ (variables);
+      world.issues[id].parent = parentId;
+      return ok({ issueUpdate: { success: true } });
+    }
+    // What a query that asks for relations reads of issue identifier, each way a page of the count it names.
+    if (world.failRelations && query.includes('inverseRelations')) return [200, { errors: [{ message: world.failRelations }] }];
+    const relationsIn = (identifier) => {
+      if (!query.includes('inverseRelations')) return {};
+      const count = Number(/inverseRelations\(first: (\d+)/.exec(query)[1]);
+      const page = (mine, other, as) => {
+        const held = (world.relations || []).filter((r) => r[mine] === identifier);
+        return { nodes: held.slice(0, count).map((r) => ({ id: r.id, type: r.type, [as]: { identifier: r[other] } })), pageInfo: { hasNextPage: held.length > count } };
+      };
+      const { parent } = world.issues[identifier];
+      return { parent: parent ? { identifier: parent } : null, relations: page('from', 'to', 'relatedIssue'), inverseRelations: page('to', 'from', 'issue') };
+    };
     if (query.includes('issueUpdate')) {
       const { id, stateId, assigneeId } = /** @type {any} */ (variables);
       const issue = world.issues[id];
@@ -278,14 +310,14 @@ export function fakeLinear(world) {
       const { filter, count } = /** @type {any} */ (variables);
       const assignee = (id) => (world.issues[id].assignee ? { id: world.issues[id].assignee } : null);
       const asked = filter.or.map((m) => `${m.team.key.eq}-${m.number.eq}`).filter((id) => world.issues[id]);
-      return ok({ issues: { nodes: asked.slice(0, count).map((identifier) => ({ identifier, state: stateOf(teamOf((t) => t.key === world.issues[identifier].team), world.issues[identifier].state), assignee: assignee(identifier) })) } });
+      return ok({ issues: { nodes: asked.slice(0, count).map((identifier) => ({ identifier, state: stateOf(teamOf((t) => t.key === world.issues[identifier].team), world.issues[identifier].state), assignee: assignee(identifier), ...relationsIn(identifier) })) } });
     }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);
       const nodes = Object.entries(world.issues)
         .filter(([, i]) => i.team === variables.team && i.project === variables.project && open(i))
         .sort(([, a], [, b]) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', state: stateOf(teamOf((t) => t.key === i.team), i.state), assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' } }));
+        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', state: stateOf(teamOf((t) => t.key === i.team), i.state), assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' }, ...relationsIn(identifier) }));
       return ok({ issues: { nodes: nodes.slice(0, 100), pageInfo: { hasNextPage: nodes.length > 100 } } });
     }
     const shape = (t) => ({ id: t.id, key: t.key, name: t.name, states: { nodes: t.states }, projects: { nodes: t.projects } });

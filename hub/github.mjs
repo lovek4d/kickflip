@@ -54,7 +54,8 @@ import { runMainCI } from './main-ci.mjs';
 import { requestReviews } from './review-requests.mjs';
 import { autoMerge, seenAs, stackTurn } from './auto-merge.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
-import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
+import { closeGone, linearReader, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
+import { mirrorRelations } from '../tickets/linear-relations.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
 
 const known = (v) => (v && v !== 'UNKNOWN' ? v : null);
@@ -118,8 +119,10 @@ export async function checkGitHub({ every, manifest }) {
   await eachBoard(boards, failed, (board) => sendIssueReplies(board));
   if (query) for (const board of boards) await linkHandPRs(board, query.open, failed);
   for (const board of boards) {
-    await pullIssues(board, query?.issues ?? {}, query?.login ?? null, failed);
-    if (query) await closeGone(board, query.issues, failed);
+    const readLinear = linearReader(board);
+    await pullIssues(board, query?.issues ?? {}, query?.login ?? null, failed, readLinear);
+    const waiting = await mirrorRelations(board, readLinear, failed);
+    if (query && waiting) await closeGone(board, query.issues, failed, { readLinear, waiting });
   }
   const raw = new Map(distinct.map((p, i) => [prKey(p), query ? query.results[i] : null]));
   const fallback = query?.login ?? null;

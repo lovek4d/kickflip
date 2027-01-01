@@ -9,7 +9,7 @@
 // first of the thread it goes in; offered {<task key>: at}, the
 // ask whose command each task's issue was last offered; and mirror {since, at: {<task key>:
 // ts}, from: {<task key>: ts}, ids: {<task key>: {<line id>: ts}}, comments: {<task key>: {<event id>: <comment id>}},
-// questions: {<question id>: MirroredQuestion}, mine?: {<task key>: boolean}}, while Mirror Linear issues is on: when
+// questions: {<question id>: MirroredQuestion}, mine?: {<task key>: boolean}, relations?: MirroredRelations}, while Mirror Linear issues is on: when
 // the hub first saw it on, each task's cursor over the thread lines it took, the comment that each message the owner wrote
 // on the board, and each question, is on its issue and, while Pull in
 // issues is Assigned, whether each task's issue was the owner's when the hub last read it
@@ -24,6 +24,9 @@ import { editJSON, readJSON } from './files.mjs';
 // A question's comment: its task, the comment's id, the question's words, the pictures in it, and how it ended as the
 // comment last said, '' while it is open.
 /** @typedef {{key: string, comment: string, question: string, pictures: {alt: string, url: string}[], outcome: string}} MirroredQuestion */
+// seen: the relations between the board's tasks that Linear had too when the hub last matched them; said: those a line on
+// their tasks already says couldn't be matched (tickets/linear-relations.mjs).
+/** @typedef {{seen: import('../tickets/relation-compare.mjs').Relation[], said: import('../tickets/relation-compare.mjs').Relation[]}} MirroredRelations */
 
 const fileOf = (site) => path.join(site, 'data', 'linear-comments.json');
 const read = (site) => readJSON(fileOf(site), {});
@@ -83,6 +86,8 @@ export const mirrorCovers = async (site, { linear_mirror, pull_issues }, key) =>
 export const markMessageComment = (site, key, event, comment) => editJSON(fileOf(site), ({ mirror }) => { mirror.comments[key] = { ...mirror.comments[key], [event]: comment }; });
 /** @param {string} site @param {string} id @param {MirroredQuestion} question */
 export const markQuestionComment = (site, id, question) => editJSON(fileOf(site), ({ mirror }) => { mirror.questions[id] = question; });
+/** Keeps relations while the mirror runs. @param {string} site @param {MirroredRelations} relations */
+export const markRelations = (site, relations) => editJSON(fileOf(site), ({ mirror }) => { if (mirror) mirror.relations = relations; });
 // The question that comment asks on its issue, {id, question}, or undefined.
 export async function questionIn(site, comment) {
   const [id, kept] = Object.entries((await linearMirror(site))?.questions ?? {}).find(([, q]) => q.comment === comment) ?? [];

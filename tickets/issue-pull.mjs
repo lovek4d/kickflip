@@ -39,7 +39,7 @@ export const listedRepo = (board) => pullRepo(board) || (issueRepo(board) && ope
 // The tasks of board whose issue is no longer open: GitHub's by the repo's open issues, the poll's newest ISSUES_LISTED
 // when they are all of them, else every open issue paged; Linear's by asking Linear for each task the project's open
 // issues miss, since that one may be open in another project. → [{key, ticket}]
-async function goneTasks(board, listed) {
+async function goneTasks(board, listed, readLinear) {
   const repo = listedRepo(board);
   if (repo) {
     if (!listed[repo]) return [];
@@ -48,13 +48,13 @@ async function goneTasks(board, listed) {
   }
   const project = linearProject(board);
   const tasks = project ? openIssueTasks(board, { source: 'linear', team: project.team }) : [];
-  const linear = tasks.length && linearWorks() ? savedClient() : null;
-  if (!linear) return [];
-  const open = new Set((await linear.openIssues(project)).issues.map((issue) => issue.identifier));
+  const read = tasks.length ? await readLinear() : null;
+  if (!read) return [];
+  const open = new Set(read.issues.map((issue) => issue.identifier));
   const gone = [];
   for (const task of tasks) {
     if (open.has(task.ticket)) continue;
-    if (await linear.issueClosed(task.ticket)) gone.push(task);
+    if (await read.linear.issueClosed(task.ticket)) gone.push(task);
   }
   return gone;
 }
@@ -63,11 +63,12 @@ async function goneTasks(board, listed) {
 // One poll's closing on board: each open task whose issue is no longer open is closed Done when no build has started it,
 // else gets a thread line (board/cards.mjs issueClosedUpstream)
 // (docs/adr/2026-11-28-0600-an-issue-closed-on-linear-closes-its-task-and-github-s-open-issues-are-paged.md).
+// waiting: the keys of the tasks the orchestrator decides on, their issues closed as duplicates (linear-relations.mjs).
 // → the keys closed
-export async function closeGone(board, listed, failed) {
+export async function closeGone(board, listed, failed, { readLinear = linearReader(board), waiting = new Set() } = {}) {
   let gone;
   // A Linear read that fails is retried by the next poll; the ticket mover reports a refused key (hub/github.mjs tickets.failed).
-  try { gone = await goneTasks(board, listed); } catch (e) { if (issueRepo(board)) failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
+  try { gone = (await goneTasks(board, listed, readLinear)).filter(({ key }) => !waiting.has(key)); } catch (e) { if (issueRepo(board)) failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
   const closed = [];
   for (const { key, ticket } of gone) {
     try { if (await issueClosedUpstream(board.dir, key, ticket) === 'closed') closed.push(key); }
@@ -80,6 +81,21 @@ export async function closeGone(board, listed, failed) {
 export function linearProject(board) {
   const source = board.kind === 'file' ? storedTickets(board.tickets) : null;
   return source?.source === 'linear' ? { team: source.team, project: source.project } : null;
+}
+
+// The one read of the open issues of board's Linear project that a poll's steps share: the first to ask makes it, with the
+// issues' relations while the board mirrors its Linear issues (linear-relations.mjs).
+// → a function giving {linear: the client, issues, more: linear.mjs openIssues'}, or null for a board not on Linear or a
+// Hub without a working Linear key. Linear's refusal throws, for each step that asks
+export function linearReader(board) {
+  const read = async () => {
+    const project = linearProject(board);
+    const linear = project && linearWorks() ? savedClient() : null;
+    return linear && { linear, ...await linear.openIssues(project, { relations: board.linearMirror }) };
+  };
+  /** @type {ReturnType<typeof read> | undefined} */
+  let reading;
+  return () => (reading ??= read());
 }
 
 // The owner, whose issues Assigned only keeps: the ticket source's gh account, else the board's GitHub login, else
@@ -108,18 +124,15 @@ export const linearIssue = (issue, me) => ({
 // from one: GitHub's from listed (fetchPRs's issues; login: the query's viewer), Linear's asked of Linear. A source that
 // can't be read gives null: no GitHub list, or Hub without a working Linear key. Linear's refusal throws.
 // → {issues, more: whether the source holds more than were listed}, or null
-async function openIssues(board, listed, login) {
+async function openIssues(board, listed, login, readLinear = linearReader(board)) {
   const repo = issueRepo(board);
   if (repo) {
     const found = listed[repo];
     const me = ownerOf(board, login);
     return found ? { issues: found.nodes.map((i) => githubIssue(i, me)), more: found.total > ISSUES_LISTED } : null;
   }
-  const project = linearProject(board);
-  const linear = project && linearWorks() ? savedClient() : null;
-  if (!linear) return null;
-  const { issues, more } = await linear.openIssues(project);
-  return { issues: issues.map((i) => linearIssue(i, linear.saved.viewer?.id)), more };
+  const read = await readLinear();
+  return read && { issues: read.issues.map((i) => linearIssue(i, read.linear.saved.viewer?.id)), more: read.more };
 }
 
 // issues: openIssues'; mode: off | assigned | all; since: an ISO time, or null; named: the tickets tasks name
@@ -135,11 +148,11 @@ const SOURCE_WORDS = { github: 'GitHub', linear: 'Linear' };
 // first line and an issue-pulled event; one whose Linear issue is in Todo goes on to Discussing
 // ([A Linear ticket and its task follow each other between Backlog and Todo](../docs/adr/2026-12-22-0510-a-linear-ticket-and-its-task-follow-each-other-between-backlog-and-todo.md)).
 // → the keys filed
-export async function pullIssues(board, listed, login, failed) {
+export async function pullIssues(board, listed, login, failed, readLinear = linearReader(board)) {
   if (board.pullIssues === 'off') return [];
   const source = issueRepo(board) ? 'github' : 'linear';
   let open;
-  try { open = await openIssues(board, listed, login); } catch (e) { failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
+  try { open = await openIssues(board, listed, login, readLinear); } catch (e) { failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
   if (!open) return [];
   const pick = (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
     const opened = [issue.author && `by ${issue.author}`, issue.createdAt && `on ${issue.createdAt.slice(0, 10)}`].filter(Boolean).join(' ');
