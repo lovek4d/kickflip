@@ -62,7 +62,7 @@ test('a device without the sign-in gets the sign-in page on every page and API p
     const answer = await fetch(base + p, { method, headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
     assert.deepEqual([answer.status, answer.headers.get('x-kickflip-down'), await answer.json()], [401, 'signed-out', { error: 'Sign in first: run kickflip link on the hub’s Mac and type the PIN it prints.' }], `${method} ${p}`);
   }
-  for (const p of ['/_hub/kickflip.png', '/_hub/icon-180.png', '/manifest.webmanifest', '/sw.js', '/_hub/colors.css', '/_hub/hub.css', '/_hub/app/ui.js', '/favicon.ico']) {
+  for (const p of ['/_hub/kickflip.png', '/_hub/icon-180.png', '/_hub/launch/1206x2622.png', '/manifest.webmanifest', '/sw.js', '/_hub/colors.css', '/_hub/hub.css', '/_hub/app/ui.js', '/favicon.ico']) {
     assert.ok([200, 301].includes((await fetch(base + p, { headers: { 'sec-fetch-site': 'cross-site' }, redirect: 'manual' })).status), p);
   }
   assert.equal((await fetch(`${base}/sw.js`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401, 'only reads are open');

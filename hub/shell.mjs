@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { COLORS, linkBundles, readPage, sourcesOf, versionOf } from './bundle.mjs';
 import { textSizes } from '../shared/text-sizes.mjs';
+import { launchHead } from './launch-pictures.mjs';
 
 // A board's pages that are views of the shell, by their path under the board (board/public/router.js).
 export const VIEW_PAGES = new Set(['', 'settings.html', 'questions.html', 'notes.html']);
@@ -50,7 +51,7 @@ const DARK_FIRST = `<meta name="color-scheme" content="dark light">
 // and which links none of the board's own sheets. title is HTML, icon the Home Screen icon's URL.
 export const downHead = ({ title, icon, extra = '' }) => `<!doctype html><html lang="en" class="hub-view"><head><meta charset="utf-8">${DARK_FIRST}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${title}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/_hub/kickflip.png?v=0c9302c3"><link rel="apple-touch-icon" href="${icon}">
-<meta name="apple-mobile-web-app-title" content="Claude">${extra}<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><style>${textSizes()}</style><link rel="stylesheet" href="/_hub/hub.css"></head><body><main>`;
+<meta name="apple-mobile-web-app-title" content="Claude">${launchHead()}${extra}<link rel="stylesheet" href="/_hub/colors.css?v=${colorsVersion()}"><style>${textSizes()}</style><link rel="stylesheet" href="/_hub/hub.css"></head><body><main>`;
 
 const SHAPES = fileURLToPath(new URL('../board/shapes/', import.meta.url));
 
@@ -69,6 +70,6 @@ export function shellHtml({ sidebar = '', sidebarData = 'null', touchIcon = '/_h
   const page = readPage();
   const versions = { js: versionOf(sourcesOf('js', page)), late: versionOf(sourcesOf('late', page)), css: versionOf(sourcesOf('css', page)) };
   const build = crypto.createHash('sha1').update(Object.values(versions).join(' ')).digest('base64url').slice(0, 16);
-  const fill = { sidebar, sidebarData, touchIcon, build, shape: shapeOf() };
-  return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|build|shape)\}\}/g, (_, k) => fill[k]);
+  const fill = { sidebar, sidebarData, touchIcon, launchHead: launchHead(), build, shape: shapeOf() };
+  return linkBundles(page, versions).replace(/\{\{(sidebar|sidebarData|touchIcon|launchHead|build|shape)\}\}/g, (_, k) => fill[k]);
 }

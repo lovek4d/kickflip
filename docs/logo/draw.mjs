@@ -1,4 +1,5 @@
-// Draws every logo PNG from skateboard.svg, each straight at its own size: node docs/logo/draw.mjs
+// Draws every logo PNG from skateboard.svg, each straight at its own size, and the Home Screen app's launch pictures
+// (hub/launch-pictures.mjs): node docs/logo/draw.mjs
 //
 // A pixel is the average of SAMPLES × SAMPLES points of it, each the colour of the one shape on top there, or of the ground.
 // So an edge is only a blend of what is on each side of it, with no rim where the deck lies on its own dark edge, which
@@ -7,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { LAUNCH_PICTURES } from '../../hub/launch-pictures.mjs';
 
 const SAMPLES = 16;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -128,10 +130,30 @@ export function scanlines(svg, { px, crop, ground }) {
   return out;
 }
 
-/** @param {string} svg @param {Picture} picture */
-function png(svg, picture) {
-  const rows = scanlines(svg, picture);
-  const { px, ground } = picture;
+// A launch picture is the drawing's square, LAUNCH_LOGO points wide, in the middle of the app's dark ground (--bg).
+const LAUNCH_GROUND = '#000000';
+const LAUNCH_LOGO = 160;
+const LAUNCH_CROP = [112, 112, 656, 656];
+
+// → a launch picture's rows, as scanlines gives a picture's. The square is drawn once for each scale and copied in.
+/** @param {string} svg */
+export function launchRows(svg) {
+  const squares = new Map();
+  /** @param {{ width: number, height: number, scale: number }} picture */
+  return ({ width, height, scale }) => {
+    const side = LAUNCH_LOGO * scale;
+    if (!squares.has(side)) squares.set(side, scanlines(svg, { px: side, crop: LAUNCH_CROP, ground: LAUNCH_GROUND }));
+    const square = squares.get(side);
+    const [row, part] = [1 + width * 3, 1 + side * 3];
+    const out = Buffer.alloc(row * height);
+    const [x, y] = [(width - side) / 2, (height - side) / 2].map(Math.round);
+    for (let line = 0; line < side; line++) square.copy(out, (y + line) * row + 1 + x * 3, line * part + 1, (line + 1) * part);
+    return out;
+  };
+}
+
+/** @param {Buffer} rows @param {number} px @param {boolean} alpha */
+function png(rows, px, alpha) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
     const out = Buffer.alloc(body.length + 8);
@@ -142,12 +164,16 @@ function png(svg, picture) {
   };
   const header = Buffer.alloc(13);
   header.writeUInt32BE(px, 0);
-  header.writeUInt32BE(rows.length / (1 + px * (ground ? 3 : 4)), 4);
-  header.set([8, ground ? 2 : 6, 0, 0, 0], 8);
+  header.writeUInt32BE(rows.length / (1 + px * (alpha ? 4 : 3)), 4);
+  header.set([8, alpha ? 6 : 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(rows, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const svg = fs.readFileSync(path.join(HERE, 'skateboard.svg'), 'utf8');
-  for (const picture of PICTURES) fs.writeFileSync(path.join(HERE, '..', '..', picture.file), png(svg, picture));
+  const write = (file, bytes) => fs.writeFileSync(path.join(HERE, '..', '..', file), bytes);
+  for (const picture of PICTURES) write(picture.file, png(scanlines(svg, picture), picture.px, !picture.ground));
+  fs.mkdirSync(path.join(HERE, '..', '..', 'hub', 'launch'), { recursive: true });
+  const rows = launchRows(svg);
+  for (const picture of LAUNCH_PICTURES) write(picture.file, png(rows(picture), picture.width, false));
 }

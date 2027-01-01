@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { PICTURES, scanlines } from '../docs/logo/draw.mjs';
+import { PICTURES, launchRows, scanlines } from '../docs/logo/draw.mjs';
+import { LAUNCH_PICTURES } from './launch-pictures.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file));
@@ -39,6 +40,12 @@ test('each logo PNG is the drawing as docs/logo/draw.mjs draws it now, at its ow
   for (const picture of PICTURES) assert.ok(packed(read(picture.file)).equals(scanlines(svg, picture)), `${picture.file} is stale: node docs/logo/draw.mjs`);
   assert.deepEqual(PICTURES.filter((p) => p.ground).map((p) => [p.file, p.ground]),
     [180, 192, 512].map((px) => [`hub/icon-${px}.png`, '#f2f2f7']), 'the Home Screen icons sit on iOS gray, the rest on nothing');
+});
+
+test('each launch picture is the drawing on black, as docs/logo/draw.mjs draws it now', () => {
+  const svg = String(read('docs/logo/skateboard.svg'));
+  const rows = launchRows(svg);
+  for (const picture of LAUNCH_PICTURES) assert.ok(packed(read(picture.file)).equals(rows(picture)), `${picture.file} is stale: node docs/logo/draw.mjs`);
 });
 
 test('an edge is only a blend of what is on each side of it, by how much of the pixel each covers', () => {

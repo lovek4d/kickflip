@@ -67,6 +67,9 @@
       "hub/icon-192.png",
       "hub/icon-512.png"
     ],
+    "hub/launch-pictures.mjs": [
+      "hub/launch/"
+    ],
     "hub/sessions.mjs": [
       "bin/wait-events.mjs"
     ],

@@ -72,7 +72,7 @@
 //   /<route>/...      forwarded to that site's port with the /<route> prefix
 //                     removed (X-Forwarded-Prefix carries it), unless it is a page load the shell takes; a site with a
 //                     dir and no port is a plain page whose files the hub serves itself (files.mjs)
-//   /sw.js, /manifest.webmanifest, /_hub/icon-*.png
+//   /sw.js, /manifest.webmanifest, /_hub/icon-*.png, /_hub/launch/*.png
 //                     the Home Screen app and its service worker (scope /), which shows pushes and keeps the shell
 //                     and its files to open while the host can't be reached; the shell's response carries
 //                     X-App-Shell: 1, and a request with X-App-Shell: 1 is a page load (shell.mjs destOf)
@@ -219,7 +219,7 @@ import { presenceRoutes } from './presence-routes.mjs';
 import { checkEvery, nextCheckAt } from './schedule.mjs';
 import { hubView, settingsView } from './views.mjs';
 import { nextStamp } from './stamp.mjs';
-import { iconUrl, manifestJson } from './app-manifest.mjs';
+import { appFile, iconUrl } from './app-manifest.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -319,7 +319,7 @@ function browserOf(ua = '') {
 }
 
 // docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
-// The hub's paths a browser reads with no cookie (startHub needOf 'open'), beside /_hub/icon-*.png and /_hub/app/.
+// The hub's paths a browser reads with no cookie (startHub needOf 'open'), beside /_hub/icon-*.png, /_hub/launch/ and /_hub/app/.
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
 // The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, kills and pulls
 // (board.mjs build, a board server's Build, Kill and Main refresh), the PermissionDenied hook's denials, the CLI's poll, status
@@ -1274,12 +1274,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { if (e instanceof BuildError) return sendJSON(e.status, { error: e.message }); throw e; }
     }
     if (p === '/sw.js') return send(200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(HUB_DIR, 'sw.js')), { 'service-worker-allowed': '/' });
-    if (p === '/manifest.webmanifest') return send(200, 'application/manifest+json', manifestJson());
-    const icon = /^\/_hub\/icon-(180|192|512)\.png$/.exec(p);
-    if (icon) {
-      try { return send(200, 'image/png', fs.readFileSync(path.join(HUB_DIR, `icon-${icon[1]}.png`)), { 'cache-control': 'max-age=86400' }); }
-      catch { res.writeHead(404).end(); return; }
-    }
+    const app = appFile(p);
+    if (app?.body === null) { res.writeHead(404).end(); return; }
+    if (app) return send(200, app.type, app.body, app.headers);
     if (p === '/_hub/colors.css') {
       const cache = url.searchParams.get('v') === colorsVersion() ? 'public, max-age=31536000, immutable' : 'no-cache';
       try { return send(200, 'text/css; charset=utf-8', fs.readFileSync(COLORS), { 'cache-control': cache }); }
@@ -1528,7 +1525,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   function needOf(req, url) {
     const p = url.pathname;
     const read = req.method === 'GET' || req.method === 'HEAD';
-    if (read && (OPEN_PATHS.has(p) || /^\/_hub\/icon-\d+\.png$/.test(p) || p.startsWith('/_hub/app/'))) return 'open';
+    if (read && (OPEN_PATHS.has(p) || /^\/_hub\/icon-\d+\.png$/.test(p) || p.startsWith('/_hub/launch/') || p.startsWith('/_hub/app/'))) return 'open';
     if (AGENT_PATHS.some(([method, pattern]) => method === req.method && pattern.test(p))) return 'agent';
     if (p === '/' || p.startsWith('/_hub/')) return 'owner';
     const served = loadManifest().sites;
