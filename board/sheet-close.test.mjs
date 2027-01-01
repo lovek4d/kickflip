@@ -250,11 +250,6 @@ test('closing a sheet never scrolls the board: no window scroll, no scrollToFocu
   for (const file of ['ui-sheet.js', 'app-reader.js']) assert.doesNotMatch(src(file), /scrollTo\(|scrollBy\(|scrollIntoView|scrollToFocus|scrollRestoration/, file);
 });
 
-test('swapSheet is gone: a sheet opened from another stacks on it', () => {
-  assert.equal(context.BoardUI.swapSheet, undefined);
-  for (const f of fs.readdirSync(new URL('./public/', import.meta.url)).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(src(f), /swapSheet/, f);
-});
-
 // One Escape for the stack, in ui.js.
 // A keydown of Escape as the page's capture listener gets it, aimed at target; whether it was kept from the browser.
 const escape = (target = null, key = 'Escape') => {

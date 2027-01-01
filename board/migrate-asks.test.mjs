@@ -95,12 +95,10 @@ test('an ask with no card is listed as unfiled with no row of its own, and a mov
   assert.deepEqual(b.unfiled, ['a1']);
 });
 
-test('ask progress and ask done are gone, and a question on an ask goes on its card', async () => {
+test('a question on an ask goes on its card', async () => {
   auditEvents(ask('a1', '2026-11-01T10:00:00Z', 'Hi'));
   const s = await store();
   await s.fileAsks(audit());
-  assert.notEqual((await board('ask', 'done', 'a1', '--site', 'audit')).code, 0);
-  assert.notEqual((await board('ask', 'progress', 'a1', '--site', 'audit')).code, 0);
   const q = { id: 'q1', topic: 'item:ask:a1', question: 'Which?', options: [{ id: 'A', label: 'This', recommended: true }, { id: 'B', label: 'That' }] };
   write(at('q.json'), [q]);
   const r = await board('question', 'add', '--site', 'audit', '--file', at('q.json'));

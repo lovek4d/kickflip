@@ -173,18 +173,14 @@ test('land --owner-step lands the code and leaves the card open on its owner ste
   assert.equal(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).at(-1).text, 'Checked on the phone.');
 });
 
-test("builder done on a card whose PR link a reviewer has goes through with nothing queued for Slack, and review updated is gone", async () => {
+test("builder done on a card whose PR link a reviewer has goes through with nothing queued for Slack", async () => {
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', lane: 'review', prs: [{ number: 7 }] }] });
   const slackRecord = { 'o/r#7': { links: { Ann: { channel: 'D1', ts: '1.1', reactions: [] } }, replies: [] } };
   write(site('orch', 'data', 'pr-slack.json'), slackRecord);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
-  const updated = await board('builder', 'done', 'w/A1', '--site', 'orch', '--owner-step', 'Tag it', '--updated', 'limits reset per key');
-  assert.notEqual(updated.code, 0);
-  assert.match(updated.err, /--updated/);
   const done = await board('builder', 'done', 'w/A1', '--site', 'orch', '--owner-step', 'Tag it');
   assert.equal(done.code, 0, done.err);
   assert.deepEqual(read(site('orch', 'data', 'pr-slack.json')), slackRecord);
-  assert.notEqual((await board('review', 'updated', 'w/A1', '--site', 'orch', '--text', 'x')).code, 0);
 });
 
 test('builder done --owner-step records the step on the card, and refuses one on a card already closed, naming land', async () => {

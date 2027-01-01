@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { footerOf, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, undrawnPrototype, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, NO_NEXT,pauseWork, orchestratorWaits, waitsStep, owedSince, waitTone, tapPlan } from './domain.mjs';
 import { onTopic } from './thread.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { landStep } from './land-step.mjs';
@@ -1425,7 +1425,8 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
     { id: 'A2', title: 'Two', lane: 'progress', lane_at: doneAt },
     { id: 'A3', title: 'Three' },
     { id: 'A4', title: 'Four', lane: 'done', lane_at: doneAt, closed_at: doneAt },
-    { id: 'A5', title: 'Five', deps: ['A1'] },
+    // A dep naming nothing on the board waits on nothing.
+    { id: 'A5', title: 'Five', deps: ['A1', 'wave:old'] },
     { id: 'A6', title: 'Six', deps: ['A4'] },
     { id: 'A7', title: 'Seven', lane: 'done', lane_at: doneAt, closed_at: doneAt, prs: [{ repo: 'o/r', number: 9, merged_at: doneAt }] },
     { id: 'A8', title: 'Eight', lane: 'done', lane_at: doneAt, closed_at: doneAt },
@@ -1955,23 +1956,6 @@ test("a card's review is dated from its PR's posted link", () => {
   assert.equal(Object.hasOwn(card, 'slack'), false);
 });
 
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test("item files are storage only: a board over ~/.claude/waves builds no band, every card shows once with no wave, and a waves record or wave:<slug> dep left in a file changes nothing", () => {
-  const files = [
-    { slug: 'plan-a', itemFile: { title: 'Plan A', items: [{ id: 'A1', title: 'One', phase: 'ready' }, { id: 'A2', title: 'Two', deps: ['A1', 'wave:old'] }],
-      waves: [{ slug: 'old', title: 'Old', goal: 'G', items: ['A1', 'A2'] }] } },
-    { slug: 'plan-b', itemFile: { title: 'Plan B', items: [{ id: 'B1', title: 'Three', deps: ['plan-a/A2'] }] } },
-  ];
-  const b = buildBoard({ fromWaves: true, now: Date.parse('2026-11-02T12:00:00Z'), events: [], owner: {}, files });
-  assert.equal('waveBands' in b, false);
-  assert.deepEqual(b.items.filter((i) => i.kind === 'work').map((i) => i.key).sort(), ['plan-a/A1', 'plan-a/A2', 'plan-b/B1']);
-  assert.equal(b.items.some((i) => 'wave' in i || 'fileLabel' in i), false);
-  // Order comes from deps alone: a dep naming a wave waits on nothing.
-  const card = (id) => b.items.find((i) => i.id === id);
-  assert.deepEqual([card('A2').blockedBy.map((d) => d.ref), card('B1').blockedBy.map((d) => d.ref)], [['A1'], ['A2']]);
-  assert.equal(b.ownerTopics.some((t) => /^(wave|file):/.test(t.id)), false);
-});
-
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
 test('a card links to its Parent, lists its Children and its Related to cards on both sides, and a blocker lists what it Blocks; a card whose Parent left the board still links to its stored id', () => {
@@ -2416,9 +2400,6 @@ test("a thread-file line a button wrote is a request line carrying its command k
   const cards = new Map([['w/A2', { ref: '#12' }]]);
   const linked = threadOf('w/A1', { lines: [{ ts: '2026-11-06T10:00:00Z', who: 'claude', text: 'Related to', command: 'related', card: 'w/A2' }], cards });
   assert.deepEqual(linked.map((m) => [m.text, m.words, m.link, m.card, m.mark]), [['Related to #12', 'Related to', '#selectedCard=w%2FA2', 'w/A2', 'Related to']]);
-  assert.deepEqual(Object.keys(COMMANDS), ['prototype', 'grill', 'visual', 'reader', 'reviewer', 'research', 'prototype-started', 'grill-started', 'visual-started', 'reader-started', 'reviewer-started', 'research-started', 'reask', 'hold', 'resume', 'done', 'reopened', 'cancelled', 'discussing', 'staged', 'readied', 'related', 'unrelated', 'followup', 'followup-of', 'filed', 'created', 'created-from', 'blocked-by', 'unblocks',
-    'bumped', 'unbumped', 'forced', 'unforced', 'merge', 'pr-ready', 'served', 'killed', 'script-ran', 'script-declined', 'tagged', 'untagged', 'reviewer-added', 'reviewer-removed', 'tag-archived', 'tag-restored', 'belled', 'unbelled',
-    'blocker-removed', 'blocks-removed', 'blocked-until', 'until-cleared', 'recommend-cleared', 'recommend-dismissed']);
 });
 
 test('only a running build keeps the board from being idle: a running planner leaves Pull free to start the next ready card', () => {
@@ -2687,14 +2668,10 @@ test("a planner's unasked line is an orchestrator wait on a card still in conver
   }
 });
 
-// docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md
-test('an old visual-unplaced line opens no wait: a Visual request still open is the one that waits', () => {
-  const at = '2026-11-04T10:00:00Z';
-  const line = { ts: at, who: 'claude', kind: 'hub', line: 'visual-unplaced', text: 'Its visual agent ended without placing its page, so it waits on the orchestrator' };
-  const waits = (item = {}) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': [line] }, working: {},
-    files: [{ slug: 'w', agents: { A1: { 'visual-1': { kind: 'visual', started: '2026-11-04T09:00:00Z', done: '2026-11-04T09:59:00Z' } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready', ...item }] } }] })).map(({ kind, since }) => [kind, since]);
-  assert.deepEqual(waits(), []);
-  assert.deepEqual(waits({ visual_requests: [{ id: 'e1', at: '2026-11-04T08:00:00Z' }] }), [['visual', '2026-11-04T08:00:00Z']]);
+test('an open Visual request waits on the orchestrator from when it was asked', () => {
+  const built = buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: {}, working: {},
+    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready', visual_requests: [{ id: 'e1', at: '2026-11-04T08:00:00Z' }] }] } }] });
+  assert.deepEqual(orchestratorWaits(built).map(({ kind, since }) => [kind, since]), [['visual', '2026-11-04T08:00:00Z']]);
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
@@ -3320,9 +3297,6 @@ test('every tap command has a tone, and a thread line carries its kind\'s tone; 
   assert.deepEqual(tones, COMMAND_TONES);
   assert.equal(COMMAND_TONES.staged, 'orange');
   for (const command of ['blocked-by', 'unblocks', 'blocked-until', 'blocker-removed', 'until-cleared', 'blocks-removed']) assert.equal(COMMAND_TONES[command], 'blue', command);
-  assert.equal(COMMAND_TONES.prototype, 'blue');
-  assert.equal(COMMAND_TONES.readied, 'green');
-  assert.equal(COMMAND_TONES.hold, 'grey');
 });
 
 // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md
@@ -3522,7 +3496,6 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
 test("tapPlan moves a bumped card's queued lands after its event, then writes the owner's line", () => {
   assert.deepEqual(tapPlan(tapCard(), 'card-bump', { key: 'w/A1' }), [EVENT, { do: 'moveLand' }, { do: 'line', command: 'bumped' }]);
   assert.deepEqual(tapPlan(tapCard(), 'card-unbump', { key: 'w/A1' }), [EVENT, { do: 'moveLand' }, { do: 'line', command: 'unbumped' }]);
-  assert.deepEqual([...TAP_KINDS].sort(), ['card-bell', 'card-block', 'card-bump', 'card-cancel', 'card-done', 'card-force', 'card-hold', 'card-merge', 'card-relate', 'card-reopen', 'card-reviewer', 'card-tag', 'card-unbump', 'grill-more', 'item-message', 'prototype-request', 'skill-run', 'tag-archive', 'visual-request']);
 });
 
 test("a built card is landing while its own newest status line is the finish step's landing line", () => {

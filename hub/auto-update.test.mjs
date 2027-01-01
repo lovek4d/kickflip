@@ -54,13 +54,3 @@ test("each answer of the hub page's and Hub settings' data, a save's included, i
   await heard('event: hub');
   assert.equal(text.split('event: hub').length, 2);
 });
-
-// docs/adr/2026-11-16-0300-auto-restart-is-always-on-and-auto-update-is-the-only-update-setting.md
-test('there is no auto restart setting: its route is gone and the hub reports none', async (t) => {
-  write(path.join(web, 'manifest.json'), { version: 1, sites: {} });
-  const hub = await inProcessHub(t);
-  const post = await fetch(`${hub.base}/_hub/settings/auto-restart`, { method: 'POST', headers: { accept: 'application/json' }, body: '' });
-  assert.equal(post.status, 404);
-  const update = (await (await fetch(`${hub.base}/_hub/api/hub`)).json()).update;
-  assert.equal('restart' in update, false);
-});

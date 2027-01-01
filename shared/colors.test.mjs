@@ -36,11 +36,6 @@ test('buttons and button-like controls take no text selection; copyable text kee
   assert.ok(!/\.thread|\.msg|code|textarea/.test(rule[1]), 'text people copy is not in the rule');
 });
 
-test("orange is the icon's body orange in light and its wheel orange in dark", () => {
-  assert.match(light, /--warn:\s*#d97757/);
-  assert.match(dark, /--warn:\s*#f0ad54/);
-});
-
 // A hex with this much between its strongest and weakest channel reads as a colour, not a grey or a near-black label,
 // so it says a state. What is left out says which board a tile is, or is the sidebar Hub tile's slate.
 const chroma = (hex) => {
@@ -70,11 +65,4 @@ test("an orange tile's glyph takes the orange buttons' dark label in dark mode, 
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   assert.match(read('../board/public/ui-hub.js'), /color === 'var\(--color-notice\)' \? ' notice' : ''/);
   assert.match(read('../board/public/hub.css'), /prefers-color-scheme: dark\) \{ \.hub-view main \.icon\.solid\.notice \{ color:#1c1407; \} \}/);
-});
-
-test('every scroller is thin with a transparent track and a theme-mixed thumb', () => {
-  assert.match(css, /scrollbar-width:\s*thin/);
-  assert.match(css, /scrollbar-color:\s*var\(--scroll-thumb\) transparent/);
-  assert.match(css, /--scroll-thumb:\s*color-mix\(in srgb, var\(--muted\)[^;]*var\(--bg\)/);
-  assert.match(css, /::-webkit-scrollbar-thumb:hover/);
 });

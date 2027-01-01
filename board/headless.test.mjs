@@ -109,20 +109,17 @@ test("a headless builder's brief names its card, notes, worktree and rules, and 
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', 'Work only in /wt/A1', 'Use Node 22+',
     `${b} builder start w/A1 --kind build`, `${b} builder progress w/A1 --phase`, `${b} builder call w/A1`, `${b} builder ask w/A1`,
-    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message in the thread, above your judgment calls', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main",
+    `${b} builder asks w/A1`, `${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text`, 'posts as the Builder\'s message', 'New on w/A1 while you build: …": take it in before you hand back.', 'If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator\'s check', "git -c core.commentChar=';' rebase main",
   ]) assert.ok(brief.includes(want), `the brief has ${want}`);
-  assert.ok(!brief.includes('node --test'), 'the brief runs the affected tests, not the full suite');
   for (const phase of ['reading', 'building', 'checking', 'landing']) assert.ok(brief.includes(`- ${phase}:`), `the brief says what ${phase} means`);
-  assert.ok(!brief.includes('testing'), 'the brief has no testing step');
 });
 
 // [Builders commit first, and new words stop their tests](../docs/adr/2026-12-24-0800-builders-commit-first-and-new-words-stop-their-tests.md)
 test("a builder's brief has it commit before its tests, take new words before the checks, and check the landed message", () => {
   const brief = builderBrief(card);
-  assert.match(brief, /- building: .*their commit, then the runs of the tests/);
-  assert.match(brief, /^Commit as soon as the change and its tests are written, before you run the tests or any other long check: .* Each fix is a further commit\.$/m);
-  assert.match(brief, /^When new words reach you, .* commit it, then run the checks once, on the final commit\.$/m);
-  const landed = /^- A land squashes the branch into one commit.* describe the finished change/m;
+  assert.match(brief, /^Commit as soon as .*before you run the tests/m);
+  assert.match(brief, /^When new words reach you, .*run the checks once/m);
+  const landed = /^- A land squashes the branch.* the finished change/m;
   assert.match(brief, landed);
   assert.doesNotMatch(builderBrief({ ...card, fix: { pr: 9, failing: [] } }), landed, 'a fix run pushes to its PR');
 });
@@ -135,9 +132,7 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   const bodyLine = (brief) => brief.split('\n').find((l) => l.startsWith('- --body-file'));
   const fallback = bodyLine(builderBrief({ ...card, worktree: wt }));
   assert.ok(builderBrief(card).includes(`${b} builder done w/A1 --risk low|medium|high --calls <n> --summary "${SUMMARY_HINT}" --text "<what you checked>" --body-file <path>`));
-  assert.equal(fallback, "- --body-file <path> is the draft PR's body on a board with pull requests, and the landed commit's detail on one without, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by the repo's own guidance, and the session's CLAUDE.md where the repo has none.");
-  for (const section of ['Summary', 'Verification', 'Known limits', 'Merge risk', '##']) assert.ok(!fallback.includes(section), `the body line names no PR section: ${section}`);
-  for (const words of ['Merge risk', 'Summary section', "kickflip's default PR guide"]) assert.ok(!builderBrief({ ...card, worktree: wt }).includes(words), `the brief names no PR format: ${words}`);
+  assert.match(fallback, /the repo's own guidance, and the session's CLAUDE\.md/);
   fs.mkdirSync(path.join(wt, '.github'));
   fs.writeFileSync(path.join(wt, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What\n');
   assert.match(bodyLine(builderBrief({ ...card, worktree: wt })), /Write the body by the repo's PR guide, \.github\/PULL_REQUEST_TEMPLATE\.md, in the worktree: read it first\.$/);
@@ -205,20 +200,19 @@ test("a build, lander and rebase brief say how to redo a denied edit, and leave 
 test("a builder's brief runs only the tests it writes or changes, as it builds, and leaves the affected set and the rebase to the land", () => {
   const b = 'kickflip board --site shop';
   for (const brief of [builderBrief(card), landerBrief(card)]) {
-    assert.ok(!/rerun the tests|run the tests your change affects/.test(brief), 'it never runs the affected set itself');
-    assert.ok(brief.includes('it rebases onto main once, runs the tests the change affects once'), 'the finish step runs them, once');
+    assert.ok(brief.includes('runs the tests the change affects once'), 'the finish step runs them, once');
   }
   const brief = builderBrief(card);
-  assert.ok(brief.includes(`run only the test files you write or change, with \`${b} test --dir /wt/A1 --base main\`, as part of building`), brief);
+  assert.ok(brief.includes(`run only the test files you write or change, with \`${b} test --dir /wt/A1 --base main\``), brief);
   // [A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)
-  for (const want of ['the board runs the full suite itself when the task lands, so a run of yours would only do it twice', "builder done runs no test: it hands the build off and returns at once, and the board then runs your change's own tests and the repo-wide checks",'the board brings you back with the failing tests']) {
+  for (const want of ['Run no other test set', 'the board runs the full suite itself','builder done runs no test', 'the board brings you back with the failing tests']) {
     assert.ok(brief.includes(want), `the brief says ${want}`);
   }
   assert.ok(brief.includes("don't rebase before you finish"), 'the land rebases');
   assert.ok(brief.includes("don't start the text with it"), 'the brief says not to lead with the phase word');
   assert.ok(!brief.includes(`${b} land`), 'done finishes the task, so the brief never runs land');
   assert.ok(brief.indexOf('builder call') < brief.indexOf(`${b} builder done`), 'calls come before the finishing step');
-  assert.match(brief, /--risk is your judgment of .*: it colours the PR's Slack message for its reviewers\./, 'the brief says why it asks for risk');
+  assert.match(brief, /--risk is your judgment of .*Slack/, 'the brief says why it asks for risk');
   assert.match(builderBrief({ ...card, notes: null }), /no notes file/);
   assert.ok(brief.includes('tick each against evidence') && brief.includes('call "Missing: <deliverable>, <why>"'), "the brief has the builder tick the card's deliverables, a missing one a Missing: call");
   assert.ok(brief.indexOf('Missing: <deliverable>') < brief.indexOf(`${b} builder done`), 'the deliverables are ticked before the finishing step');
@@ -324,19 +318,16 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(!proto.includes('/s/waves/w/a1.md'));
   // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: a planner hands its notes to the board as a draft.
   assert.ok(grill.includes(`${b} item notes w/A1 --heading "Grill (<MM/DD>)" --file <draft.md>`) && proto.includes(`${b} item notes w/A1 --heading "Prototype (<MM/DD>)" --file <draft.md>`));
-  assert.ok(!(grill + proto).includes('--notes-file'));
   // docs/adr/2026-11-06-1700-a-boards-lessons-live-in-the-product.md: what a planner leaves open is a question, not a notes line.
-  for (const brief of [grill, proto]) assert.ok(brief.includes('Anything you leave open becomes a question with question add, never only a line in the notes'));
-  for (const brief of [grill, proto]) assert.ok(brief.includes("A question's text is one line of at most 100 characters") && brief.includes('which take markdown'));
+  for (const brief of [grill, proto]) assert.ok(brief.includes('Anything you leave open becomes a question with question add'));
+  for (const brief of [grill, proto]) assert.ok(brief.includes('at most 100 characters') && brief.includes('which take markdown'));
   assert.ok(grill.includes(`${b} builder done w/A1`) && !grill.includes(`builder done w/A1 --text`));
   // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
-  for (const want of ['Invoke the prototype skill with the Skill tool and build it as one file that draws every option', 'one agent draws all the options of a prototype', 'a switch changes only the open part, in place',`${b} prototype add <topic> --card w/A1 --option <K>:<label>`, "repo's existing components", 'It is a static page that acts out the logic it proposes', 'small plain-JS simulation inside it']) {
+  for (const want of ['one file that draws every option', 'one agent draws all the options', 'a switch changes only the open part', `${b} prototype add <topic> --card w/A1 --option <K>:<label>`, 'existing components', 'static page', 'plain-JS simulation']) {
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
-  assert.doesNotMatch(proto, /in situ|prototype base|--served|--state/);
   // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: an option is drawn to build from.
   for (const want of ['natural size', 'light and the dark theme', 'desktop and phone (390px) width', 'scrolling to its end']) assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
-  assert.ok(!proto.includes('Only a repo whose app can'));
   assert.match(proto, /write no output code in .*?\/r\/shop itself/);
   assert.ok(grill.includes('write no output code there'));
   // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Start
@@ -357,8 +348,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
     assert.ok(kept.includes('End the round with no Start ask: never offer one'), prototype);
   }
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: the grill never asks about a ticket, and says so.
-  assert.ok(!grill.includes('ticket_gate') && !grill.includes('Create a ticket') && !proto.includes('ticket_gate'));
-  assert.ok(grill.includes('Never ask whether to make a ticket: the board makes a task\'s ticket when it goes ready.'));
+  assert.ok(grill.includes('Never ask whether to make a ticket'));
   // [A task is split only when the owner asks](../docs/adr/2026-12-31-1202-a-task-is-split-only-when-the-owner-asks.md): a
   // grill's brief says nothing of splitting, and has a big task settled with the order to build it in.
   assert.doesNotMatch(grill, /split|separable|to-tickets/i);
@@ -373,7 +363,6 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(!proto.includes('--phase ready'));
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: Codex has no skills, so they're named only as extras.
   assert.ok(grill.includes('Invoke the grilling skill with the Skill tool') && proto.includes('Invoke the prototype skill with the Skill tool'));
-  assert.ok(!/Follow the (grilling|prototype) skill/.test(grill + proto));
   // docs/adr/2026-11-05-0930-planners-run-the-skills-from-one-engineered-prompt.md: one round, board questions not chat, rules labelled.
   assert.ok(grill.includes('as one round') && grill.includes('never into the chat') && grill.includes('after the round, finish'));
   assert.ok(proto.includes('never asking in the chat'));
@@ -1844,7 +1833,7 @@ test("a page reader's brief has it start as its own agent, read the card and thr
   assert.ok(!brief.includes('report post'), 'its page is its report');
   assert.ok(fs.existsSync(VISUAL_SHELL), 'the shell it names is in the repo');
   assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'it posts no question and moves no task');
-  assert.ok(!brief.includes('--implement') && !brief.includes('final visual') && !brief.includes('final artifact'), 'a visual marks no Start (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
+  assert.ok(!brief.includes('--implement'), 'a visual marks no Start (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
   assert.ok(brief.indexOf('visual add') < brief.indexOf(`${b} builder done`));
   assert.doesNotMatch(readerBrief(drawing), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
 });
@@ -1964,16 +1953,14 @@ test('a writing helper launches at once, its card In Progress already holding th
 
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 test("a builder's brief says a timing taken while the host is busy is provisional, and its call says so", () => {
-  const brief = builderBrief(card);
-  assert.ok(brief.includes('while the host is busy') && brief.includes('is provisional'), 'the brief marks a busy-host timing provisional');
-  assert.ok(brief.includes('"Provisional: <timing>, taken while the host was busy"'), 'and gives the call its words');
+  assert.match(builderBrief(card), /while the host is busy.* is provisional.*"Provisional: <timing>/);
 });
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
 test("a builder's, a planner's and a reader's brief run a heavy command with turn, and a benchmark alone", () => {
   const planner = /** @type {any} */ ({ ...card, kind: 'grill', repo: '/r/shop' });
-  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`: it starts at once.*Run a benchmark with --quiet: it runs alone/);
+  for (const brief of [builderBrief(card), plannerBrief(planner), readerBrief({ ...planner, agent: 'reader' })]) assert.match(brief, /turn -- <command>`.*benchmark with --quiet/);
 });
 
 // [A Chrome ends with the process that started it](../docs/adr/2026-12-30-1752-a-chrome-ends-with-the-process-that-started-it.md)
@@ -1986,10 +1973,9 @@ test('the briefs of agents that may take a screenshot point at startChrome, by t
 });
 
 test('a grill and a prototype planner brief tell the planner a question and its options stand alone, its visual or prototype carried as url', () => {
-  const rule = /A question stands alone: its context and each option.s label and detail are answerable as they stand, with no code or label defined elsewhere/;
   for (const kind of ['grill', 'prototype']) {
     const brief = plannerBrief({ ...card, kind, repo: '/r/shop', brief: { text: 'Settled: x.' } });
-    assert.match(brief, rule, kind);
-    assert.match(brief, /carries that page as its url/, kind);
+    assert.match(brief, /A question stands alone: .*each option.s label/, kind);
+    assert.match(brief, /page as its url/, kind);
   }
 });

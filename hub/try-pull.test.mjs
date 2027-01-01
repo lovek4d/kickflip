@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { clock, commit, fetchTryBranches, git, manager, manifest, read, repo, root, script, setManager, setScript, site, state, thread, tick, tryManager, until, untimed, worktree, write } from './try-fixture.mjs';
 
 // A git ahead of the real one on PATH: its fetch runs the shell body first, and every other command is the real git.

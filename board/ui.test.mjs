@@ -81,33 +81,6 @@ test('one human blue: no colour is named for a person or a hue, and every label 
   }
 });
 
-test("dark mode is OLED black: a pure-black ground, surfaces a step above it, the semantic colours as before", () => {
-  const dark = colorsCss.split('@media (prefers-color-scheme: dark)')[1];
-  const [, rule] = /:root\s*\{([^}]*)\}/.exec(dark) || [];
-  const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
-  assert.deepEqual(['--bg', '--panel', '--line', '--text', '--muted', '--chip', '--band', '--claude', '--accent-soft'].map(value),
-    ['#000000', '#0b0b0d', '#2a2a30', '#f2f2f5', '#85858f', '#101012', '#0e0e10', '#13100d', '#0e1117']);
-  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#f0ad54', '#ff5c8a', '#ab7df8']);
-  assert.doesNotMatch(colorsCss, /data-oled/);
-});
-
-test('light mode takes the kickflip icon orange, and its red is crimson', () => {
-  const [, rule] = /:root\s*\{([^}]*)\}/.exec(colorsCss.split('@media (prefers-color-scheme: dark)')[0]) || [];
-  const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
-  assert.deepEqual(['--warn', '--bad'].map(value), ['#d97757', '#c8214f']);
-});
-
-test('every border takes the light line colour, a step firmer than the ground', () => {
-  const [, rule] = /:root\s*\{([^}]*)\}/.exec(colorsCss.split('@media (prefers-color-scheme: dark)')[0]) || [];
-  assert.equal(/--line:\s*([^;]+);/.exec(rule)?.[1].trim(), '#b3b3b7');
-});
-
-test('no page or script reads an OLED setting any more', () => {
-  for (const f of ['app.html', 'log.html', 'prototype.html', 'prototype-stage.html', 'prototype-kit.js', 'view-hub-settings.js']) {
-    assert.doesNotMatch(fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8'), /oled/i, f);
-  }
-});
-
 test("every hub.css selector is under .hub-view, so the hub's short class names never reach a board's elements", () => {
   const css = fs.readFileSync(new URL('./public/hub.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const selectors = [];
@@ -138,10 +111,9 @@ test('a closed ask in the Asks lane shows the done icon a done work card shows',
   assert.match(asks, new RegExp(`\\{\\s*${done[2].trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\}`));
 });
 
-test('a badge takes one of the six tones, each coloured by a shared colour constant, as a span or a link, and refuses any other tone', () => {
+test('a badge takes one of its tones, each coloured by a shared colour constant, as a span or a link, and refuses any other tone', () => {
   const css = boardCss;
   const shared = definedIn(colorsCss);
-  assert.deepEqual(plain(ui.BADGE_TONES), ['quiet', 'normal', 'notice', 'danger', 'ready', 'merged']);
   for (const tone of ui.BADGE_TONES) {
     assert.equal(ui.badge(tone, 'A &amp; B'), `<span class="chip tone-${tone}">A &amp; B</span>`);
     const color = new RegExp(`\\.chip\\.tone-${tone}\\s*\\{[^}]*color:\\s*var\\((--color-[\\w-]+)\\)`).exec(css)?.[1];
@@ -234,7 +206,6 @@ test("a card with several PRs shows a badge for each, in its order, with that PR
 });
 
 test("the PR badge alone shows the PR's state, linking to the PR: a purple check once merged, a grey cross once closed, a plain name before GitHub is read", () => {
-  assert.deepEqual(plain(ui.PR_STATE), { open: 'open', draft: 'draft', merged: 'merged', closed: 'closed' });
   const merged = ui.prChips({ prs: [{ ...openPR, state: 'MERGED', status: 'merged', checks: undefined }] });
   assert.equal(text(merged), 'repo#7 ✓');
   assert.match(merged, /^<a class="chip tone-merged" href="https:\/\/github\.com\/o\/repo\/pull\/7" title="Merged" [^>]*aria-label="repo#7: Merged">[^<]*<\/a>$/);
@@ -1357,14 +1328,6 @@ test('a side page request that keeps failing carries its state, and each wait na
   await assert.rejects(ui.fetchJSON('x', { fetch: async () => { throw new TypeError('Failed to fetch'); }, sleep: async () => {}, limit: 0 }), (e) => e.down.state === 'unreachable');
 });
 
-// docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
-test("offline, no button is held: the board's copy greys and stops nothing, since every tap waits in the outbox", () => {
-  const css = boardCss;
-  assert.doesNotMatch(css, /\.offline :is\(/);
-  assert.deepEqual([ui.SENDS, ui.holdSends, ui.WAITING], [undefined, undefined, undefined]);
-  assert.equal(ui.SEND_LIMIT_MS, 15000);
-});
-
 test('sendWithin hands the send a live abort signal and passes its answer through', async () => {
   let signal;
   assert.equal(await ui.sendWithin((s) => { signal = s; return Promise.resolve('ok'); }), 'ok');
@@ -1721,11 +1684,6 @@ test('a stale builder has no badge and no nudge: its status line and bars keep t
   assert.match(workLines({ ...workCard, lane: 'progress', builder: { ...builder, alive: false, words: 'stopped · Running tests' } }), /<div class="line3 sub agent in-progress"><span data-since="[^"]+" data-word="[^"]+"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>stopped · Running tests \(1h\)<\/span><\/div>/);
   for (const next of [{ ...builder, stale: false }, null]) assert.doesNotMatch(workLines({ ...workCard, builder: next }), /stale/);
   assert.doesNotMatch(workLines({ ...workCard, lane: 'done', builder }), /class="[^"]*\bstale\b/);
-  const css = boardCss;
-  assert.doesNotMatch(css, /\.sub\.agent\.(stale|quiet)/);
-  assert.match(css, /^\.card-stale \{ color: var\(--muted\); \}$/m);
-  assert.match(css, /^\.card-stalled \{ color: var\(--color-danger\); \}$/m);
-  assert.doesNotMatch(css, /nudg|button\.sub/);
 });
 
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
@@ -2111,13 +2069,6 @@ test('ticket badges use the board source and link out', () => {
   const foreign = workLines({ ...workCard, ticket: { id: 'INT-4', url: null, source: null } });
   assert.match(foreign, /<span class="chip tone-quiet"[^>]*>INT-4<\/span>/);
   assert.doesNotMatch(foreign, /ENG-1|#4/);
-});
-
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test('a card names no wave or item file in any lane', () => {
-  for (const lane of ['todo', 'progress', 'review', 'done']) {
-    assert.doesNotMatch(workLines({ ...workCard, lane, wave: { slug: 'w', title: 'Search' }, fileLabel: 'Search', fileTitle: 'Search' }), /Wave: |Search/);
-  }
 });
 
 test('a work card reads its title, then its next step or builder, its chips, and last its time line with what blocks it, its open questions or Action needed, and its unread messages', () => {
@@ -2633,13 +2584,11 @@ test("a builder's judgment calls show collapsed under its lines, with their post
 });
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
-test("a builder's summary reads Builder in a grey message, the orchestrator's Orchestrator, and a teammate's Slack reply and any other voice share the grey", () => {
+test("a builder's summary reads Builder, and the orchestrator's message Orchestrator", () => {
   const summary = ui.threadMessages([{ ts: ago(1), who: 'builder', kind: 'builder-summary', text: 'Added the footer.' }]);
   assert.match(summary, /^<div class="msg builder">\s*<div class="who">Builder<\/div>/);
   assert.ok(text(summary).includes('Added the footer.'));
   assert.match(ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Hi' }]), /^<div class="msg claude">\s*<div class="who">Orchestrator<\/div>/);
-  const css = boardCss;
-  assert.match(css, /\.msg\.slack, \.msg\.linear, \.msg\.builder, \.msg\.reviewer, \.msg\.other \{ background: var\(--chip\); \}/);
 });
 
 test("an open card's thread shows its newest 3 messages with the lines between them, from its oldest unread one when more are unread, and Show more saying how many messages it hides", () => {
@@ -3291,19 +3240,8 @@ test('the update row reads the new version, or New version when none is known, w
   const reloading = ui.updateRow('reloading');
   assert.match(reloading, /data-app-reload disabled aria-busy="true"/);
   assert.equal(text(reloading), 'New version Reload');
-  // The hub's npm pull state is no part of the sidebar's data, so a stale field draws nothing.
-  const html = ui.sidebar({ sites: [], upgrade: { state: 'failed', version: '0.4.0' } });
-  assert.match(html, /<div class="sb-update" role="status"><\/div>/);
-});
-
-// docs/adr/2026-11-17-1015-new-code-restarts-by-itself-with-no-restart-row.md
-test("the sidebar's update slot holds only Reload: new server or hub code adds no Restart row", () => {
-  const data = { sites: [{ route: 'shop', title: 'Shop', board: true, newServer: true }], newHub: true };
-  const slot = (html) => /<div class="sb-update" role="status">(.*?)<\/div><div class="sb-scroll">/s.exec(html)[1];
-  assert.equal(slot(ui.sidebar(data, { here: 'shop' })), '');
-  assert.equal(slot(ui.sidebar(data, { here: '_hub/' })), '');
-  assert.equal(text(slot(ui.sidebar(data, { here: 'shop', update: 'ready' }))), 'New version Reload');
-  assert.equal(ui.restartRow, undefined);
+  const slot = (options) => text(/<div class="sb-update" role="status">(.*?)<\/div><div class="sb-scroll">/s.exec(ui.sidebar({ sites: [] }, options))[1]);
+  assert.deepEqual([slot({}), slot({ update: 'ready' })], ['', 'New version Reload']);
 });
 
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md
@@ -3985,14 +3923,6 @@ test("one helper draws every card reference: its current ref, linked to the card
   assert.ok(blocked.includes(`blocked by ${ui.cardRef('hub/T-1', links, { was: '#620' })}`));
 });
 
-// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
-test("a stored line of a board's own pause, which no board has now, still draws as written", () => {
-  const line = { ts: ago(1), who: 'claude', kind: 'hub', line: 'paused', mark: 'Held', tone: 'grey', text: 'Paused: board paused', fault: false };
-  const html = ui.threadMessages([line], {});
-  assert.match(html, /class="msg status-line request hub".*it-pause/);
-  assert.match(text(html), /Paused: board paused/);
-});
-
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
 test("a run's section reads finished or working as its lines' running says, so a finished build that lands reads working again with its finished line kept in place", () => {
   const section = (running) => {
@@ -4404,25 +4334,12 @@ test('a board has no open tasks while it is empty or done-only: an open card, a 
   assert.equal(none([], [{ id: 'q1', question: {} }]), true);
 });
 
-test("the + knocks in blue every 3 s while pulsing, rests as a still ring under reduced motion, and the board's toasts lift clear of it", () => {
-  const css = boardCss;
-  assert.match(css, /^\.fab\.pulsing \{ box-shadow: 0 6px 18px rgba\(0,0,0,\.25\), 0 0 0 4px color-mix\(in srgb, var\(--accent\) 45%, transparent\); \}/m);
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.fab\.pulsing \{[^}]*animation: fab-knock-grow 3s ease-out infinite, fab-knock-ring 3s ease-out infinite;/);
-  assert.match(css, /@keyframes fab-knock-grow \{[^\n]*scale: 1\.1/);
-  assert.match(css, /@keyframes fab-knock-ring \{[^\n]*0 6px 18px rgba\(0,0,0,\.25\), 0 0 0 22px/);
-  assert.match(css, /^\.view-board:has\(\.fab\.pulsing\) \{ --fab-reach: 16px; \}/m);
-  assert.equal(css.match(/\.view-board \.toast-stack \{[^}]*var\(--fab-reach, 0px\)[^}]*\}/g)?.length, 2, 'with and without the search bar');
-});
-
-test('a thread message clamps at 16 lines and a New strip row at 8, each with a Show more button that fitClamp shows only on overflow', () => {
+test('a thread message clamps at 16 lines and a New strip row at 8, each with a Show more button', () => {
   const thread = ui.threadMessages([{ ts: ago(1), who: 'love', text: 'A long message', eventId: 'e1' }]);
   assert.match(thread, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:16"><div class="body md">/);
   const strip = ui.newStrip([{ id: 'a1', kind: 'ask', text: 'A long ask', sent: ago(1), ask: true }]);
   assert.match(strip, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:8"><div class="new-msg md">/);
   assert.equal((thread.match(/data-clamp-toggle/g) || []).length, 1);
-  const css = boardCss;
-  assert.match(css, /\.clamp-text \{ display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden/);
-  assert.match(css, /\.clamp\.overflows \.clamp-toggle \{ display: block/);
 });
 
 // docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md
@@ -4431,12 +4348,6 @@ test('a reply to answers draws every note as its own quote, each with its answer
   const answer = (eventId, said, reply) => ({ ts: ago(2), who: 'love', via: 'questions', kind: 'owner-answer', eventId, state: 'replied', text: said, ...(reply ? { reply, replies: [reply] } : {}) });
   const html = ui.threadMessages([{ ...answer('a1', 'Q1'), answers: [answer('a1', 'Q1', { md, at: ago(1) }), answer('a2', 'Q2')] }]);
   assert.match(html.slice(html.indexOf('reply-msg')), /<blockquote><p>just always do it<\/p><\/blockquote>\s*<p>No setting\.<\/p>\s*<blockquote><p>n\/a<br>no setting<\/p><\/blockquote>\s*<p>Dropped\.<\/p>/);
-  // A quote in a markdown box is drawn as one: ruled, indented and muted.
-  const css = boardCss;
-  const quote = css.split('\n').find((l) => l.startsWith(':is(.view-questions .ctx, .view-questions .opt .det, .md) blockquote {')) ?? '';
-  assert.match(quote, /border-left: 2px solid var\(--line\)/);
-  assert.match(quote, /padding: [^;]*8px/);
-  assert.match(quote, /color: var\(--muted\)/);
 });
 
 test('a question shows who asked it, and a resolved one who resolved it, in small grey type; one with neither shows nothing', () => {

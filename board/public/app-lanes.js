@@ -188,7 +188,7 @@ BoardView.part((B) => {
   }
   B.findArchived = findArchived;
   // Open Done fetches its next page as its shown cards come within one STEP of the cards held. A failure shows nothing: the
-  // tap that reaches the edge fetches again, with its toast.
+  // tap that reaches the edge fetches again, and its button says so if that fails too.
   function preloadOlder() {
     if (fetching) return;
     fetchOlder().then((added) => { if (added && B.alive()) B.render(); }, () => {});

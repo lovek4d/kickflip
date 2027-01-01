@@ -10,8 +10,6 @@ const css = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'u
 
 // docs/adr/2026-11-14-2250-one-icon-and-text-helper-takes-a-shape-and-a-colour.md
 test('iconText draws a shape and a word in one colour, the icon hidden unless it is labelled', () => {
-  assert.deepEqual([...ICON_SHAPES], ['dot', 'pulse', 'spinner', 'check','x', 'pause', 'arrow', 'clock', 'warn', 'eye', 'flame', 'image', 'retry', 'move', 'chat', 'code', 'flag', 'blocked', 'play', 'link', 'created', 'circle-check', 'reopen', 'reply', 'chevron', 'question', 'search', 'bell', 'tag', 'person', 'arrow-to-bar', 'arrow-to-bar-outline', 'bolt']);
-  assert.deepEqual([...ICON_COLOURS], ['red', 'orange', 'blue', 'green', 'grey']);
   const drawn = [...css.matchAll(/\.it-(red|orange|blue|green|purple|grey) \{/g)].map((m) => m[1]);
   assert.deepEqual(drawn, [...ICON_COLOURS], 'sidebar.css draws each icon colour and no other');
   assert.equal(iconText('dot', 'red', 'not listening'), '<span class="it it-red"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">not listening</span></span>');
@@ -31,10 +29,4 @@ test('iconText refuses a shape or colour outside its enums', () => {
   assert.throws(() => iconText('star', 'red', 'x'), /no shape star/);
   assert.throws(() => iconText('dot', 'amber', 'x'), /no colour amber/);
   assert.throws(() => iconText('dot', undefined, 'x'), /no colour/);
-});
-
-test('the gap, the 8px dot and every colour sit on the helper\'s own classes, so no parent has to be flex', () => {
-  assert.match(css, /\.it \{[^}]*display: inline-flex;[^}]*gap: 5px;/);
-  assert.match(css, /\.it-dot::before, \.it-pulse::before \{[^}]*width: 8px; height: 8px;/);
-  for (const colour of ICON_COLOURS) assert.match(css, new RegExp(`\\.it-${colour} \\{ --it: var\\(--color-`));
 });

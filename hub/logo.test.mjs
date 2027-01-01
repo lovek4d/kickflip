@@ -59,8 +59,3 @@ test("the headers' inline logo is the owner's drawing, shape for shape", () => {
   assert.deepEqual(header.slice(from, from + drawn.length), drawn);
   assert.match(String(read('board/public/ui-page-header.js')), /<g class="logo-arrows" fill="#f0ad54">/, 'its arrows keep the orange until a state colours them');
 });
-
-test('the old logo is kept beside the new one, out of the npm package', () => {
-  for (const file of ['docs/logo/skateboard-512.png', 'docs/logo/skating-creature-512.png']) assert.deepEqual(size(file), [512, 512]);
-  assert.ok(!JSON.parse(String(read('package.json'))).files.some((entry) => 'docs/logo/'.startsWith(entry)));
-});

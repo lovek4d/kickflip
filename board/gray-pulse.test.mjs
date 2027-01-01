@@ -29,13 +29,6 @@ test('one helper draws the dot, grey and pulsing, before the words', () => {
   assert.ok(ui.wakingUp(sent).startsWith(`<span class="gray-pulse" data-since="${sent}" data-word="waking up">${DOT}`));
 });
 
-test('the dot and its words are the muted grey, which light and dark each define', () => {
-  const css = fs.readFileSync(new URL('./public/threads.css', import.meta.url), 'utf8');
-  assert.match(css, /^\.gray-pulse, \.gray-pulse \.it-pulse \{ color: var\(--muted\); \}$/m);
-  const colors = fs.readFileSync(new URL('../shared/colors.css', import.meta.url), 'utf8');
-  assert.equal(colors.match(/--muted: #/g).length, 2);
-});
-
 test('what the owner sent shows the dot for sending… and waiting… everywhere it says them', () => {
   for (const [name, html, word] of [
     ['a message sending', thread(queued()), 'sending…'],

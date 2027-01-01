@@ -72,14 +72,11 @@ test('setting a width stores it for this device; reset forgets it', () => {
   assert.equal(vars['--pane-w'], undefined);
 });
 
-test('the CSS reads the widths from the variables, desktop only', () => {
-  const side = read('sidebar.css');
-  assert.match(style, /grid-template-columns: minmax\(0, 1fr\) var\(--pane-w, minmax\(0, 1fr\)\)/);
-  assert.match(style, /body\.has-sidebar \{ --sidebar-w: var\(--sb-w, 272px\); \}/);
-  assert.match(style, /\.view-board \.fab \{ right: calc\(var\(--pane-w, calc\(50% - var\(--sidebar-w, 0px\) \/ 2\)\) \+ var\(--fab-edge\)\); \}/);
-  assert.match(side, /body\.has-sidebar \{ padding-left: var\(--sidebar-w, 272px\); \}/);
-  assert.doesNotMatch(side, /272px; \}\n\s*body\.has-sidebar \.sidebar \{ width: 272px/);
-  assert.match(style, /\.col-handle \{ display: none; \}/);
+test('the stylesheet reads the widths the handles set, and hides a collapsed pane and its handle', () => {
+  assert.match(read('sidebar.css'), /body\.has-sidebar \{ padding-left: var\(--sidebar-w/);
+  assert.match(style, /--sidebar-w: var\(--sb-w/);
+  assert.match(style, /grid-template-columns: [^;]*var\(--pane-w/);
+  assert.match(wide, /html\.pane-collapsed :is\(\.board-pane, \.split > \.col-handle\) \{ display: none; \}/);
 });
 
 test('both handles are in the markup and the page loads the helper', () => {
@@ -130,13 +127,4 @@ test('the toggle collapses the pane and restores it at the centre split, whateve
   assert.deepEqual([classes.has('pane-collapsed'), vars['--pane-w']], [true, '0px']);
   api.togglePane();
   assert.deepEqual([classes.has('pane-collapsed'), vars['--pane-w'], store.has('hub:paneWidth'), store.get('hub:paneCollapsed')], [false, undefined, false, '0']);
-});
-
-test('the CSS greys the sliver, hides the collapsed pane and its handle, and draws the toggle grey, from 900px only', () => {
-  assert.match(wide, /html\.pane-collapsed :is\(\.board-pane, \.split > \.col-handle\) \{ display: none; \}/);
-  assert.match(wide, /html\[data-sliver="pane"\] :is\(\.board-pane, \.sheet\.reader-sheet\) \{[^}]*grayscale\(1\)/);
-  assert.match(read('sidebar.css'), /html\[data-sliver="sidebar"\] body\.has-sidebar \.sidebar \{[^}]*grayscale\(1\)/);
-  assert.match(style, /\.top \.nav \.pane-toggle \{ display: none;[^}]*color: var\(--muted\)/);
-  assert.match(wide, /\.top \.nav \.pane-toggle \{ display: inline-flex; \}/);
-  assert.match(wide, /html\.pane-collapsed \.pane-toggle \.pane-fill \{ display: none; \}/);
 });

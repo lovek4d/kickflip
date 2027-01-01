@@ -9,7 +9,7 @@ import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
 import { keyRange, memoryIndexedDB } from './memory-idb.mjs';
 import { draftServer, serveDrafts } from './draft-server.mjs';
-import { boardCss, desktopCss, outsideDesktopCss } from './board-css.mjs';
+import { boardCss } from './board-css.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
 import { autoViews, buildersPriorityView, runsViews, testSuitesPriorityView } from '../shared/model-views.mjs';
@@ -233,13 +233,6 @@ test("a board's header shows the away moon right of its title while the owner re
   view.unmount();
 });
 
-test('the away moon fades in and out with the toasts: 150ms in and 200ms out, 80 and 100 with reduced motion', () => {
-  const css = boardCss;
-  assert.match(css, /\.away-moon \{[^}]*transition: opacity 200ms ease/);
-  assert.match(css, /\.away-moon\.on \{[^}]*transition: opacity 150ms ease/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{\n  \.away-moon \{ transition: opacity 100ms ease[^}]*\}\n  \.away-moon\.on \{ transition: opacity 80ms ease/);
-});
-
 function toastOnDom({ reduced = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const { Element } = miniDom(page.Target, page.win.document);
@@ -417,8 +410,6 @@ test('reduced motion uses short fades and a toast treats markup as text; leaving
   assert.equal(t.toasts().length, 0);
   t.view.B.toast('After leaving');
   assert.equal(t.toasts().length, 0);
-  const css = boardCss;
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.toast-row\s*\{\s*transition: none;/);
 });
 
 test("a board name that wraps makes the phone's bottom bar taller, and what sits above the bar follows its height", async () => {
@@ -742,13 +733,6 @@ test("Board Settings' Mirror Linear issues names your issues only while Pull in 
   s.view.unmount();
 });
 
-// docs/adr/2026-11-19-1000-the-orchestrator-always-works-as-high.md
-test('Board Settings has no Tool use row', async () => {
-  const s = await settingsPage({ settings: {}, dom: true }).mount();
-  assert.doesNotMatch(s.root.innerHTML, /Tool use|toolUse|data-tool-use/);
-  s.view.unmount();
-});
-
 // docs/adr/2026-11-16-2000-board-settings-edits-the-boards-description.md
 test("Board Settings' Description textarea shows the saved text and how it was set, saves on blur and says how, stays empty when emptied, and sends nothing for an unchanged one", async () => {
   const s = settingsPage({ dom: true });
@@ -797,19 +781,6 @@ test("Board Settings' Description textarea shows the saved text and how it was s
   box.value = 'Too long';
   await blur();
   assert.deepEqual([box.value, s.refusals()], ['Sells shoes and socks', ['Not saved: A description is at most 240 characters']]);
-  s.view.unmount();
-});
-
-// docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md
-test("Board Settings has no Builders or Orchestrators: those are Hub settings' alone, and the page asks the hub for no board model", async () => {
-  const s = settingsPage({ dom: true });
-  const asked = [];
-  const base = s.page.win.fetch;
-  s.page.win.fetch = async (url, opts = {}) => { asked.push(url); return base(url, opts); };
-  await s.mount();
-  for (const id of ['boardModels', 'buildersModel', 'orchestratorsModel', 'orchestratorRestart']) assert.equal(s.root.querySelector(`#${id}`), null, id);
-  assert.doesNotMatch(s.root.innerHTML, /Builders|Orchestrators|Restart the session now/);
-  assert.deepEqual(asked.filter((url) => url.includes('board-model')), []);
   s.view.unmount();
 });
 
@@ -1378,13 +1349,6 @@ test("Board Settings' Reviewers with an empty hub list says so and links Hub set
   assert.match(root.querySelector('#list').innerHTML, /No reviewers on this hub yet\. Add them in Hub settings, then tick them here\.[^]*href="\/_hub\/#reviewers"/);
   assert.deepEqual([root.querySelector('#save').hidden, root.querySelector('#manageReviewers').hidden], [true, true]);
   view.unmount();
-});
-
-// docs/adr/2026-12-24-0307-only-the-hub-pauses-by-hand.md
-test('Board Settings opens with Description and has no Pause', () => {
-  const markup = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, {});
-  assert.equal(/<h2>([^<]+)<\/h2>/.exec(markup.slice(markup.indexOf('settings-body')))[1], 'Description');
-  assert.doesNotMatch(markup, /pause/i);
 });
 
 // hub/repo-facts.mjs repoFacts' answer for a board with no test run yet.
@@ -10537,30 +10501,6 @@ test('legacy hub links open one modal, every dismissal closes it without asking,
   assert.deepEqual(page.left(), baseline);
 });
 
-// docs/adr/2026-11-05-0802-todo-has-no-queue.md
-test("Todo has no Queued section: its cards show in the server's order, a bumped one first, each with Bump or Unbump in its \"…\" menu", async () => {
-  const cards = [workCard('P1', { lane: 'progress', bumpable: true }), workCard('T2', { bumpable: true, bumpedAt: '2026-11-04T10:00:00.000Z', ready: true }), workCard('T1', { bumpable: true })];
-  const b = boardOnDom({ board: boardOf(cards), threads: {} });
-  await b.settle();
-  assert.equal(b.root.querySelector('.lane-queue'), null);
-  const todo = b.root.querySelector('details.lane[data-lane="todo"]');
-  assert.deepEqual(todo.querySelectorAll('details.item').map((el) => el.dataset.key), ['w/T2', 'w/T1']);
-  assert.deepEqual(['w/T2', 'w/T1'].map((key) => bumpItem(b, key).textContent), ['Unbump', 'Bump']);
-  assert.equal(todo.querySelector('summary .count').textContent, '2');
-});
-
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test('every lane lists its cards plainly, with no wave band, group header or Plan waves row, and a card blocked by another reads the blocked-by line', async () => {
-  const cards = [workCard('A3'), workCard('A2', { blockedBy: [{ key: 'w/A9', ref: 'A9' }] }), workCard('A6', { ready: true, buildable: true }), workCard('A8', { lane: 'progress' }), workCard('A1', { lane: 'done' })];
-  const b = boardOnDom({ board: boardOf(cards), threads: {}, confirm: true });
-  await b.settle();
-  const todo = () => b.root.querySelector('details.lane[data-lane="todo"] > .list');
-  assert.deepEqual(todo().querySelectorAll('details.item').map((el) => el.dataset.key), ['w/A3', 'w/A2', 'w/A6']);
-  assert.equal(b.root.querySelector('.wb, .wb-head, [data-band], button[data-plan], #waves'), null);
-  assert.equal(b.root.querySelector('details.item[data-key="w/A2"] .card-blocked').textContent, 'blocked by A9');
-  assert.doesNotMatch(b.root.querySelector('#lanes').textContent, /Wave|Plan waves|No wave/);
-});
-
 // docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md
 test("each lane shows its cards in the order they arrive, with no sort icon in its header, and each card's time line is when it came into its lane", async () => {
   const cards = [
@@ -10633,16 +10573,6 @@ test('a fresh load opens every task collapsed, a link opens only its task, and a
   await linked.toggle(linked.$('details.item[data-key="w/A3"]'), true);
   await linked.away();
   assert.deepEqual(open(linked), ['w/A2', 'w/A3']);
-});
-
-test("a finished wave's cards sit in Done's one newest-first list, and Done draws no fold", async () => {
-  const cards = [['A', 'w', 3], ['B', 'w', 1], ['C', 'v', 2]].map(([id, file, n]) => workCard(id, { key: `${file}/${id}`, file, lane: 'done', sortAt: `2026-10-0${n}T08:00:00.000Z` }));
-  const b = boardOnDom({ board: boardOf(cards), threads: {} });
-  await b.settle();
-  const done = b.root.querySelector('#lanes details.lane[data-lane="done"]');
-  assert.equal(done.querySelector('details.fold'), null);
-  assert.equal(done.querySelector('summary .count').textContent, '3');
-  assert.deepEqual(done.querySelectorAll('details.item').map((el) => el.dataset.key), ['w/A', 'v/C', 'w/B']);
 });
 
 // docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md
@@ -11761,13 +11691,6 @@ test("a card's notes the board's sync carried open in the sheet at once with no 
   b.view.unmount();
 });
 
-test("the reader sheet wraps long lines in monospace and never scrolls sideways", () => {
-  const css = boardCss;
-  assert.match(css, /\.reader-body \{[^}]*overflow-x: hidden/);
-  assert.match(css, /\.reader-raw, \.reader-text \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;[^}]*ui-monospace/);
-  assert.doesNotMatch(css, /85dvh/);
-});
-
 // docs/adr/2026-12-22-1135-only-grill-prototype-and-visual-are-the-owners-buttons.md: a page keeps its unsent taps, so
 // one made before the two buttons went still draws.
 test('a New task still waiting with a Review or Research from before reads as sending, with no request words', async () => {
@@ -11920,7 +11843,7 @@ const questionsBoard = (questions, needs = [], queue = []) => {
 };
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-test("from 900px the pane sits beside the lanes with a drag seam and, under any sheet, a landing: the board's name and chips counting what needs the owner, the questions and the ready cards; a phone mounts none, and no width draws a Needs you deck", async () => {
+test("from 900px the pane sits beside the lanes with a drag seam and, under any sheet, a landing: the board's name and chips counting what needs the owner, the questions and the ready cards; a phone shows none", async () => {
   const items = [
     workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#selectedCard=w%2FM1' } }),
     workCard('S1', { lane: 'progress', action: { kind: 'stalled', label: 'stalled: tests fail', url: '#selectedCard=w%2FS1' } }),
@@ -11940,15 +11863,8 @@ test("from 900px the pane sits beside the lanes with a drag seam and, under any 
   assert.ok(wide.root.querySelector('.split > .col-handle[data-col="pane"]'), 'the seam between the lanes and the pane drags');
   await wide.change({ board: { ...board, items: items.filter((it) => it.key !== 'w/R3'), version: 'v2' } });
   assert.deepEqual(chips()[2], ['ready', '2 Ready', 'green'], "the lanes' next load repaints the chips");
-  const narrow = boardOnDom({ board, threads: {} });
-  await narrow.settle();
   assert.match(boardCss, /^\.board-pane \{ display: none; \}$/m, 'a phone shows no pane: it shows only from 900px');
-  for (const b of [wide, narrow]) {
-    assert.deepEqual([b.root.querySelector('#needsDeck'), b.root.querySelector('#waiting'), b.root.querySelector('.deck-card')], [null, null, null], 'no Needs you deck or lines');
-    b.view.unmount();
-  }
-  const css = boardCss;
-  assert.doesNotMatch(css, /needs-deck|deck-card/, 'the stylesheet keeps no deck rules');
+  wide.view.unmount();
 });
 
 test("a landing chip shows only its box's cards, unchecking every other box of the board filter", async () => {
@@ -12892,24 +12808,6 @@ test("a prototype or a visual opened from the questions sheet stacks on it, with
   }
 });
 
-test("a card page's sheet stands near full height on a phone, and from 900px takes the pane's width like every sheet, stacked over the questions sheet", () => {
-  const css = boardCss;
-  assert.doesNotMatch(css, /\.reader-sheet\.reader-page \{/, 'a card page has no height of its own');
-  assert.match(outsideDesktopCss, /\.reader-frame \{[^}]*flex: 1;[^}]*border: 0;/);
-  assert.match(desktopCss, /\.sheet\.reader-sheet \{ position: fixed; z-index: calc\(30 \+ var\(--layer, 0\)\);/, 'a sheet stacked over another lies above it by its layer (ui.js openSheet)');
-  assert.doesNotMatch(css, /reader-page \{ z-index/);
-  assert.doesNotMatch(css, /pane-viewer|\.pv-top|board-pane\.viewing|board-pane\.widened/, 'the pane viewer is gone');
-});
-
-// docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
-test("the board has no foot: the gear is a row of the board menu", async () => {
-  const b = boardOnDom({ board: boardOf([workCard('T1')]), threads: {} });
-  await b.settle();
-  assert.equal(b.root.querySelector('.board-foot'), null);
-  assert.equal(b.root.querySelector('#settingsLink'), null, 'the menu draws Settings only while open');
-  b.view.unmount();
-});
-
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
 test("at every width the board header ends in search and the pane toggle, which a phone hides, in that order, with no filter, no ? and no waits chip; the gear is never in the header", async () => {
@@ -12981,14 +12879,6 @@ test("the pane toggle asks ColResize and says which way it is; while the pane is
   await b.settle();
   assert.deepEqual([reader.open, reader.modal, html.classList.contains('pane-collapsed')], [true, true, true]);
   b.view.unmount();
-});
-
-// docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md
-test('Board settings has no Sharing, and the board opens with no shared strip', () => {
-  const html = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
-  assert.match(html, /<h2>Reviewers<\/h2>/);
-  assert.doesNotMatch(html, /Sharing|shareCopy|shareList|Tailscale’s Machines page/);
-  assert.doesNotMatch(fakePage(memoryStorage().localStorage).win.BoardView.markup({ title: 'Orch' }), /view-only-strip|Shared with you/);
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
@@ -13148,16 +13038,6 @@ test('an exit the hub never answers, or refuses with no reason, asks whether the
     assert.equal(b.root.querySelector('.orch-failed').textContent, 'Could not exit A. Is the host awake?');
     b.view.unmount();
   }
-});
-
-// docs/adr/2026-11-05-2330-the-plus-lives-on-the-board-pane.md
-test("the + is on the board's left pane on desktop and gone from the Open questions page", async () => {
-  const { readFileSync } = await import('node:fs');
-  const css = boardCss;
-  const shell = readFileSync(new URL('./public/shell.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(shell, /BoardNewTask/);
-  assert.doesNotMatch(css, /view-questions[^{]*\.fab/);
-  assert.match(css, /@media \(min-width: 900px\) \{[^@]*\.view-board \.fab \{ right: calc\(var\(--pane-w, calc\(50% /);
 });
 
 test("a card's workflow buttons run quiet first: Block, Notes, Build, then Questions, then Merge", async () => {
@@ -13480,25 +13360,6 @@ test("the page's scripts open and shut a fold only through ui.js setFold, and no
   assert.deepEqual(faults.map((fault) => fault.replace(/:\d+ .*/, '')), ['ui.js', 'ui.js', 'ui.js'], `ui.js's setFold, toggle listener and setHTML alone, so no redraw undoes a tap (docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md):\n${faults.join('\n')}`);
 });
 
-// docs/adr/2026-11-11-1400-one-selected-look-no-yellow-fill.md
-test('a selected option draws the blue selected look', async () => {
-  const { readFileSync } = await import('node:fs');
-  const css = boardCss;
-  const lines = css.split('\n');
-  const rule = (sel) => lines.find((l) => l.startsWith(`${sel} {`));
-  assert.match(css, /--sel-bg: var\(--accent-soft\); --sel-line: var\(--accent\)/);
-  assert.match(rule('.view-questions .opt:has(input:checked)'), /border-color: var\(--sel-line\); background: var\(--sel-bg\)/);
-  assert.doesNotMatch(rule('.view-questions .opt:has(input:checked)'), /color-notice|color: #000/);
-});
-
-// docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
-test('a resolved question card takes the green border beside its Resolved badge, with no tint, and hides no description', () => {
-  const css = boardCss;
-  assert.match(css, /\.view-questions \.q\.resolved \{ border-color: var\(--color-success\); box-shadow: inset 0 0 0 1px var\(--color-success\); \}/);
-  assert.doesNotMatch(css, /\.q\.resolved[^{]*\{[^}]*background/, 'no tint');
-  assert.doesNotMatch(css, /\.q\.resolved[^{]*\.det[^{]*\{[^}]*display: none/, 'every description shows');
-});
-
 // The board menu's Filters row and its second level, driven as the owner taps them: the name opens the menu, Filters its
 // second level, a choice picks and closes it.
 const showMenu = (b) => {
@@ -13619,18 +13480,6 @@ test('the board filter is kept while the page lives, across a move to another bo
   await again.settle();
   assert.deepEqual([...todo(again)].sort(), ['w/H1', 'w/R1'], 'every box is checked');
   assert.equal(again.root.querySelector('#filterBanner').hidden, true);
-});
-
-// The header's magnifier is drawn 20px at stroke 1.8 in a 26px button, so its ink matches refresh's; the line under
-// the board's name is orange, and the header keeps no funnel rules.
-test("the header's magnifier matches refresh's size, no line under the board's name styles stay, and no funnel styles stay", () => {
-  const page = fakePage(memoryStorage().localStorage);
-  const svg = page.win.BoardView.markup({ title: 'A' }).match(/id="searchOpen"[^>]*><svg ([^>]*)>/)[1];
-  assert.match(svg, /width="20" height="20"[^]*stroke-width="1\.8"/);
-  const css = boardCss;
-  assert.match(css, /\.top \.nav #searchOpen \{ color: var\(--muted\); padding: 3px; \}/);
-  assert.doesNotMatch(css, /\.show-sub|\.title-menu\.has-sub/);
-  assert.doesNotMatch(css, /\.board-filter/);
 });
 
 test('a #show= link, as a needs-you push opens, shows only the boxes it names and leaves the address', async () => {

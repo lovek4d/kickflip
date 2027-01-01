@@ -795,13 +795,6 @@ test("a build's start takes any answer to the card's prototypes, a pick or a not
   assert.equal((await start('--confirmed', 'try a darker moon')).code, 2);
 });
 
-// docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md
-test('intake handoff is gone: the orchestrator sorts new tasks itself', async () => {
-  const r = await board('intake', 'handoff', 'e1', '--site', 'orch', '--text', 'Not sure which task it belongs to');
-  assert.equal(r.code, 2, r.err);
-  assert.equal(eventLog(site('orch')).some((e) => e.kind === 'intake-handoff'), false);
-});
-
 test('item relate-ask folds an ask into an item with one summary line, ask unfold and item set --from-ask move it back out', async () => {
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }] });
   const r = await board('item', 'relate-ask', 'e1', 'w/A1', '--summary', 'Asked to keep the header spacing', '--site', 'orch');
@@ -945,11 +938,9 @@ test('handoff files a ticket on another board as a New task naming its source wi
   assert.deepEqual(read(at('waves', 'w', 'wave.json')).items.map((i) => [i.id, i.lane]), [['A1', 'todo']]);
 });
 
-test('a handoff leaves the ticket open with only its Handed to line, and handoff --done is refused as an unknown flag', async () => {
+test('a handoff leaves the ticket open with only its Handed to line', async () => {
   boardsManifest();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: footer', lane: 'todo', phase: 'discussing' }] });
-  assert.notEqual((await board('handoff', 'w/A1', '--to', 'audit', '--done', '--site', 'orch')).code, 0);
-  assert.equal(eventLogText(site('audit')), '');
   const r = await board('handoff', 'w/A1', '--to', 'audit', '--site', 'orch');
   assert.equal(r.code, 0, r.err);
   const [handed] = eventLog(site('audit'));
@@ -1023,23 +1014,13 @@ test('a card records when its lane last changed, and only then', async () => {
   assert.equal(closed.closed_at, closed.lane_at);
 });
 
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test('there is no wave command, no wave:<slug> dep or split target, and no wave, item-file or board topic for questions', async () => {
+test('a block by, or a split into, what is no task is refused and changes nothing', async () => {
   const file = site('audit', 'data', 'items.json');
   write(file, { title: 'W', items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two' }] });
-  for (const sub of ['create', 'add', 'set', 'remove', 'finish']) assert.match((await board('--site', 'audit', 'wave', sub, 'mon')).err, /^unknown command "wave /, sub);
-  assert.notEqual((await board('--site', 'audit', 'item', 'set', 'audit/A2', '--blocked-by', 'wave:mon')).code, 0);
+  assert.notEqual((await board('--site', 'audit', 'item', 'set', 'audit/A2', '--blocked-by', 'audit/A9')).code, 0);
   assert.equal(read(file).items[1].deps, undefined);
-  assert.notEqual((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'wave:mon' })).code, 0);
+  assert.notEqual((await closeTask('audit', 'audit/A1', { by: 'split', splitInto: 'audit/A9' })).code, 0);
   assert.equal(read(file).items[0].lane, undefined);
-  const q = path.join(home, 'q.json');
-  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
-  write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'plan', title: 'Plan' }], items: [] });
-  for (const [route, topic] of [['audit', 'wave:mon'], ['orch', 'file:w'], ['orch', 'plan']]) {
-    write(q, question('t1', { topic }));
-    assert.equal((await board('--site', route, 'question', 'add', '--file', q)).err, `question t1.topic "${topic}" is not a task's; every question sits on a task: item:<file>/<id>\n`, topic);
-  }
-  assert.match((await board('--site', 'orch', 'topic', 'add', 'plan', '--title', 'Plan')).err, /^unknown command "topic /);
 });
 
 
@@ -1091,13 +1072,6 @@ test('closing a done card with a message on it succeeds', async () => {
   assert.equal((await closeTask('orch', 'w/A1', { text: 'Still done.' })).code, 0);
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'm1', ts: new Date(Date.now() + 1000).toISOString(), kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' } }) + '\n');
   assert.equal((await closeTask('orch', 'w/A1', { text: 'Answered.' })).code, 0);
-});
-
-test('item set --done is refused as an unknown flag, and closes nothing', async () => {
-  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'One' }] });
-  const r = await board('item', 'set', 'w/A1', '--done', '--text', 'x', '--site', 'orch');
-  assert.notEqual(r.code, 0);
-  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, undefined);
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md

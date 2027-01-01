@@ -1,5 +1,5 @@
 // Moving existing boards onto a base worktree of their own (move-boards.mjs), and landing, renaming and reopening there.
-import { baseBoardOn, boardOn, branches, buildTask, commit, copyOfOrigin, finishTask, git, makeBase, newBase, originRepo, read, readManifest, siteOf, web, write } from './base-boards-fixture.mjs';
+import { baseBoardOn, boardOn, branches, buildTask, commit, copyOfOrigin, finishTask, git, originRepo, readManifest, siteOf, web, write } from './base-boards-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

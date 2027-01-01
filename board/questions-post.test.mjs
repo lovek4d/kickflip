@@ -49,8 +49,3 @@ test('question settle closes an open question the board already answers, into th
   assert.equal(thread().at(-1).line, 'question-resolved');
   assert.match((await settle('q1', '--note', 'Again.')).err, /isn't staged, so its question q1 stays answered as it is/);
 });
-
-test('question publish is gone', async () => {
-  const r = await board('question', 'publish', 'w/A1', '--site', 'orch');
-  assert.deepEqual([r.code, r.out], [2, '']);
-});

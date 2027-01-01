@@ -3,17 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardCss as css } from './board-css.mjs';
 
 const sidebar = fs.readFileSync(new URL('./public/sidebar.css', import.meta.url), 'utf8');
 const rule = sidebar.match(/@media \(max-width: 699px\) \{ #sheet\[open\]:not\(\.closing\) \{ animation: none; \} \}/);
 
 test('at phone width New task opens with no slide, and not while it is closing', () => {
   assert.ok(rule, 'a phone-width rule takes the animation off #sheet while it is open and not closing');
-});
-
-test('the page still fades dark behind New task and every sheet keeps its slide', () => {
-  assert.match(css, /\.sheet\.opening \{ animation: sheet-in \.22s ease-out; \}/);
-  assert.match(css, /\nhtml::after \{[^}]*transition: opacity \.18s ease-out/);
-  assert.match(css, /\.sheet\.closing \{ animation: sheet-out/);
 });

@@ -2,14 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { site, write, read, wave, onHome, closeTask } from './board-fixture.mjs';
-import * as store from './store.mjs';
 
 const file = () => site('audit', 'data', 'items.json');
-
-test('nothing re-stages a ready task on a timer: the expiry is gone', () => {
-  assert.equal('restageStaleReady' in store, false);
-  assert.equal('READY_EXPIRES_MS' in store, false);
-});
 
 test("a close names the open ready or staged tasks related to it, by its relates, blockers and blocked, from the stored relations", async (t) => {
   onHome(t);

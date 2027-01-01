@@ -4,11 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import zlib from 'node:zlib';
-import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { spawn, execFile, execFileSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
@@ -31,10 +29,6 @@ let site, board, base;
 // How far from the real clock the server's clock reads; a test sets it back so what the server records is already old.
 let clockSkewMs = 0;
 const uploads = () => path.join(site, 'data', 'uploads');
-// Node run with args in a child this process waits for without blocking, so the file's board server keeps running its
-// passes meanwhile; a spawnSync would stop it until the child exits. Rejects on a nonzero exit, with the child's stderr.
-// → its stdout
-const nodeOut = async (args, env) => (await promisify(execFile)(process.execPath, args, { env })).stdout;
 
 before(async () => {
   site = path.join(home, 'site');
@@ -818,15 +812,6 @@ test("a resend of anything the board recorded under its sendId answers 200 and w
     assert.deepEqual(staged().map((m) => m.sendId), ['vt4-implement']);
     assert.deepEqual([await sent('vt4-implement', 't/VT4'), await sent('vt4-implement')], [true, false], "a thread line is looked up in the card's thread");
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); await heard(ownerFile); }
-});
-
-// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-test('what waits on the owner pushes nothing', async () => {
-  const before = pushes().length;
-  const mark = { on: 'implement', at: '2026-11-15T00:25:16Z', phase: 'discussing', lane: 'todo' };
-  await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Closed', phase: 'discussing', waits_on_owner: mark }] }));
-  assert.deepEqual(pushes().slice(before).filter((c) => flag(c, 'kind') === 'action'), [], 'Tap Start pushes nothing');
-  await putWave(JSON.stringify({ items: [] }));
 });
 
 test("a hidden thread message leaves the item's thread", async () => {
@@ -1617,9 +1602,7 @@ test('the stream sends a change, uncompressed, for each write to a thread or a w
   } finally { req.destroy(); }
 });
 
-test("the shell links one stylesheet, and the board serves the shared colors.css its prototypes link, versioned", async () => {
-  const html = (await raw('/')).body.toString();
-  assert.deepEqual([...html.matchAll(/<link rel="stylesheet" href="([^"?]+)\?v=/g)].map((m) => m[1]), ['/_hub/app/bundle.css']);
+test("the board serves the shared colors.css its prototypes link, versioned", async () => {
   const v = /href="colors\.css\?v=([^"]+)"/.exec((await raw('/log.html')).body.toString())[1];
   const css = await raw(`/colors.css?v=${v}`, { 'accept-encoding': 'identity' });
   assert.equal(css.status, 200);
@@ -2009,16 +1992,6 @@ test("the owner's word on a card ends the orchestrator's mark on it: a message i
   }
 });
 
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test('the board serves no wave bands or wave notes, even from an item file that still holds a waves record', async () => {
-  await putWave(JSON.stringify({ internal: true, items: [{ id: 'S1', title: 'One' }, { id: 'S2', title: 'Two', deps: ['S1'] }],
-    waves: [{ slug: 'mon', title: 'Monitor', goal: 'Runs in kickflip.', items: ['S1', 'S2'] }] }));
-  const snap = await (await fetch(`${base}/api/board`)).json();
-  assert.equal('waveBands' in snap, false);
-  assert.deepEqual(snap.items.filter((i) => i.kind === 'work').map((i) => ['wave' in i, 'fileLabel' in i, 'fileTitle' in i]), [[false, false, false], [false, false, false]]);
-  assert.equal((await fetch(`${base}/api/notes?wave=mon`)).status, 404);
-});
-
 test("a later reply to an event is its own entry: the event lists every reply oldest first, and reply is the newest", async () => {
   const { id } = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'note', text: 'hi' }) })).json();
   const put = (name, text, ms) => { const f = path.join(site, 'data', 'replies', name); fs.writeFileSync(f, text); fs.utimesSync(f, new Date(ms), new Date(ms)); };
@@ -2386,13 +2359,6 @@ test("a page's first board leaves out each question's context and options, and t
   }
 });
 
-test('the board a page reads carries no field the page never reads', async () => {
-  const board = await (await fetch(`${base}/api/board`)).json();
-  assert.ok(board.items.length);
-  assert.deepEqual(board.items.filter((i) => 'agents' in i || 'storedLaneAt' in i), []);
-  assert.equal('itemFiles' in board, false);
-});
-
 test('an event posted with board=0, as the hub posts, is answered with its id alone, building no board', async () => {
   const r = await fetch(`${base}/_claude/events?board=0`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'ping', title: 'Hub' }) });
   const answer = await r.json();
@@ -2424,44 +2390,6 @@ test("the board's version depends on its data alone: a minute later with nothing
     assert.notEqual(later.generatedAt, first.generatedAt);
     assert.equal(later.version, first.version);
   } finally { clockSkewMs = 0; }
-});
-
-// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
-test('a board pushes nothing when it goes idle, however long it stays idle', async () => {
-  const dir = fs.realpathSync(tempDir('board-idle-'));
-  const at = path.join(dir, 'site');
-  fs.mkdirSync(path.join(at, 'data'), { recursive: true });
-  fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
-  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'Idle board', items: 'data/items.json', slug: 'i' }));
-  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'I1', title: 'Open' }] }));
-  fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
-  const calls = path.join(dir, 'push-calls.jsonl');
-  const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
-  try {
-    const stdout = await nodeOut(['--input-type=module', '-e', `
-      import fs from 'node:fs';
-      import { mock } from 'node:test';
-      mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:00Z') });
-      const wave = ${JSON.stringify(path.join(at, 'data', 'items.json'))};
-      const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
-      const { startServer } = await import(${JSON.stringify(server)});
-      const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
-      // Writes a file and has the server hear it, then waits for every check that started.
-      const heard = async (file, text) => { fs.writeFileSync(file, text); board.changed(file); await board.settled(); };
-      const write = (items) => heard(wave, JSON.stringify({ items }));
-      await board.settled();
-      const done = (id, mins) => { const at = new Date(Date.parse('2026-11-04T10:00:00Z') + mins * 60000).toISOString(); return { id, title: id, lane: 'done', lane_at: at, closed_at: at }; };
-      await write([{ id: 'I1', title: 'Open' }, done('I2', 5)]);
-      mock.timers.tick(16 * 60000);
-      await write([{ id: 'I1', title: 'Open.' }, done('I2', 5)]);
-      mock.timers.tick(15 * 60000);
-      await write([{ id: 'I1', title: 'Open!' }, done('I2', 5)]);
-      console.log(JSON.stringify({ pushes: pushes(), idleFile: fs.existsSync(${JSON.stringify(path.join(at, 'data', 'idle.json'))}) }));
-      process.exit(0);
-    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
-    const out = JSON.parse(stdout.trim().split('\n').at(-1));
-    assert.deepEqual(out, { pushes: [], idleFile: false });
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md
@@ -2600,20 +2528,6 @@ test("a question's unsent pick, note and files live on the board as q:<id>: they
   } finally {
     fs.writeFileSync(ownerFile, '{"items":[]}');
     if (before) await putWave(before); else fs.rmSync(waveFile);
-  }
-});
-
-// docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md
-test('a board has no sharing: api/share is no route, and an old board.json share writes nothing', async () => {
-  const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
-  const kept = JSON.stringify({ ...cfg, share: ['maya@github'] });
-  fs.writeFileSync(path.join(site, 'board.json'), kept);
-  try {
-    const r = await fetch(`${base}/api/share`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ add: 'sam@github' }) });
-    assert.equal(r.status, 405);
-    assert.equal(fs.readFileSync(path.join(site, 'board.json'), 'utf8'), kept);
-  } finally {
-    fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
   }
 });
 

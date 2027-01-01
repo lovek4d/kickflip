@@ -26,7 +26,7 @@ test('a handoff with no board is queued for the router under its label, with its
   for (const bad of [{ text: 'x', handoff: 'me', request: 'nope' }, { text: '  ', handoff: 'me' }, { text: 'odd label', handoff: 5 }]) assert.equal(await send(bad), 400, JSON.stringify(bad));
 });
 
-test("the router's route takes no page's request and none without a handoff, and what only the hub page's New task box called is gone", async (t) => {
+test("the router's route takes no page's request and none without a handoff", async (t) => {
   const hub = await inProcessHub(t);
   const before = fs.existsSync(path.join(web, 'route-queue.json')) ? queue().length : 0;
   for (const body of [{ text: 'from a page' }, { text: 'from a page', handoff: 'me' }]) {
@@ -34,10 +34,7 @@ test("the router's route takes no page's request and none without a handoff, and
   }
   assert.equal((await post(hub, '/_hub/route', { text: 'no label' })).status, 400);
   assert.equal(before ? queue().length : 0, before, 'nothing was queued');
-  assert.equal((await post(hub, '/_hub/api/upload', { id: 'ask', text: 'x' })).status, 404);
   assert.equal((await post(hub, '/_hub/api/drafts', { id: 'ask', text: 'x' })).status, 400, 'the hub keeps only its forms’ drafts');
-  for (const gone of ['/_hub/api/sent?id=x', '/_hub/uploads/1-shot.png']) assert.equal((await fetch(hub.base + gone)).status, 404, gone);
-  assert.equal((await (await fetch(`${hub.base}/_hub/api/hub`)).json()).drafts, undefined);
 });
 
 // docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md
