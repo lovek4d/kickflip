@@ -6,9 +6,9 @@
 // public/prototypes/<topic>/design.js, is a module that draws every option as one page
 // ([A prototype's options are one page](../../docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md)):
 //   export function render(stage, kit) { stage.innerHTML = '…'; kit.onOption((key) => {…}); }
-// render runs once, and may be async. A switch sets data-option on the stage and calls each onOption function, which
-// changes in place only what differs, so everything else keeps its state. A prototype recorded before that has a file per
-// option, <KEY>.js, whose render(stage, kit) runs on every switch to it with a fresh, empty stage and may return a
+// render runs once, when the stage's frame has a size, and may be async. A switch sets data-option on the stage and calls
+// each onOption function, which changes in place only what differs, so everything else keeps its state. A prototype
+// recorded before that has a file per option, <KEY>.js, whose render(stage, kit) runs on every switch to it with a fresh, empty stage and may return a
 // cleanup; the listeners on document or window and the timers of such a file end on the next switch.
 // The stage contains its layout and paint, and the stage is a frame, so nothing in it, position: fixed included, can
 // cover the viewer's bar or its ✕.
@@ -207,6 +207,19 @@
       nativeAdd.call(window, type, (e) => { if (pending?.e === e && pending.n === toasted) toast(pending.text); pending = null; });
     }
 
+    // A frame can run its page before the page around it has laid it out, 0 by 0, where an option that measures or scrolls
+    // as it draws finds nothing, so each draws once the window has a size and a layout. A ResizeObserver reports after the
+    // layout; a frame can get its size with no resize event.
+    // docs/adr/2027-01-01-0510-a-prototype-is-drawn-once-its-frame-has-a-size.md
+    const sized = new Promise((resolve) => {
+      const observer = new ResizeObserver(() => {
+        if (!window.innerWidth || !window.innerHeight) return;
+        observer.disconnect();
+        resolve(undefined);
+      });
+      observer.observe(document.documentElement);
+    });
+
     const missing = (el, words) => { el.innerHTML = `<p class="kit-missing">${esc(words)}</p>`; };
 
     // The one page of every option: drawn by the first call, and switched in place by each after it.
@@ -219,6 +232,7 @@
       else {
         try {
           const mod = await import(new URL(src, location.href).href);
+          await sized;
           await mod.render(el, designKit);
         } catch (err) {
           console.error(err);
@@ -287,6 +301,7 @@
       live = true;
       try {
         const mod = await import(new URL(option.src, location.href).href);
+        await sized;
         if (n !== shown) return;
         const out = await mod.render(stage, kit);
         if (n === shown) cleanup = typeof out === 'function' ? out : null;

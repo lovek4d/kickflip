@@ -17,6 +17,13 @@ class Target {
     if (i >= 0) listeners.splice(i, 1);
   }
 }
+// What each ResizeObserver still watching calls, which it does on its first look and as a size changes.
+const watching = new Set();
+class Observer {
+  constructor(fn) { this.fn = fn; }
+  observe() { watching.add(this.fn); this.fn(); }
+  disconnect() { watching.delete(this.fn); }
+}
 const timers = new Set();
 let timerIds = 0;
 const stages = [];
@@ -35,8 +42,8 @@ const document = Object.assign(new Target(), {
 let mounted = null;
 const scrolls = [];
 Object.assign(globalThis, {
-  EventTarget: Target, window: globalThis, parent: globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-  MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (fn) => fn(), document, scrollY: 250, scrollTo: (...args) => scrolls.push(args),
+  EventTarget: Target, window: globalThis, parent: globalThis, innerWidth: 1280, innerHeight: 900, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  MutationObserver: class { observe() {} disconnect() {} }, ResizeObserver: Observer, requestAnimationFrame: (fn) => fn(), document, scrollY: 250, scrollTo: (...args) => scrolls.push(args),
   setTimeout: () => { timers.add(++timerIds); return timerIds; }, clearTimeout: (id) => timers.delete(id),
   setInterval: () => { timers.add(++timerIds); return timerIds; }, clearInterval: (id) => timers.delete(id),
   PrototypeSwitcher: { startOption: (keys, wanted, initial) => (keys.includes(wanted) ? wanted : initial) },
@@ -159,6 +166,24 @@ test('one file of every option is drawn once and told which shows, now and at ea
   current = stage();
   await kit.stage(design(null)).render('B');
   assert.equal(current.innerHTML, '<p class="kit-missing">This prototype has no file yet: write public/prototypes/x/design.js, exporting render(stage, kit).</p>');
+});
+
+// docs/adr/2027-01-01-0510-a-prototype-is-drawn-once-its-frame-has-a-size.md
+test('a stage in a frame with no size yet draws nothing until the frame has one, and then the option asked for by then', async () => {
+  fs.writeFileSync(path.join(optionDir, 'sized.js'), 'export function render(stage, kit) { kit.onOption((key) => { stage.innerHTML = `${key} at ${innerWidth}`; }); }');
+  const design = { topic: 'x', title: 'X', design: 'sized.js', options: ['A', 'B'].map((key) => ({ key, label: key, src: 'prototypes/x/sized.js?v=1', file: 'prototypes/x/sized.js' })) };
+  const files = { topic: 'x', title: 'X', options: options.slice(1, 2) };
+  for (const [data, asked, want] of [[design, 'B', 'B at 390'], [files, 'B', 'B']]) {
+    Object.assign(globalThis, { innerWidth: 0, innerHeight: 0 });
+    current = stage();
+    const done = kit.stage(data).render(asked);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(current.innerHTML, '');
+    Object.assign(globalThis, { innerWidth: 390, innerHeight: 700 });
+    for (const report of [...watching]) report();
+    await done;
+    assert.equal(current.innerHTML, want);
+  }
 });
 
 test('a link or form in the stage never navigates or sends, and toasts unless the option showed its own toast', () => {

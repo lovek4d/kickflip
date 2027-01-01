@@ -538,6 +538,8 @@ for (const width of [1280, 390]) {
       await p.tap('[data-scripts-back]');
       // Settings is drawn smaller while it lies under the Scripts page.
       await p.when(`!document.querySelector('#boardSettingsModal[data-under]')`, 'Settings is back in front');
+      // The schedules come from an answer of their own, which can land after the scripts'.
+      await p.when(`document.querySelector('#schedules [data-act="edit"]')`, 'the schedules draw');
       await p.tap('#schedules [data-act="edit"]');
       await p.run(`(() => { const box = document.querySelector('.schedule-text'); box.value = 'Sweep it all'; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       assert.deepEqual((({ left: _, ...r }) => r)(await seen('#schedules [data-act="save"]', '#schedules [data-edit-slot]')), { drop: 0, words: 'Discard', gap: 4, level: true, over: false });
