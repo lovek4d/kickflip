@@ -323,7 +323,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   for (const brief of [grill, proto]) assert.ok(brief.includes('at most 100 characters') && brief.includes('which take markdown'));
   assert.ok(grill.includes(`${b} builder done w/A1`) && !grill.includes(`builder done w/A1 --text`));
   // [A prototype is a static page that acts out its logic](../docs/adr/2026-12-22-1133-a-prototype-is-a-static-page-that-acts-out-its-logic.md)
-  for (const want of ['one file that draws every option', 'one agent draws all the options', 'a switch changes only the open part', `${b} prototype add <topic> --card w/A1 --option <K>:<label>`, 'existing components', 'static page', 'plain-JS simulation']) {
+  for (const want of ['one file that draws every option', 'one agent draws all the options', 'a switch changes only the open part', `${b} prototype add <topic> --card w/A1 --option <K>:<label>`, 'existing components', 'static page whose behaviour the owner can try']) {
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
   // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: an option is drawn to build from.

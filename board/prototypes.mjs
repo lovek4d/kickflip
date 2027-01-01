@@ -28,6 +28,9 @@ A switch changes only what differs, in place: never draw the whole stage again i
 A difference that is only looks is a CSS rule: #stage[data-option="B"] .row { … }
 Where the options differ in structure, swap that part alone, and draw it from the state the whole page shares, such as text typed in it.
 kit also has toast(text), on(target, type, fn) and esc(text). The page's own pill switches the options: draw no switch for them.`;
+// What its stage starts with, without --board-scripts and with it.
+const PLAIN_STAGE = "The stage starts as a plain page, with no styles. A prototype of an existing app takes its colors from that app.";
+const BOARD_STAGE = "The stage has the board page's own stylesheets and scripts, BoardUI and HubUI among them.";
 export async function readPrototypes(site) {
   const list = site ? (await readJSON(prototypesFile(site), {})).prototypes : null;
   return Array.isArray(list) ? list : [];
@@ -47,7 +50,8 @@ const pageOf = (topic) => `prototype-${topic}.html`;
 // The topic of a url on a prototype page, whatever its query.
 export const pageTopic = (url) => /^prototype-(.+)\.html$/.exec(path.posix.basename(String(url || '').split(/[?#]/)[0]))?.[1];
 
-// boardScripts: its stage loads the board page's own scripts, BoardUI and HubUI among them (prototype-page.mjs stageScripts).
+// boardScripts: its stage loads the board page's own stylesheets and scripts, BoardUI and HubUI among them (prototype-page.mjs
+// plainStage, stageScripts).
 /** @param {any} site @param {{topic: string, title: string, card?: string, options?: string[], boardScripts?: boolean}} record */
 export async function addPrototype(site, { topic, title, card, options = [], boardScripts = false }) {
   needSite(site);
@@ -66,7 +70,7 @@ export async function addPrototype(site, { topic, title, card, options = [], boa
     if (list.some((p) => p.topic === topic)) fail(`prototype ${topic} is already recorded; run prototype rm ${topic} first, or pick another topic`);
     return [...list, record];
   });
-  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, `file ${optionPath(site, record, parsed[0].key)}`, DESIGN_FORMAT] };
+  return { file: prototypesFile(site), lines: [`page prototype-${topic}.html`, `file ${optionPath(site, record, parsed[0].key)}`, DESIGN_FORMAT, boardScripts ? BOARD_STAGE : PLAIN_STAGE] };
 }
 
 export async function listPrototypes(site) {

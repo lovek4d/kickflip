@@ -56,7 +56,7 @@ test('the check refuses a literal, an unknown step, a step of a file\'s own and 
 
 test('a page with a style of its own that names a step links or inlines the file the steps are in', () => {
   for (const f of sources.filter((name) => name.endsWith('.html') && read(name).includes('var(--radius-'))) {
-    // The prototype stage is filled by prototype-page.mjs, which links every sheet app.html lists.
+    // The prototype stage is filled by prototype-page.mjs, which links every sheet app.html lists where it keeps the rule.
     if (f === 'board/public/prototype-stage.html') continue;
     assert.match(read(f), /<link [^>]*href="[^"]*colors\.css"/, f);
   }

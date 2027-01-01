@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!--board look-->
 <meta name="color-scheme" content="dark light">
 <style>html{background:#000000}@media (prefers-color-scheme:light){html{background:#f2f2f7}}</style>
+<!--/board look-->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{prototypeTitle}}</title>
 {{appStyles}}
@@ -11,18 +13,20 @@
   /* The stage a recorded prototype's options draw in, framed by the viewer (prototype.html) and served with a sandbox
      header, so an option runs in an opaque origin that reads nothing of the board's
      (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md; board/server.mjs fills the {{…}} slots,
-     prototype-kit.js documents what an option gets). */
-  main.proto-main { max-width: none; padding: 16px 0; }
+     prototype-kit.js documents what an option gets). What lies between "board look" marks is cut from a plain stage, one
+     with nothing of the board's look (board/prototype-page.mjs plainStage), so every rule outside them is one a prototype
+     needs to work, whatever it looks like. */
   /* contain and the transform make the stage the containing block of everything in it, position: fixed included, and
      clip its paint. */
-  #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; contain: layout paint; transform: translateZ(0); isolation: isolate; overflow-x: clip; padding: 0 16px; }
+  #stage { position: relative; min-width: 0; contain: layout paint; transform: translateZ(0); isolation: isolate; overflow-x: clip; }
   /* A demo (board/prototype-page.mjs) is the whole screen: the stage holds nothing in, so position: fixed is the screen's, and
      the page keeps clear of the phone's safe areas. */
   .demo #stage { contain: none; transform: none; isolation: auto; }
-  .demo main.proto-main { padding: calc(16px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(16px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-  #stage .top { position: static; }
-  #stage .hub-view main { padding-bottom: 16px; }
-  .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: var(--radius-l); color: var(--muted); overflow-wrap: anywhere; }
+  .demo main.proto-main { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .kit-missing { overflow-wrap: anywhere; }
+  /* Its ground and text are the page's own two, swapped, so it reads over any design. A stage with the board's look draws it
+     as the board's .toast; a plain one's has no class, so no rule of the design's own can hide it. */
+  #protoToast:not([class]) { box-sizing: border-box; width: max-content; padding: 8px 14px; background: CanvasText; color: Canvas; overflow-wrap: anywhere; }
   #protoToast { position: fixed; z-index: 40; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); max-width: calc(100vw - 32px); }
   #protoToast[hidden] { display: none; }
 
@@ -36,8 +40,20 @@
     #stage [data-wide] { max-width: none; flex-shrink: 0; }
     #stage [data-stack] { display: flex !important; flex-direction: column !important; flex-wrap: nowrap !important; grid-template-columns: none !important; align-items: stretch !important; }
     #stage [data-stack] > * { width: auto !important; flex: 0 0 auto !important; grid-column: auto !important; float: none !important; }
+    /* iOS Safari zooms the page when it focuses a field under 16px, and a browser's own fields are smaller than its text.
+       The design's own rule for a field wins. */
+    :where(#stage) :where(input, select, textarea) { font-size: inherit; }
   }
-  /* iOS Safari zooms the page when it focuses a field under 16px. */
+</style>
+<!--board look-->
+<style>
+  main.proto-main { max-width: none; padding: 16px 0; }
+  #stage { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .demo main.proto-main { padding: calc(16px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(16px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  #stage .top { position: static; }
+  #stage .hub-view main { padding-bottom: 16px; }
+  .kit-missing { margin: 0; padding: 16px; border: 1px dashed var(--line); border-radius: var(--radius-l); color: var(--muted); }
+  /* 16px, for the same zoom. */
   #stage :where(input, select, textarea) { font-size: var(--size-field); }
   /* Everything an option draws shows at every width: the board's width-gated hides are undone here (page.css hides
      .board-pane below 900px, threads.css .key-hint below 600px). render-check.mjs refuses an option whose box is
@@ -45,10 +61,11 @@
   #stage .board-pane { display: block; position: static; height: auto; overflow: visible; border-left: 0; padding: 0; }
   #stage .key-hint { display: inline; }
 </style>
+<!--/board look-->
 </head>
 <body class="{{stageKind}}">
 <main class="proto-main"><div id="stage"></div></main>
-<div class="toast" id="protoToast" role="status" hidden></div>
+<div{{toastClass}} id="protoToast" role="status" hidden></div>
 <script id="prototypeData" type="application/json">{{prototypeData}}</script>
 {{appScripts}}
 <script src="prototype-switcher.js"></script>

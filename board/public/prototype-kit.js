@@ -10,20 +10,21 @@
 // changes in place only what differs, so everything else keeps its state. A prototype recorded before that has a file per
 // option, <KEY>.js, whose render(stage, kit) runs on every switch to it with a fresh, empty stage and may return a
 // cleanup; the listeners on document or window and the timers of such a file end on the next switch.
-// An option draws any board class at any width: prototype-stage.html undoes the board's width-gated hides in the stage (.board-pane, .key-hint).
 // The stage contains its layout and paint, and the stage is a frame, so nothing in it, position: fixed included, can
 // cover the viewer's bar or its ✕.
 //   kit.onOption(fn)                    calls fn(key) at once with the option that shows, then at each switch
 //   kit.toast(text)                     the page's toast
 //   kit.on(target, type, fn, opts)      a listener, which ends with the option in a file per option
 //   kit.esc                             HTML escaping
-// The stage has the board's stylesheets. A prototype recorded with prototype add --board-scripts has every script
-// app.html does too, in its order, so BoardUI and HubUI, with every real renderer, are globals. A link in the stage never navigates and a form never
-// submits: each toasts unless the option's own handler shows a toast. Interactions must work on a tap: a phone has no hover.
+// The stage starts as a plain page, with no styles
+// ([A new prototype starts as a plain page](../../docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md)). A
+// prototype recorded with prototype add --board-scripts has every stylesheet and script app.html does, in its order, so
+// BoardUI and HubUI, with every real renderer, are globals, and prototype-stage.html undoes the board's width-gated hides
+// (.board-pane, .key-hint). A link in the stage never navigates and a form never submits: each toasts unless the option's own handler shows a toast. Interactions must work on a tap: a phone has no hover.
 // At phone width (under 600px) the page caps every box in the stage to the stage's width and stacks an option's side-by-side
 // panels in one column, whether they sit in a grid, a flex row (wrapping or not) or inline-block (phoneFit below).
 // A frame laid out wider than the phone (a 720px or desktop mock) keeps its own layout and scrolls sideways in its box.
-// Fields in the stage are 16px, so iOS Safari doesn't zoom when one gets focus.
+// Fields there take the size of the text around them, and with the board's look 16px at any width, so iOS Safari doesn't zoom when one gets focus.
 (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const wait = globalThis.setTimeout.bind(globalThis);
@@ -147,7 +148,7 @@
   // The viewer (prototype.html): the switcher's pill over the stage's frame, which joins the page once the pill has
   // painted, loads at the option shown by then and is sent each switch after, {kickflip: 'prototype', option}. The stage
   // sends back a pull down at its top, {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing
-  // it. The page's dark-mode pick goes in the frame's URL, since the stage can't read the board's localStorage.
+  // it.
   function start(data) {
     const stage = document.getElementById('stage');
     const frame = document.createElement('iframe');

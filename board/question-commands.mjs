@@ -113,13 +113,13 @@ export const QUESTION_COMMANDS = {
   },
   'prototype add': {
     says: 'Records a prototype the board serves as prototype-<topic>.html: a title, its options in order, and the task it is for. Prints the one file to write, public/prototypes/<topic>/design.js, which draws every option, and its format.',
-    more: 'It is kept in data/prototypes.json. The page is the board\'s one template, with the title, a back arrow to --card (else the board), the pill of options and a stage. board/public/prototype-kit.js lists kit.',
+    more: 'It is kept in data/prototypes.json. The page is the board\'s one template, with the title, a back arrow to --card (else the board), the pill of options and a stage.',
     args: [{ ...TOPIC, says: 'a-z, 0-9 and "-"' }],
     flags: {
       title: words("the page's title", { required: true }),
       option: value('each option as "<K>:<label>", K one capital letter, in order; the label never starts "A. "', { value: '<K>:<label>', required: true, list: true, more: 'The pill shows the label alone.' }),
       card: value('its task, <file>/<id>', { value: '<file>/<id>', more: 'It starts that task, which leaves Todo.' }),
-      'board-scripts': on("the options call the board page's own scripts, BoardUI and HubUI, so the stage loads them: for a prototype of kickflip itself"),
+      'board-scripts': on("the stage loads the board page's own stylesheets and scripts, BoardUI and HubUI among them; without it, it starts as a plain page"),
     },
     names: (site, _, f) => (f.card === undefined ? [] : [f.card]),
     said: async (site, [topic], f) => `prototype ${topic} recorded${f.card ? ` for ${await card(site, f.card)}` : ''}`,

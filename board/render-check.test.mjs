@@ -101,8 +101,8 @@ test('an option that breaks only full screen is refused, saying so', { skip }, a
 
 // docs/adr/2026-11-12-0300-a-prototype-stage-shows-what-the-board-hides-by-width.md
 // T-90's round 3 drew inside a box the board's CSS hid from 900px, so it was blank on a desktop.
-test('an option whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both', { skip }, async () => {
-  await recordOptions(['A:Hint', 'B:Pane', 'C:Hidden']);
+test("on a stage with the board's look an option whose box is hidden at one width is refused naming its class; the stage shows the key hint and the board pane at both", { skip }, async () => {
+  await recordOptions(['A:Hint', 'B:Pane', 'C:Hidden'], ['--board-scripts']);
   write(optionPath('site', 'A'), 'export function render(stage) { stage.innerHTML = `<p><span class="key-hint">⌘K</span></p>`; }');
   write(optionPath('site', 'B'), 'export function render(stage) { stage.innerHTML = `<aside class="board-pane"><p>pane</p></aside>`; }');
   write(optionPath('site', 'C'), 'export function render(stage) { stage.innerHTML = `<style>@media (min-width: 900px) { .gone { display: none; } }</style><p class="gone">x</p><p class="kept">y</p>`; }');
@@ -146,7 +146,8 @@ test('the one page of the options is switched through each and back: lost words,
 });
 
 // docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md
-test("a prototype from before still draws the old kit's screens, in their own styles, and a new one has neither them nor the board's scripts", { skip }, async () => {
+// docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md
+test("a prototype from before still draws the old kit's screens, in their own styles, and a new one is a plain page: another app's .row keeps its layout, and it may hide its sidebar on a phone", { skip }, async () => {
   const drawn = (html, check) => `export function render(stage, kit) { stage.innerHTML = ${html}; if (!(${check})) throw new Error('drawn wrong'); }`;
   await recordOptions(['A:Screens', 'B:Hub']);
   write(optionPath('site', 'A'), drawn('kit.sidebar() + kit.cards() + kit.sheet("<p>Body</p>", { title: "New" })', 'getComputedStyle(stage.querySelector(".kit-sidebar")).position === "relative"'));
@@ -162,8 +163,21 @@ test("a prototype from before still draws the old kit's screens, in their own st
   assert.equal(r.code, 0, r.err);
 
   await recordPrototype('new', ['A:Plain'], false);
-  write(designPath('new'), drawn('"<p>ok</p>"', 'typeof BoardUI === "undefined" && typeof HubUI === "undefined" && getComputedStyle(stage).getPropertyValue("--panel")'));
+  const app = '`<style>.row { padding: 4px; } .nav { width: 200px; } @media (max-width: 599px) { .nav { display: none; } }</style><nav class="nav">Lifts</nav><div class="row"><b>Squat</b><div class="tags">Paused</div></div>`';
+  const LOOK = 'typeof BoardUI === "undefined" && typeof HubUI === "undefined" && !getComputedStyle(stage).getPropertyValue("--panel")';
+  const ROW = 'getComputedStyle(stage.querySelector(".row")).display === "block" && stage.querySelector(".tags").getBoundingClientRect().top >= stage.querySelector("b").getBoundingClientRect().bottom - 1';
+  write(designPath('new'), `export function render(stage) { stage.innerHTML = ${app}; if (!(${LOOK} && ${ROW})) console.error('drawn wrong'); }`);
   write(path.join(home, 'q.json'), question('q2', { url: 'prototype-new.html?q=q2', options: [{ id: 'A', label: 'Plain' }] }));
-  const plain = await boardWith(['question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')], checkEnv());
+  const ask = () => boardWith(['question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')], checkEnv());
+  // Marked as one recorded before plain stages, it has the board's styles, whose .row is a flex line, and is checked.
+  const recorded = read(file);
+  const marked = (styles) => write(file, { prototypes: recorded.prototypes.map((p) => (p.topic === 'new' ? { ...p, styles } : p)) });
+  marked('board');
+  const styled = await ask();
+  assert.equal(styled.code, 1);
+  assert.match(styled.err, /option A at 1280px: .*drawn wrong/);
+  assert.match(styled.err, /\.nav is hidden at 390px and shown at 1280px/);
+  marked(undefined);
+  const plain = await ask();
   assert.equal(plain.code, 0, plain.err);
 });

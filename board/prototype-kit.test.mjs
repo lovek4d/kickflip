@@ -219,7 +219,8 @@ test("the viewer's stage frame is unseen until its page loads", () => {
 
 // docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
 // docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md
-test("the filled viewer and stage load every stylesheet app.html does, in its order, and its scripts, the late ones too: the viewer always, the stage only for a prototype recorded with them or from before, which has the old kit", async () => {
+// docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md
+test("the filled viewer and stage load every stylesheet app.html does, in its order, and its scripts, the late ones too: the viewer always, the stage only what its record has; a new one's has nothing of the board's look", async () => {
   const app = fs.readFileSync(new URL('./public/app.html', import.meta.url), 'utf8');
   const styles = [...app.matchAll(/<link rel="stylesheet" href="\/_hub\/(?:app\/)?([^"]+)">/g)].map((m) => m[1]);
   const scripts = [...app.matchAll(/<script src="\/_hub\/app\/([^"]+)"/g)].map((m) => m[1]);
@@ -227,18 +228,22 @@ test("the filled viewer and stage load every stylesheet app.html does, in its or
   const proto = { topic: 't', title: 'T', options: [] };
   const site = tempDir('kit-page-');
   const own = ['prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js'];
-  for (const { html, wanted } of [
+  const plain = await prototypeStage(site, { ...proto, scripts: 'none' });
+  for (const { html, wanted, look = styles } of [
     { html: await prototypePage(site, { ...proto, scripts: 'none' }), wanted: [...scripts, 'prototype-switcher.js', 'prototype-kit.js'] },
-    { html: await prototypeStage(site, { ...proto, scripts: 'none' }), wanted: own },
+    { html: plain, wanted: own, look: [] },
+    { html: await prototypeStage(site, { ...proto, scripts: 'none', styles: 'board' }), wanted: own },
     { html: await prototypeStage(site, { ...proto, scripts: 'board' }), wanted: [...scripts, ...own] },
     { html: await prototypeStage(site, proto), wanted: [...scripts, 'prototype-kit-old.js', ...own] },
   ]) {
     const linked = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
     const loaded = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
-    assert.deepEqual(linked, styles);
+    assert.deepEqual(linked, look);
+    assert.doesNotMatch(html, /\{\{\w/);
     assert.deepEqual(loaded, wanted);
     for (const file of [...linked, ...loaded]) {
       assert.ok(['./public/', '../starter/public/', '../shared/'].some((root) => fs.existsSync(new URL(root + file, import.meta.url))), file);
     }
   }
+  assert.doesNotMatch(plain, /var\(--|color-scheme|board look--|\.board-pane|class="toast"/);
 });

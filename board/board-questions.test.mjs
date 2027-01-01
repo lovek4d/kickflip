@@ -72,10 +72,12 @@ test('prototype add records a topic and prints the one file to write and its for
   const r = await board('prototype', 'add', 'hub-moon', '--site', 'orch', '--title', 'Hub moon', '--card', 'w/A1', '--option', 'A:Moon with hover text', '--option', 'B:Moon with tap bubble');
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.deepEqual(r.out.split('\n').slice(0, 4), ['prototype hub-moon recorded for A1', 'page prototype-hub-moon.html', `file ${designPath('hub-moon')}`, 'The file draws every option, as one page:']);
-  for (const want of ['export function render(stage, kit)', 'kit.onOption((key) =>', '#stage[data-option="B"]']) assert.ok(r.out.includes(want), want);
+  for (const want of ['export function render(stage, kit)', 'kit.onOption((key) =>', '#stage[data-option="B"]', 'starts as a plain page']) assert.ok(r.out.includes(want), want);
   const [record] = read(site('orch', 'data', 'prototypes.json')).prototypes;
   assert.deepEqual({ ...record, at: undefined }, { id: 'hub-moon', topic: 'hub-moon', title: 'Hub moon', card: 'w/A1', options: [{ key: 'A', label: 'Moon with hover text' }, { key: 'B', label: 'Moon with tap bubble' }], design: 'design.js', scripts: 'none', at: undefined });
-  assert.equal((await board('prototype', 'add', 'hub-sun', '--site', 'orch', '--title', 'Hub sun', '--option', 'A:Sun', '--board-scripts')).code, 0);
+  const sun = await board('prototype', 'add', 'hub-sun', '--site', 'orch', '--title', 'Hub sun', '--option', 'A:Sun', '--board-scripts');
+  assert.equal(sun.code, 0);
+  assert.ok(sun.out.includes("the board page's own stylesheets and scripts") && !sun.out.includes('plain page'), sun.out);
   assert.equal(read(site('orch', 'data', 'prototypes.json')).prototypes[1].scripts, 'board');
   assert.equal((await board('prototype', 'rm', 'hub-sun', '--site', 'orch')).code, 0);
   assert.equal((await board('prototype', 'list', '--site', 'orch')).out, 'hub-moon · Hub moon · A: Moon with hover text, B: Moon with tap bubble · w/A1\n');

@@ -17,9 +17,10 @@
   main.proto-main { max-width: none; padding-left: 0; padding-right: 0; padding-bottom: 0; }
   #stage { position: relative; max-width: 1180px; min-width: 0; margin: 0 auto; padding: 0 16px; }
   /* The stage's frame, edge to edge from under the ✕ row to the bottom; in the board's reader sheet (.ps-in-sheet)
-     there is no ✕ row, so it starts at the top. */
+     there is no ✕ row, so it starts at the top. Its ground is the browser's own, since a design that paints none shows
+     what is behind its frame. */
   #stage:has(> .kit-frame) { max-width: none; padding: 0; }
-  .kit-frame { display: block; width: 100%; min-height: 320px; height: calc(100dvh - 60px - env(safe-area-inset-top)); border: 0; background: var(--panel); }
+  .kit-frame { display: block; width: 100%; min-height: 320px; height: calc(100dvh - 60px - env(safe-area-inset-top)); border: 0; background: Canvas; }
   .ps-in-sheet .kit-frame { height: 100dvh; }
 </style>
 </head>

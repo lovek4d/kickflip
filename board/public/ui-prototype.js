@@ -46,7 +46,10 @@
     // data-app: prototype-kit.js phoneFit reads an option's own rules, not the app's.
     const common = { appStyles: `<style data-app>${style}</style>` };
     const scripts = app.map(script).join('\n');
-    // As board/prototype-page.mjs stageScripts.
+    // As board/prototype-page.mjs plainStage, withoutLook and stageScripts.
+    const plain = pack.scripts === 'none' && !pack.styles;
+    const stageTemplate = plain ? stage.replace(/<!--board look-->[\s\S]*?<!--\/board look-->\n/g, '') : stage;
+    const look = plain ? { appStyles: '', toastClass: '' } : { ...common, toastClass: ' class="toast"' };
     const stageScripts = pack.scripts === 'none' ? '' : pack.scripts ? scripts : `${scripts}\n${script(own['prototype-kit-old.js'])}`;
     const imports = Object.fromEntries(Object.entries(pack.files).map(([name, source]) => [name, `data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`]));
     return {
@@ -54,7 +57,7 @@
         appScripts: `${scripts}\n${script(`ClaudeSite = ClaudeSite.site(${json(site)});`)}` }),
       page: {
         url,
-        stage: (option) => pageOf(stage, site, own, { ...common, stageKind: 'framed', prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
+        stage: (option) => pageOf(stageTemplate, site, own, { ...look, stageKind: 'framed', prototypeTitle: esc(`${pack.title} · stage`), prototypeData: json({ ...data, option }),
           appScripts: `<script type="importmap">${json({ imports })}</script>\n${stageScripts}` }),
       },
     };

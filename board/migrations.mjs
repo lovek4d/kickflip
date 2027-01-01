@@ -44,6 +44,7 @@ export const MIGRATIONS = [
   { id: 'owner-acts', scope: 'board', run: ({ site }) => storeOwnerActs(site) },
   { id: 'prototype-replaces', scope: 'board', run: ({ site }) => storeReplaces(site) },
   { id: 'task-reviewers', scope: 'board', run: ({ site }) => fillTaskReviewers(site) },
+  { id: 'prototype-styles', scope: 'board', run: ({ site }) => keepPrototypeStyles(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];
@@ -98,6 +99,21 @@ async function storeIconColors(manifest) {
     site.color = ICON_COLORS[hash % ICON_COLORS.length];
   }
   return uncolored.length ? [`manifest: stored the icon color of ${uncolored.map(([route]) => `/${route}`).join(', ')}`] : [];
+}
+
+// [A new prototype starts as a plain page](../docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md)
+// A prototype recorded without the board's scripts while every stage had its stylesheets keeps them: its record gets
+// styles: 'board' (prototype-page.mjs plainStage). → a line naming them
+async function keepPrototypeStyles(site) {
+  const file = path.join(site, 'data', 'prototypes.json');
+  const unmarked = (p) => p.scripts === 'none' && !p.styles;
+  const now = await readPlain(file).catch((e) => { if (e.code === 'ENOENT') return {}; throw e; });
+  if (!now.prototypes?.some(unmarked)) return [];
+  const marked = await editJSON(file, ({ prototypes }) => prototypes.filter(unmarked).map((p) => {
+    p.styles = 'board';
+    return p.topic;
+  }), { told: false });
+  return [`prototypes.json: kept the board's styles for ${marked.join(', ')}`];
 }
 
 // docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md

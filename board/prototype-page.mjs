@@ -1,6 +1,6 @@
 // A recorded prototype's pages: board/public/prototype.html, the viewer, and board/public/prototype-stage.html, the stage
 // its options draw in, each with the prototype's record, the app's stylesheets and its scripts filled in, the stage's
-// scripts only where its record has them (stageScripts). The board server
+// only where its record has them (plainStage, stageScripts). The board server
 // serves both, and render-check.mjs loads the stage in headless Chrome before a prototype question publishes.
 // docs/adr/2026-12-23-0201-the-prototype-pages-take-the-apps-file-list.md
 // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: the stage, and every file of the site's own
@@ -56,6 +56,13 @@ export async function prototypePage(site, proto) {
   return (await fs.readFile(PROTOTYPE_TEMPLATE, 'utf8')).replace(/\{\{(appStyles|appScripts|prototypeTitle|prototypeHeader|prototypeData)\}\}/g, (_, k) => fill[k]);
 }
 
+// [A new prototype starts as a plain page](../docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md)
+// Whether the stage of a record has nothing of the board's look: one recorded with no --board-scripts, save those from
+// before there were plain ones, which the prototype-styles migration gave styles: 'board' (migrations.mjs).
+export const plainStage = ({ scripts, styles }) => scripts === 'none' && !styles;
+// The stage's template without what only the board's look needs. public/ui-prototype.js does the same for a kept one.
+const withoutLook = (template) => template.replace(/<!--board look-->[\s\S]*?<!--\/board look-->\n/g, '');
+
 // [A prototype's kit draws none of kickflip's screens](../docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md)
 // The board's scripts a stage loads, by its record's scripts: 'none', 'board' (prototype add --board-scripts), or no field on
 // one recorded before there was one, which has the kit's old helpers too. public/ui-prototype.js does the same for a kept one.
@@ -68,8 +75,10 @@ function stageScripts({ scripts }) {
 // stageKind: 'framed', the stage in its viewer, or 'demo', one option as the whole screen.
 export async function prototypeStage(site, proto, stageKind = 'framed') {
   const title = stageKind === 'demo' ? proto.title : `${proto.title} · stage`;
-  const fill = { appStyles: appLinks().appStyles, appScripts: stageScripts(proto), stageKind, prototypeTitle: esc(title), prototypeData: scriptJSON(await pageData(site, proto)) };
-  return (await fs.readFile(STAGE_TEMPLATE, 'utf8')).replace(/\{\{(appStyles|appScripts|stageKind|prototypeTitle|prototypeData)\}\}/g, (_, k) => fill[k]);
+  const look = plainStage(proto) ? { appStyles: '', toastClass: '' } : { appStyles: appLinks().appStyles, toastClass: ' class="toast"' };
+  const fill = { ...look, appScripts: stageScripts(proto), stageKind, prototypeTitle: esc(title), prototypeData: scriptJSON(await pageData(site, proto)) };
+  const template = await fs.readFile(STAGE_TEMPLATE, 'utf8');
+  return (plainStage(proto) ? withoutLook(template) : template).replace(/\{\{(appStyles|toastClass|appScripts|stageKind|prototypeTitle|prototypeData)\}\}/g, (_, k) => fill[k]);
 }
 
 // The page a board serves at path p for a recorded prototype, its viewer, its stage or its demo: {template, preview, html()},

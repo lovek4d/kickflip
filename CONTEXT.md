@@ -1049,7 +1049,7 @@ _Avoid_: take, round, option
 
 **Kit**:
 The small helpers every prototype is given, on any board: word of which **option** shows, a toast, listeners and HTML escaping. It draws no screen.
-Rules: [a prototype's options are one page](docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md), [a prototype's kit draws none of kickflip's screens](docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md), [the board serves every prototype from one template](docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md), [rules for threads, questions and prototypes](docs/adr/2026-12-25-1609-rules-for-threads-questions-and-prototypes.md).
+Rules: [a prototype's options are one page](docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md), [a prototype's kit draws none of kickflip's screens](docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md), [a new prototype starts as a plain page](docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md), [the board serves every prototype from one template](docs/adr/2026-11-01-1448-the-board-serves-every-prototype-from-one-template.md), [rules for threads, questions and prototypes](docs/adr/2026-12-25-1609-rules-for-threads-questions-and-prototypes.md).
 _Avoid_: harness, helpers
 
 ## Board page files
@@ -1171,6 +1171,6 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `col-resize.js` | Drag-resizing of the desktop's sidebar and **pane**, kept per device, and collapsing one dragged past its minimum |
 | `log.html` | The page that shows the tail of one log (`?file=`), re-read while it grows |
 | `preview-frame.js` | Added to each HTML page of a site's own `public/`, it sends the reader sheet framing it the page's title, scroll and link taps, and scrolls the page back to where the sheet says it was read |
-| `prototype-stage.html` | The sandboxed stage that a prototype's options draw in, framed by `prototype.html`, or as a **demo** the whole screen |
+| `prototype-stage.html` | The sandboxed stage that a prototype's options draw in, framed by `prototype.html`, or as a **demo** the whole screen; a plain page unless its record has the board's look |
 | `pull-relay.js` | Sends the sheet a pull down that starts at the top of a page it frames, so the sheet drags |
 | `app.js` | `BoardView`: each board's `B`, its state and per-board store, mount and unmount, what each part keeps through `B.keep` for the board's next mount in the page (`B.place`); rendering main's slim bar and the view from its parts, painting the last visit live, loading the board (taking over the load `app.html` starts), `B.send`, which sends an **owner tap**, draws it at once and lands the board the POST answers with, and the bump icon's fade, preloading active tasks' threads, the reload timers, and the change signal from the shell |

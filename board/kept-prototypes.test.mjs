@@ -79,7 +79,8 @@ test("a task brings each recorded prototype of its rounds and thread, and an edi
   const items = [item('w/A', 'prototype-one.html?q=q1', 'prototype-two.html', 'prototype-gone.html?q=q2'), item('w/B'), item('w/C', 'prototype-gone.html')];
   const was = await cardPrototypesOf(site, items);
   assert.deepEqual(Object.entries(was).map(([key, packs]) => [key, Object.keys(packs).sort()]), [['w/A', ['one', 'two']]]);
-  assert.equal((await packOf(site, { topic: 'one', title: 'One', options: designs('A'), scripts: 'none' })).scripts, 'none');
+  const marked = await packOf(site, { topic: 'one', title: 'One', options: designs('A'), scripts: 'none', styles: 'board' });
+  assert.deepEqual([marked.scripts, marked.styles], ['none', 'board']);
   optionFiles(site, { 'one/A.js': 'export const n = 100;' });
   assert.equal((await cardPrototypesOf(site, items))['w/A'].one.files['kept:one/A.js'], 'export const n = 100;');
 });
@@ -244,15 +245,17 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await reached('heard.length', 'the stage draws again');
   assert.equal(await run('heard[0].option'), 'B');
   // docs/adr/2026-12-31-1030-a-prototypes-kit-draws-none-of-kickflips-screens.md: its stage has the scripts its record has.
+  // docs/adr/2026-12-31-1840-a-new-prototype-starts-as-a-plain-page.md: and the board's look only where that has it.
   assert.deepEqual(await run(`(async () => {
     const parts = await BoardUI.prototypeParts();
-    const has = (scripts) => {
-      const html = BoardUI.keptViewer(parts, { topic: 't', pack: { title: 'T', options: [], files: {}, scripts }, url: '', site: location.href }).page.stage('A');
-      return [html.includes('sidebar,sidebarBody'), html.includes('OldPrototypeKit = {')].join();
+    const has = (scripts, styles) => {
+      const html = BoardUI.keptViewer(parts, { topic: 't', pack: { title: 'T', options: [], files: {}, scripts, styles }, url: '', site: location.href }).page.stage('A');
+      const look = [html.includes('<style data-app>'), html.includes('<!--board look-->'), html.includes('class="toast" id="protoToast"')];
+      return [html.includes('sidebar,sidebarBody'), html.includes('OldPrototypeKit = {'), ...new Set(look)].join();
     };
     const app = parts.app.some((text) => text.includes('sidebar,sidebarBody'));
-    return [app, has('none'), has('board'), has(undefined)];
-  })()`), [true, 'false,false', 'true,false', 'true,true']);
+    return [app, has('none'), has('none', 'board'), has('board'), has(undefined)];
+  })()`), [true, 'false,false,false', 'false,false,true', 'true,false,true', 'true,true,true']);
   // docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md: and says whether one file draws every option.
   assert.deepEqual(await run(`(async () => {
     const parts = await BoardUI.prototypeParts();

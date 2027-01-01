@@ -18,7 +18,8 @@ test('each page starts dark unless the device says light, in the grounds of colo
   const first = `<meta name="color-scheme" content="dark light">\n<style>html{background:${ground(dark)}}@media (prefers-color-scheme:light){html{background:${ground(light)}}}</style>`;
   const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
   for (const page of ['app.html', 'log.html', 'prototype.html', 'prototype-stage.html']) {
-    assert.ok(read(`../board/public/${page}`).includes(`<meta charset="utf-8">\n${first}\n`), page);
+    // The prototype stage's is among what a plain one is served without (board/prototype-page.mjs).
+    assert.ok(read(`../board/public/${page}`).replace('<!--board look-->\n', '').includes(`<meta charset="utf-8">\n${first}\n`), page);
   }
   const down = downHead({ title: 'Shop', icon: '/_hub/icon-180.png' });
   assert.ok(down.includes(`<meta charset="utf-8">${first}`), 'the down page');
