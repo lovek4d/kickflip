@@ -203,6 +203,10 @@ test("a card with several PRs shows a badge for each, in its order, with that PR
     ['tone-merged', 'https://github.com/o/repo/pull/7'], ['tone-quiet', 'https://github.com/o/site/pull/1'],
   ]);
   assert.equal(ui.prChips({ prs: [] }), '');
+  // [A big build becomes a stack of PRs after it's built](../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md)
+  const stack = { key: 'w/A1', lane: 'review', action: null, prs: [{ ...openPR, state: 'MERGED', status: 'merged', stacked: { n: 1, of: 3 } }, { ...openPR, status: 'open', stacked: { n: 2, of: 3 } }, { ...openPR, status: 'draft', stacked: { n: 3, of: 3 } }] };
+  assert.match(text(ui.prChips(stack)), /^repo#7 · 1 of 3 ✓\s*repo#7 · 2 of 3 [^ ]\s*repo#7 · 3 of 3 ●$/);
+  assert.equal(text(ui.mergeButton(stack)), 'Merge', 'a draft over the lowest open one asks for no Ready');
 });
 
 test("the PR badge alone shows the PR's state, linking to the PR: a purple check once merged, a grey cross once closed, a plain name before GitHub is read", () => {
@@ -3062,13 +3066,13 @@ test('the usage card shows both windows, reset, stale and missing readings', () 
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
-test('Capacity, its own section, draws Maximum tasks in progress, a stepper posting one fewer or one more, from 1 to 99, then Resume agents up to', () => {
-  const card = (tasksInProgress, resumeUpTo = 150) => context.HubUI.capacityCard({ tasksInProgress, resumeUpTo });
+test('Capacity, its own section, draws Maximum tasks in progress, a stepper posting one fewer or one more, from 1 to 99, then Resume agents up to and Split PRs over', () => {
+  const card = (tasksInProgress, resumeUpTo = 150, splitPRsOver = 2500) => context.HubUI.capacityCard({ tasksInProgress, resumeUpTo, splitPRsOver });
   const both = card(4);
   // Each number is a box to type in, so it is no text of the card's.
-  assert.match(text(both), /^Capacity Maximum tasks in progress − \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Resume agents up to − \+ Past this, a fresh agent takes over from a handoff\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − \+ Hub-wide\. Each counts from its build starting until it merges\. Boards take turns, one task each\. Resume agents up to − \+ Past this, a fresh agent takes over from a handoff\. Split PRs over − \+ In lines\. A bigger build is split into PRs that build on each other\. Tests, generated files and moved code don’t count\.$/);
   const boxes = (html) => [...html.matchAll(/<input class="ub-box" type="text" inputmode="numeric"[^>]* value="([^"]*)">/g)].map((m) => m[1]);
-  assert.deepEqual(boxes(card(4, 160)), ['4', '160k']);
+  assert.deepEqual(boxes(card(4, 160)), ['4', '160k', '2500']);
   assert.doesNotMatch(both, /<output/);
   // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): 50k to 500k, 25k a tap.
   assert.match(both, /action="\/_hub\/settings\/resume-up-to" role="group" aria-label="Resume agents up to"[^>]*><button name="value" value="125" aria-label="25k tokens fewer">[^]*value="175" aria-label="25k tokens more">/);

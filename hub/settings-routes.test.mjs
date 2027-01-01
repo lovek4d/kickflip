@@ -64,6 +64,7 @@ const SENT = [
   ['/_hub/settings/pause-at', value('90')],
   ['/_hub/settings/keep-going', value('off')],
   ['/_hub/settings/resume-up-to', value('200')],
+  ['/_hub/settings/split-prs-over', value('3000')],
   ['/_hub/settings/tasks-in-progress', value('3')],
   ['/_hub/settings/builders-normal-priority', value('normal')],
   ['/_hub/settings/tests-normal-priority', value('normal')],

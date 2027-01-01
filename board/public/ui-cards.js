@@ -107,12 +107,12 @@
     return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${linkText(e.tail, links)}</span>` : '');
   }
   // The open card's one button for its PRs ([One button says Ready on a draft, and Merge after](../../docs/adr/2026-12-26-0530-one-button-says-ready-on-a-draft-and-merge-after.md)):
-  // Ready, blue, while any is a draft, else Merge, orange in every state, on a branch held for the owner's Merge too. It
+  // Ready, blue, while any is a draft (of a stack, its lowest open one), else Merge, orange in every state, on a branch held for the owner's Merge too. It
   // sends its tap (app-cards.js confirmTap) and is disabled with no spinner (ui.js SENDING) while that runs. One that
   // can't run yet says why (domain.mjs mergeWait) in its tooltip and on a tap. A refusal for the owner's judgment alone
   // makes it Merge anyway (docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md).
   function mergeButton(it, links = {}) {
-    const open = it?.lane === 'done' ? [] : (it?.prs || []).filter((p) => [PR_STATE.open, PR_STATE.draft].includes(p.status));
+    const open = it?.lane === 'done' ? [] : (it?.prs || []).filter((p) => [PR_STATE.open, PR_STATE.draft].includes(p.status)).filter((p, _, all) => !p.stacked || p === all.find((q) => q.stacked));
     if (!open.length && !it?.mergeWait && it?.action?.kind !== ACTION_KIND.merge && !it?.action?.merge && !it?.merging) return '';
     const draft = !it.merging && open.some((p) => p.status === PR_STATE.draft);
     const button = (attrs, word) => `<button class="${draft ? 'primary' : 'resolves'} ready-merge"${attrs}>${word}</button>`;

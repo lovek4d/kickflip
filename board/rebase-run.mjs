@@ -12,15 +12,16 @@ import { prRunTree } from './pr-run-tree.mjs';
 // The server's rebase run on a card whose PR conflicts ({pr, conflict}, rebases-due.mjs rebasesDue): the card's
 // main builder record opens dispatched 'hub', labelled Rebase, in its worktree for the PR (pr-run-tree.mjs prRunTree),
 // with what GitHub's branch has since, and the card records rebase_run {pr, base, conflict, at, repo} until the run's push
-// (recordRebase), repo set for a PR with a worktree for it alone, whose base is then the branch it targets.
+// (recordRebase), repo set for a PR with a worktree for it alone, whose base is then the branch it targets, and merge the
+// commit a stack's PR merges in place of a rebase.
 // → {key, kind, model, worktree}, as startBuild's
-/** @param {string} site @param {string} key @param {{pr: number, conflict: string, base: string, repo?: string, baseRefName?: string, branch: string}} due */
-export async function startRebase(site, key, { conflict, base: onto, ...due }) {
+/** @param {string} site @param {string} key @param {{pr: number, conflict: string, base: string, repo?: string, baseRefName?: string, merge?: string, branch: string}} due */
+export async function startRebase(site, key, { conflict, merge, base: onto, ...due }) {
   const { start, run } = await prRunTree(site, key, { ...due, baseRefName: due.baseRefName ?? onto });
   const { pr, repo, branch } = due;
   const base = run.base ?? onto;
   const lane = await editItem(site, key, (item) => {
-    item.rebase_run = { pr, conflict, at: new Date().toISOString(), ...run, base };
+    item.rebase_run = { pr, conflict, at: new Date().toISOString(), ...(merge ? { merge } : {}), ...run, base };
     return item.lane;
   });
   try {

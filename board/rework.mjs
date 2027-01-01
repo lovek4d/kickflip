@@ -14,7 +14,7 @@ import { boardWorktree, branchWorktree, builderRepo, isThere, removeClosedWorktr
 import { storedPRs } from '../shared/card-prs.mjs';
 
 // The fields restartBuild's move changes, which a start that refuses puts back.
-const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs'];
+const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs', 'pr_split', 'stack'];
 
 // Why a task goes back after its build was over, as its move line says it.
 const ASKED = 'its check failed or more was asked';
@@ -45,7 +45,11 @@ export async function restartBuild(site, key, card, words, { after, branch, ctx 
     it.rework_run = { at, text: words.text, after };
     placeIn(it, 'progress', at);
     // A card whose PR merged reads Done until it is reopened, and one drawn from an earlier reopening has built since.
-    if (after) it.reopened_at = at;
+    if (after) {
+      it.reopened_at = at;
+      delete it.pr_split;
+      delete it.stack;
+    }
     if (after === 'closed') {
       it.closed_prs = [...it.closed_prs ?? [], ...it.prs];
       delete it.prs;

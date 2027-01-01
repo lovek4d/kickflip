@@ -25,8 +25,8 @@
 // hub's Linear comment poll's (tickets/linear-comments.mjs). The same query reads the issues of each repo a board's open
 // task's issue or a subscribed session listens to, and each comment on them lands on its task or in the session's feed
 // (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md). A PR out of draft has
-// its reviewers' reviews requested on GitHub (review-requests.mjs), and a board with Auto merge on has its finished ones
-// merged (auto-merge.mjs).
+// its reviewers' reviews requested on GitHub (review-requests.mjs), a stack of PRs is brought up to date, and a board
+// with Auto merge on has its finished PRs merged (auto-merge.mjs).
 import path from 'node:path';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
@@ -45,14 +45,14 @@ import { clearRecommends } from '../board/recommend.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../tickets/tickets.mjs';
 import { storedTickets } from '../board/settings.mjs';
-import { allLanded, cardPRs, leastReady, prRefOf } from '../shared/card-prs.mjs';
+import { allLanded, cardPRs, leastReady, missedBy, prRefOf, stackOpening } from '../shared/card-prs.mjs';
 
 const PR_ENDED = ['MERGED', 'CLOSED'];
 import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runMainCI } from './main-ci.mjs';
 import { requestReviews } from './review-requests.mjs';
-import { autoMerge, seenAs } from './auto-merge.mjs';
+import { autoMerge, seenAs, stackTurn } from './auto-merge.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
@@ -167,8 +167,9 @@ export async function checkGitHub({ every, manifest }) {
       if (board.skipDraft) await readyGreenDraft(board, card, raw.get(card.key)?.view, readied, failed);
     }
     // state.prs is still what the last check left there, so seen is from before this one.
-    if (board.autoMerge) for (const [key, prs] of Map.groupBy(cards, ({ p }) => `${p.file}/${p.id}`)) {
-      await autoMerge(board, key, prs.map(({ p, key: pr }) => ({ repo: p.repo, pr: p.pr, view: raw.get(pr)?.view ?? null, seen: state.prs[pr]?.seen })), failed);
+    for (const [key, group] of Map.groupBy(cards, ({ p }) => `${p.file}/${p.id}`)) {
+      const { prs, carried } = await stackTurn(board, key, group.map(({ p, key: pr }) => ({ repo: p.repo, pr: p.pr, view: raw.get(pr)?.view ?? null, seen: state.prs[pr]?.seen })), failed);
+      if (board.autoMerge || carried) await autoMerge(board, key, prs, failed, carried);
     }
   }
   for (const [key, next] of summaries) state.prs[key] = { ...carry(state.prs[key], next), seen: seenAs(state.prs[key]?.seen, next, at), at };
@@ -237,7 +238,8 @@ async function linkHandPRs(board, open, failed) {
     const heads = new Map((open[repo] || []).filter((p) => !p.isCrossRepository).map((p) => [p.headRefName, p.number]));
     if (!heads.size) continue;
     for (const item of itemFile.items) {
-      if (item.lane === 'done' || cardPRs(item, repo).some((p) => p.repo === repo)) continue;
+      // A stack being opened links its own PRs, in their order.
+      if (item.lane === 'done' || stackOpening(item) || cardPRs(item, repo).some((p) => p.repo === repo)) continue;
       const branch = await boardBranch(board, item.id);
       if (!heads.has(branch)) continue;
       const card = `${slug}/${item.id}`;
@@ -343,12 +345,13 @@ async function recordOnCard(board, { p, key }, report, siblings, { state, merged
     const prsOf = (ended) => ended.map((c) => ({ repo: c.p.repo, number: c.p.pr, head: c.next.headRefOid }));
     const mergedPRs = siblings.filter((c) => c.next.state === 'MERGED');
     // A PR that ended before the task was given it is no work of the task's.
-    const closes = landed && !mergedBefore(item ?? {}, mergedPRs.map((c) => ({ at: c.next.mergedAt })));
+    const missed = missedBy(item ?? {}, siblings.map((c) => ({ ...c.next, number: c.p.pr })));
+    const closes = landed && !missed && !mergedBefore(item ?? {}, mergedPRs.map((c) => ({ at: c.next.mergedAt })));
     merged.set(file, false);
     try {
       // A merge closes with the board's merged line (board/cards.mjs closingLine).
       if (closes) await closeCard(board.dir, card, 'merge', { merged: prsOf(mergedPRs) });
-      else if (!item?.nothing_landed_at) await waitForDone(board.dir, card, landed ? ['prs-merged-before', prsInputs(prsOf(mergedPRs), repo)] : ['prs-unmerged', prsInputs(prsOf(siblings), repo)]);
+      else if (!item?.nothing_landed_at) await waitForDone(board.dir, card, missed ? ['stack-missed', { pr: prRefOf(missed, repo), onto: missed.baseRefName, base: item.stack.base }] : landed ? ['prs-merged-before', prsInputs(prsOf(mergedPRs), repo)] : ['prs-unmerged', prsInputs(prsOf(siblings), repo)]);
       merged.set(file, closes);
     } catch (err) { failed.push(`${board.route}: could not record ${card} ${landed ? 'merged' : 'closed'} (${err.message})`); }
   }
@@ -385,10 +388,12 @@ function ticketCards(boards, fetched, fetchKey) {
     const source = storedTickets(board.tickets);
     for (const { slug, itemFile } of board.files) {
       for (const item of itemFile.items) {
-        const summaries = (prs.get(JSON.stringify([slug, item.id])) || []).map((p) => fetched[fetchKey(p, board.me)] || null);
-        const summary = summaries[leastReady(summaries)];
+        const own = prs.get(JSON.stringify([slug, item.id])) || [];
+        const summaries = own.map((p) => fetched[fetchKey(p, board.me)] || null);
+        const stacked = new Map(cardPRs(item, board.github || itemFile.repo).map((p) => [prKey({ repo: p.repo, pr: p.number }), p]));
+        const summary = summaries[leastReady(summaries, own.map((p) => stacked.get(prKey(p))))];
         // A card the owner reopened closes on their Done, so its merged PRs don't close its ticket again.
-        const merged = item.lane === 'done' || (!item.reopened_at && allLanded(summaries));
+        const merged = item.lane === 'done' || (!item.reopened_at && allLanded(summaries) && !missedBy(item, own.map((p, i) => ({ ...summaries[i], number: p.pr }))));
         cards.push({
           source, item, key: JSON.stringify([dir, slug, item.id]), card: `${board.route}:${slug}/${item.id}`, thread: { site: board.dir, key: `${slug}/${item.id}` },
           scoped: summaries.some(Boolean), failed: summaries.some((s) => !s), merged, ready: summary?.state === 'OPEN' && !summary.isDraft,

@@ -46,7 +46,8 @@
     const dim = pr.limited ? { 'data-limited': '' } : {};
     const name = prName(pr);
     const external = { target: '_blank', rel: 'noopener' };
-    const html = `${esc(name)}${look.mark}`;
+    // stacked: its place among the PRs of a big build, which merge in that order.
+    const html = `${esc(name)}${pr.stacked ? ` · ${pr.stacked.n} of ${pr.stacked.of}` : ''}${look.mark}`;
     if (mark?.status === pr.status) {
       return badge(look.tone, html, { cls: markClass(mark), ...(triesNow(mark) ? {} : { href: pr.url }), attrs: { ...(triesNow(mark) ? markRole(mark) : external), ...markAttrs(mark, `${name}: ${title}`), ...dim } });
     }

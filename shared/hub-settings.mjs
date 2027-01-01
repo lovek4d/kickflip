@@ -132,8 +132,25 @@ export async function setResumeUpTo(value, home = os.homedir()) {
   return n;
 }
 
+// [A big build becomes a stack of PRs after it's built](../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md)
+// Split PRs over: the counted lines (board/change-size.mjs) past which a finished build is split into stacked PRs, any
+// whole number from 500 to 20,000. SPLIT_PRS_OVER unless settings.json says otherwise.
+export const SPLIT_PRS_OVER = 2500;
+const validSplitPRsOver = (value) => Number.isInteger(value) && value >= 500 && value <= 20_000;
+export const readSplitPRsOver = (home = os.homedir()) => {
+  const stored = read(home).splitPRsOver;
+  return validSplitPRsOver(stored) ? stored : SPLIT_PRS_OVER;
+};
+// Throws {status: 400} for a value out of those.
+export async function setSplitPRsOver(value, home = os.homedir()) {
+  const n = /^\d+$/.test(String(value)) ? Number(value) : value;
+  if (!validSplitPRsOver(n)) throw Object.assign(new Error('split-prs-over takes a whole number from 500 to 20000'), { status: 400 });
+  await update((file) => ({ ...file, splitPRsOver: n }), home, {}, ['split-prs-over']);
+  return n;
+}
+
 // The Capacity section's numbers, as hub/views.mjs hubView takes them.
-export const readCapacity = (home = os.homedir()) => ({ tasksInProgress: readTasksInProgress(home), resumeUpTo: readResumeUpTo(home) });
+export const readCapacity = (home = os.homedir()) => ({ tasksInProgress: readTasksInProgress(home), resumeUpTo: readResumeUpTo(home), splitPRsOver: readSplitPRsOver(home) });
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // Hub settings' Board defaults: Auto merge, Close, Auto start, Pull in issues and Mirror Linear issues,

@@ -5,7 +5,7 @@
 import { clock } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd } from './duration.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, CONTEXT_CAP, DEFAULT_THINKING, MAX_TASKS_IN_PROGRESS } from '../shared/hub-settings.mjs';
+import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, CONTEXT_CAP, DEFAULT_THINKING, MAX_TASKS_IN_PROGRESS, SPLIT_PRS_OVER } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, runsViews, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, SLACK_OFF, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -56,7 +56,7 @@ const boardDefaultsView = (models, defaults) => {
 // (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel, agentModel, orchestratorModel, thinking: hub-settings.mjs readModels; boardDefaults: hub-settings.mjs readBoardDefaults; capacity: hub-settings.mjs readCapacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
 // codex: a shared/codex.mjs codexStatus; awake: {on: awake.mjs awakeOn, unsupported: awake.mjs awakeUnsupported}, which Health's Keep awake row shows.
 // routed: router.mjs routedRows, the New strip (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md).
-export function hubView({ st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', agentModel = 'auto', orchestratorModel = 'opus', thinking = DEFAULT_THINKING, boardDefaults =BOARD_DEFAULT_BUILT_INS, capacity = { tasksInProgress: MAX_TASKS_IN_PROGRESS, resumeUpTo: CONTEXT_CAP / 1000 }, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
+export function hubView({ st, sidebar, rows, code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], integrations = [], codexShare = 'off', claudeModel = 'auto', agentModel = 'auto', orchestratorModel = 'opus', thinking = DEFAULT_THINKING, boardDefaults =BOARD_DEFAULT_BUILT_INS, capacity = { tasksInProgress: MAX_TASKS_IN_PROGRESS, resumeUpTo: CONTEXT_CAP / 1000, splitPRsOver: SPLIT_PRS_OVER }, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [] }) {
   const current = Boolean(code.running && code.running === code.onDisk);
   const codeLine = current ? ` · runs the code in its files (${code.onDisk})` : '';
   return {

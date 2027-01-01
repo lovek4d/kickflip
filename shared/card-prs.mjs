@@ -12,8 +12,17 @@ export const storedPRs = (item) => item?.prs || [];
 
 // A wave entry → [{repo, number, merged_at?, ready_at?, gh_since?, kept?}], kept being an archived PR's last badges (board/cards.mjs
 // keptPRs). boardRepo is the board's GitHub repo or its wave's repo, which a PR stored without one is in; with no board
-// repo that PR has no repo to read, so it is left out.
-export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.ready_at ? { ready_at: p.ready_at } : {}), ...(p.gh_since ? { gh_since: p.gh_since } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
+// repo that PR has no repo to read, so it is left out. One of the card's stack (stackedOf) has its place, stacked.
+export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.ready_at ? { ready_at: p.ready_at } : {}), ...(p.gh_since ? { gh_since: p.gh_since } : {}), ...(p.kept ? { kept: p.kept } : {}), ...stackedOf(item, p, boardRepo) })).filter((p) => p.repo);
+
+// [A big build becomes a stack of PRs after it's built](../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md)
+// The place of PR p in the card's stored stack, in the board's repo: {n, of, conflict? (board/stack-tend.mjs's), tapped?
+// while the owner's Merge covers the whole stack}, else nothing.
+function stackedOf(item, p, boardRepo) {
+  const prs = item.stack?.prs ?? [];
+  const n = p.repo && p.repo !== boardRepo ? -1 : prs.findIndex((q) => q.number === p.number);
+  return n < 0 ? {} : { stacked: { n: n + 1, of: prs.length, ...(prs[n].conflict ? { conflict: prs[n].conflict } : {}), ...(item.stack.tap ? { tapped: true } : {}) } };
+}
 
 // Whether a and b are one PR; repo is the board's, which a PR without one is in.
 const samePR = (a, b, repo) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
@@ -82,12 +91,34 @@ function readiness(s) {
 
 // The GitHub states of a card's PRs, in its order (null for one not read) → the index of the one that decides the
 // card's lane and Next: the least ready, the first of a tie. Once every PR has merged or closed, a merged one, so the
-// card reads merged when at least one merged.
-export function leastReady(states) {
+// card reads merged when at least one merged. prs are those PRs (cardPRs): one of a stack counts in its turn (inTurn).
+export function leastReady(states, prs = []) {
   if (!states.length) return -1;
-  const ranks = states.map(readiness);
+  const turn = inTurn(states.map((s, i) => ({ stacked: prs[i]?.stacked, state: s?.state, i }))).map(({ i }) => i);
+  const ranks = states.map((s, i) => (turn.includes(i) ? readiness(s) : 6));
   if (ranks.every((r) => r === 5)) return Math.max(0, states.findIndex((s) => s.state === 'MERGED'));
   return ranks.indexOf(Math.min(...ranks));
+}
+
+// prs, each with its GitHub state, without those of a stack over its lowest open one: a stack merges from the bottom up,
+// so they wait for it.
+/** @type {<T>(prs: T[]) => T[]} */
+export function inTurn(prs) {
+  const waits = (/** @type {any} */ p) => p.stacked && !FINISHED.includes(p.state);
+  const lowest = prs.filter(waits).sort((/** @type {any} */ a, /** @type {any} */ b) => a.stacked.n - b.stacked.n)[0];
+  return prs.filter((p) => !waits(p) || p === lowest);
+}
+
+// Whether the card's stack is being opened, its PRs not all on the card yet (board/stack-open.mjs openStack).
+export const stackOpening = (item) => Boolean(item.pr_split?.top) && !(item.stack && item.stack.prs.every((p) => storedPRs(item).some((q) => q.number === p.number)));
+
+// The PR whose change the stack's base lacks though all of prs ended, or null: prs are the card's PRs as GitHub has them,
+// [{number, state, mergedAt, baseRefName}]. Each PR of a stack holds those under it, so the base has them all once the last
+// to merge merged there, and not when someone merged that one by hand into the branch under it.
+export function missedBy(item, prs) {
+  const merged = prs.filter((p) => p.state === 'MERGED' && item.stack?.prs.some((q) => q.number === p.number));
+  const last = merged.sort((a, b) => String(a.mergedAt).localeCompare(String(b.mergedAt))).at(-1);
+  return last?.baseRefName && last.baseRefName !== item.stack.base ? last : null;
 }
 
 // Whether the card's PRs are done: every one merged or closed, at least one merged.

@@ -15,6 +15,7 @@ import path from 'node:path';
 import { firstLine } from '../shared/failure.mjs';
 import { fillRefs, isRef } from '../shared/refs.mjs';
 import { deniedCall } from './denied-call.mjs';
+import { prLines } from './pr-lines.mjs';
 import { resumedWhy } from './resumed-why.mjs';
 
 export const MESSAGE_LIMIT = 2000;
@@ -152,7 +153,7 @@ export const HUB_LINES = {
   'implement-switch': { tone: 'orange', mark: BUILD, text: () => 'Start by Auto start: the orchestrator judged this task ready' },
   // runs.mjs startBuild and launchRebases.
   'builder-requested': { tone: 'orange', mark: BUILD, text: () => 'Builder requested' },
-  'rebase-requested': { tone: 'orange', mark: BUILD, text: ({ pr, base }) => `Rebase requested: PR ${pr} conflicts with ${base}`, longest: { pr: PR } },
+  ...prLines(say),
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => say('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => say('Started an architecture review of ', card, '; its report becomes the notes') },
   'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it starts once every question is answered' },
@@ -213,7 +214,6 @@ export const HUB_LINES = {
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: on the ask's thread, the card it
   // became merged into another (asks.mjs relateAsk), which hides the ask's own row and feeds the top banner.
   'card-merged': { tone: 'grey', mark: MOVE, text: ({ card }) => say('Merged into ', card) },
-  'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => say(`Found PR ${pr} on branch `, branch), longest: { pr: PR } },
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a waiting PR comment's end, linking the
   // reply, or the comment for a skip. who is a GitHub login or a reviewer's name.
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
@@ -229,7 +229,6 @@ export const HUB_LINES = {
   // sha is the head asked at, short: pr rereview asks once per head (pr-comments.mjs askRereview).
   'rereview-asked': { tone: 'blue', mark: MOVE, text: ({ who, pr, sha }) => `Asked ${who} to look again at PR ${pr} at ${sha}`, longest: { pr: PR, sha: 'abcdef1' } },
   'pr-comment-skipped': { tone: 'grey', mark: MOVE, text: ({ who, why }) => say(`Skipped the PR comment from ${who}: `, why) },
-  'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR ${pr} is marked ready for review`, longest: { pr: PR } },
   'worktree-remade': { tone: 'grey', mark: MOVE, text: () => 'Remade its leftover worktree: it held no commits or changes' },
   // to is where the folder with no .git at its worktree's path went (leftover-folder.mjs moveAside).
   'leftover-moved': { tone: 'grey', mark: MOVE, text: ({ to }) => say("Moved aside the folder left in its worktree's place, deleted after a day: ", to) },

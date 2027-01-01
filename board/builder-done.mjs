@@ -32,6 +32,14 @@ export async function keepBody(site, key, file, f) {
   await store.keepPRBody(site, key, body);
 }
 
+// --split-file is the split agent's answer, checked and kept (split-build.mjs takeSplit) before its record closes.
+async function keepSplit(site, key, file, f) {
+  if (!site || f.dir) throw new UsageError('--split-file goes on a board task: pass --site, not --dir');
+  let given;
+  try { given = JSON.parse(readInput(file)); } catch (e) { throw new BoardError(`--split-file ${file} isn't JSON: ${e.message}`); }
+  await (await import('./split-build.mjs')).takeSplit(site, key, f.agent ?? 'main', given);
+}
+
 // A main build with calls or a page change is handed off here with no test run, and the board checks it: [A builder hands
 // off at once, and the board checks the build](../docs/adr/2026-12-22-1130-a-builder-hands-off-at-once-and-the-board-checks-the-build.md).
 export async function builderDone(site, key, flags) {
@@ -41,7 +49,7 @@ export async function builderDone(site, key, flags) {
   return handingBack(await store.cardName(site, key), run);
 }
 
-async function done(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, calls, 'body-file': bodyFile, ...f }) {
+async function done(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, calls, 'body-file': bodyFile, 'split-file': splitFile, ...f }) {
   if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
   if (risk !== undefined) await store.setItem(site, key, { risk });
   if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
@@ -68,6 +76,7 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
     if (pushesToPR(await recordOf(site, key, f.agent))) return (await finish()).finishCard(site, key, { text, ownerStep, title, news: true });
     return (await import('./ready-land.mjs')).readyLand(site, key, { agent: f.agent ?? 'main', text, title });
   }
+  if (splitFile !== undefined) await keepSplit(site, key, splitFile, f);
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
 

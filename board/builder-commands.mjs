@@ -165,6 +165,9 @@ export const BUILDER_COMMANDS = {
       'body-file': path("the draft PR's body, or the landed commit's detail on a board with no PRs, markdown, by the repo's PR guide", {
         more: "A land with no PR takes its Summary section, or all of it with none, in place of the first commit's detail. It has no length cap, and the board keeps it until a finish puts it on the task's PR, so a hand-back's verify opens the PR with it. On a task whose PR is open it replaces that PR's body; without it a new PR's body is --text and an open one's stays. Refused empty, with --dir, or on a helper's done.",
       }),
+      'split-file': path('the split of a big build into PRs, JSON, from the agent the board asked for it', {
+        more: '{"parts": [{"title", "body"}, …]}, one for each of its branches from the lowest up, or {"whole": "<why>"} to keep the build one PR. Refused, saying what to fix, unless each part builds on the one before and the last holds the tested build\'s files.',
+      }),
       next: words('stops a build without finishing it, with this as its Next', { more: 'Refused on a hand-off.' }),
       'owner-step': value(`a step only the owner can do once the code lands, ${LINE_WORDS}`, {
         value: '<step>',

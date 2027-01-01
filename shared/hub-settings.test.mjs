@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, agentModelFor, effortArgs, readAgentModel, readThinking, setAgentModel, setThinking, CONTEXT_CAP, readResumeUpTo, setResumeUpTo } from './hub-settings.mjs';
+import { read, update, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readBoardDefaults, setBoardDefault, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, agentModelFor, effortArgs, readAgentModel, readThinking, setAgentModel, setThinking, CONTEXT_CAP, readResumeUpTo, setResumeUpTo, readSplitPRsOver, setSplitPRsOver } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 import { lockWaits } from '../hub/locks.mjs';
@@ -42,6 +42,17 @@ test('the setters refuse a bad value with a status and write nothing', async () 
   await assert.rejects(setCodexShare('on', { usable: false, words: 'No Codex.', fix: 'codex login' }, h), { status: 409 });
   assert.equal(fs.existsSync(settingsFile(h)), false);
   assert.equal(readCodexShare({ usable: true }, h), 'on');
+});
+
+// [A big build becomes a stack of PRs after it's built](../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md)
+test('Split PRs over is 2,500 unless set, any whole number from 500 to 20,000, and a bad stored value reads as 2,500', async () => {
+  const h = home();
+  assert.equal(readSplitPRsOver(h), 2500);
+  assert.equal(await setSplitPRsOver('3200', h), 3200);
+  for (const bad of ['499', '20001', '2500.5', '']) await assert.rejects(setSplitPRsOver(bad, h), { status: 400, message: 'split-prs-over takes a whole number from 500 to 20000' });
+  assert.equal(readSplitPRsOver(h), 3200);
+  await update((file) => ({ ...file, splitPRsOver: '3200' }), h);
+  assert.equal(readSplitPRsOver(h), 2500);
 });
 
 // [How long a session can be and still resume is a hub setting](../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md)

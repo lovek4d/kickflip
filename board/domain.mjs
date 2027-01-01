@@ -184,9 +184,9 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // said is the owner's messages and answers in the card's thread (threadOf), their own Slack messages included and a
 // teammate's left out, slackWords its Slack messages still owed a reply (slackOwed), and askedAt the asked_at of its
 // questions.
-// prs is the card's PRs, [{repo, number, gh}], gh being GitHub's state or null before it is read; the least-ready one
-// decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
-// The board's lines of a land still under way, which leave the card merging.
+// prs is the card's PRs, each with gh, GitHub's state or null before it is read; the least-ready one decides the lane
+// and Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
+// The lines of a land under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
 function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, lastReviewerOff, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (landing-line.mjs waitsOver).
@@ -194,8 +194,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const quiet = besides.filter((r) => r.stale);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
   // read without its url (a Done card's PR) keeps the one its repo and number give.
-  const views = prs.map((p) => ({ repo: p.repo, number: p.number, ...(p.gh || p.kept || {}), url: (p.gh || p.kept)?.url || prURL(p), status: prStateOf(p.gh, p.merged_at) }));
-  const least = leastReady(prs.map((p) => p.gh));
+  const views = prs.map((p) => ({ repo: p.repo, number: p.number, ...(p.gh || p.kept || {}), url: (p.gh || p.kept)?.url || prURL(p), status: prStateOf(p.gh, p.merged_at), ...(p.stacked && { stacked: p.stacked }) }));
+  const least = leastReady(prs.map((p) => p.gh), prs);
   const pr = prs[least]?.gh || null;
   const prStatus = views[least]?.status ?? null;
   const storedLane = it.lane || null;

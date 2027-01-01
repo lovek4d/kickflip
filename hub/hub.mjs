@@ -100,7 +100,7 @@
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
 //                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
-//   /_hub/settings/tasks-in-progress|resume-up-to POST value=<number>, Capacity's numbers (settings-saves.mjs)
+//   /_hub/settings/tasks-in-progress|resume-up-to|split-prs-over POST value=<number> (settings-saves.mjs)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/builders-normal-priority|tests-normal-priority POST value=background|normal, Priority's two
 //                     settings (hub-settings.mjs setBuildersNormalPriority, setTestsNormalPriority) → /_hub/api/hub's

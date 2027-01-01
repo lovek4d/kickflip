@@ -1174,8 +1174,8 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note, title 
 }
 
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
-// What a headless builder's brief is built from: {key, ref, ticket: its ticket as its commits name it (commitRefs) or null, title, notes: the notes file's path or null, worktree: the
-// newest record's worktree path or null, answers: the owner's answer to each deferred ask put to them, [{ask, question,
+// What a headless builder's brief is built from: {key, ref, ticket: its ticket as its commits name it or null, title, notes: its notes file or null, worktree: the
+// newest record's or null, stack, answers: the owner's answer to each deferred ask put to them, [{ask, question,
 // answer}], links: its cardLinks, prototype: its kept prototype answer, gates.prototype, or null}.
 export async function briefFacts(site, key) {
   const { source, item } = await readItem(site, key);
@@ -1183,7 +1183,7 @@ export async function briefFacts(site, key) {
   const answers = (await cardQuestions(site, key)).asked.filter((q) => q.ask && q.answers.length).map((q) => ({ ask: q.ask, question: q.question, answer: said(q, q.answers.at(-1)) }));
   const ref = await cardName(site, key);
   return { key, ref, ticket: (await commitRefs(site, key)).ticket, title: item.title || key, notes: item.plan ? path.join(source.dir, item.plan) : null, thread: threadFile(site, key), worktree: (await recordedWorktree(site, key))?.path ?? null, answers, links: await cardLinks(site, key),
-    rebase: item.rebase_run ?? null, fixRun: item.fix_run ?? null, prototype: item.gates?.prototype ?? null };
+    stack: item.stack ?? null, rebase: item.rebase_run ?? null, fixRun: item.fix_run ?? null, prototype: item.gates?.prototype ?? null };
 }
 
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md

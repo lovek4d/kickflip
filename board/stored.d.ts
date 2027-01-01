@@ -333,19 +333,28 @@ export interface Item {
   /** no comment on its PRs from this time or before is written on it: on tasks from before each PR kept its own (shared/card-prs.mjs) */
   gh_since?: string;
   /** its PRs are being merged by process pid since at; no pid once that ended at at with its outcome unknown, failed why, or none when gh got no answer from GitHub (merge-card.mjs) */
-  merging?: { at: string; pid?: number; failed?: string };
+  merging?: { at: string; pid?: number; failed?: string; tapped?: boolean };
   /** its draft PRs are being marked ready by process pid since at (ready-tap.mjs) */
   readying?: { at: string; pid: number };
   /** repo and dir are its land's --repo and --dir, which the Merge lands from */
   merge_ready?: { branch: string; at: string; repo?: string; tapped?: string; stopped?: string; stopped_by?: string };
   /** what auto merge was refused on its PRs (pr-refused.mjs) */
   pr_refused?: { repo: string; pr: number; head: string; why: 'merge' | 'update'; said: string; state?: string; read?: string | null; base?: string; onto?: string; at: string }[];
-  /** the updates of its PRs' branches with their base that auto merge asked GitHub for, from the head it had (hub/auto-merge.mjs) */
-  pr_updates?: { repo: string; pr: number; from: string; base: string; onto: string; at: string }[];
+  /** the updates of its PRs' branches with their base, from the head it had: those auto merge asked GitHub for
+   *  (hub/auto-merge.mjs), and a stack's, which the board pushed itself (stack-tend.mjs): to the commit it made, of what it
+   *  took in, fix a change to a lower PR, approved the PR as it was, told its thread says the repo dropped that approval */
+  pr_updates?: { repo: string; pr: number; from: string; base: string; onto: string; at: string; to?: string; of?: string; fix?: boolean; approved?: boolean; told?: boolean }[];
+  /** its tested build, of, over the hub's Split PRs over, and how agent split it (split-build.mjs): parts from the lowest
+   *  up, or whole, why it stays one PR; top the commit its last PR opens on (stack-open.mjs) */
+  pr_split?: { of: string; from: string; branch: string; lines: number; limit: number; agent: string; at: string; parts?: { title: string; body: string; sha: string }[]; whole?: string; top?: string };
+  /** its PRs as a stack on base, from the lowest up (stack.mjs): on the commit under it that a PR holds, on_base once it
+   *  builds on base, away once it was merged by hand into the branch under it, conflict what it can't take in by itself; tap the owner's Merge that covers the rest, and the heads then */
+  stack?: { base: string; prs: { number: number; branch: string; on?: string; on_base?: boolean; away?: boolean; conflict?: { head: string; onto: string; of: string } }[]; tap?: { at: string; heads: Record<string, string> } };
   /** when its first PR went up for review, on a board with rules of its own (apply-change.mjs) */
   first_pr_at?: string;
-  /** repo is the PR's, for a run in a worktree for that PR alone (pr-run-tree.mjs), as fix_run's is */
-  rebase_run?: { pr: number; base: string; conflict?: string; at: string; repo?: string };
+  /** repo is the PR's, for a run in a worktree for that PR alone (pr-run-tree.mjs), as fix_run's is; merge the commit a
+   *  stack's PR merges in place of a rebase */
+  rebase_run?: { pr: number; base: string; conflict?: string; at: string; repo?: string; merge?: string };
   /** the worktrees its rebase and fix runs had for a PR alone, base the branch each PR targets (pr-run-tree.mjs) */
   repo_worktrees?: { path: string; branch: string; repo: string; base: string }[];
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];

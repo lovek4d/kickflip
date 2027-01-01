@@ -8,7 +8,8 @@ import { blockSaid } from './block-words.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { mergeAnywayOf, mergeBlockers } from './merge-wait.mjs';
 import { fetchPR, reportOf } from '../hub/pr-report.mjs';
-import { allLanded, cardPRs, hasPR, prNames } from '../shared/card-prs.mjs';
+import { allLanded, cardPRs, hasPR, inTurn, missedBy, prNames } from '../shared/card-prs.mjs';
+import { mergedInStack, stackWait } from './stack.mjs';
 import { pickedReviewers, readReviewerList } from '../shared/reviewer-list.mjs';
 import { reviewersOn } from './review.mjs';
 import { processStarts } from '../hub/live.mjs';
@@ -34,7 +35,9 @@ const MANUAL_STEPS = 'manual steps';
 const notMerged = (why, refused) => { throw Object.assign(new BoardError(`Not merged: ${why}.`), { notMerged: true, told: true, refused }); };
 const refusalOf = (p, said) => ({ repo: p.repo, pr: p.number, head: p.view.headRefOid, said });
 // The PRs of prs GitHub merged, each with its time and the commit it merged at, states being GitHub's view of each.
-const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt, head: states[i].headRefOid })).filter((_, i) => states[i].state === 'MERGED');
+const mergedOf = (prs, states) => prs.map((p, i) => ({ ...p, at: states[i].mergedAt, head: states[i].headRefOid, onto: states[i].baseRefName })).filter((_, i) => states[i].state === 'MERGED');
+// The newest commit of each open PR of prs, [{number, view}], by its number.
+const headsOf = (prs) => Object.fromEntries(prs.filter((p) => p.view.state === 'OPEN').map((p) => [p.number, p.view.headRefOid]));
 
 // ---- One merge at a time ----
 // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md
@@ -49,7 +52,7 @@ async function checkMergeable(site, key, tapped) {
   if (!hasPR(item)) fail(`${key} has no PR`);
   const card = await shownCard(site, key);
   if (card.lane === 'done') fail(`${key} is done`);
-  if (!tapped && !item.go_ahead) notMerged(`${key} had no Start, so its merge is the owner's, from its Merge button`);
+  if (!tapped && !item.stack?.tap && !item.go_ahead) notMerged(`${key} had no Start, so its merge is the owner's, from its Merge button`);
   if (!tapped && doneAsked(item)) notMerged(heldNote(key));
   // A reopened task's merged PRs are an earlier round's, and a merge of them alone would close it.
   if (card.reopened && card.prs.every((p) => p.status === PR_STATE.merged)) fail(`${key} has no open PR`);
@@ -61,9 +64,9 @@ async function checkMergeable(site, key, tapped) {
   }
   if (!cardPRs(item, boardRepoOf(site, itemFile)).length) fail(`${key} has no repo`);
 }
-const claimMerge = (site, key) => editItem(site, key, (item) => {
+const claimMerge = (site, key, { tapped = false } = {}) => editItem(site, key, (item) => {
   if (item.merging) throw Object.assign(new BoardError(`${key} is already merging. Its thread will say how that ends.`), { notMerged: true, merging: true });
-  item.merging = { at: new Date().toISOString(), pid: process.pid };
+  item.merging = { at: new Date().toISOString(), pid: process.pid, ...(tapped ? { tapped } : {}) };
 });
 // → whether the card was merging
 const endMerge = (site, key) => editItem(site, key, (item) => {
@@ -89,7 +92,7 @@ export async function mergeCard(site, key, opts) {
 export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
   try {
     await checkMergeable(site, key, true);
-    await claimMerge(site, key);
+    await claimMerge(site, key, { tapped: true });
   } catch (e) {
     if (e.merging) return null;
     throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e;
@@ -104,7 +107,7 @@ export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
   const run = async () => {
     try { await runMerge(site, key, { tapped: true, anyway }); } catch (e) {
       // With no answer from GitHub it may still be merging, so the wait for it starts now.
-      if (!e.told) return editItem(site, key, (item) => { if (item.merging) item.merging = { at: new Date().toISOString(), ...(e.unanswered ? {} : { failed: e.message }) }; });
+      if (!e.told) return editItem(site, key, (item) => { if (item.merging) item.merging = { at: new Date().toISOString(), tapped: true, ...(e.unanswered ? {} : { failed: e.message }) }; });
     }
     await endMerge(site, key);
   };
@@ -144,11 +147,18 @@ async function settleMerge(site, key, now) {
   const prs = cardPRs(item, repo);
   let states;
   try { states = (await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, since: undefined, comments: false })))).map(({ view }) => view); } catch { return; }
-  if (allLanded(states)) {
+  const missed = missedBy(item, prs.map((p, i) => ({ ...states[i], number: p.number })));
+  if (allLanded(states) && !missed) {
     if (await endMerge(site, key)) await closeCard(site, key, 'merge', { merged: mergedOf(prs, states) });
     return;
   }
-  const { at, failed } = item.merging ?? {};
+  const { at, failed, tapped } = item.merging ?? {};
+  // A stack's merge is of its lowest open PR alone.
+  const merged = item.stack ? mergedOf(prs, states).filter((p) => !p.merged_at) : [];
+  if (merged.length) {
+    if (await endMerge(site, key)) await mergedInStack(site, key, merged, repo, tapped ? headsOf(prs.map((p, i) => ({ ...p, view: states[i] }))) : undefined);
+    return;
+  }
   if (!failed && now.getTime() - Date.parse(at) < MAY_STILL_MERGE) return;
   const open = prs.filter((_, i) => states[i].state === 'OPEN');
   const why = failed ?? `the merge stopped before GitHub merged ${prs.length > 1 ? prNames(open, repo) : 'it'}`;
@@ -158,7 +168,8 @@ async function settleMerge(site, key, now) {
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // Merges the card's PRs with gh --squash, in the card's order, once GitHub reads every open one approved, green and
 // CLEAN (merge-wait.mjs mergeBlockers, the test the Merge button uses), then records the card merged
-// (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A PR already merged or closed is left as it is. It refuses
+// (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A PR already merged or closed is left as it is. A
+// stack's lowest open PR merges alone, and the card stays open until its last one has. It refuses
 // commits after the newest approval unless afterApproval says why they're trivial, and a card with manual steps unless
 // confirmed names the owner's message, by its event id, saying they are done. A refusal names every reason, each after its PR's name on a card with several, and also
 // goes in the card's thread when tapped, the owner's Merge tap.
@@ -194,16 +205,22 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
     await failed(e.message, e);
   }
   const states = fetched.map(({ view }) => view);
+  const missed = missedBy(item, prs.map((p, i) => ({ ...states[i], number: p.number })));
+  if (missed && allLanded(states)) await failed(`${prNames([missed], repo)} merged into ${missed.baseRefName}, not ${item.stack.base}, which lacks its change`);
   if (allLanded(states)) {
     const merged = mergedOf(prs, states);
     if (!tapped && mergedBefore(item, merged)) notMerged(`${prNames(merged, repo)} merged before ${key} was given it, so the task closes on the owner's Done`);
     return closeCard(site, key, 'merge', { merged, closing: ['already-merged', prsInputs(merged, repo)] });
   }
-  const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
+  // Of a stack only the lowest open PR merges, and an earlier Merge tap of the owner's covers the rest (carried).
+  const all = prs.map((p, i) => ({ ...p, ...fetched[i], state: states[i].state }));
+  const open = inTurn(all).filter((p) => p.state === 'OPEN');
+  const above = all.filter((p) => p.state === 'OPEN' && !open.includes(p));
+  const carried = Boolean(item.stack?.tap);
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
   const list = readReviewerList();
   const { reviewers, lastReviewerOff } = reviewersOn(item, pickedReviewers(await boardConfig(site), list), list);
-  if (lastReviewerOff && !tapped) notMerged(`${key}'s last reviewer was removed, so its merge is the owner's, from its Merge button`);
+  if (lastReviewerOff && !tapped && !carried) notMerged(`${key}'s last reviewer was removed, so its merge is the owner's, from its Merge button`);
   const needsApproval = reviewers.length > 0;
   // Every reason in order, and those of them left to the owner's judgment.
   const reasons = [], judged = [];
@@ -215,6 +232,8 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   const trivial = new Set();
   for (const p of open) {
     const { view, reviews } = p;
+    const waits = p.stacked && stackWait(item, p.number);
+    if (waits) reasons.push(named(p, waits));
     const { failing, pending } = reportOf(p, { pr: p.number, since: now, me: null });
     reasons.push(...mergeBlockers({ ...view, checks: { state: failing.length ? 'fail' : pending ? 'pending' : 'pass', failing, pending } }, { needsApproval }).map((r) => named(p, r)));
     const approved = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1)?.commit_id;
@@ -230,7 +249,7 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   if (afterApproval !== undefined && !after) fail('--after-approval: no commit came after the approval; drop it');
   const steps = item.manual_steps?.length ? (confirmed === undefined ? null : await ownerWords(site, confirmed, '--confirmed')) : undefined;
   if (confirmed !== undefined && steps === undefined) fail(`--confirmed: ${key} has no manual steps; drop it`);
-  if (steps === null) owners(MANUAL_STEPS, 'merge only on the owner\'s word, with --confirmed <their message\'s event id>');
+  if (steps === null && !carried) owners(MANUAL_STEPS, 'merge only on the owner\'s word, with --confirmed <their message\'s event id>');
   const hard = reasons.length > judged.length;
   // Merge anyway holds only for the heads its refusal named, as the card reads it: a page drawn before a push still
   // sends anyway, and its tap refuses as a plain Merge.
@@ -271,7 +290,9 @@ async function runMerge(site, key, { afterApproval, confirmed, tapped, anyway } 
   // past, and the orchestrator's words on it, when it gave any, its message after.
   const said = [afterApproval !== undefined && `After the approval: ${text(afterApproval, '--after-approval')}`,
     trivial.size > 0 && `After the approval: only the board's ${[...trivial].join(' and ')}.`].filter(Boolean);
-  const set = await closeCard(site, key, 'merge', { merged: done });
+  const earlier = item.stack ? mergedOf(prs, states) : [];
+  const set = above.length ? { lines: [] } : await closeCard(site, key, 'merge', { merged: [...earlier, ...done] });
+  if (above.length) await mergedInStack(site, key, [...earlier.filter((p) => !p.merged_at), ...done], repo, tapped ? headsOf(above) : undefined);
   if (steps) await appendStatus(site, key, 'steps-words', { words: steps });
   if (judged.length) await appendStatus(site, key, 'merged-anyway', { why: judged.join('; ') });
   if (said.length) await appendMessage(site, key, { text: said.join(' ') });

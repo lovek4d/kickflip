@@ -48,6 +48,17 @@ test("a task's several PRs each say their own wait; a draft among them waits on 
   assert.equal(build({}, []).mergeWait, null);
 });
 
+// [A big build becomes a stack of PRs after it's built](../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md)
+test("a stack's Merge goes by its lowest open PR alone, and waits on no other while an earlier tap covers the rest", () => {
+  const waiting = { ...clean, reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED' };
+  const stack = { base: 'main', prs: [1, 2, 3].map((number) => ({ number, branch: `b${number}` })) };
+  const of = (prs, more = {}) => build({ stack: { ...stack, ...more } }, prs);
+  const first = of([clean, waiting, draft]);
+  assert.deepEqual([first.mergeWait, first.action?.kind, first.prs.map((p) => p.stacked.n)], [null, 'merge', [1, 2, 3]]);
+  assert.equal(of([{ ...clean, state: 'MERGED' }, waiting, clean]).mergeWait, 'r#2: Waiting for a review');
+  assert.equal(of([{ ...clean, state: 'MERGED' }, clean, clean], { tap: { at: EARLIER, heads: {} } }).action, null);
+});
+
 test("a PR marked ready reads out of draft until the hub's check reads it, and one turned back into a draft since reads as a draft", () => {
   const marked = { prs: [{ number: 1, ready_at: '2026-12-26T02:00:00.000Z' }] };
   const before = build(marked, [draft]);

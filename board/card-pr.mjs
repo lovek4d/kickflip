@@ -33,9 +33,11 @@ export async function cardPRRef(site, key, pr, repo) {
   return prRefOf(cardPRs(item, own).find((p) => p.number === pr) ?? { number: pr }, own);
 }
 
-// The number of the card's unmerged PR in its board's repo, which a finish pushes to instead of opening one, or null.
+// The number of the card's unmerged PR in its board's repo, which a finish pushes to instead of opening one, or null. Of a
+// stack it is the last one, whose branch is the build's own.
 export async function cardPR(site, key) {
   const { itemFile, item } = await readItem(site, key);
   const repo = boardRepoOf(site, itemFile);
-  return cardPRs(item, repo).find((p) => p.repo === repo && !p.merged_at)?.number ?? null;
+  const open = cardPRs(item, repo).filter((p) => p.repo === repo && !p.merged_at);
+  return (open.find((p) => p.stacked && p.stacked.n === p.stacked.of) ?? open[0])?.number ?? null;
 }

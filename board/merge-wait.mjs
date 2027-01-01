@@ -1,5 +1,6 @@
 // Whether a card's PRs could merge and what the owner's Merge on it waits for: domain.mjs builds the card's merge
 // action from these, and merge-card.mjs refuses a merge on mergeBlockers' reasons.
+import { inTurn } from '../shared/card-prs.mjs';
 import { saying } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
 import { awaitsCheck } from './land-records.mjs';
@@ -46,7 +47,9 @@ const mergeable = (pr, needsApproval) => !mergeBlockers(pr, { needsApproval }).l
 const heldForOwner = (it, autoMerge) => autoMerge && it.goAhead && it.lastReviewerOff;
 // What the card's Next calls the Merge it owes, with why Auto merge leaves it where a removed reviewer is the cause.
 export const mergeWords = (it, autoMerge) => (heldForOwner(it, autoMerge) ? `${OWNER_WORDS.merge} · last reviewer removed` : OWNER_WORDS.merge);
-export const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || !it.goAhead || it.lastReviewerOff || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
+// A stack owes it for its lowest open PR (shared/card-prs.mjs inTurn), and none while an earlier tap covers the rest.
+export const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || !it.goAhead || it.lastReviewerOff || it.mergeReady) && !it.merging && !it.prs.some((p) => p.stacked?.tapped)
+  && inTurn(it.prs).every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
 export const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady && !it.merging;
 
 // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md
@@ -89,7 +92,7 @@ const MERGE_BLOCKED_NEXT = 'Merges once unblocked';
 // (docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md).
 export function placeMergeWait(it) {
   const owed = it.action?.kind === 'merge';
-  const open = it.lane === 'done' ? [] : (it.prs ?? []).filter((p) => !ENDED.includes(p.state));
+  const open = it.lane === 'done' ? [] : inTurn(it.prs ?? []).filter((p) => !ENDED.includes(p.state));
   it.mergeWait = null;
   if (it.merging || !(owed || open.some((p) => p.state === 'OPEN'))) return;
   if (it.blocked) {

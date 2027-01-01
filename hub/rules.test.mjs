@@ -291,6 +291,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     for (const { route, key, start, save, again, refuses, takes } of [
       { route: 'tasks-in-progress', key: 'tasksInProgress', start: 5, ...count },
       { route: 'resume-up-to', key: 'resumeUpTo', start: 150, save: 160, again: 50, refuses: ['49', '501', '150.5'], takes: 'a whole number from 50 to 500' },
+      { route: 'split-prs-over', key: 'splitPRsOver', start: 2500, save: 3000, again: 500, refuses: ['499', '20001', '2500.5'], takes: 'a whole number from 500 to 20000' },
     ]) {
       await t.test(`the ${route} route saves ${takes}, refuses anything else and redirects forms`, async () => {
         const post = (body, json = true) => fetch(`${base}/_hub/settings/${route}`, {
@@ -314,7 +315,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     await t.test('there is no number of builds to save, and the hub page answers none', async () => {
       const r = await fetch(`${base}/_hub/settings/serves`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: 'value=3' });
       assert.equal(r.status, 404);
-      assert.deepEqual(Object.keys((await getHub()).capacity), ['tasksInProgress', 'resumeUpTo']);
+      assert.deepEqual(Object.keys((await getHub()).capacity), ['tasksInProgress', 'resumeUpTo', 'splitPRsOver']);
     });
     // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
     await t.test('the Priority routes save background or normal, each refusing anything else', async () => {

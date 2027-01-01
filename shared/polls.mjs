@@ -62,6 +62,7 @@ export const POLLS = Object.freeze([
   // Back-offs, not polls: each runs only while something is down, starting or busy.
   { id: 'board-asks-wait', where: 'board/asks.mjs' },
   { id: 'helper-wait', where: 'board/helpers.mjs' },
+  { id: 'split-wait', where: 'board/split-build.mjs' },
   { id: 'lander-follow', where: 'board/lander.mjs' },
   { id: 'builder-asks-wait', where: 'board/builder-asks.mjs' },
   { id: 'agent-session-wait', where: 'board/agents.mjs' },

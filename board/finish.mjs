@@ -38,6 +38,8 @@ import { leavePRTree } from './pr-run-tree.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
 import { keptPRBody, dropPRBody } from './kept-pr-body.mjs';
 import { cardPR } from './card-pr.mjs';
+import { splitBuild } from './split-build.mjs';
+import { inStack, openingStack, openStack, pushStack } from './stack-open.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, followOwnFolder, skillRepo, worktreePath } from './worktree.mjs';
 import { git, gitAsync, hasOrigin, pushReason } from './git.mjs';
@@ -579,13 +581,14 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   // branch, whatever its base, is the card's: one opened against the board's branch and retargeted with gh pr edit
   // --base gets no second PR beside it.
   const recorded = run?.pr ?? (github ? await cardPR(site, key) : null);
-  const found = github && !recorded ? openPROf(github, branch, dir) : null;
+  const found = github && !recorded && !await openingStack(site, key) ? openPROf(github, branch, dir) : null;
   const open = recorded ?? found;
+  const stacked = await inStack(site, key, branch);
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: a block holds
   // the PR's opening, or a plain remote's push for its merge; a push to an open PR (a rebase or fix run's) goes on.
   const blocked = !open && blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${await cardName(site, key)} is blocked ${blocked}, so its PR waits; it opens once nothing blocks it`);
-  const { title, body } = other ? { title: undefined, body: null } : github ? await prWords(site, key, { given, text, opens: !open }) : { title: given, body: null };
+  const { title, body } = other || stacked ? { title: undefined, body: null } : github ? await prWords(site, key, { given, text, opens: !open }) : { title: given, body: null };
   const report = await testReport(site, key, { phase: 'landing' });
   const on = `refs/remotes/origin/${base}`;
   const name = await cardName(site, key);
@@ -594,14 +597,17 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
     runTests: await buildTests(site, key, { dir, branch, on, tests: tests.runTests }),
     runOnBase: tests.runOnBase,
   });
+  // A build too big for one PR opens as a stack of them (split-build.mjs, stack-open.mjs).
+  const split = github && !open ? await splitBuild(site, key, { dir, branch, base, lost }) : null;
   await refuseMoved({ path: dir, branch }, head);
   await lastCheck();
+  if (split) return openStack(site, key, { dir, branch, base, github, split, title, text });
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found
   // open on GitHub has its branch fetched first.
   if (found) git(dir, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`);
   const from = open ? git(dir, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`).out : null;
-  const pushed = open ? git(dir, 'push', '--quiet', `--force-with-lease=refs/heads/${branch}:${from}`, 'origin', `HEAD:refs/heads/${branch}`)
+  const pushed = stacked ? await pushStack(site, key, { dir, branch }) : open ? git(dir, 'push', '--quiet', `--force-with-lease=refs/heads/${branch}:${from}`, 'origin', `HEAD:refs/heads/${branch}`)
     : git(dir, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`);
   if (!pushed.ok) fail(`could not push ${branch} to origin: ${pushed.err}`);
   // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md: the body the build kept
@@ -609,7 +615,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
   if (open) {
     // Rebase-only: no more commits on base than the PR had, so the run replayed the PR's commits and added none of its own.
     const ahead = (tip) => Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..${tip}`).out);
-    await recordRebase(site, key, { from, to: git(dir, 'rev-parse', 'HEAD').out, replayed: ahead('HEAD') <= ahead(from) });
+    await recordRebase(site, key, { from, to: git(dir, 'rev-parse', 'HEAD').out, replayed: !stacked && ahead('HEAD') <= ahead(from) });
     await endFixRun(site, key);
     if (other) await leavePRTree(site, key);
     const set = await setItem(site, key, { pr: other ? `${other.repo}#${open}` : open });

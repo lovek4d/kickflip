@@ -19,8 +19,9 @@ export function reviewersOn(item, picked = [], list = null) {
 }
 
 // Makes ids item's reviewers. Taking off the last one sets reviewers_removed_at, which keeps its merge for the owner's
-// Merge until someone is added.
+// Merge until someone is added. Anyone added ends the Merge tap that covers the rest of a stack (stack.mjs).
 export function keepReviewers(item, ids) {
+  if (item.stack && ids.some((id) => !item.extra_reviewers?.includes(id))) delete item.stack.tap;
   if (ids.length) {
     item.extra_reviewers = ids;
     delete item.reviewers_removed_at;

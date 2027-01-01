@@ -26,6 +26,7 @@ import { expireLogs } from './log-expiry.mjs';
 import { briefFacts, builderFile, readRecord, recordedSession, recordSession } from './runs.mjs';
 import { AGENT_KINDS, HELPER, kindOf, LANDER_AGENT, REBASE_LABEL } from './agent-kinds.mjs';
 import { builderBrief, landerBrief, plannerBrief, readerBrief, rebaseBrief, threadCommand } from './agent-briefs.mjs';
+import { stackLines } from './stack-brief.mjs';
 import { helperBrief } from './helper-brief.mjs';
 import { roundBrief } from './round-brief.mjs';
 import { SKILL_DENY, skillBrief, skillPrompt } from './skill-brief.mjs';
@@ -293,7 +294,7 @@ async function launchFacts(site, { key, kind = 'claude', model, effort, agent: n
   const cwd = takes.folder({ repo, own, worktree: facts.worktree, onDisk });
   // A build's record holds its provider's kind; every other kind of agent is Claude.
   const provider = ran === kind ? 'claude' : kind;
-  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebase?.pr, prRepo: facts.rebase?.repo, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
+  const card = { ...facts, route, tools: adapterOf(provider).tools, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, onDisk, skill, pr: facts.rebase?.pr, prRepo: facts.rebase?.repo, merge: facts.rebase?.merge, fix: facts.fixRun, rework: (await loadToChange(site, key)).item.rework_run, takeover: await takeoverFacts(site, key) };
   const label = skill ? `/${skill}` : ran === HELPER ? `${row.title} ${agent}` : row.title;
   return { card, agent, label, base, takes, plans: Boolean(row.plans),
     args: { kind: provider, model, effort, cwd, site, log: logFile(key.split('/')[1], row.log), role: row.role, ...takes.apart?.(card) } };
@@ -319,8 +320,9 @@ export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused you
 // the news since its hand-back (build-resume.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
 // from: the rerun mark's, land or check for a failed one of the board's, else the orchestrator's; pr: the open PR an In
 // Review task's build resumes on (resume.mjs goOn), which its finish pushes to.
-export const rerunBrief = ({ ref, worktree, news, from, pr }) => [
+export const rerunBrief = ({ ref, worktree, news, from, pr, stack = null }) => [
   `${['land', 'check'].includes(from) ? `The board resumes your handed-back build of task ${ref}: its ${from} failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with ${resumed('builder done')} again; ${from === 'check' ? 'the board then checks your build again' : `with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}`}. Your builder record is open again, so don't run ${resumed('builder start')}. ${notesGoOn()}`,
+  ...stackLines(stack),
   ...news,
 ].join('\n');
 
@@ -464,7 +466,7 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   const route = boardAt(site)?.route ?? path.basename(site);
   const at = builderRepo(site, { id: key.split('/')[1] });
   const base = rebase ? rebase.base : elsewhere ?? baseRef(at);
-  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebase?.pr, prRepo: f.rebase?.repo, why, resumed: true });
+  const brief = (f) => (rebase ? rebaseBrief : landerBrief)({ ...f, route, tools: adapterOf(kind).tools, base, pr: f.rebase?.pr, prRepo: f.rebase?.repo, merge: f.rebase?.merge, why, resumed: true });
   const freshLaunch = { lander: !rebase, why };
   const agent = rebase ? 'main' : LANDER_AGENT;
   let launched;

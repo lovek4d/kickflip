@@ -181,6 +181,9 @@
     // [How long a session can be and still resume is a hub setting](../../docs/adr/2026-12-30-1905-how-long-a-session-can-be-and-still-resume-is-a-hub-setting.md): in thousands of tokens.
     + countControl('Resume agents up to', capacity.resumeUpTo, '/_hub/settings/resume-up-to', 'Past this, a fresh agent takes over from a handoff.',
       { step: 25, least: 50, most: 500, unit: 'k', fewer: '25k tokens fewer', more: '25k tokens more' })
+    // [A big build becomes a stack of PRs after it's built](../../docs/adr/2026-12-31-2130-a-big-build-becomes-a-stack-of-prs-after-its-built.md): in lines.
+    + countControl('Split PRs over', capacity.splitPRsOver, '/_hub/settings/split-prs-over', 'In lines. A bigger build is split into PRs that build on each other. Tests, generated files and moved code don’t count.',
+      { step: 500, least: 500, most: 20_000, fewer: '500 lines fewer', more: '500 lines more' })
     + '</div></section>';
 
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md

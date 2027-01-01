@@ -10,6 +10,7 @@ import { standardWords } from './commit-message.mjs';
 import { READER } from './agent-kinds.mjs';
 import { commandsFor } from './brief-commands.mjs';
 import { DESIGN_RULES } from './design-rules.mjs';
+import { mergeStep, stackLines } from './stack-brief.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 // What the summary a build's done owes says (hand-back-calls.mjs recordSummary).
@@ -51,9 +52,9 @@ export const threadLine = (c, key) => `The task's thread is the owner's record: 
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
 // a fix run's done (fix) pushes to its open PR.
-const finishSteps = (c, { key, worktree, base, fix = null }) => [
+const finishSteps = (c, { key, worktree, base, fix = null, stack = null }) => [
   ...(fix ? [] : [`- With no unverified calls, done leaves the build ready to land and returns; stop there. The board lands it: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by ${c.flag('builder done', 'title', '<type>(<scope>): <what the PR does>')}, written from the whole diff, else the task's title; with Auto merge off the task waits for the owner's Merge).`]),
-  `- ${fix ? 'On a conflict' : 'A refused land resumes you with why. On a conflict'}, run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again.`,
+  ...stack ? [] : [`- ${fix ? 'On a conflict' : 'A refused land resumes you with why. On a conflict'}, run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again.`],
   '- On failing tests, fix them, commit, and run done again.',
   `- Finishing never goes to the orchestrator. If done refuses for a reason you can't fix, record it with ${c.call('builder call', { key, text: '<why>' })} and run done again: with the call it hands the task back.`,
 ];
@@ -106,7 +107,7 @@ const reworkLine = ({ text, after, work }, base) => [LAST_BUILD[after]?.(base), 
 // With fix, {pr, repo?, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md),
 // repo set for a run in a worktree for that PR alone, whose title and body it leaves.
 // takeover ({pr?, news, lines}, takeover.mjs takeoverFacts) is the earlier build this one takes the place of.
-export function builderBrief({ route, tools, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null, takeover = null }) {
+export function builderBrief({ route, tools, key, ref, ticket = null, title, notes, thread, worktree, base, rules = [], links = [], fix = null, rework = null, takeover = null, stack = null }) {
   const c = commandsFor({ route, role: 'builder', tools });
   const done = c.named('builder done');
   const doneFlag = (name, value) => c.flag('builder done', name, value);
@@ -132,6 +133,7 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
     ...(rework ? [reworkLine(rework, base)] : []),
     ...(takeover ? takeoverLines(c, { ...takeover, worktree, base }) : []),
+    ...stackLines(stack, { own: Boolean(fix?.repo) }),
     `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build.`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>", never a quiet gap.`,
     `${heavyLine(c)} A timing you measure while the host is busy, without it or with a run beside it, is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
@@ -158,13 +160,13 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     `- Pass no ${doneFlag('owner-step')} for what you or the Orchestrator can check with a test, a command or a screenshot: it keeps the finished task waiting on the owner. What only they can check (a real phone, their own account, a step only they can take) you record as a judgment call and pass as ${doneFlag('owner-step', '<the step>')}.`,
     `- If you recorded a judgment call, it hands the task ${fix ? 'back, once those tests pass,' : 'off'} for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.`,
     "- If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
-    ...finishSteps(c, { key, worktree, base, fix }),
+    ...finishSteps(c, { key, worktree, base, fix, stack }),
   ].join('\n');
 }
 
 // The brief for a lander, launched (or, with resumed, sent to the card's builder session), with why the land needs it, once the session verified a handed-back build's calls. card as builderBrief's, with
 // answers [{ask, question, answer}], the owner's answers to the asks the session deferred.
-export function landerBrief({ route, tools, key, ref, ticket = null, title, thread, worktree, base, answers = [], resumed = false, why }) {
+export function landerBrief({ route, tools, key, ref, ticket = null, title, thread, worktree, base, answers = [], resumed = false, why, stack = null }) {
   const c = commandsFor({ route, role: 'builder', tools });
   return [
     resumed
@@ -178,12 +180,13 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
       ...answers.map((a) => `- ${a.ask} "${a.question}": ${a.answer}`),
     ] : []),
     '',
+    ...stackLines(stack),
     threadLine(c, key),
     EDITS,
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`,
     '',
     `To finish, run ${finishCommand(c, key)}.`,
-    ...finishSteps(c, { key, worktree, base }),
+    ...finishSteps(c, { key, worktree, base, stack }),
   ].join('\n');
 }
 
@@ -192,23 +195,23 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
 // conflicts with its base. card as builderBrief's. Its
 // progress lines are the card's status line, so the brief gives their words; a conflict it can't resolve is a judgment
 // call, which hands the card to the orchestrator.
-export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, base, pr, prRepo = '', resumed = false }) {
+export function rebaseBrief({ route, tools, key, ref, title, thread, worktree, base, pr, prRepo = '', merge = null, resumed = false }) {
   const c = commandsFor({ route, role: 'builder', tools });
   const PR = `PR ${prRepo}#${pr}`;
   return [
     ...(resumed ? [`The board resumes you, the builder of task ${ref}, for this run: the lines below are your brief for it.`] : []),
-    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its ${PR} conflicts with ${base}; rebase its branch onto ${base} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
+    `You are the headless rebase run for task ${ref} (${key}, "${title}") on the kickflip board /${route}. Its ${PR} conflicts with ${base}; ${merge ? `merge ${merge} into its branch` : `rebase its branch onto ${base}`} so the PR is clean again. Nobody watches this session, so never wait on a person. Work only in ${worktree}, and never restart the hub or a board server.`,
     '',
     `1. Run ${c.call('builder start', { key, kind: 'build', label: 'Rebase', phase: 'building', progress: `Rebase run started · fetching ${base}` })}. If it refuses, stop.`,
-    `2. Run \`git fetch origin\`, then \`${rebase(`origin/${base}`)}\`. Resolve each conflict keeping both sides' intent, \`git add\` it and continue with \`git -c core.commentChar=';' rebase --continue\`. Report each step with ${c.call('builder progress', { key, phase: 'building', text: '<line>' })}, the board adds the phase word, in these words: "Rebasing onto ${base} · resolving <n> files".`,
-    "3. Run no tests yourself: the finish step runs each touched app's `typecheck` script, then the tests the change affects. Fix what the rebase, typecheck or a test shows broken, and commit each fix with `git -c core.commentChar=';' commit -F <file>`. A push with commits of its own is no longer rebase-only, so a merge after an approval won't count it as trivial.",
-    `4. If a conflict, typecheck or test is past what you can resolve with confidence, run \`git -c core.commentChar=';' rebase --abort\` if a rebase is under way, record it with ${c.call('builder call', { key, text: 'Rebase failed in <the files or tests> · <why>' })}, and run the finish step: with the call it hands the task to the orchestrator, even while they fail, pushing nothing.`,
+    merge ? mergeStep(merge, base) : `2. Run \`git fetch origin\`, then \`${rebase(`origin/${base}`)}\`. Resolve each conflict keeping both sides' intent, \`git add\` it and continue with \`git -c core.commentChar=';' rebase --continue\`. Report each step with ${c.call('builder progress', { key, phase: 'building', text: '<line>' })}, the board adds the phase word, in these words: "Rebasing onto ${base} · resolving <n> files".`,
+    "3. Run no tests yourself: the finish step runs each touched app's `typecheck` script, then the tests the change affects. Fix what the merge, typecheck or a test shows broken, and commit each fix with `git -c core.commentChar=';' commit -F <file>`. A push with commits of its own is no longer rebase-only, so a merge after an approval won't count it as trivial.",
+    `4. If a conflict, typecheck or test is past what you can resolve with confidence, run \`git ${merge ? 'merge' : "-c core.commentChar=';' rebase"} --abort\` if one is under way, record it with ${c.call('builder call', { key, text: 'Rebase failed in <the files or tests> · <why>' })}, and run the finish step: with the call it hands the task to the orchestrator, even while they fail, pushing nothing.`,
     '',
     threadLine(c, key),
     EDITS,
     '',
-    `To finish, run ${finishCommand(c, key)}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to ${PR} with --force-with-lease; the PR stays as it is.`,
-    `- If it refuses because someone pushed to the branch since your fetch, fetch and rebase again (step 2), then run done again.`,
+    `To finish, run ${finishCommand(c, key)}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to ${PR}${merge ? ', never forced' : ' with --force-with-lease'}; the PR stays as it is.`,
+    `- If it refuses because someone pushed to the branch since your fetch, fetch and ${merge ? 'merge origin\'s branch in' : 'rebase again (step 2)'}, then run done again.`,
     '- On a failing typecheck or tests, fix, commit, and run done again (else step 4).',
   ].join('\n');
 }
