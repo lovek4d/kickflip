@@ -176,10 +176,13 @@
 //               --json prints the closing report as doctor's --json does.
 //               It makes no board: the hub starts empty.
 //   kickflip uninstall
-//               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
+//               stops the hub and Keep awake's caffeinate and removes its service and, while the tailnet is on,
 //               Tailscale / and the try ports;
-//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does, and the
-//               kickflip-orchestrator skill link goes with the hub; other Claude settings and skill links are kept
+//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `mcp remove` does, as do
+//               kickflip's status-line link, its skill links (a kickflip skill that is a folder or links elsewhere
+//               stays) and, from ~/.claude/settings.json, the watcher Stop hook, the status line and the board CLI's
+//               allow rule, each by its exact value; autoCompactEnabled goes back off only where init recorded it was.
+//               It prints what it removed and kept. The manifest, sites and mattpocock skills stay
 //   kickflip update [--no-restart]
 //               installs @lovek4d/kickflip@latest globally with npm. When the version changed it prints
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.

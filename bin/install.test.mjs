@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { runInstall, installLinks, linkOrchestratorSkill,installClaudeSettings, offerBoardCliRule, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP, BOARD_CLI_RULE } from './install.mjs';
+import { runInstall, installLinks, linkOrchestratorSkill,installClaudeSettings, offerBoardCliRule, removeRetiredState, uninstallStatusLine, uninstallClaudeSettings, unlinkClone, storedPath, nodeBin, WATCHER_STOP, BOARD_CLI_RULE } from './install.mjs';
 import { tailnetUrl } from '../shared/tailnet.mjs';
 import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
@@ -436,19 +436,95 @@ test('the update command installs the latest package into the prefix that owns t
   assert.equal(fs.existsSync(log), false);
 });
 
-test('the uninstall command removes the owned status-line link and the orchestrator skill link and preserves the other skill links and settings', () => {
-  installLinks({ home, cloneRoot: cloneRoot() });
+const uninstallSettings = () => uninstallClaudeSettings({ home });
+
+test('uninstall takes what init wrote out of settings by its exact value and keeps the user\'s own hooks and rules', () => {
+  const own = { type: 'command', command: 'keep-me' };
+  writeSettings({ permissions: { allow: ['Bash(node:*)', BOARD_CLI_RULE], deny: ['Read(.env)'] }, hooks: { Stop: [{ hooks: [own, ...watcherStop.hooks] }, { hooks: [own] }], PreToolUse: [{ matcher: 'Bash', hooks: [own] }] }, model: 'opus' });
+  fs.chmodSync(settingsFile(), 0o640);
   configure();
-  const before = fs.readFileSync(settingsFile(), 'utf8');
+  const { removed, kept } = uninstallSettings();
+  assert.deepEqual(readSettings(), { permissions: { allow: ['Bash(node:*)'], deny: ['Read(.env)'] }, hooks: { Stop: [{ hooks: [own] }, { hooks: [own] }], PreToolUse: [{ matcher: 'Bash', hooks: [own] }] }, model: 'opus', autoCompactEnabled: true });
+  assert.equal(fs.statSync(settingsFile()).mode & 0o777, 0o640);
+  assert.deepEqual(removed, [`the watcher Stop hook from ${settingsFile()}`, `statusLine from ${settingsFile()}`, `${BOARD_CLI_RULE} from permissions.allow in ${settingsFile()}`]);
+  assert.deepEqual(kept, [`autoCompactEnabled on in ${settingsFile()}: kickflip has no record that it was off before init`, `every other setting in ${settingsFile()}`]);
+});
+
+test('uninstall drops the containers only kickflip filled, and changes nothing on a second run', () => {
+  writeSettings({ permissions: { allow: [BOARD_CLI_RULE] } });
+  configure();
+  uninstallSettings();
+  assert.deepEqual(readSettings(), { autoCompactEnabled: true });
+  const { ino } = fs.statSync(settingsFile());
+  assert.deepEqual(uninstallSettings().removed, []);
+  assert.equal(fs.statSync(settingsFile()).ino, ino);
+});
+
+test('uninstall turns auto-compact back off only where init recorded that it was off', () => {
+  writeSettings({ autoCompactEnabled: false });
+  configure();
+  configure();
+  assert.deepEqual(uninstallSettings().removed.at(-1), `init’s turning on of autoCompactEnabled in ${settingsFile()}; it is off again`);
+  assert.deepEqual(readSettings(), { autoCompactEnabled: false });
+  // The user turns it on themselves, and a later init finds it on: nothing is recorded any more.
+  writeSettings({ autoCompactEnabled: true });
+  configure();
+  uninstallSettings();
+  assert.deepEqual(readSettings(), { autoCompactEnabled: true });
+  // Missing is Claude Code's default, which is on.
+  writeSettings({ autoCompactEnabled: false });
+  configure();
+  writeSettings({});
+  configure();
+  uninstallSettings();
+  assert.deepEqual(readSettings(), { autoCompactEnabled: true });
+});
+
+test('uninstall keeps a statusLine and a watcher hook init didn\'t write, and a settings file it can\'t read', () => {
+  const edited = { hooks: [{ type: 'command', command: `${WATCHER_STOP} --quiet` }] };
+  const original = { statusLine: { type: 'command', command: 'my-status' }, hooks: { Stop: [edited] } };
+  writeSettings(original);
+  assert.deepEqual(uninstallSettings().removed, []);
+  assert.deepEqual(readSettings(), original);
+  assert.ok(uninstallSettings().kept.some((line) => line.startsWith('a Stop hook that runs watcher-stop.mjs')));
+  // The user's own file at the status line's path is what the setting runs.
+  fs.writeFileSync(statusline(), 'mine');
+  writeSettings({ statusLine: { type: 'command', command: statusline() } });
+  assert.deepEqual(uninstallSettings().removed, []);
+  fs.writeFileSync(settingsFile(), '{broken');
+  assert.match(uninstallSettings().kept[0], /can’t read it/);
+  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), '{broken');
+});
+
+test('the uninstall command removes kickflip\'s links and settings, prints what it removed and kept, and leaves other skills', () => {
+  installLinks({ home, cloneRoot: cloneRoot() });
+  fs.mkdirSync(path.join(skills, 'grilling'));
+  fs.writeFileSync(path.join(skills, 'grilling', 'SKILL.md'), '');
+  writeSettings({ keep: 1 });
+  configure();
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
     env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.startsWith(`removed ${statusline()}\nremoved ${skillLinks()[2]}\n`));
+  for (const link of [statusline(), ...skillLinks()]) assert.ok(result.stdout.includes(`removed ${link}\n`), link);
+  assert.ok(result.stdout.includes(`removed the watcher Stop hook from ${settingsFile()}\n`));
+  assert.ok(result.stdout.includes('kept the skills from mattpocock/skills: grilling\n'));
   assert.equal(fs.existsSync(statusline()), false);
-  assert.deepEqual(fs.readdirSync(skills).sort(), ['kickflip', 'kickflip-hooks']);
-  assert.ok(skillLinks().slice(0, 2).every((link) => fs.existsSync(link)));
-  assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
+  assert.deepEqual(fs.readdirSync(skills), ['grilling']);
+  assert.deepEqual(readSettings(), { keep: 1, autoCompactEnabled: true });
+});
+
+test('uninstall keeps a kickflip skill that is a folder or links to another clone', () => {
+  const other = path.join(home, 'other');
+  fs.mkdirSync(other);
+  fs.mkdirSync(skills, { recursive: true });
+  const link = skillLinks()[0];
+  fs.symlinkSync(other, link);
+  assert.equal(unlinkClone({ home, cloneRoot: root }), false);
+  fs.unlinkSync(link);
+  fs.mkdirSync(link);
+  assert.equal(unlinkClone({ home, cloneRoot: link }), false);
+  assert.ok(fs.existsSync(link));
 });
 
 test('uninstall ends the caffeinate Keep awake left running and drops its saved pid', async (t) => {

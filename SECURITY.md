@@ -4,8 +4,6 @@
 
 Report a vulnerability through GitHub's private vulnerability reporting: the repository's Security tab, "Report a vulnerability". Please don't open a public issue for it.
 
-Private vulnerability reporting is a repository setting, and the owner turns it on in the repository's settings (Settings, Advanced Security, Private vulnerability reporting).
-
 ## Threat model
 
 kickflip is a single-owner tool. It runs on the owner's Mac and serves the owner's phone over a tailnet.

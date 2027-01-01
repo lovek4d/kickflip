@@ -106,6 +106,17 @@ Run `kickflip --help` for everything.
 
 For prerequisites in detail, development from a clone and how the hub and boards work, see [docs/reference.md](docs/reference.md); [SKILL.md](SKILL.md) is what any Claude session can load, and [skills/kickflip-orchestrator/SKILL.md](skills/kickflip-orchestrator/SKILL.md) what a board's orchestrator starts with.
 
+## Uninstall
+
+Run the command first, while the package is still there, then remove the package:
+
+```sh
+kickflip uninstall
+npm uninstall -g @lovek4d/kickflip
+```
+
+`kickflip uninstall` stops the hub and removes its service, kickflip's skill links and status line, the MCP server, and what `init` added to `~/.claude/settings.json`, and prints what it removed and what it kept. Your boards and their data stay in `~/.claude/kickflip/`, and so do the skills from [mattpocock/skills](https://github.com/mattpocock/skills). Close the Claude Code sessions that are still open: they keep the hooks they started with.
+
 ## License
 
 Kickflip is licensed under the [MIT License](LICENSE).

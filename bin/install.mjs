@@ -53,8 +53,9 @@ export function storedPath(realPath, { home = os.homedir(), skillsDir = path.joi
 // The skill every orchestrator starts with, linked through the kickflip skill's link, so it follows an update or a moved clone
 // (docs/adr/2026-12-25-1334-two-slim-skills-one-for-any-session-and-one-for-orchestrators.md).
 export const ORCHESTRATOR_SKILL = 'kickflip-orchestrator';
+export const HOOKS_SKILL = 'kickflip-hooks';
 // Each skill link that goes through the kickflip skill's link → its folder in the package.
-const INNER_LINKS = { 'kickflip-hooks': 'hooks-plugin', [ORCHESTRATOR_SKILL]: path.join('skills', ORCHESTRATOR_SKILL) };
+const INNER_LINKS = { [HOOKS_SKILL]: 'hooks-plugin',[ORCHESTRATOR_SKILL]: path.join('skills', ORCHESTRATOR_SKILL) };
 
 // Makes the orchestrator skill's link when nothing is at its path. An npm update runs no init, so the hub calls this
 // before each start and resume of an orchestrator; doctor reports anything else found there.
@@ -207,8 +208,11 @@ export function removeRetiredState({ home = os.homedir() } = {}) {
   });
 }
 
-export function installClaudeSettings({ home = os.homedir() } = {}) {
-  const file = path.join(home, '.claude', 'settings.json');
+const claudeSettingsFile = (home) => path.join(home, '.claude', 'settings.json');
+
+// A missing file reads as {}; one that can't be read or isn't a JSON object throws.
+/** @returns {{ settings: Record<string, any>, mode: number }} */
+function readClaudeSettings(file) {
   let settings = {};
   let mode = 0o600;
   try {
@@ -216,12 +220,36 @@ export function installClaudeSettings({ home = os.homedir() } = {}) {
     mode = fs.statSync(file).mode;
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error(`not a settings object: ${file}`);
+  return { settings, mode };
+}
+
+function writeClaudeSettings(file, settings, mode) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode, flag: 'wx' });
+    fs.renameSync(tmp, file);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+}
+
+// The status line command init writes. statusLine.command runs in a shell; a home with shell metacharacters is quoted.
+function statusLineCommand(home) {
+  const command = path.join(home, '.claude', 'statusline.sh');
+  return /^[\w/.-]+$/.test(command) ? command : `'${command.replaceAll("'", "'\\''")}'`;
+}
+
+// There while auto-compact is on because init turned it on from off, which uninstall puts back.
+const autoCompactWasOff = (home) => path.join(home, '.claude', 'kickflip', 'auto-compact-was-off');
+
+export function installClaudeSettings({ home = os.homedir() } = {}) {
+  const file = claudeSettingsFile(home);
+  const { settings, mode } = readClaudeSettings(file);
   const notes = [];
   let changed = false;
-  const command = path.join(home, '.claude', 'statusline.sh');
   if (!Object.hasOwn(settings, 'statusLine')) {
-    // statusLine.command runs in a shell; quote homes containing shell metacharacters.
-    const shellCommand = /^[\w/.-]+$/.test(command) ? command : `'${command.replaceAll("'", "'\\''")}'`;
+    const shellCommand = statusLineCommand(home);
     settings.statusLine = { type: 'command', command: shellCommand };
     changed = true;
     notes.push(`set statusLine in ${file} -> ${shellCommand}`);
@@ -236,21 +264,76 @@ export function installClaudeSettings({ home = os.homedir() } = {}) {
   }
   // A board session that fills its context stops answering until it compacts (docs/adr/2026-11-03-1823-a-board-session-compacts-before-its-context-fills.md).
   if (settings.autoCompactEnabled !== true) {
+    const marker = autoCompactWasOff(home);
+    if (settings.autoCompactEnabled === false) {
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      fs.writeFileSync(marker, '');
+    } else fs.rmSync(marker, { force: true });
     settings.autoCompactEnabled = true;
     changed = true;
     notes.push(`turned on autoCompactEnabled in ${file}`);
   }
-  if (changed) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode, flag: 'wx' });
-      fs.renameSync(tmp, file);
-    } finally {
-      try { fs.unlinkSync(tmp); } catch {}
-    }
-  }
+  if (changed) writeClaudeSettings(file, settings, mode);
   return notes;
+}
+
+// Takes out of ~/.claude/settings.json what init wrote there, each by its exact value
+// ([Uninstall takes back what init added to Claude Code](../docs/adr/2027-01-01-1440-uninstall-takes-back-what-init-added-to-claude-code.md)).
+// Run after uninstallStatusLine: a file or link still at the status line's path is the user's, and so is its setting.
+// → {removed, kept}, each a line's worth naming what
+export function uninstallClaudeSettings({ home = os.homedir() } = {}) {
+  const file = claudeSettingsFile(home);
+  const removed = [];
+  const kept = [];
+  let read;
+  try { read = readClaudeSettings(file); } catch (e) {
+    return { removed, kept: [`${file} as it is, since kickflip can’t read it (${e.message}); take out the Stop hook ${WATCHER_STOP} yourself`] };
+  }
+  const { settings, mode } = read;
+  const stop = settings.hooks?.Stop;
+  const isInitStop = (hook) => hook?.type === 'command' && hook.command === WATCHER_STOP;
+  if (Array.isArray(stop) && stop.some((group) => group?.hooks?.some?.(isInitStop))) {
+    settings.hooks.Stop = stop.flatMap((group) => {
+      if (!group?.hooks?.some?.(isInitStop)) return [group];
+      const hooks = group.hooks.filter((hook) => !isInitStop(hook));
+      return hooks.length ? [{ ...group, hooks }] : [];
+    });
+    if (!settings.hooks.Stop.length) delete settings.hooks.Stop;
+    if (!Object.keys(settings.hooks).length) delete settings.hooks;
+    removed.push(`the watcher Stop hook from ${file}`);
+  }
+  if (hasWatcherStop(settings)) kept.push(`a Stop hook that runs watcher-stop.mjs in ${file}, which init didn't write that way; remove it yourself`);
+  if (settings.statusLine?.type === 'command' && settings.statusLine.command === statusLineCommand(home)
+    && !fs.lstatSync(path.join(home, '.claude', 'statusline.sh'), { throwIfNoEntry: false })) {
+    delete settings.statusLine;
+    removed.push(`statusLine from ${file}`);
+  }
+  if (allowsBoardCli(settings)) {
+    settings.permissions.allow = settings.permissions.allow.filter((rule) => rule !== BOARD_CLI_RULE);
+    if (!settings.permissions.allow.length) delete settings.permissions.allow;
+    if (!Object.keys(settings.permissions).length) delete settings.permissions;
+    removed.push(`${BOARD_CLI_RULE} from permissions.allow in ${file}`);
+  }
+  const marker = autoCompactWasOff(home);
+  if (settings.autoCompactEnabled === true) {
+    if (fs.existsSync(marker)) {
+      settings.autoCompactEnabled = false;
+      removed.push(`init’s turning on of autoCompactEnabled in ${file}; it is off again`);
+    } else kept.push(`autoCompactEnabled on in ${file}: kickflip has no record that it was off before init`);
+  }
+  if (removed.length) writeClaudeSettings(file, settings, mode);
+  fs.rmSync(marker, { force: true });
+  if (Object.keys(settings).length) kept.push(`every other setting in ${file}`);
+  return { removed, kept };
+}
+
+// Removes the kickflip skill link when it names the running clone; a folder there, or a link to another clone, stays.
+// → whether it did
+export function unlinkClone({ home = os.homedir(), cloneRoot = runningClone() } = {}) {
+  const link = path.join(home, '.claude', 'skills', 'kickflip');
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() || realPath(link) !== realPath(cloneRoot)) return false;
+  fs.unlinkSync(link);
+  return true;
 }
 
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: the one rule that lets Claude Code run the board CLI unchecked.
@@ -263,16 +346,12 @@ export const allowsBoardCli = (settings) => Array.isArray(settings?.permissions?
 // and leaves a settings.json that isn't a JSON object alone, saying so. ask(question) → the typed answer.
 /** @param {{ home?: string, ask?: (question: string) => Promise<string>, log?: (line: string) => void }} [options] */
 export async function offerBoardCliRule({ home = os.homedir(), ask, log = console.log } = {}) {
-  const file = path.join(home, '.claude', 'settings.json');
-  let settings = {};
-  let mode = 0o600;
-  try {
-    settings = JSON.parse(fs.readFileSync(file, 'utf8'));
-    mode = fs.statSync(file).mode;
-    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('not a settings object');
-  } catch (e) {
-    if (e.code !== 'ENOENT') return ask && log(`can’t read ${file} (${e.message}); changed nothing, add ${BOARD_CLI_RULE} to permissions.allow yourself`);
+  const file = claudeSettingsFile(home);
+  let read;
+  try { read = readClaudeSettings(file); } catch (e) {
+    return ask && log(`can’t read ${file} (${e.message}); changed nothing, add ${BOARD_CLI_RULE} to permissions.allow yourself`);
   }
+  const { settings, mode } = read;
   if (!ask || allowsBoardCli(settings)) return;
   for (;;) {
     const answer = (await ask(`Allow Claude Code to run kickflip board commands without asking (adds ${BOARD_CLI_RULE} to permissions.allow in ${file})? (y/n) `)).toLowerCase();
@@ -281,14 +360,7 @@ export async function offerBoardCliRule({ home = os.homedir(), ask, log = consol
   }
   const permissions = settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {};
   settings.permissions = { ...permissions, allow: [...(Array.isArray(permissions.allow) ? permissions.allow : []), BOARD_CLI_RULE] };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n', { mode, flag: 'wx' });
-    fs.renameSync(tmp, file);
-  } finally {
-    try { fs.unlinkSync(tmp); } catch {}
-  }
+  writeClaudeSettings(file, settings, mode);
   log(`added ${BOARD_CLI_RULE} to permissions.allow in ${file}`);
 }
 

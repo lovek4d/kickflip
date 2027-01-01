@@ -11,7 +11,8 @@ import { currentRoute, routeFromName, routeRecord, validRoute } from '../hub/rou
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { connects, freePort as findPort } from '../hub/board-site.mjs';
 import { ageOf } from './age-of.mjs';
-import { ORCHESTRATOR_SKILL, uninstallStatusLine, unlinkSkill, nodeBin, watcherCommand, offerBoardCliRule } from './install.mjs';
+import { HOOKS_SKILL, ORCHESTRATOR_SKILL, uninstallStatusLine, uninstallClaudeSettings, unlinkSkill, unlinkClone, nodeBin, watcherCommand, offerBoardCliRule } from './install.mjs';
+import { MATTPOCOCK_SKILLS, SKILLS_SOURCE, missingSkills } from '../shared/skills.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailnetOn, anyUrl, hubUrl, unserveAll, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
@@ -613,15 +614,26 @@ const commands = {
   },
 
   async uninstall() {
-    (await import('./host-mcp.mjs')).removeMcp();
-    if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
-    if (unlinkSkill(ORCHESTRATOR_SKILL)) out(`removed ${path.join(os.homedir(), '.claude', 'skills', ORCHESTRATOR_SKILL)}`);
+    // The hub first: a running one makes the orchestrator skill's link again.
     const service = hubService();
     service.remove();
     await caffeinate({ log: out }).end();
     // Off leaves the tailnet alone; on unserves / and the try ports (../shared/tailnet.mjs unserveAll).
     const unmapped = tailnetOn() ? await unserveAll() : '';
+    out((await import('./host-mcp.mjs')).removeMcp());
+    const claude = path.join(os.homedir(), '.claude');
+    if (uninstallStatusLine()) out(`removed ${path.join(claude, 'statusline.sh')}`);
+    const { removed, kept } = uninstallClaudeSettings();
+    for (const what of removed) out(`removed ${what}`);
+    for (const name of [HOOKS_SKILL, ORCHESTRATOR_SKILL]) if (unlinkSkill(name)) out(`removed ${path.join(claude, 'skills', name)}`);
+    const skill = path.join(claude, 'skills', 'kickflip');
+    if (unlinkClone()) out(`removed ${skill}`);
+    else if (fs.existsSync(skill)) out(`kept ${skill}, which isn't a link to this kickflip`);
+    const skills = MATTPOCOCK_SKILLS.filter((name) => !missingSkills().includes(name));
+    if (skills.length) out(`kept the skills from ${SKILLS_SOURCE}: ${skills.join(', ')}`);
+    for (const what of kept) out(`kept ${what}`);
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);
+    out('Claude Code sessions still open keep kickflip’s hooks until you close them.');
   },
 
   async push() {
