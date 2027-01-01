@@ -399,7 +399,7 @@ test('every page header has a logo, a back arrow where needed, the title and dis
 });
 
 // [The hub stays at the sidebar's top](../docs/adr/2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md)
-test("the Kickflip sidebar has the notice, the Hub and usage at its top, the Hub with a word only while something is wrong, then lists Pages, Boards and New", () => {
+test("the Kickflip sidebar has the notice, the Hub and usage at its top, then lists Pages, Boards and New", () => {
   const site = (route, board, count, sub = null) => ({ route, title: route.toUpperCase(), board, count, icon: `<i data-r="${route}"></i>`, sub });
   const data = {
     sites: [site('ios', true, 2), site('learn', false, 1), site('shop', true, 0), site('hub', true, 3)],
@@ -407,7 +407,7 @@ test("the Kickflip sidebar has the notice, the Hub and usage at its top, the Hub
   };
   const html = ui.sidebar(data, { here: 'ios', device: 'on' });
   const none = 'Claude 5h No reading week No reading';
-  assert.equal(text(html), `Kickflip Hub ${none} Pages LEARN 1 Boards IOS 2 SHOP HUB 3 New`);
+  assert.equal(text(html), `Kickflip Hub healthy › ${none} Pages LEARN 1 Boards IOS 2 SHOP HUB 3 New`);
   const top = (html) => /<section class="sb-top"[^>]*>(.*?)<\/section>/.exec(html)[1];
   assert.deepEqual([...top(html).matchAll(/href="([^"]+)"/g)].map((m) => m[1]), ['/_hub/']);
   assert.match(html, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Hide boards" title="Hide boards" data-sidebar-close=""><svg class="logo" [^>]*>.*?<\/svg><\/a><h2>Kickflip<\/h2><\/div><div class="nav"><button type="button" class="sb-close" data-sidebar-close aria-label="Close boards"><svg [^>]*>.*?<\/svg><\/button><\/div><\/header>/);
@@ -417,15 +417,15 @@ test("the Kickflip sidebar has the notice, the Hub and usage at its top, the Hub
   assert.equal(ui.othersWaiting(data, 'ios'), 4);
   assert.equal(ui.othersWaiting(data, '_hub'), 6);
   const turnOn = top(ui.sidebar(data, { device: 'off' }));
-  assert.equal(text(turnOn), `Turn on notifications Off on this device Hub ${none}`);
+  assert.equal(text(turnOn), `Turn on notifications Off on this device Hub healthy › ${none}`);
   assert.match(turnOn, /<a class="sb-turnon" href="\/_hub\/#devices">/);
   const off = { state: 'off', text: 'Off' };
   const degraded = [{ site: 'Shop', link: 'github' }];
-  const devices = (word) => `<a class="sb-load" href="/_hub/#devices"><span class="it it-red"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></a>`;
+  const devices = (word) => `<a class="sb-load" href="/_hub/#devices"><span class="it it-red"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span><span class="sb-opens" aria-hidden="true">›</span></a>`;
   const shown = (more, device) => top(ui.sidebar({ ...data, ...more }, { device }));
   assert.ok(shown({}, 'blocked').includes(devices('notifications blocked')));
   assert.ok(shown({ notifications: off, hub: { ...data.hub, failing: degraded } }, 'on').includes(devices('notifications off')), 'red, so before an orange degraded');
-  assert.equal(text(shown({ notifications: off, hub: { tone: 'down', word: 'down' } }, 'on')), `Hub down ${none}`, 'a down site first');
+  assert.equal(text(shown({ notifications: off, hub: { tone: 'down', word: 'down' } }, 'on')), `Hub down › ${none}`, 'a down site first');
   for (const here of ['_hub', '_hub/', '_hub/settings', '_hub/settings/polling']) {
     const selected = [...ui.sidebar(data, { here }).matchAll(/<a class="sb-row on" href="([^"]+)" aria-current="page"/g)].map((m) => m[1]);
     assert.deepEqual(selected, ['/_hub/'], here);
@@ -3149,7 +3149,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   const sidebar = ui.sidebar({ pause, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
   assert.equal([...sidebar.matchAll(PAUSED)].length, 1);
   assert.equal(text(sidebar).includes(`until ${until}`), false, 'the time is Host load’s to say');
-  assert.match(text(sidebar), /Hub paused Claude .* A thinking New$/);
+  assert.match(text(sidebar), /Hub paused › Claude .* A thinking New$/);
   // A stale card: the last word, flat grey, with no pulse.
   const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } }, { now: NOW });
   assert.match(stale, /<span class="sb-status"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">thinking<\/span><\/span><\/span>/);
@@ -4035,10 +4035,10 @@ const hostData = (...without) => {
 const HOST_STATES = ['down', 'degraded', 'busy', 'paused'];
 
 // [The Hub row is one word, and Host load says the rest](../docs/adr/2026-12-30-1812-the-hub-row-is-one-word-and-host-load-says-the-rest.md)
-test('the Hub card has a dot and one word beside its link, down, degraded, busy or paused, the first that holds, and none while healthy', () => {
+test('the Hub card has a dot and one word beside its link, down, degraded, busy or paused, the first that holds, else healthy, and none before the data is read', () => {
   const hubWord = (data) => /<div class="sb-hub[^"]*"><a class="sb-row" href="\/_hub\/">[^]*?<\/a>([^]*?)<\/div>/.exec(ui.sidebar(data))[1];
   const only = (colour, word) => `<button type="button" class="sb-load" data-load-sheet aria-label="${word}, host load" aria-haspopup="dialog">`
-    + `<span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span></button>`;
+    + `<span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${word}</span></span><span class="sb-opens" aria-hidden="true">›</span></button>`;
   for (const [without, colour, word] of [
     [[], 'red', 'down'],
     [['down'], 'orange', 'degraded'],
@@ -4047,7 +4047,8 @@ test('the Hub card has a dot and one word beside its link, down, degraded, busy 
     // Each alone reads its own word.
     ...HOST_STATES.map((name, i) => [HOST_STATES.filter((n) => n !== name), ['red', 'orange', 'orange', 'grey'][i], name]),
   ]) assert.equal(hubWord(hostData(...without)), only(colour, word), `without ${String(without) || 'nothing'}`);
-  assert.equal(hubWord(hostData(...HOST_STATES)), '');
+  assert.equal(hubWord(hostData(...HOST_STATES)), only('green', 'healthy'));
+  for (const unread of [null, { sites: [] }]) assert.equal(hubWord(unread), '', 'nobody read the host yet');
 });
 
 test('Host load says the rest under its title, a line for each state that holds, before the load is read, and none when healthy', () => {

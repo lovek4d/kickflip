@@ -5258,7 +5258,7 @@ test("the Hub card's word opens Host load, whose lines change with the sidebar's
   assert.equal(lines(), 'paused until you resume');
 });
 
-// While the hub is healthy the sidebar has no word to tap, so the Hub page's Machine row opens Host load.
+// The Hub page's Machine row opens Host load too.
 function tapHostLoad(page) {
   const health = page.doc.createElement('div');
   health.innerHTML = page.win.HubUI.machineRow({ state: 'normal', reason: null });

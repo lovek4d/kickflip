@@ -374,15 +374,17 @@
     const notice = (title, words) => `<a class="sb-turnon" href="/_hub/#devices">${tile('bell', 'var(--accent)')}<span class="sb-text"><span class="sb-title">${title}</span><span class="sb-sub">${words}</span></span></a>`;
     const turnOn = device === 'off' ? notice('Turn on notifications', 'Off on this device')
       : device === 'install' ? notice('Add Claude to your Home Screen', 'Notifications come only to the Home Screen app') : '';
-    // The Hub's row says a word only when something is wrong, beside its link: a down site, notifications that can't reach
-    // the owner, which need them now (AGENTS.md), then the rest of hostStates. A busy or paused host shows here alone, never on a
-    // board's card (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). The word opens Host
-    // load (loadSheet; sidebar.js), and the notifications' one Devices.
+    // The Hub's row always says one word beside its link: a down site, notifications that can't reach the owner, which need
+    // them now (AGENTS.md), then the rest of hostStates, else healthy, and none before the data is read. A busy or paused
+    // host shows here alone, never on a board's card (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
+    // The word opens Host load (loadSheet; sidebar.js), and the notifications' one Devices.
     const host = hostStates(data)[0];
     const muted = device === 'blocked' ? 'notifications blocked' : data?.notifications?.state === 'off' ? 'notifications off' : null;
     const told = muted && host?.tone !== 'down';
-    const hubWord = told ? `<a class="sb-load" href="/_hub/#devices">${iconText('dot', 'red', muted)}</a>`
-      : host ? `<button type="button" class="sb-load" data-load-sheet aria-label="${esc(host.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[host.tone], host.word)}</button>` : '';
+    const said = host ?? (data?.hub ? { tone: 'ok', word: 'healthy' } : null);
+    const opens = '<span class="sb-opens" aria-hidden="true">›</span>';
+    const hubWord = told ? `<a class="sb-load" href="/_hub/#devices">${iconText('dot', 'red', muted)}${opens}</a>`
+      : said ? `<button type="button" class="sb-load" data-load-sheet aria-label="${esc(said.word)}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[said.tone], said.word)}${opens}</button>` : '';
     // The hint lies over usage, which always shows and has no key, so nothing moves as switch mode starts or ends.
     const hint = switching ? '<p class="ks-hint" role="status">Press a key to switch<i class="ks-bar"></i></p>' : '';
     const hub = `<div class="sb-hub"><div class="sb-hubline">${card({ ...HUB, on: here.startsWith('_hub'), key: keys?.get(HUB.href) })}${hubWord}</div>${usageLines(data?.usage, hint)}</div>`;

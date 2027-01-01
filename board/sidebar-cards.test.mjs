@@ -100,10 +100,10 @@ test('cards keep their order whatever they say: the Hub, pages, boards, the ones
   assert.deepEqual(order([...said].reverse()), expected);
 });
 
-test('only the Hub and usage are outside the list that scrolls, and a card says no lane counts, context percent or healthy', () => {
+test('only the Hub and usage are outside the list that scrolls, and a card says no lane counts or context percent', () => {
   const html = ui.sidebarBody({ sites: [site('a', boardStatus({}), { ctx: { window: 91, percent: 99, tone: 'danger', at: SINCE } })], hub: { tone: 'ok', word: 'healthy' } });
   const [top, list] = html.split('<div class="sb-scroll">');
-  assert.equal(text(top), 'Hub Claude 5h No reading week No reading');
+  assert.equal(text(top), 'Hub healthy › Claude 5h No reading week No reading');
   assert.equal(text(list), 'a idle New');
 });
 

@@ -43,7 +43,7 @@
    The Hub's row and word (.sb-hubline) are outlined and filled as one, in a card's shape. */
 .sidebar .sb-row { position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 7px 12px; font: inherit; line-height: 1.35; text-align: left; color: var(--text); text-decoration: none; }
 .sidebar .sb-row { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
-.sidebar .sb-hubline { display: flex; align-items: center; margin: 0 -1px 5px; border: 1px solid transparent; border-radius: var(--radius-l); }
+.sidebar .sb-hubline { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -1px 5px; border: 1px solid transparent; border-radius: var(--radius-l); }
 .sidebar :is(a, button).sb-row { cursor: pointer; }
 @media (hover: hover) { .sidebar :is(a.sb-row, button.sb-row, .sb-hubline):hover { border-color: var(--muted); text-decoration: none; } }
 .sidebar :is(a, button).sb-row:active { background: color-mix(in srgb, var(--text) 10%, var(--panel)); }
@@ -66,7 +66,7 @@
 .sidebar .sb-short .sb-scroll { flex: none; overflow: visible; }
 /* The Hub and usage keep a card's 1px at their sides, so the Hub's icon stands over the boards'. */
 .sidebar .sb-hub { border: 1px solid transparent; }
-.sidebar .sb-hub .sb-row { flex: 1; width: auto; min-height: 44px; padding: 6px 12px; border: 0; background: none; }
+.sidebar .sb-hub .sb-row { flex: 1 0 auto; width: auto; min-height: 44px; padding: 6px 12px; border: 0; background: none; }
 .sidebar .sb-turnon { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border-radius: var(--radius-l); color: var(--text); text-decoration: none;
   background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
 /* The update strip: tinted, edge to edge, at the head of the top, its tint reaching up under a phone's clock. With no
@@ -126,8 +126,12 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 @media (min-width: 900px) {
   #failedStartSheet { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 48px); }
 }
-/* The Hub card's word, beside its link, opens host load (ui-sidebar.js loadSheet), a sheet like a failed start's, or Devices. */
-.sidebar .sb-load { flex: none; display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 12px 0 0; border: 0; background: none; font: inherit; font-size: var(--size-status); color: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: var(--radius-s); }
+/* The Hub's word, beside its link, opens host load (ui-sidebar.js loadSheet), a sheet like a failed start's, or Devices. Its
+   tap area is the line's height, and healthy, the quiet one, is in regular weight. Words too long to stand beside "Hub" on
+   a narrow rail take a line of their own below it. */
+.sidebar .sb-load { flex: none; display: inline-flex; align-self: stretch; align-items: center; justify-content: flex-end; gap: 6px; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0 0 0 auto; padding: 0 12px; border: 0; background: none; font: inherit; font-size: var(--size-status); color: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: calc(var(--radius-l) - 1px); }
+.sidebar .sb-load .it-green .it-w { font-weight: 400; }
+.sidebar .sb-opens { color: var(--muted); font-size: var(--size-body); line-height: 1; }
 @media (hover: hover) { .sidebar .sb-load:hover .it-w { text-decoration: underline; } }
 .sidebar .sb-load:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #loadSheet .ls-note { margin: 4px 0 8px; color: var(--muted); font-size: var(--size-body); }
