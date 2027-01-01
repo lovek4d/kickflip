@@ -1002,7 +1002,7 @@ test("a Reopen moves a Done card back to In Review with its line, records card-r
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   const logged = () => eventLogText(site).split('\n').filter(Boolean);
   await putWave(JSON.stringify({ items: [
-    { id: 'RO1', title: 'One', lane: 'done', phase: 'merged', lane_at: '2026-11-01T00:00:00.000Z', closed_at: '2026-11-01T00:00:00.000Z' },
+    { id: 'RO1', title: 'One', branch: 'me/ro1', lane: 'done', phase: 'merged', lane_at:'2026-11-01T00:00:00.000Z', closed_at: '2026-11-01T00:00:00.000Z' },
     { id: 'RO2', title: 'Two', lane: 'progress', lane_at: '2026-11-01T00:00:00.000Z' },
   ] }));
   const [status, out] = await post({ kind: 'card-reopen', key: 't/RO1' });

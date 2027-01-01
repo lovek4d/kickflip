@@ -19,6 +19,8 @@ async function githubCard(t, { assignee = 'love' } = {}) {
   write(waveFile(), { ...read(waveFile()), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
   assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'discussing', '--text', 'First.', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0, err.join('\n'));
+  // Built, so its reopen takes it to In Review.
+  write(waveFile(), { ...read(waveFile()), items: read(waveFile()).items.map((it) => (it.id === 'R1' ? { ...it, branch: 'me/r1' } : it)) });
   const gh = { state: 'OPEN', assignee, down: false, calls: [] };
   const run = async (cmd, argv) => {
     gh.calls.push(argv);

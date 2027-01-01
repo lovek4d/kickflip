@@ -24,7 +24,8 @@ const ON_SWITCH = Object.keys(CLOSES).filter((by) => CLOSES[by].onSwitch);
 for (const by of Object.keys(CLOSES)) {
   test(`a close by ${by} puts the task in Done and stores that cause at the time it closed; a reopen takes it off`, async (t) => {
     onHome(t);
-    card();
+    // Built, so the reopen takes it to In Review.
+    card({ branch: 'me/a1' });
     autoClose(true);
     await closeCard(orch(), KEY, by, { text: 'Finished.' });
     const { lane, closed, closed_at } = itemOf();

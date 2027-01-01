@@ -210,7 +210,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md).
   const doneAt = String(closed || '');
   const neverLanded = views.length > 0 && views.every((v) => v.status === PR_STATE.closed);
-  const reopenedAt = it.reopened_at;
+  // One reopened with nothing ever built reads in Todo as the Todo card it is
+  // ([A reopened task never built goes back to Todo](../docs/adr/2026-12-31-2140-a-reopened-task-never-built-goes-back-to-todo.md)).
+  const reopenedAt = storedLane === 'todo' && it.reopened_unbuilt ? undefined : it.reopened_at;
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: a card whose work landed
   // nothing (close.mjs waitForDone) waits as a reopened one does, but hasn't finished for the cards waiting on it.
   const reopenAt = reopenedAt || it.nothing_landed_at;
@@ -311,7 +313,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const refusal = unstarted || (newest?.line === 'ready-refused' && prStatus === PR_STATE.draft) ? oneLineOf(newest) : null;
   const refusedAt = refusal ? newest.ts : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
-  const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
+  const progressSince = (it.reopened_unbuilt ? null : reopenAt) || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
   const { reds, red: redNext } = redsOf(it, prs, least, repo, skipDraft);
   const red = redReady ? redNext : null;
@@ -342,11 +344,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, type: it.type, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
-    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, besideRuns: besides, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt),
+    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, besideRuns: besides, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), unbuilt: lane === 'done' && neverBuilt(it, agents) || undefined,
     // docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md: a Done card, or one reopened since, has
     // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards). So has one only
     // a Next holds, which was set on it once it had closed.
-    finished: lane === 'done' || Boolean(reopenedAt) || Boolean(leftNext && !ownerStep && !release),
+    // One reopened with nothing ever built (reopened_unbuilt) delivered nothing, so it holds its waiters while it builds.
+    finished: lane === 'done' || Boolean(reopenedAt) && !it.reopened_unbuilt || Boolean(leftNext && !ownerStep && !release),
     // A planner waits for a hold to lift or to resume: the footer reads paused.
     plannerQueued: plannerQueued || (!ownerBlock && agents.some((a) => plans(a) && a.pause)),
     release,
@@ -531,6 +534,12 @@ function placeOwnerWait(it, questionById, autoMerge) {
   const lane = it.lane === 'todo' && (ASKING.has(it.action.kind) || it.action.kind === ACTION_KIND.implement || it.action.kind === ACTION_KIND.close) ? 'todo' : 'review';
   Object.assign(it, { lane, waitsOn: it.waitsOn === 'ready' ? 'ready' : 'owner', next: it.action.label });
 }
+
+// Whether nothing was ever built for the task: no build's record, branch, PR, push, land or merge. A reopen takes one
+// back to Todo (lane-moves.mjs reopenTask).
+/** @param {any} item its item file entry @param {any[]} records its agent records */
+export const neverBuilt = (item, records) => !(item.branch || hasPR(item) || item.closed_prs?.length || item.pushed || item.landed_sha || item.merge_ready
+  || records.some((r) => r && builds(r)));
 
 // docs/adr/2026-10-29-1639-a-started-card-never-returns-to-todo.md
 // docs/adr/2026-11-03-0202-a-card-moves-to-in-progress-only-once-building-starts.md
@@ -1299,27 +1308,7 @@ export function triageOf(items) {
   return { waiting: waiting.map((i) => i.key), seen: `${asked}\n--\n${todoOf(items)}` };
 }
 
-// docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md
-// The board keeps its newest DONE_KEPT Done cards, and GET /api/done pages the archive in as many at a time.
-export const DONE_KEPT = 100;
-// The fields of a Done card the page draws: the Done lane's card and its open detail (ui-cards.js workLines,
-// app-cards.js) with its landed commit, unread counts (othersAt), the Notes, Questions and Prototypes buttons,
-// ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
-// No page file reads `agents`, and the rest are set on a Done card only to be sent.
-export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'pr', 'prs', 'commit',
-  'review', 'reviewers', 'extraReviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ownerNext', 'ask', 'action', 'builder', 'working', 'waitsOn',
-  'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'condition', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
-export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
-
-// The built board's Done cards that move to the archive (cards.mjs archiveCards): past the newest `keep` by when they
-// closed, finished in their item file, and none that the board still links: one an unfinished card names as a dep,
-// parent, child or related card, and one with a question not yet resolved.
-export function archivedOf(built, keep = DONE_KEPT) {
-  const linked = new Set(built.items.filter((i) => i.lane !== 'done').flatMap((i) => [
-    ...(i.deps || []).map((d) => parseDep(d, i.file)).filter((d) => d?.kind === 'card').map((d) => d.key), i.parent?.key, ...(i.children || []).map((c) => c.key), ...(i.related || []).map((r) => r.key)]));
-  return built.items.filter((i) => i.lane === 'done' && i.kind === 'work').sort((a, b) => String(b.closedAt || '').localeCompare(String(a.closedAt || '')))
-    .slice(keep).filter((i) => i.storedLane === 'done' && !i.reopened && !linked.has(i.key) && (!i.questions || i.questions.state === 'resolved'));
-}
+export { DONE_KEPT, DONE_FIELDS, slimDone, archivedOf } from './done-cards.mjs';
 
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
 // A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card with a

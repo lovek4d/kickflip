@@ -28,6 +28,7 @@ import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { replyFilesOf } from './reply-files.mjs';
 import { storeImages } from './message-images.mjs';
+import { reopenTask } from './lane-moves.mjs';
 import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
 export * from './task-ticket.mjs';
 import { applyChange, takeFromParent, markNoTicket, setRelated } from './apply-change.mjs';
@@ -542,7 +543,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;
-  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); clearReady(item); }
+  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.reopened_unbuilt; delete item.nothing_landed_at; dropOwed(item); clearReady(item); }
   else if (from === 'done') { item.reopened_at = now; delete item.closed; }
   markRework(item, from, to);
   return from;
@@ -1046,12 +1047,11 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
   const { sendId } = data;
   const said = { text: COMMANDS.done, who: 'love', command: 'done', sendId };
   const item = itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
-  // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md: a Done card's
-  // Reopen moves it back to In Review.
+  // A Done card's Reopen (lane-moves.mjs reopenTask).
   if (kind === 'card-reopen') {
     if (item.lane !== 'done') return null;
     await appendCommand(site, key, { who: 'love', command: 'reopened', sendId });
-    const moved = await moveCard(site, key, 'review', 'you reopened it');
+    const { moved } = await reopenTask(site, key, 'you reopened it');
     await reopenCardTicket(site, key, ctx);
     return moved;
   }

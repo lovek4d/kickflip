@@ -369,6 +369,7 @@ import { pruneGoneDrafts } from './gone-drafts.mjs';
 import { checkBlocker } from './outside-deps.mjs';
 import { cardName, appendStatus, archiveCards, archiveCount, readArchive, moveCard, pickUp, sendPush, readMarks, readDelivered, markRead, appendRecord } from './cards.mjs';
 import { sendUpload, takeUpload } from './uploads.mjs';
+import { returnUnbuiltTasks } from './lane-moves.mjs';
 import { archivePage } from './done-archive.mjs';
 import { settleMerges } from './merge-card.mjs';
 import { settleReadying } from './ready-tap.mjs';
@@ -1228,9 +1229,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-  // Each card the build places in a lane other than its stored one moves there (domain.mjs movesOf, cards.mjs moveCard),
-  // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change.
+  // Each card drawn outside its stored lane or phase moves there (domain.mjs movesOf), as the server starts and changes.
   const settleLanes = pass('Lane settle', async () => {
+    dataVersion += await returnUnbuiltTasks(here, (await wholeBoard()).items);
     const moves = movesOf(await wholeBoard());
     for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);
     if (moves.length) dataVersion++;

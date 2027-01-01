@@ -6,7 +6,7 @@ import { shownCard, recordOwnerTap, passOwnerCheck } from './store.mjs';
 import { closeCard } from './close.mjs';
 
 const LEFT = 'Turn on the connector';
-const items = (...more) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One' }, ...more] });
+const items = (...more) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', branch: 'me/a1' }, ...more] });
 const stored = (id = 'A1') => read(at('waves', 'w', 'wave.json')).items.find((i) => i.id === id);
 // The store reads the board in this process, so HOME is the test's home for the call.
 async function inHome(run) {

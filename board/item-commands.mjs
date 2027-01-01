@@ -280,14 +280,14 @@ export const ITEM_COMMANDS = {
   },
   // [Every lane move but into Done and out of Todo is the orchestrator's](../docs/adr/2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md)
   'item reopen': {
-    says: "Takes a Done task back to In Review, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder resume instead. Refuses a task not in Done.",
-    more: 'The line reads "Moved to In Review: reopened, <why>". builder resume takes a Done task straight to In Progress with its builder, whatever its last build came to.',
+    says: "Takes a Done task back to In Review, or to Todo when nothing was ever built for it, yours to do with no switch, and reopens its ticket, as the owner's Reopen does; a thread line says why. To restart its work, use builder resume instead. Refuses a task not in Done.",
+    more: 'The line reads "Moved to In Review: reopened, <why>". A task with no build, branch, PR, push, land or merge reads "Moved to Todo: reopened, <why>" instead, and is discussing, its Start owed. builder resume takes a Done task that was built straight to In Progress with its builder, whatever its last build came to.',
     args: [KEY],
     flags: { text: words(`why it reopens, which the line gives, ${LINE_WORDS}`, { required: true, to: 'owner' }), ref: REF },
     acts: onCard,
     run: async (site, [key], f, options) => {
-      await (await moves()).reopenItem(site, key, plainText(f), options);
-      return { lines: [`${await card(site, key)}: reopened, In Review`] };
+      const to = await (await moves()).reopenItem(site, key, plainText(f), options);
+      return { lines: [`${await card(site, key)}: reopened, ${to === 'todo' ? 'Todo' : 'In Review'}`] };
     },
   },
   'item review': {

@@ -2,11 +2,14 @@
 // lane from, with the orchestrator's reason in the move's thread line. Its third move is builder resume (resume.mjs).
 // [Every lane move but into Done and out of Todo is the orchestrator's](../docs/adr/2026-12-18-1652-every-lane-move-but-into-done-and-out-of-todo-is-the-orchestrators.md)
 import { hasPR } from '../shared/card-prs.mjs';
+import { sureRead } from '../shared/sure-read.mjs';
+import { editItem } from './edit-item.mjs';
+import { talk } from './lane-of.mjs';
 import { actorNow } from './actor.mjs';
 import { movesCard } from './agent-kinds.mjs';
 import { cardName, loadToChange, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
-import { LANDER, LANES } from './domain.mjs';
+import { LANDER, LANES, neverBuilt } from './domain.mjs';
 import { handedBackAt, landRests, waitsToLand } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
@@ -14,8 +17,45 @@ import { reopenCardTicket } from './task-ticket.mjs';
 
 const orchestratorOnly = (command) => { if (actorNow().role !== 'orchestrator') fail(`only the orchestrator runs ${command}`); };
 
+const recordsOf = (source, key) => sureRead("whether anything was built for it isn't known",
+  async () => Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f))));
+
+// A task nothing was ever built for, moved to Todo: discussing, its Start owed again. moveCard writes reopened_at as a
+// task leaves Done, which keeps it from the Close switch. → the move's line
+async function backToTodo(site, key, why) {
+  await editItem(site, key, (item) => {
+    item.reopened_unbuilt = true;
+    delete item.go_ahead;
+    talk(item);
+  });
+  return moveCard(site, key, 'todo', why, 'discussing');
+}
+
+// A Done task's reopening, the owner's Reopen and `item reopen` alike: to In Review, or to Todo when nothing was ever
+// built for it. → {moved: the move's line, to: the lane}
+// [A reopened task never built goes back to Todo](../docs/adr/2026-12-31-2140-a-reopened-task-never-built-goes-back-to-todo.md)
+export async function reopenTask(site, key, why) {
+  const { source, item } = await loadToChange(site, key);
+  const to = neverBuilt(item, await recordsOf(source, key)) ? 'todo' : 'review';
+  return { to, moved: await (to === 'todo' ? backToTodo(site, key, why) : moveCard(site, key, 'review', why)) };
+}
+
+// Moves a task a reopen left In Review with nothing ever built to Todo, where its Start can be given. → whether it did
+export async function returnUnbuilt(site, key) {
+  const { source, item } = await loadToChange(site, key);
+  if (item.lane !== 'review' || !item.reopened_at || !neverBuilt(item, await recordsOf(source, key))) return false;
+  return Boolean(await backToTodo(site, key, 'reopened, and nothing was ever built for it'));
+}
+
+// returnUnbuilt over the built board's items, which the board server runs. → how many it moved
+export async function returnUnbuiltTasks(site, items) {
+  let moved = 0;
+  for (const i of items) if (i.reopened && i.storedLane === 'review' && await returnUnbuilt(site, i.key)) moved++;
+  return moved;
+}
+
 // `item reopen <key> --text <why>`: the owner's Reopen (cards.mjs recordOwnerTap) made by the orchestrator. A Done card
-// moves to In Review with reopened_at, and its ticket reopens. ctx is reopenCardTicket's.
+// moves as reopenTask says, and its ticket reopens. ctx is reopenCardTicket's. → the lane it went to
 export async function reopenItem(site, key, why, ctx) {
   needSite(site);
   orchestratorOnly('item reopen');
@@ -25,8 +65,9 @@ export async function reopenItem(site, key, why, ctx) {
   const card = await shownCard(site, key);
   // A landed card its owner step, release or Next holds in In Review is stored in Done.
   if (item.lane !== 'done' || card.lane !== 'done') fail(`${name} is ${LANES[card.lane]}, not Done, so there is nothing to reopen`);
-  await moveCard(site, key, 'review', `reopened, ${reason}`);
+  const { to } = await reopenTask(site, key, `reopened, ${reason}`);
   await reopenCardTicket(site, key, ctx);
+  return to;
 }
 
 // `item review <key> --text <why>`: an In Progress card with no builder running waits In Review for the owner's Done,

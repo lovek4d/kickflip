@@ -313,6 +313,8 @@ export interface Item {
   remind_when?: string;
   last_reopened_at?: string;
   reopened_at?: string;
+  // Reopened with nothing ever built for it, so it delivered nothing and its waiters still wait (lane-moves.mjs).
+  reopened_unbuilt?: boolean;
   /** the keys of the tasks it was split into, by its newest item split (split.mjs) */
   split_into?: string[];
   // How many times a landed card reopened, counting its first round, which names its next branch (lane-of.mjs countRework).

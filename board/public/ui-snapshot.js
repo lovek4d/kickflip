@@ -438,7 +438,8 @@
     finish: (it, m) => ({ ...CLOSED, lane: 'done', phase: (it.prs || []).some((p) => p.status === globalThis.BoardUI.PR_STATE.merged) ? 'merged' : 'closed', laneSince: m.ts, sortAt: m.ts,
       ...(it.questions ? { questions: { ...it.questions, open: 0, answered: 0, replied: 0, state: 'resolved' } } : {}) }),
     // The board places it in In Review by when it was made, which a Done card doesn't carry, so it is last there till then.
-    reopen: (it, m) => ({ lane: 'review', phase: null, action: null, next: null, commit: null, bumpable: true, holdable: true, finishable: true, laneSince: m.ts, sortAt: null }),
+    // One nothing was ever built for goes back to Todo.
+    reopen: (it, m) => ({ ...(it.unbuilt ? { lane: 'todo', phase: 'discussing', storedPhase: 'discussing' } : { lane: 'review', phase: null }), action: null, next: null, commit: null, bumpable: true, holdable: true, finishable: true, laneSince: m.ts, sortAt: null }),
     build: () => ({ phase: 'staging', storedPhase: 'staging', staging: true, ready: false }),
     cancel: () => ({ phase: 'discussing', storedPhase: 'discussing', staging: false, ready: false, queuePlace: null }),
     hold: (it, m) => (m.fields.until === undefined ? blockedAs(it, { ownerBlock: { until: m.until ?? null }, condition: it.condition ?? null }) : untilTap(it, m.fields)),

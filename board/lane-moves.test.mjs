@@ -35,7 +35,7 @@ const lastLine = () => threadOf().at(-1);
 
 test('item reopen takes a Done task back to In Review, its line naming the orchestrator and why', async (t) => {
   onHome(t);
-  setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), closed: { by: 'tap', at: ago(5) } });
+  setA1({ lane: 'done', phase: 'closed', closed_at: ago(5), closed: { by: 'tap', at: ago(5) }, branch: 'me/orch/a1' });
   const r = await ok('item', 'reopen', 'w/A1', '--text', 'its release note names the old flag');
   assert.equal(r.out, 'A1: reopened, In Review\n');
   assert.deepEqual([itemOf().lane, typeof itemOf().reopened_at, itemOf().closed], ['review', 'string', undefined]);
@@ -47,7 +47,7 @@ test("item reopen reopens the task's ticket, as the owner's Reopen does", async 
   const { saveBoardSettings, gh, ghAnswers, cli, item, err } = await ticketCli(t);
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   const file = site('audit', 'data', 'items.json');
-  write(file, { ...read(file), repo: 'o/r', items: [{ id: 'R1', title: 'feat: one', lane: 'done', phase: 'closed', closed_at: ago(5), ticket: '#60' }] });
+  write(file, { ...read(file), repo: 'o/r', items: [{ id: 'R1', title: 'feat: one', lane: 'done', phase: 'closed', closed_at: ago(5), ticket: '#60', branch: 'me/r1' }] });
   ghAnswers.view = { state: 'CLOSED', assignees: [{ login: 'love' }] };
   assert.equal(await cli('item', 'reopen', 'audit/R1', '--text', 'one more look'), 0, err.join('\n'));
   assert.deepEqual(issueEdits(gh), [['reopen', 60]]);
