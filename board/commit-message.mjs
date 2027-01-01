@@ -72,9 +72,9 @@ export function startTitleBrief(card) {
   return `its title ${card.type === ASK_TYPE || SHAPE.test(card.title) ? fault : 'isn\'t <type>(<scope>): <summary>'}; retitle it`;
 }
 
-// A release commit's message: "chore(release): <version>", then the subjects landed since the last tag, oldest first,
-// then "Refs: <ref>", the release card's.
-export const releaseMessage = (version, subjects, ref) => [`chore(release): ${version}`, withTrailers(subjects.map((s) => `- ${s}`).join('\n'), [ref], [])].join('\n\n');
+// A release commit's message: "chore(release): <version>", then "Refs: <ref>", the release card's. What the release
+// holds is listed on its tag as it ships (.kickflip/release).
+export const releaseMessage = (version, ref) => [`chore(release): ${version}`, `Refs: ${ref}`].join('\n\n');
 // The version a release commit's subject names, with or without its ticket's " (<ticket>)", or null when subject isn't one.
 export const releaseVersion = (subject) => /^chore\(release\): (\S+)(?: \([^()\s]+\))?$/.exec(subject)?.[1] ?? null;
 
@@ -150,11 +150,17 @@ function withTrailers(detail, refs, messages) {
 // that first subject, ending " (<ticket>)" with a ticket; body, the card's kept PR body, as a PR merge's detail, else
 // the first commit's detail, its Refs and Co-Authored-By lines left out; then the trailer block, "Refs: <ref>" for each of refs (with no refs given, a land with no card, each Refs
 // the messages carry, once) and each Co-Authored-By they carry, once. A first message that is a release's keeps its
-// subject and its list of subjects as the detail, over title and the kept body.
+// subject and detail, over title and the kept body, and lists the other commits' subjects below that detail, for the
+// release's tag (.kickflip/release).
 export function squashMessage(messages, { refs, ticket, title, body: prBody } = {}) {
   const [subject, ...rest] = messages[0].split('\n');
-  if (releaseVersion(subject)) [title, prBody] = [undefined, undefined];
-  const detail = prBody ? detailOf(prBody) : rest.filter((l) => !REFS.test(l) && !COAUTHOR.test(l)).join('\n').replace(/\n{3,}/g, '\n\n');
+  const release = releaseVersion(subject);
+  if (release) [title, prBody] = [undefined, undefined];
+  let detail = prBody ? detailOf(prBody) : rest.filter((l) => !REFS.test(l) && !COAUTHOR.test(l)).join('\n').replace(/\n{3,}/g, '\n\n');
+  if (release) {
+    const others = messages.slice(1).map((m) => m.split('\n')[0]).filter((s) => !releaseVersion(s));
+    detail = [detail.trim(), ...others.map((s) => `- ${s}`)].filter(Boolean).join('\n');
+  }
   const kept = refs ?? once(messages.flatMap((m) => m.split('\n').filter((l) => REFS.test(l)).map((l) => l.replace(REFS, '').trim())));
   return [withTicket(title ?? subject, ticket), withTrailers(detail, kept, messages)].filter(Boolean).join('\n\n');
 }

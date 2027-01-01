@@ -6,7 +6,9 @@
 //   board reads the same under this checkout) passes;
 //   KICKFLIP_SKIP_UPGRADE_TEST=1 leaves that test out, for this script's own test;
 // - `ship <version> <commit>` tags commit v<version> and pushes the tag to origin, whose v* tag publishes kickflip to
-//   npm (.github/workflows/release.yml). A tag a failed push left on commit is reused.
+//   npm (.github/workflows/release.yml). The tag's message lists what the release holds
+//   ([A release's list is written onto its tag as it ships](../docs/adr/2026-12-31-2230-a-releases-list-is-written-onto-its-tag-as-it-ships.md)).
+//   A tag a failed push left on commit is reused.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +16,10 @@ const [verb, version, commit] = process.argv.slice(2);
 const tag = `v${version}`;
 
 function git(...args) {
-  const r = spawnSync('git', args, { encoding: 'utf8' });
+  return gitWith(undefined, ...args);
+}
+function gitWith(input, ...args) {
+  const r = spawnSync('git', args, { encoding: 'utf8', input });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 function refuse(message, code = 1) {
@@ -23,6 +28,17 @@ function refuse(message, code = 1) {
 }
 
 if (!['check', 'ship'].includes(verb) || !version || !commit) refuse('usage: .kickflip/release check|ship <version> <commit>', 2);
+
+// The tag's message: the tag's name, then the subjects of the commits since the v* tag before sha, oldest first, and
+// the release commit's own detail, which lists what else its branch held (board/commit-message.mjs squashMessage).
+function tagMessage(sha) {
+  const last = git('describe', '--tags', '--abbrev=0', '--match', 'v*', `${sha}^`);
+  const before = git('log', '--reverse', '--no-merges', '--format=%H%x09- %s', last.ok ? `${last.out}..${sha}` : sha).out
+    .split('\n').filter((line) => !line.startsWith(sha)).map((line) => line.split('\t')[1]);
+  const [body, trailers = ''] = git('log', '-1', '--format=%b%x00%(trailers)', sha).out.split('\0');
+  const list = [...before, body.replace(trailers.trim(), '').trim()].filter(Boolean).join('\n');
+  return [tag, list].filter(Boolean).join('\n\n');
+}
 
 if (verb === 'check') {
   let found = null;
@@ -40,8 +56,10 @@ if (verb === 'check') {
   }
 } else {
   const on = git('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`).out;
-  if (on !== git('rev-parse', commit).out) {
-    const made = git('tag', tag, commit);
+  const sha = git('rev-parse', commit).out;
+  if (on !== sha) {
+    // verbatim: a line of the list that starts with "#" is no comment.
+    const made = gitWith(tagMessage(sha), 'tag', '--annotate', '--cleanup=verbatim', '--file=-', tag, sha);
     if (!made.ok) refuse(`could not tag ${tag}: ${made.err}`);
   }
   const pushed = git('push', '--quiet', 'origin', `refs/tags/${tag}`);

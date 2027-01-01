@@ -13,7 +13,7 @@ const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'release.
 
 // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md
 // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md
-test('the release script bumps the version and commits "chore(release): X.Y.Z" listing the subjects since the last v* tag, oldest first, with its card\'s Refs trailer, and leaves the tag to land', () => {
+test('the release script bumps the version and commits "chore(release): X.Y.Z" with its card\'s Refs trailer and no list, and leaves the tag to land', () => {
   const repo = tempDir('release-');
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
   git('init', '--quiet', '-b', 'main');
@@ -34,7 +34,7 @@ test('the release script bumps the version and commits "chore(release): X.Y.Z" l
   assert.equal(spawnSync(process.execPath, [script, '0.2.0'], { cwd: repo, encoding: 'utf8' }).stderr, usage);
   const r = spawnSync(process.execPath, [script, '0.2.0', '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(git('log', '-1', '--format=%B'), 'chore(release): 0.2.0\n\n- feat(board): one\n- fix: two\n\nRefs: #9');
+  assert.equal(git('log', '-1', '--format=%B'), 'chore(release): 0.2.0\n\nRefs: #9');
   assert.equal(git('tag', '--points-at', 'HEAD'), '', 'land tags the release once it lands');
   assert.equal(git('status', '--porcelain'), '');
   const shown = (file) => JSON.parse(git('show', `HEAD:${file}`));
@@ -66,7 +66,7 @@ test('the release script works out minor and major from the newest v* tag', () =
     const { repo, git } = taggedRepo(`release-${bump}-`, '0.29.3');
     const r = spawnSync(process.execPath, [script, bump, '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(git('log', '-1', '--format=%B'), `chore(release): ${want}\n\n- fix: one\n\nRefs: #9`);
+    assert.equal(git('log', '-1', '--format=%B'), `chore(release): ${want}\n\nRefs: #9`);
     assert.equal(JSON.parse(git('show', 'HEAD:package.json')).version, want);
     fs.rmSync(repo, { recursive: true, force: true });
   }

@@ -2,9 +2,9 @@
 // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md
 // `node scripts/release.mjs patch|minor|major|<x.y.z> --ref <ref>`, run by a release card's builder in its worktree: works
 // out x.y.z from the newest v* tag for patch, minor or major (0.29.3 → 0.29.4, 0.30.0 or 1.0.0), refuses when no commit
-// landed since that tag, then bumps package.json and package-lock.json to x.y.z and commits them, the message "chore(release): <x.y.z>" with the subjects landed since the
-// last v* tag listed below it, oldest first, and the card's Refs trailer. It makes no tag: .kickflip/release ship tags
-// the commit once it lands.
+// landed since that tag, then bumps package.json and package-lock.json to x.y.z and commits them, the message
+// "chore(release): <x.y.z>" with the card's Refs trailer. It makes no tag and no list: .kickflip/release ship tags the
+// commit once it lands, and lists what it holds then.
 // [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md):
 // in a checkout whose origin is on GitHub, the commit it releases (HEAD) must have passed GitHub's push runs first. It
 // waits while one is still going, up to WAIT_MS, and refuses, changing nothing, when one failed, was cancelled or none
@@ -30,8 +30,7 @@ if (!(BUMPS.includes(asked) || /^\d+\.\d+\.\d+$/.test(asked ?? '')) || flag !== 
 }
 const git = (...args) => execFileAndWait('git', args, { encoding: 'utf8' }).trim();
 const last = git('describe', '--tags', '--abbrev=0', '--match', 'v*');
-const subjects = git('log', '--reverse', '--no-merges', '--format=%s', `${last}..HEAD`).split('\n').filter(Boolean);
-if (!subjects.length) {
+if (git('rev-list', '--count', '--no-merges', `${last}..HEAD`) === '0') {
   console.error(`no commit since ${last}: nothing to release`);
   process.exit(1);
 }
@@ -53,7 +52,7 @@ if (github) {
     if (state === 'none') refuse(`GitHub has run no tests on ${short}: push main, then release.`);
     if (state === 'failed') refuse(`main is red: ${run.workflowName} failed on ${short} (${run.url}). Fix main, then release.`);
     if (state === 'cancelled') refuse(`${run.workflowName}'s run on ${short} was cancelled (${run.url}): run it again, then release.`);
-    if (Date.now() >= until)refuse(`${run.workflowName} is still running on ${short} after ${WAIT_MS / 60_000} minutes (${run.url}): release once it ends.`);
+    if (Date.now() >= until) refuse(`${run.workflowName} is still running on ${short} after ${WAIT_MS / 60_000} minutes (${run.url}): release once it ends.`);
     if (!said) console.log(`waiting on ${run.workflowName} on ${short}: ${run.url}`);
     said = true;
     await sleep(POLL_MS);
@@ -73,4 +72,4 @@ const bumped = (tag, part) => {
 const version = BUMPS.includes(asked) ? bumped(last, asked) : asked;
 execFileAndWait('npm', ['version', version, '--no-git-tag-version'], { stdio: 'inherit' });
 git('add', ...['package.json', 'package-lock.json'].filter((f) => fs.existsSync(f)));
-execFileAndWait('git', ['commit', '--quiet', '-F', '-'], { input: releaseMessage(version, subjects, ref) });
+execFileAndWait('git', ['commit', '--quiet', '-F', '-'], { input: releaseMessage(version, ref) });

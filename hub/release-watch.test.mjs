@@ -139,7 +139,7 @@ test("a tag's cancelled run fails its release, saying it was cancelled, with no 
   assert.equal(board.item('C1').release.state, 'published');
 });
 
-test("a release with no package publishes on its tag's runs alone,and a gh that can't run leaves the card as it is, said in failed", async () => {
+test("a release with no package publishes on its tag's runs alone, and a gh that can't run leaves the card as it is, said in failed", async () => {
   const board = releaseBoard('nopkg', [{ id: 'N1', lane: 'done', release: { version: '2.0.0', tag: 'v2.0.0', since: '2026-11-17T19:00:00Z', state: 'publishing' } }]);
   board.world.runs['v2.0.0'] = [{ databaseId: 9, workflowName: 'release', status: 'completed', conclusion: 'success', url: 'u9', createdAt: '2026-11-17T19:01:00Z' }];
   await board.watch();

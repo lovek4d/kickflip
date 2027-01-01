@@ -42,10 +42,9 @@ test('a subject is Conventional: one of the Angular types, an optional lowercase
   assert.equal(subjectFault(`feat: ${'x'.repeat(95)}`), 'is 101 characters, over 100');
 });
 
-test('a release message is "chore(release): X.Y.Z" with the subjects landed since the last tag as a list, oldest first, then its card\'s Refs trailer', () => {
-  assert.equal(releaseMessage('0.9.0', ['feat(board): one', 'fix: two'], '#7'), 'chore(release): 0.9.0\n\n- feat(board): one\n- fix: two\n\nRefs: #7');
-  assert.equal(releaseMessage('0.9.0', [], '#7'), 'chore(release): 0.9.0\n\nRefs: #7');
-  assert.equal(subjectFault(releaseMessage('0.9.0', [], '#7').split('\n')[0]), null);
+test('a release message is "chore(release): X.Y.Z" and its card\'s Refs trailer', () => {
+  assert.equal(releaseMessage('0.9.0', '#7'), 'chore(release): 0.9.0\n\nRefs: #7');
+  assert.equal(subjectFault(releaseMessage('0.9.0', '#7').split('\n')[0]), null);
 });
 
 test('a release subject names its version; any other subject names none', () => {
@@ -161,9 +160,13 @@ test("a commit body is the PR body's Summary as plain text: no emphasis, code ti
   assert.equal(squashBody(['#7'], body, []), 'Problem: the land ignored the guide and more.\n\n- kept item\nnpm test\n\nRefs: #7');
 });
 
-test("a release's squash keeps its subject and list of subjects over --title and the kept PR body", () => {
-  const messages = ['chore(release): 1.2.3\n\n- fix(test): one\n\nRefs: #7', 'fix(test): one\n\nThe fix.'];
-  assert.equal(squashMessage(messages, { refs: ['#7'], ticket: '#7', title: 'fix(test): one', body: '## Summary\nOld prose.' }), 'chore(release): 1.2.3 (#7)\n\n- fix(test): one\n\nRefs: #7');
+test("a release's squash keeps its subject over --title and the kept PR body, and lists the branch's other subjects", () => {
+  const release = 'chore(release): 1.2.3\n\nRefs: #7';
+  const squashed = squashMessage([release, 'fix(test): one\n\nThe fix.', 'fix(test): two'], { refs: ['#7'], ticket: '#7', title: 'fix(test): one', body: '## Summary\nOld prose.' });
+  assert.equal(squashed, 'chore(release): 1.2.3 (#7)\n\n- fix(test): one\n- fix(test): two\n\nRefs: #7');
+  // A later round's commit joins the list the squash already holds.
+  assert.equal(squashMessage([squashed, 'fix: three'], { refs: ['#7'], ticket: '#7' }), 'chore(release): 1.2.3 (#7)\n\n- fix(test): one\n- fix(test): two\n- fix: three\n\nRefs: #7');
+  assert.equal(squashMessage([release], { refs: ['#7'] }), release);
 });
 
 test("a no-PR land's body is the kept PR body's Summary as a PR merge writes it, else the first commit's detail", () => {

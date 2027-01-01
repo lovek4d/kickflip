@@ -44,7 +44,7 @@ test("a kept PR body is dropped once the branch's commits are rewritten after it
 });
 
 // The 0.29.5 release (lovek4d/kickflip#1660): its resumed round made a test fix, then the release commit.
-test("a branch holding a release commit lands under the release's subject and list, whatever commit came first and whatever body was kept", async () => {
+test("a branch holding a release commit lands under the release's subject, listing its other commits, whatever commit came first and whatever body was kept", async () => {
   const repo = scratchRepo();
   const calls = path.join(home, 'release-calls.log');
   write(path.join(repo, '.kickflip', 'release'), `#!/bin/sh\necho "$1 $2" >> ${calls}\n`);
@@ -53,8 +53,8 @@ test("a branch holding a release commit lands under the release's subject and li
   git(repo, 'commit', '--quiet', '-m', 'build: release script');
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'chore(release): patch release', phase: 'ready' }] });
   await handBack(repo, [['chore(release): 0.2.0', 'Patch release 0.2.0, in my own words.']]);
-  rewrite(repo, [['fix(test): compare only the keys', 'The test fix.'], ['chore(release): 0.2.0', '- feat: earlier work\n- fix(test): compare only the keys']]);
+  rewrite(repo, [['fix(test): compare only the keys', 'The test fix.'], ['chore(release): 0.2.0', '']]);
   await verify();
-  assert.equal(message(repo), 'chore(release): 0.2.0\n\n- feat: earlier work\n- fix(test): compare only the keys');
+  assert.equal(message(repo), 'chore(release): 0.2.0\n\n- fix(test): compare only the keys');
   assert.match(fs.readFileSync(calls, 'utf8'), /^check 0\.2\.0\n/, 'the land checked it as a release');
 });
