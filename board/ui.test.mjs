@@ -2107,9 +2107,10 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.doesNotMatch(workLines({ ...waiting, bumpedAt: null }), /data-card-bump|card-bump/);
   // [What blocks a bumped task gets a soft bump](../docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md)
   const soft = { ...waiting, bumpedAt: null, softBumps: [{ key: 'w/T-1', ref: 'T-1' }] };
-  assert.match(workLines(soft), /<button type="button" class="ghost icon card-bump" data-card-bump="w\/B5" aria-label="Soft bump: blocks T-1, which is bumped · tap to bump" title="[^"]*"><span class="it it-current"><span class="it-i it-arrow-to-bar-outline"/);
+  // The same arrow as a bumped one's, which its class greys.
+  assert.match(workLines(soft), /<button type="button" class="ghost icon card-bump card-bump-soft" data-card-bump="w\/B5" aria-label="Soft bump: blocks T-1, which is bumped · tap to bump" title="[^"]*"><span class="it it-current"><span class="it-i it-arrow-to-bar"[^]*?<path d="M5 3h14"\/><path d="m18 13-6-6-6 6"\/><path d="M12 7v14"\/>/);
   assert.match(workLines({ ...soft, softBumps: ['T-1', 'T-2', 'T-3'].map((ref) => ({ key: `w/${ref}`, ref })) }), /aria-label="Soft bump: blocks T-1, T-2 and T-3, which are bumped · tap to bump"/);
-  assert.match(workLines({ ...soft, bumpedAt: ago(1) }), /data-bumped aria-label="Bumped · tap to unbump"/, 'its own bump shows as one');
+  assert.match(workLines({ ...soft, bumpedAt: ago(1) }), /class="ghost icon card-bump" data-card-bump="w\/B5" data-bumped aria-label="Bumped · tap to unbump"/, 'its own bump shows as one');
   assert.match(ui.cardMenu(soft), /<span>Bump<\/span>/);
   assert.match(ui.cardMenu(waiting), /data-card-bump="w\/B5" data-bumped><span class="it it-current"><span class="it-i it-arrow-to-bar"/);
   assert.match(ui.cardMenu({ ...waiting, bumpedAt: null }), /data-card-bump="w\/B5"><span class="it it-current"><span class="it-i it-arrow-to-bar"/);

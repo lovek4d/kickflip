@@ -9,7 +9,10 @@ Amends:
 - [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md):
   a task's rank has one more step.
 - [A bumped card shows an orange up arrow](2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md): a soft-bumped
-  card shows the same arrow as an outline.
+  card shows the same arrow in grey.
+
+Amended by [a soft bump is the bump's arrow in grey](2026-12-31-1956-a-soft-bump-is-the-bumps-arrow-in-grey.md): the mark
+was the arrow as an outline.
 
 ## Context
 
@@ -28,7 +31,7 @@ A bump on a blocked task did nothing until its block ended, and what blocked it 
 - **It only orders.** It starts nothing: a blocker in backlog or discussing goes ahead there and still waits for its
   Start. It passes no pause, busy Mac or slot.
 - **Force run passes nothing on.** What blocks a forced task is soft-bumped only when that task is bumped too.
-- **The mark** is the bump's arrow as an outline, naming the bumped tasks it blocks. A tap on it gives the task a bump of
+- **The mark** is the bump's arrow in grey, naming the bumped tasks it blocks. A tap on it gives the task a bump of
   its own.
 - **A blocker on another board isn't moved,** since a board orders its own tasks. A pull request or a condition has
   nothing to move. A task that can't be bumped, waiting only on its Done, isn't soft-bumped either.

@@ -150,7 +150,7 @@ _Avoid_: override, priority, bump (which only orders)
 
 **Soft bump**:
 A post bump bucket for tasks that block bumps.
-Rules: [what blocks a bumped task gets a soft bump](docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md).
+Rules: [what blocks a bumped task gets a soft bump](docs/adr/2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md), [a soft bump is the bump's arrow in grey](docs/adr/2026-12-31-1956-a-soft-bump-is-the-bumps-arrow-in-grey.md).
 _Avoid_: inherited bump, auto bump
 
 **Claude model**:
@@ -1111,7 +1111,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `ui-patch.js` | `BoardUI.applyPatch`, applying the board's patches on the page: tasks by key, questions and topics by id, every other part whole when it changed, onHost beside the board ([the board sends per-card patches](docs/adr/2026-11-04-0332-the-board-sends-per-card-patches.md), [the board syncs by change number](docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md)) |
 | `ui-order.js` | `BoardUI.laneOrder`, the board's order of its items ([each lane has one fixed order](docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md)), shared with `board/domain.mjs`, which runs it in a vm context, so a tap the page draws at once lands where the server puts it |
 | `ui-cards.js` | A task's lines, in order: title with its ticket badge, status with its ETA, grey when the builder is stale; then PR, review and other chips; last its time (since when an In Progress or In Review task has been in its lane, else the time its lane sorts by) and its footer status: the owner's block, blocked by, Action needed, staging, ready, stalled or stale, an In Progress task's phase bars and its unread count; the Block sheet's picker; the New strip's entries; and the action row's Merge button. Needs `ui-try.js` and `ui-card-actions.js` loaded before it |
-| `ui-card-actions.js` | What a tap changes on a task: its lane icon, its PR, reviewer and tag chips, each with its mark while a tap is on its way, and whether a button waits (`tapBusy`); and its top right: the owner's next glyph, the lit bell, a bumped task's orange up arrow, its outline on one with a **soft bump**, the orange bolt of one on **Force run** and the "…" of a task that can be bumped or has links, with its menu (Bump or Unbump, Force run, Notify me, Add reviewer, Linked) and the **chain**. Load it before `ui-cards.js` |
+| `ui-card-actions.js` | What a tap changes on a task: its lane icon, its PR, reviewer and tag chips, each with its mark while a tap is on its way, and whether a button waits (`tapBusy`); and its top right: the owner's next glyph, the lit bell, a bumped task's orange up arrow, the same arrow in grey on one with a **soft bump**, the orange bolt of one on **Force run** and the "…" of a task that can be bumped or has links, with its menu (Bump or Unbump, Force run, Notify me, Add reviewer, Linked) and the **chain**. Load it before `ui-cards.js` |
 | `ui-card-links.js` | An open task's rows of chips, Parent, Children, Tags, Related to, Blocked by and Blocks, and their searches' hits. Load it after `ui-cards.js` |
 | `ui-card-reviewers.js` | An open task's Reviewers row, each of the task's own with a ×, and its search's hits from the hub's list. Load it after `ui-card-links.js` |
 | `ui-try.js` | A build, a task's or main's: its **Build button** in each state, the build sheet's foot and Kill's question, and main's bar with its pull. Load it before `ui-cards.js` |

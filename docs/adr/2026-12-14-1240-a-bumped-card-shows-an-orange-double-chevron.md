@@ -1,6 +1,6 @@
 # A bumped card shows an orange up arrow
 
-Amended by [what blocks a bumped task gets a soft bump](2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md): a soft-bumped card shows the arrow as an outline.
+Amended by [what blocks a bumped task gets a soft bump](2026-12-30-2234-what-blocks-a-bumped-task-gets-a-soft-bump.md): a soft-bumped card shows the arrow as an outline. Amended by [a soft bump is the bump's arrow in grey](2026-12-31-1956-a-soft-bump-is-the-bumps-arrow-in-grey.md): it shows the arrow in grey.
 
 A bumped card showed only as an orange-filled "…", which names no bump and reads like the menu's own state.
 
