@@ -79,10 +79,10 @@ test('a new board on a repo that has its scripts files no script task, and one o
   const origin = originRepo();
   // The fixture's repo has a test script of its own and no build.
   const first = await onboarding('First', origin);
-  assert.deepEqual(first.filed, ['build', 'docs']);
+  assert.deepEqual(first.filed, ['build']);
   await writeScript(dirOf(first.route), 'build-web', sh('web'));
   const second = await onboarding('Second', origin);
-  assert.deepEqual(second.filed, ['docs']);
+  assert.deepEqual(second.filed, []);
   assert.equal(read(path.join(dirOf(second.route), 'board.json')).build_target, 'web', 'the one target it finds is its Build target');
 });
 

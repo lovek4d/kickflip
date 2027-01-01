@@ -23,3 +23,5 @@ Considered:
 - The scripts inside the shared copy's git tree: rejected, since a clean or a reset could take them and they would show as untracked.
 - The scripts in one board's site with the others pointing at it: rejected, since closing or deleting that board would take them from the rest.
 - Keeping one set per board and copying them as a board is made: rejected by the owner for one set per repo.
+
+Amended by [A new board files one task for its test and build scripts](2027-01-01-0703-a-new-board-files-one-task-for-its-test-and-build-scripts.md): the task no longer says where to install the repo's shared packages, only that the script installs in its own worktree alone.

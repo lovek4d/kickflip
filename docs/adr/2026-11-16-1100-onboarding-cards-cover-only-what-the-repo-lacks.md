@@ -8,3 +8,5 @@ The owner asked on #877 that onboarding avoid running, or run narrower, when `.k
 - **Ids.** Cards are numbered T-1.. after the left-out ones are dropped.
 
 Considered: keeping the cards and letting the grill discover what exists; the card would still occupy a slot and an agent run to learn nothing.
+
+Amended by [A new board files one task for its test and build scripts](2027-01-01-0703-a-new-board-files-one-task-for-its-test-and-build-scripts.md).

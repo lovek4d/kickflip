@@ -211,7 +211,7 @@ export interface Item {
   title: string;
   /** what its title says it is, stored as the title is given (commit-message.mjs titleType): ask, or a commit type */
   type?: string;
-  /** the onboarding task it is (onboarding.mjs): test, build or release, target, or docs */
+  /** the onboarding task it is (onboarding.mjs): scripts (test and build), test, build or target; older ones release or docs */
   onboarding?: string;
   /** it stays on the board: no ticket is made or linked, and one it holds is neither written to nor heard from */
   no_ticket?: boolean;

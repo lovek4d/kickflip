@@ -23,7 +23,7 @@
   <p class="muted small" id="boardRepoStatus"></p>
   <div id="repoFacts"></div>
   <label class="who" for="buildTarget"><span><span>Build target</span>
-    <span class="muted small sub" id="buildTargetSub">The hub runs <code>.kickflip/build</code> from each task’s branch and from main. Claude wrote it when it set up this board; if builds break, file a task.</span></span>
+    <span class="muted small sub" id="buildTargetSub">The hub runs <code>.kickflip/build</code> from each task’s branch when you tap its Build, and from main after each merge. If builds break, file a task.</span></span>
     <select id="buildTarget" disabled><option value="">Default</option></select></label>
   <p class="muted small" id="buildTargetStatus" role="status"></p>
   <h2>Scripts</h2>
@@ -553,8 +553,8 @@
     const buildInKickflip = (target) => scripts.runsKickflip(buildNameOf(target));
     const buildScriptOf = (target) => (buildInKickflip(target) ? `kickflip’s ${buildNameOf(target)}` : `.kickflip/${buildNameOf(target)}`);
     const buildTargetSub = (target) => (buildInKickflip(target)
-      ? `The hub runs kickflip’s <code>${esc(buildNameOf(target))}</code> for each task and for main. Edit it under Scripts, below.`
-      : `The hub runs <code>${esc(buildScriptOf(target))}</code> from each task’s branch and from main. Read it under Scripts, below. Claude wrote it when it set up this board; if builds break, file a task.`);
+      ? `The hub runs kickflip’s <code>${esc(buildNameOf(target))}</code> for a task when you tap its Build, and for main after each merge. Edit it under Scripts, below.`
+      : `The hub runs <code>${esc(buildScriptOf(target))}</code> from each task’s branch when you tap its Build, and from main after each merge. Read it under Scripts, below; if builds break, file a task.`);
     const showBuildTargets = () => {
       if (buildTarget === null || buildTargets === null) return;
       const select = $('#buildTarget');

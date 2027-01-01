@@ -12,16 +12,16 @@ import { tempDir } from '../shared/temp-dir.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
 const dir = () => tempDir('onboarding-');
-const CONTEXT = 'chore(repo): write the CONTEXT.md glossary and the first ADR';
+const BOTH = 'chore(kickflip): test and build scripts for App';
 const NONE = { test: false, build: false, targets: [] };
 const titles = (cards) => cards.map((c) => c.title);
-const has = (repo = {}, kickflip = {}) => ({ ...NONE, glossary: 'CONTEXT.md', adr: true, ...repo, kickflip: { ...NONE, ...kickflip } });
+const has = (repo = {}, kickflip = {}) => ({ ...NONE, ...repo, kickflip: { ...NONE, ...kickflip } });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
-test('a new board files its onboarding tasks straight into Todo, discussing and owing a grill brief, each with notes led by its title and where it came from', async () => {
+test('a new board files its onboarding task straight into Todo, discussing and owing a grill brief, with notes led by its title and where it came from', async () => {
   const folder = dir();
   const at = new Date('2026-12-08T02:00:00.000Z');
-  const cards = onboardingCards({ ...has(), glossary: null, adr: false }, 'My app');
+  const cards = onboardingCards(has(), 'My app');
   const items = await onboardingItems(cards, folder, at);
   assert.deepEqual(items.map((it) => [it.id, it.title, it.lane, it.phase, it.briefs]), cards.map((c, i) => [`T-${i + 1}`, c.title, 'todo', 'discussing', [{ kind: 'grill', at: at.toISOString() }]]));
   assert.deepEqual(items.map((it) => [it.type, it.onboarding]), cards.map((c) => ['chore', c.onboarding]));
@@ -34,83 +34,69 @@ test('a new board files its onboarding tasks straight into Todo, discussing and 
     assert.match(notes, /\n## Orchestrator triage\n/);
     assert.match(notes, /\n## Working notes\n$/);
   }
-  assert.match(fs.readFileSync(path.join(folder, items[0].plan), 'utf8'), /board\.mjs script set test --file <file>/, "the card's own notes sit under the triage");
+  assert.match(fs.readFileSync(path.join(folder, items[0].plan), 'utf8'), /`script set test`/, "the card's own notes sit under the triage");
 });
 
-// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-test('a repo with no scripts gets a chore(kickflip) task for test and build, no scripts question and no word of a release script', () => {
-  const asks = onboardingCards(has(), 'My app');
-  assert.deepEqual(titles(asks), ['chore(kickflip): test script for My app', 'chore(kickflip): build script for My app']);
-  for (const a of asks) {
-    assert.doesNotMatch(`${a.title}\n${a.notes}`, /release/i);
-    assert.doesNotMatch(a.notes, /```json|Create in repo|Set up a \w+ script\?/);
-    assert.match(a.notes, /board\.mjs script set \w+ --file <file>/);
-    assert.match(a.notes, /adds nothing to the repo/);
+// docs/adr/2027-01-01-0703-a-new-board-files-one-task-for-its-test-and-build-scripts.md
+test('a repo with neither script gets one chore(kickflip) task for both, opening with what each is for', () => {
+  const cards = onboardingCards(has(), 'App');
+  assert.deepEqual([titles(cards), cards[0].onboarding], [[BOTH], 'scripts']);
+  const [{ notes }] = cards;
+  assert.match(notes, /This will be run when finalizing a task\. It will also be run during overnight checks\./);
+  assert.match(notes, /used for preview builds, for the base branch and for worktrees/);
+  // The contract, which breaks something when missed.
+  assert.match(notes, /`test <base branch>`, inside the task's worktree\. Overnight it runs on main, with no argument\./);
+  assert.match(notes, /Exit 0 lets the task land/);
+  assert.match(notes, /keep it quick\. On a board that uses pull requests, the repo's CI checks each one instead, if it has any, and this runs only overnight\.\n- /);
+  assert.match(notes, /exit 0\.\n- For the base branch, `<task>` is `main`, and an app gives its install link with `main set`\./);
+  assert.match(notes, /`build <task> <worktree>`/);
+  assert.match(notes, /print `port <n>`/);
+  assert.match(notes, /Install packages only inside that worktree/);
+  assert.match(notes, /`script set test` or `script set build`\. Only its owner may be able to write/);
+});
+
+test('a script either home holds is left out of the task, and with both there is no task', () => {
+  for (const [held, name, other] of [[has({ test: true }), 'build', 'test'], [has({}, { build: true }), 'test', 'build']]) {
+    const [card, ...rest] = onboardingCards(held, 'App');
+    assert.deepEqual([card.title, card.onboarding, rest], [`chore(kickflip): ${name} script for App`, name, []]);
+    assert.ok(card.notes.includes(`\`script set ${name}\``));
+    assert.ok(!card.notes.includes(`script set ${other}`));
   }
+  assert.deepEqual(onboardingCards(has({ test: true, build: true }), 'App'), []);
+  assert.deepEqual(onboardingCards(has({ test: true, targets: ['web'] }), 'App'), []);
+  assert.deepEqual(onboardingCards(has({ test: true, build: true, targets: ['web', 'ios'] }), 'App'), []);
 });
 
-test('a script either home holds files no task; only the missing ones get theirs', () => {
-  assert.deepEqual(titles(onboardingCards(has({ test: true }), 'App')), ['chore(kickflip): build script for App']);
-  assert.deepEqual(titles(onboardingCards(has({ test: true, targets: ['web'] }), 'App')), []);
-  assert.deepEqual(titles(onboardingCards(has({ test: true, build: true }), 'App')), []);
-});
-
-// docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
-test("each script's task carries its contract and what to do", () => {
-  const [testTask, build] = onboardingCards(has(), 'App');
-  // docs/adr/2026-12-24-1100-every-line-of-a-builds-output-shows-its-time.md
-  assert.match(build.notes, /a short line as each step starts .*at least one every 30 seconds in a long step, with a count/);
-  assert.match(build.notes, /turn off a tool's output buffering/);
-  assert.match(build.notes, /no such line as exactly `port <n>`/);
-  assert.match(testTask.notes, /`<test> <base>`, with the run's worktree as its working folder/);
-  assert.match(testTask.notes, /ask the owner for the command that runs the repo's tests/);
-  assert.match(testTask.notes, /stub that exits 0/);
-  assert.match(build.notes, /`<build> <file>\/<id> <worktree>`/);
-  assert.match(build.notes, /set this board's Build target/);
-  for (const { notes } of [testTask, build]) assert.match(notes, /overrides the repo's/);
-});
-
-test('one build-<target> in either home sets the Build target; several file one task asking which, and a plain build needs neither', () => {
+test('several build targets and no plain build are one question of the same task', () => {
   assert.equal(onboardingTarget(has({ targets: ['web'] })), 'web');
   assert.equal(onboardingTarget(has({}, { targets: ['ios'] })), 'ios');
   assert.equal(onboardingTarget(has({ targets: ['web', 'ios'] })), null);
   assert.equal(onboardingTarget(has({ build: true, targets: ['web'] })), null);
-  assert.deepEqual(titles(onboardingCards(has({ test: true, targets: ['web'] }), 'App')), []);
-  const [pick] = onboardingCards(has({ test: true, targets: ['web'] }, { targets: ['ios'] }), 'App');
-  assert.equal(pick.title,'chore(kickflip): pick the build target for App');
+  const [pick, ...none] = onboardingCards(has({ test: true, targets: ['web'] }, { targets: ['ios'] }), 'App');
+  assert.deepEqual([pick.title, pick.onboarding, none], ['chore(kickflip): pick the build target for App', 'target', []]);
   assert.match(pick.notes, /`build-ios`, `build-web`/);
-  assert.match(pick.notes, /board\.mjs settings set build-target <target>/);
-  assert.deepEqual(titles(onboardingCards(has({ test: true, build: true, targets: ['web', 'ios'] }), 'App')), []);
-});
-
-test('the CONTEXT card covers only the missing CONTEXT.md or ADR, and is left out with both', () => {
-  const all = { test: true, build: true };
-  assert.deepEqual(titles(onboardingCards(has(all), 'App')), []);
-  const [noAdr] = onboardingCards({ ...has(all), adr: false }, 'App');
-  assert.equal(noAdr.title,'chore(repo): write the first ADR');
-  assert.match(noAdr.notes, /Write the first ADR in docs\/adr/);
-  assert.doesNotMatch(noAdr.notes, /Write CONTEXT\.md at the repo root/);
-  const [noContext] = onboardingCards({ ...has(all), glossary: null }, 'App');
-  assert.equal(noContext.title,'chore(repo): write the CONTEXT.md glossary');
-  assert.match(noContext.notes, /Write CONTEXT\.md at the repo root/);
-  assert.deepEqual(titles(onboardingCards({ ...has(all), glossary: null, adr: false }, 'App')), [CONTEXT]);
-  assert.deepEqual(titles(onboardingCards({ ...has(all), glossary: 'GLOSSARY.md' }, 'App')), []);
-  const [adrOnly] = onboardingCards({ ...has(all), glossary: 'GLOSSARY.md', adr: false }, 'App');
-  assert.match(adrOnly.notes, /This repo has its GLOSSARY\.md/);
-  assert.match(adrOnly.notes, /Use the words of GLOSSARY\.md/);
-  assert.doesNotMatch(adrOnly.notes, /CONTEXT\.md/);
+  assert.match(pick.notes, /`settings set build-target <target>`/);
+  assert.doesNotMatch(pick.notes, /script set/);
+  const [both, ...rest] = onboardingCards(has({ targets: ['web', 'ios'] }), 'App');
+  assert.deepEqual([both.title, both.onboarding, rest], ['chore(kickflip): test script and build target for App', 'test', []]);
+  assert.match(both.notes, /`script set test`/);
+  assert.match(both.notes, /`settings set build-target <target>`/);
+  assert.doesNotMatch(both.notes, /script set build/);
 });
 
 test("every onboarding title passes the board's card title rule", () => {
-  const every = [{}, { glossary: null }, { adr: false }, { glossary: null, adr: false }]
-    .flatMap((gaps) => onboardingCards({ ...has({ targets: ['a', 'b'] }), ...gaps }, 'My App'));
-  assert.ok(every.length >= 6);
+  const every = [has(), has({ test: true }), has({ build: true }), has({ targets: ['a', 'b'] }), has({ test: true, targets: ['a', 'b'] })]
+    .flatMap((state) => onboardingCards(state, 'My App'));
+  assert.equal(every.length, 5);
   for (const { title } of every) assert.equal(cardTitleFault(title), null, title);
 });
 
-test('scriptAsks files the same chore(kickflip) task for each named script, as onboarding does', () => {
-  const [build] = onboardingCards(has({ test: true }), 'App');
-  assert.deepEqual(scriptAsks(['build'], 'App'), [{ text: build.title, notes: build.notes, request: 'grill', asked: { by: 'onboarding' }, onboarding: 'build', no_ticket: true }]);
+test('scriptAsks files the one task onboarding would for the named scripts, and none for none', () => {
+  for (const [names, state] of [[['build'], has({ test: true })], [['test', 'build'], has()]]) {
+    const [card] = onboardingCards(state, 'App');
+    assert.deepEqual(scriptAsks(names, 'App'), [{ text: card.title, notes: card.notes, request: 'grill', asked: { by: 'onboarding' }, onboarding: card.onboarding, no_ticket: true }]);
+  }
+  assert.deepEqual(scriptAsks([], 'App'), []);
 });
 
 test('kickflipHas reads executable test, build and each build-<target> from a scripts folder', async () => {
@@ -144,21 +130,20 @@ const gitRepo = () => {
   return { d, commit };
 };
 
-test('repoHas reads executable test, build, each build-<target>, CONTEXT.md and docs/adr from a ref', async () => {
+test('repoHas reads executable test, build and each build-<target> from a ref', async () => {
   const { d, commit } = gitRepo();
-  commit({ '.kickflip/release': 0o755, '.kickflip/test': 0o755, '.kickflip/build-web': 0o755, '.kickflip/build-ios': 0o644, 'CONTEXT.md': 0o644, 'docs/adr/a.md': 0o644 });
-  assert.deepEqual(await repoHas(d, 'main'), { test: true, build: false, targets: ['web'], glossary: 'CONTEXT.md', adr: true });
+  commit({ '.kickflip/release': 0o755, '.kickflip/test': 0o755, '.kickflip/build-web': 0o755, '.kickflip/build-ios': 0o644 });
+  assert.deepEqual(await repoHas(d, 'main'), { test: true, build: false, targets: ['web'] });
 });
 
-test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no glossary below the root", async () => {
+test("the repo's glossary is the root's, CONTEXT.md before GLOSSARY.md, and none below the root", async () => {
   const { d, commit } = gitRepo();
   commit({ 'apps/web/GLOSSARY.md': 0o644 });
-  assert.equal((await repoHas(d, 'main')).glossary, null);
+  assert.equal(await glossaryOf(d, 'main'), null);
   commit({ 'GLOSSARY.md': 0o644 });
-  assert.equal((await repoHas(d, 'main')).glossary, 'GLOSSARY.md');
-  assert.deepEqual(titles(onboardingCards({ ...await repoHas(d, 'main'), kickflip: { ...NONE, test: true, build: true } }, 'App')), ['chore(repo): write the first ADR']);
+  assert.equal(await glossaryOf(d, 'main'), 'GLOSSARY.md');
   commit({ 'CONTEXT.md': 0o644 });
-  assert.equal((await repoHas(d, 'main')).glossary, 'CONTEXT.md');
+  assert.equal(await glossaryOf(d, 'main'), 'CONTEXT.md');
 });
 
 test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it has none", async () => {
@@ -178,9 +163,8 @@ test("the planner and reader briefs name the repo's glossary, CONTEXT.md when it
 });
 
 test('a repo with no commits, or a ref that does not exist, has nothing', async () => {
-  const none = { ...NONE, glossary: null, adr: false };
-  assert.deepEqual(await repoHas(dir(), 'HEAD'), none);
-  assert.deepEqual(await repoHas(path.join(dir(), 'missing'), 'main'), none);
+  assert.deepEqual(await repoHas(dir(), 'HEAD'), NONE);
+  assert.deepEqual(await repoHas(path.join(dir(), 'missing'), 'main'), NONE);
 });
 
 test('droppedScripts names each script a land took out of the repo that kickflip holds no copy of', async () => {
@@ -213,4 +197,20 @@ test("refileDropped files a chore task again when main, however it moved, lost a
   commit({}, ['.kickflip/test']);
   assert.deepEqual(await refileDropped(board, d, 'main'), [], 'its task is still open');
   assert.deepEqual(await refileDropped({ ...board, dir: dir() }, d, 'nope'), [], 'no main to see');
+});
+
+test('refileDropped files one task for both scripts a move drops, and names none an open task writes', async () => {
+  const { d, commit } = gitRepo();
+  const drop = async (items) => {
+    const site = dir();
+    const board = { dir: site, title: 'App', files: [{ itemFile: { items } }] };
+    commit({ '.kickflip/test': 0o755, '.kickflip/build': 0o755 });
+    await refileDropped(board, d, 'main');
+    commit({}, ['.kickflip/test', '.kickflip/build']);
+    await refileDropped(board, d, 'main');
+    return eventLog(site).map((e) => [e.data.text, e.data.onboarding]);
+  };
+  assert.deepEqual(await drop([{ onboarding: 'test', lane: 'done' }]), [[BOTH, 'scripts']]);
+  assert.deepEqual(await drop([{ onboarding: 'scripts', lane: 'todo' }]), []);
+  assert.deepEqual(await drop([{ onboarding: 'test', lane: 'todo' }]), [['chore(kickflip): build script for App', 'build']]);
 });

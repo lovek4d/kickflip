@@ -13,3 +13,5 @@ Considered:
 - a companion skill: the template in board code is read by the same grill and builder as any card.
 
 Superseded in part by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): the tasks are asks the board files, not grilling cards in its item file.
+
+Amended by [A new board files one task for its test and build scripts](2027-01-01-0703-a-new-board-files-one-task-for-its-test-and-build-scripts.md).

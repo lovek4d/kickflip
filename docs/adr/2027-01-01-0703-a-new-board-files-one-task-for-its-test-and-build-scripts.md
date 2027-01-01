@@ -1,0 +1,10 @@
+# A new board files one task for its test and build scripts
+
+The tasks a new board started with gave each script's rules in detail and hardly said what it was for or when it ran, so an agent could write a slow test script, or one doing the wrong job. The owner asked for the onboarding tasks to explain the two scripts better, then to "make it a single task, dropping the other onboarding tasks", and was shown the words it opens with. Amends [a new board starts with onboarding to-dos](2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md), [onboarding cards cover only what the repo lacks](2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md), [onboarding asks per script and files a task for each](2026-11-23-1730-onboarding-asks-per-script-and-files-a-task-for-each.md), [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md) and [boards on one repo share the scripts kickflip holds](2026-12-25-0830-boards-on-one-repo-share-the-scripts-kickflip-holds.md).
+
+- **At most one task.** "chore(kickflip): test and build scripts for <board>" covers the scripts missing from both homes, titled by the one when only one is. With both there, a new board starts with no task.
+- **The glossary and first ADR task is gone**, with nothing in its place.
+- **The build target** of a repo whose scripts build several things and no plain build is one question of that task. With nothing else missing, the task is "pick the build target for <board>".
+- **A dropped script** files the same task, naming only what is missing and what no open task writes.
+- **Stored `onboarding`** is `scripts` for the task that writes both, else `test`, `build` or `target`. Tasks already open keep the values they have.
+- **What it says** is what each script is for and when it runs, then only what breaks something when missed. Advice an agent works out for itself is left out, including where to install the repo's shared packages.

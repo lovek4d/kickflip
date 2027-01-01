@@ -14,3 +14,5 @@ Considered:
 - Yes/No questions with a separate home question: the owner folded the home into each question.
 
 Replaced by [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md): no scripts question; a chore(kickflip) task per script missing from both homes.
+
+Amended by [A new board files one task for its test and build scripts](2027-01-01-0703-a-new-board-files-one-task-for-its-test-and-build-scripts.md).
