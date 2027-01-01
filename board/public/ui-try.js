@@ -49,16 +49,74 @@
     const [tone, face] = build.waits ? ['tone-normal', 'Waiting…'] : build.phase === 'up' && build.stale ? ['tone-quiet', FACES.up[1]] : FACES[build.phase];
     return `<button type="button" class="build-button ${tone}" data-build-open="${esc(key)}" aria-haspopup="dialog">${face}</button>`;
   }
+  // [A tapped Install waits until the phone takes the app](../../docs/adr/2026-12-31-1830-a-tapped-install-waits-until-the-phone-takes-the-app.md)
+  // The installs tapped, by their link: {waiting, at, ask, timer, note}. This device's own, kept while the page lives.
+  const installs = new Map();
+  const installWatchers = new Set();
+  const PROMPTED_MS = 10_000, UNASKED_MS = 30_000;
+  // The install's manifest or .apk under the board's installs/, or null for one the board doesn't hold.
+  function installFile(url) {
+    const link = new URL(url);
+    const file = link.protocol === 'itms-services:' ? new URL(link.searchParams.get('url')) : link;
+    return /\/installs\/(.+\.(?:plist|apk))$/.exec(file.pathname)?.[1] ?? null;
+  }
+  const redrawInstalls = () => { for (const fn of installWatchers) fn(); };
+  // → off. fn runs as an install starts or ends its wait.
+  const onInstall = (fn) => { installWatchers.add(fn); return () => installWatchers.delete(fn); };
+  function armInstall(url, ms) {
+    const wait = installs.get(url);
+    clearTimeout(wait.timer);
+    wait.timer = setTimeout(() => checkInstall(url), ms);
+  }
+  function endInstall(url, note = '') {
+    const wait = installs.get(url);
+    clearTimeout(wait.timer);
+    Object.assign(wait, { waiting: false, note });
+    redrawInstalls();
+  }
+  // Ends url's wait, or sets when to look again, by what the board has served since the tap.
+  async function checkInstall(url) {
+    const wait = installs.get(url);
+    if (!wait?.waiting) return;
+    const file = installFile(url);
+    let served = null;
+    // Out of reach, the times alone decide.
+    if (file) try { served = await wait.ask(file); } catch { /* served stays unknown */ }
+    if (installs.get(url) !== wait || !wait.waiting) return;
+    const past = Date.now() - wait.at;
+    const sinceTap = (age) => typeof age === 'number' && age <= past;
+    if (sinceTap(served?.app)) endInstall(url);
+    else if (sinceTap(served?.manifest)) {
+      if (served.manifest >= PROMPTED_MS) endInstall(url); else armInstall(url, PROMPTED_MS - served.manifest);
+    } else if (!file) {
+      if (past >= PROMPTED_MS) endInstall(url); else armInstall(url, PROMPTED_MS - past);
+    } else if (past >= UNASKED_MS) endInstall(url, 'The phone didn’t ask for the app.');
+    else armInstall(url, UNASKED_MS - past);
+  }
+  const checkInstalls = () => { for (const url of installs.keys()) checkInstall(url); };
+  // The one way a page opens an install: from a tap on a link to url, whose default opens it. → false while url's install
+  // waits, and the tap is to open nothing. ask(file) → what the board has served of it (board/install-files.mjs ages).
+  // The redraw waits for the tap to end, since a link taken off the page opens nothing.
+  function openInstall(url, ask) {
+    if (installs.get(url)?.waiting) return false;
+    installs.set(url, { waiting: true, at: Date.now(), ask, note: '' });
+    armInstall(url, installFile(url) ? UNASKED_MS : PROMPTED_MS);
+    setTimeout(redrawInstalls, 0);
+    return true;
+  }
   // The build sheet's foot: the build's acts beside what opens it, disabled while nothing is up. refusal: why the hub
   // refused the last tap. [A stale build rebuilds in one tap, and an untested one says so](../../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
   function buildFoot(build, refusal = '') {
     const stale = build.stale || build.older;
     const go = openWord(build.kind);
+    const install = build.kind === 'app' && build.url ? installs.get(build.url) : null;
     const note = [esc(refusal), build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
-      build.older && `${go} ${build.kind === 'app' ? 'gets' : 'opens'} ${build.olderSha ? `${esc(build.olderSha)}, ` : ''}the version from before this build.`, build.untested && 'Not tested yet.'].filter(Boolean).join(' ');
-    const open = build.url
-      ? `<a class="button ${stale ? 'build-button tone-quiet' : 'primary'}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ''}>${go}${stale ? ' (stale)' : ''}</a>`
-      : `<button type="button" class="primary" disabled>${go}</button>`;
+      build.older && `${go} ${build.kind === 'app' ? 'gets' : 'opens'} ${build.olderSha ? `${esc(build.olderSha)}, ` : ''}the version from before this build.`, build.untested && 'Not tested yet.', install?.note].filter(Boolean).join(' ');
+    const tone = stale ? 'build-button tone-quiet' : 'primary';
+    const face = `${go}${stale ? ' (stale)' : ''}`;
+    const open = !build.url ? `<button type="button" class="primary" disabled>${go}</button>`
+      : install?.waiting ? `<button type="button" class="${tone}" disabled>${iconText('spinner', 'current', face)}</button>`
+        : `<a class="button ${tone}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ' data-install'}>${face}</a>`;
     return `${note ? `<p class="build-note small muted" role="status">${note}</p>` : ''}<div class="send-actions">${build.acts.map((act) => `<button type="button" data-build-${act.toLowerCase()}>${act}</button>`).join('')}${open}</div>`;
   }
   // What Kill asks first, by what it ends.
@@ -146,5 +204,5 @@
     return `<div class="tb-main" role="region" aria-label="Main’s version"><div class="tb-main-left"><div class="tb-main-name">${BRANCH}${plain(repoURL, `<span>${esc(main.slug)}</span>`)}</div>`
       + `<div class="tb-main-commit"><span class="tb-main-text"><strong>${esc(main.branch)}</strong>@${plain(`${repoURL}/commit/${shown.sha}`, `<code>${esc(shown.sha)}</code>`)} <span class="muted">${esc(lasted(shown.at))}</span></span>${mainPull(main.pull, pulling)}</div></div><div class="meta">${build ? openButton(build, 'main') : ''}</div></div>`;
   }
-  Object.assign(globalThis.BoardUI, { buildOf, mainBuild, buildButton, buildFoot, killAsk, outputLines, mainBar });
+  Object.assign(globalThis.BoardUI, { buildOf, mainBuild, buildButton, buildFoot, killAsk, outputLines, mainBar, openInstall, onInstall, checkInstalls });
 })();

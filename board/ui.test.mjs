@@ -2312,7 +2312,8 @@ test("the build sheet's foot has Kill, Rebuild after a failure or both on a stal
       assert.match(html, new RegExp(`<button type="button" class="primary" disabled>${word}</button>`));
     }
     const ready = foot(kind, { state: 'ready', ...up });
-    assert.ok(ready.includes(`<a class="button primary" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word}</a>`), ready);
+    const opens = kind === 'web' ? ' target="_blank" rel="noopener"' : ' data-install';
+    assert.ok(ready.includes(`<a class="button primary" href="${href}"${opens}>${word}</a>`), ready);
     assert.equal(text(ready), `Kill ${word}`);
     const stale = foot(kind, { state: 'ready', stale: true, ...up });
     assert.equal(text(stale), `Kill Rebuild ${word} (stale)`);
@@ -2321,7 +2322,7 @@ test("the build sheet's foot has Kill, Rebuild after a failure or both on a stal
     for (const [state, left] of [['running', 'Kill'], ['failed', 'Rebuild'], ['ready', 'Kill']]) {
       assert.equal(text(foot(kind, { state, untested: true, ...up })), `Not tested yet. ${left} ${word}`);
     }
-    assert.ok(stale.includes(`<a class="button build-button tone-quiet" href="${href}"${kind === 'web' ? ' target="_blank" rel="noopener"' : ''}>${word} (stale)</a>`), stale);
+    assert.ok(stale.includes(`<a class="button build-button tone-quiet" href="${href}"${opens}>${word} (stale)</a>`), stale);
     assert.match(foot(kind, { state: 'ready' }), /class="primary" disabled/, 'an up build with nothing to open');
   }
   assert.match(foot('app', { state: 'ready' }), /The build finished without an install link\./);

@@ -14,8 +14,7 @@
 // (its keys are <slug>/<id>), defaulting to the file's basename. Reviewer links live per PR in
 // data/pr-slack.json (slack-store.mjs). from_ask names the ask event that created the item,
 // and next is Claude's next step for it. install {url, label?, built_at, sha?} is a device build the card's Install
-// button opens (board.mjs item set --install); public/installs/ holds its files, served without a login like all of
-// public/, since iOS's installer fetches the manifest and .ipa with no cookies. A builder working on an item has a record in
+// button opens (install-files.mjs). A builder working on an item has a record in
 // agents/<id>.json (or agents/<id>@<agent>.json for each further agent) beside the item file. An item's parent is the key of the card it is a follow-up of, and
 // its related the keys of cards it is Related to. Item files are storage only: deps order the cards, and parent and related group
 // them (docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md). domain.mjs decides lanes and card state from what snapshot.mjs reads, for this server and the CLI alike.
@@ -294,6 +293,7 @@
 //   POST /api/try/main/pull      {}: Main's refresh icon, to the hub's /_hub/pull → {commits, error?}
 //   GET  /api/run?key=<card>&run=<its start>[&before=<step>] {notes, activity, more, activityGone}: an agent run's notes
 //                                and latest steps, or those before one (run-read.mjs readRun); 404 for none such
+//   GET  /api/installs?file=     installFiles().ages (install-files.mjs)
 //   GET  /api/log?file=<name>.log[&before=<byte>] run-log.mjs readTail's of that file in ~/.claude/kickflip/logs, by name
 //                                only: its last 256 KiB, or what came before a byte of it
 
@@ -337,6 +337,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { compressed } from './compress.mjs';
+import { INSTALL_TYPES, installFiles } from './install-files.mjs';
 import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pullOf, refOf } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
@@ -454,8 +455,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
     '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
-    // iOS's over-the-air installer fetches these itself and wants the manifest as XML; Android installs an .apk.
-    '.plist': 'text/xml; charset=utf-8', '.ipa': 'application/octet-stream', '.apk': 'application/vnd.android.package-archive',
+    ...INSTALL_TYPES,
   };
 
   async function send(res, code, headers, body) {
@@ -715,6 +715,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The pages' stream and its signals, and the watch on the logs they hold, which ends as the last of them goes.
   const pages = pageSignals({ gap: signalGap, now, left: () => watching.close() });
   const watching = grownLogs(() => pages.signal('grew'));
+  const installs = installFiles(() => pages.signal('grew'));
 
   // A burst of writes, such as a rename after a temp file, runs the passes once; a steady stream of them still runs them
   // every CHANGE_MAX.
@@ -992,6 +993,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         await markRead(here, (await wholeBoard()).items.map((i) => i.key), marks);
         return json(res, 200, { ok: true });
       }
+      if (p === '/api/installs') return json(res, 200, installs.ages(url.searchParams.get('file') || ''));
       if (p === '/api/drafts') return json(res, ...await answerDrafts(here, req.method === 'POST' ? () => readBody(req) : null));
       if (p === '/_claude/events' && req.method === 'GET') {
         return json(res, 200, await listEvents(url.searchParams.get('kind'), Math.min(500, Number(url.searchParams.get('limit') || 100))));
@@ -1008,6 +1010,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const file = recorded?.template ?? found?.file;
       // The words show where a page opens: a link in an old thread can name one the board no longer has.
       if (!shell && !file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('This page isn’t on the board.'); return; }
+      if (found) installs.serving(p);
       const ext = shell ? '.html' : path.extname(file).toLowerCase();
       if (!owner && ext === '.html') return refuse(req, res, 'signed-out');
       const st = shell ? null : await fs.stat(file);

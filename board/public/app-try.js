@@ -153,6 +153,18 @@ globalThis.BoardView.part((B) => {
     if (B.alive()) B.reload();
   }
 
+  // Install, wherever a page draws it as a link marked data-install: it opens once, then waits (ui-try.js).
+  const served = async (file) => {
+    const r = await fetch(B.site.url(`api/installs?file=${encodeURIComponent(file)}`), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`${r.status}`);
+    return r.json();
+  };
+  B.on(B.root, 'click', (ev) => {
+    const link = ev.target.closest('a[data-install]');
+    if (link && !BoardUI.openInstall(link.getAttribute('href'), served)) ev.preventDefault();
+  });
+  B.atUnmount(BoardUI.onInstall(renderBuild));
+  B.checkInstalls = BoardUI.checkInstalls;
   B.on(B.root, 'click', (ev) => {
     const start = ev.target.closest('button[data-build]');
     const shown = ev.target.closest('button[data-build-open]');

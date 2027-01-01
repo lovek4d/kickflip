@@ -7269,6 +7269,35 @@ test('each line of the output has its time into the build, and the last row coun
   b.view.unmount();
 });
 
+// [A tapped Install waits until the phone takes the app](../docs/adr/2026-12-31-1830-a-tapped-install-waits-until-the-phone-takes-the-app.md)
+test('a tapped Install opens once and waits, through the sheet closing and opening, until the board says the app went out', async () => {
+  const url = 'https://mac.ts.net/board-a/installs/items-R1/app.apk';
+  const b = await buildBoardOn('app', { state: 'ready', url });
+  const install = () => b.sheet.querySelector('a[data-install]');
+  const waiting = () => b.sheet.querySelector('.build-foot .primary[disabled] .it-spinner') !== null;
+  const asked = [];
+  const original = b.page.win.fetch;
+  b.page.win.fetch = async (/** @type {any[]} */ ...args) => {
+    const [to] = args;
+    if (!to.includes('/api/installs')) return original(.../** @type {[any]} */ (args));
+    asked.push(to.replace('https://mac.ts.net/board-a', ''));
+    return { ok: true, status: 200, json: async () => ({ manifest: null, app: 0 }) };
+  };
+  await b.tap(b.root, '[data-build-open]');
+  const link = install();
+  const taps = [1, 2].map(() => b.page.fire(b.root, 'click', { target: link }).defaultPrevented);
+  assert.deepEqual(taps, [false, true], 'the first tap opens the link, and a second opens nothing');
+  b.page.runTimers(0);
+  await b.settle();
+  assert.deepEqual([waiting(), install()], [true, null]);
+  await b.tap(b.sheet, '[data-build-close]');
+  await b.tap(b.root, '[data-build-open]');
+  assert.equal(waiting(), true);
+  await b.read();
+  assert.deepEqual([waiting(), Boolean(install()), asked], [false, true, ['/api/installs?file=items-R1%2Fapp.apk']]);
+  b.view.unmount();
+});
+
 test('the build sheet follows its build from its output to Visit or Install, and only Kill asks', async () => {
   for (const [kind, word, up, ask] of [['web', 'Visit', { port: 8500 }, 'Its server stops'], ['app', 'Install', { url: 'https://m/app.apk' }, 'Its install link stops working']]) {
     const b = await buildBoardOn(kind, { state: 'running', since: 's1', sha: 'abcdef1234' });

@@ -737,7 +737,8 @@ window.BoardView = (function () {
     B.readCopy().then((copy) => { saved = copy; paintCopy(); });
     loadInTurn('poll');
     B.signal?.(signalled);
-    B.grew?.(B.askLogs);
+    // The board says grew too as a file of an install goes out (server.mjs).
+    B.grew?.(() => { B.askLogs(); B.checkInstalls(); });
     // The board's change signal reloads it; the page's down-check does too while the stream is down
     // (docs/adr/2026-11-15-1921-the-browsers-polls-ride-the-change-stream.md).
     B.whileDown(B.streaming, loadBoard);
