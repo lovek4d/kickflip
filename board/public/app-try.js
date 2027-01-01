@@ -101,7 +101,7 @@ globalThis.BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = [!main && itemOf(key).ref, build.sha?.slice(0, 7), build.older && build.olderSha && `${build.olderSha} still up`].filter(Boolean).join(' · ');
     sheet.querySelector('.reader-live').hidden = build.phase !== 'building';
     sheet.setAttribute('data-build-of', key);
-    BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build, refusal));
+    BoardUI.setHTML(sheet.querySelector('.build-foot'), buildFoot(build, refusal, B.site.root));
     changes.draw();
     toEnd();
   }

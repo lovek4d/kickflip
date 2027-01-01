@@ -14,7 +14,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { LINE_LENGTH } from './line-length.mjs';
-import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
+import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, VISUAL_PAGE } from './checks.mjs';
 import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
@@ -28,24 +28,10 @@ import { editItem, editOwner } from './edit-item.mjs';
 import { readItem } from './done-archive.mjs';
 import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, agentMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, unlinkedNames, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
+import { ownPage, pageServed } from './question-links.mjs';
+export { pageServed };
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
-// Refuses a thread --link or question url naming a visuals or prototype page the board server would 404: a visual's
-// file must be in the site's public folder, a prototype's page a recorded prototype's or a hand-written file there.
-// An http(s) link is not the board's to check.
-export async function pageServed(site, link, name) {
-  if (/^https?:/.test(link)) return;
-  const page = link.replace(/[?#].*$/, '');
-  const file = path.join(site, 'public', page);
-  if (VISUAL_PAGE.test(page)) {
-    if (!(await fs.stat(file).then((st) => st.isFile(), () => false))) fail(`${name} names ${page}, which the board does not serve: no file at ${file}; save the page there (board.mjs visual add places it)`);
-  } else if (PROTOTYPE_PAGE.test(page)) {
-    const topic = page.slice('prototype-'.length, -'.html'.length);
-    if ((await readPrototypes(site)).some((p) => p.topic === topic) || (await fs.stat(file).then((st) => st.isFile(), () => false))) return;
-    fail(`${name} names ${page}, which the board does not serve: no recorded prototype ${topic} and no file at ${file}`);
-  }
-}
-
 // A question file holds one question or an array of them; all are checked before any is added, and they post at once,
 // whatever runs on their card (docs/adr/2026-12-09-0057-a-question-posts-when-it-is-added.md). renderCheck(site, topic)
 // runs for each recorded prototype they link, and throws to refuse them
@@ -59,11 +45,11 @@ export async function addQuestions(site, input, renderCheck = async () => {}) {
 // Refuses a question file addQuestions would refuse, and writes nothing. → its questions
 export async function checkQuestions(site, input, renderCheck = async () => {}) {
   needSite(site);
-  const questions = Array.isArray(input) ? input : [input];
+  const questions = Array.isArray(input) ? [...input] : [input];
   if (!questions.length) fail('the question file is empty');
   const items = (await readOwner(site, { items: [] })).items || [];
   const taken = new Set(items.map((q) => q.id));
-  for (const [i, q] of questions.entries()) {
+  for (let [i, q] of questions.entries()) {
     const name = `question ${q?.id ?? i + 1}`;
     onlyKeys(q, ['id', 'topic', 'source', 'question', 'context', 'url', 'urgent', 'options', 'round_of', 'reask_of', 'ask', 'suggested', 'prototype_gate', 'no_page'], name);
     if (taken.has(domId(q.id, `${name}.id`))) fail(`question id "${q.id}" is already used`);
@@ -83,6 +69,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     if (q.question.length > LINE_LENGTH) fail(`${name}.question runs to ${q.question.length} characters, past ${LINE_LENGTH}; keep the question to one line and move the detail into context or the option details, which take markdown`);
     for (const k of ['source', 'context']) optional(q[k], (v) => text(v, `${name}.${k}`));
     optional(q.url, (v) => pageUrl(v, `${name}.url`));
+    if (q.url) questions[i] = q = { ...q, url: await ownPage(site, q.url) };
     // A prototype url is checked against the recorded prototypes below.
     if (VISUAL_PAGE.test(q.url ?? '')) await pageServed(site, q.url, `${name}.url`);
     for (const k of ['urgent', 'no_page']) optional(q[k], (v) => bool(v, `${name}.${k}`));

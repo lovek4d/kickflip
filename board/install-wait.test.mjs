@@ -8,7 +8,9 @@ import vm from 'node:vm';
 import { startBoard } from '../shared/start-board.mjs';
 import { installFiles } from './install-files.mjs';
 
-const APP = 'itms-services://?action=download-manifest&url=https://mac.ts.net/b/installs/items-T-1/manifest.plist';
+const ROOT = 'https://mac.ts.net/b';
+const ios = (manifest) => `itms-services://?action=download-manifest&url=${manifest}`;
+const APP = ios(`${ROOT}/installs/items-T-1/manifest.plist`);
 
 // The page's Install over a clock of its own. phone(file) is the phone asking the board for a file of installs/.
 function page() {
@@ -38,7 +40,7 @@ function page() {
       }
       at = until;
     },
-    foot: (url = APP) => ui.buildFoot({ phase: 'up', kind: 'app', url, acts: [] }),
+    foot: (url = APP) => ui.buildFoot({ phase: 'up', kind: 'app', url, acts: [] }, '', ROOT),
   };
 }
 const WAITING = /<button type="button" class="primary" disabled><span[^>]*><span class="it-i it-spinner"[^>]*><\/span><span class="it-w">Install<\/span><\/span><\/button>/;
@@ -107,7 +109,7 @@ test('an install whose files aren’t the board’s comes back after 10 s with n
   await p.pass(10_000);
   assert.match(p.foot(away), /data-install>Install<\/a>/);
   assert.doesNotMatch(p.foot(away), /didn’t ask/);
-  assert.doesNotMatch(p.ui.buildFoot({ phase: 'up', kind: 'web', url: 'https://mac.ts.net:8501/', acts: [] }), /data-install/);
+  assert.doesNotMatch(p.ui.buildFoot({ phase: 'up', kind: 'web', url: 'https://mac.ts.net:8501/', acts: [] }, '', ROOT), /data-install/);
 });
 
 test('the board tells what it has served of an install', async (t) => {
@@ -125,4 +127,44 @@ test('the board tells what it has served of an install', async (t) => {
   const { manifest, app } = await ages();
   assert.equal(typeof manifest, 'number');
   assert.equal(app, null);
+});
+
+test('Install opens the board’s own build on the page’s address, whatever host it was stored with, and no other', () => {
+  const { ui } = page();
+  const href = (url) => /href="([^"]*)"/.exec(ui.buildFoot({ phase: 'up', kind: 'app', url, acts: [] }, '', ROOT))[1].replaceAll('&amp;', '&');
+  const here = ios(`${ROOT}/installs/items-T-1/manifest.plist`);
+  assert.equal(href(ios('https://old-mac.ts.net/b/installs/items-T-1/manifest.plist')), here);
+  assert.equal(href(ios('/b/installs/items-T-1/manifest.plist')), here);
+  assert.equal(href('https://old-mac.ts.net/b/installs/main/app.apk'), `${ROOT}/installs/main/app.apk`);
+  assert.equal(href('/b/installs/main/app.apk'), `${ROOT}/installs/main/app.apk`);
+  for (const away of ['https://example.com/app.apk', ios('https://example.com/installs/a/manifest.plist')]) assert.equal(href(away), away);
+});
+
+test('the manifest is served with the app file on the host that was asked', async (t) => {
+  const site = fs.mkdtempSync(path.join(home, 'site-'));
+  const folder = path.join(site, 'public', 'installs', 'main');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.mkdirSync(path.join(site, 'data'));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't' }));
+  fs.writeFileSync(path.join(site, 'data', 'items.json'), '{"items":[]}');
+  const asset = (url) => `<dict><key>kind</key><string>software-package</string><key>url</key><string>${url}</string></dict>`;
+  const old = 'https://old-mac.ts.net/b/installs/main/My%20App.ipa';
+  const stored = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>items</key><array><dict>
+<key>assets</key><array>${asset(old)}${asset('https://cdn.example.com/icon.png')}</array>
+<key>metadata</key><dict><key>title</key><string>A &amp; B ${old}</string><key>url</key><string>${old}</string><key>needs-shine</key><true/></dict>
+</dict></array></dict></plist>
+`;
+  fs.writeFileSync(path.join(folder, 'manifest.plist'), stored);
+  fs.writeFileSync(path.join(folder, 'My App.ipa'), 'app');
+  const { base, settled } = await startBoard(t, { site });
+  await settled();
+  const get = (host, etag) => fetch(`${base}/installs/main/manifest.plist`, { headers: { 'x-forwarded-host': host, 'x-forwarded-prefix': '/b', ...(etag && { 'if-none-match': etag }) } });
+  const first = await get('mac.ts.net');
+  // The asset's address alone changes: the same words elsewhere in the file stay.
+  assert.equal(await first.text(), stored.replace(asset(old), asset('https://mac.ts.net/b/installs/main/My%20App.ipa')));
+  assert.equal((await get('mac.ts.net', first.headers.get('etag'))).status, 304);
+  const other = await get('new-mac.ts.net', first.headers.get('etag'));
+  assert.equal(await other.text(), stored.replace(asset(old), asset('https://new-mac.ts.net/b/installs/main/My%20App.ipa')));
 });

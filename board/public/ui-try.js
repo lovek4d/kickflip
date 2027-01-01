@@ -104,19 +104,31 @@
     setTimeout(redrawInstalls, 0);
     return true;
   }
+  // [An install's address is made when it is used](../../docs/adr/2026-12-31-2359-an-installs-address-is-made-when-it-is-used.md)
+  // The link this page opens for a stored install link: the board's own build, stored as a path or under any name the host
+  // has had, is on the address the page is on. root: the board's, as ClaudeSite.site has it.
+  function installLink(link, root) {
+    const ios = link.startsWith('itms-services:');
+    const stored = ios ? new URL(link).searchParams.get('url') : link;
+    const file = new URL(stored, `${root}/`);
+    if (!stored.startsWith('/') && !file.pathname.startsWith(new URL('installs/', `${root}/`).pathname)) return link;
+    const here = new URL(file.pathname, root).href;
+    return ios ? `itms-services://?action=download-manifest&url=${here}` : here;
+  }
   // The build sheet's foot: the build's acts beside what opens it, disabled while nothing is up. refusal: why the hub
-  // refused the last tap. [A stale build rebuilds in one tap, and an untested one says so](../../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
-  function buildFoot(build, refusal = '') {
+  // refused the last tap. root: the board's address. [A stale build rebuilds in one tap, and an untested one says so](../../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
+  function buildFoot(build, refusal = '', root) {
     const stale = build.stale || build.older;
     const go = openWord(build.kind);
-    const install = build.kind === 'app' && build.url ? installs.get(build.url) : null;
+    const url = build.kind === 'app' && build.url ? installLink(build.url, root) : build.url;
+    const install = build.kind === 'app' && url ? installs.get(url) : null;
     const note = [esc(refusal), build.waits && `${esc(build.waits[0].toUpperCase() + build.waits.slice(1))}.`, build.phase === 'up' && !build.url && `The build finished without ${build.kind === 'app' ? 'an install link' : 'an address'}.`,
       build.older && `${go} ${build.kind === 'app' ? 'gets' : 'opens'} ${build.olderSha ? `${esc(build.olderSha)}, ` : ''}the version from before this build.`, build.untested && 'Not tested yet.', install?.note].filter(Boolean).join(' ');
     const tone = stale ? 'build-button tone-quiet' : 'primary';
     const face = `${go}${stale ? ' (stale)' : ''}`;
     const open = !build.url ? `<button type="button" class="primary" disabled>${go}</button>`
       : install?.waiting ? `<button type="button" class="${tone}" disabled>${iconText('spinner', 'current', face)}</button>`
-        : `<a class="button ${tone}" href="${esc(build.url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ' data-install'}>${face}</a>`;
+        : `<a class="button ${tone}" href="${esc(url)}"${build.kind === 'web' ? ` target="${EXTERNAL.target}" rel="${EXTERNAL.rel}"` : ' data-install'}>${face}</a>`;
     return `${note ? `<p class="build-note small muted" role="status">${note}</p>` : ''}<div class="send-actions">${build.acts.map((act) => `<button type="button" data-build-${act.toLowerCase()}>${act}</button>`).join('')}${open}</div>`;
   }
   // What Kill asks first, by what it ends.

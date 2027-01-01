@@ -13,7 +13,7 @@ import { boardCss, boardSheets } from './board-css.mjs';
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
-const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
+const context = vm.createContext({ Date: PageDate, URL, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
 for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-order.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-card-links.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'app-sends.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
@@ -2292,7 +2292,7 @@ test('while the board’s build file can’t be read, the button says it can’t
 
 // [A stale build rebuilds in one tap, and an untested one says so](../docs/adr/2026-12-24-0805-a-stale-build-rebuilds-in-one-tap.md)
 test("the build sheet's foot has Kill, Rebuild after a failure or both on a stale build, then Visit or Install, disabled until the build is up", () => {
-  const foot = (kind, change) => ui.buildFoot(ui.buildOf({ ...workCard, kind: 'work', try: { kind, script: true, changes: true, sha: 'abcdef1', ...change } }));
+  const foot = (kind, change) => ui.buildFoot(ui.buildOf({ ...workCard, kind: 'work', try: { kind, script: true, changes: true, sha: 'abcdef1', ...change } }), '', 'https://mac.ts.net/b');
   /** @type {[string, string, any, string][]} */
   const kinds = [['web', 'Visit', { port: 8501 }, 'https://mac.ts.net:8501/'], ['app', 'Install', { url: 'itms-services://?a=b&url=https://m/x.plist' }, 'itms-services://?a=b&amp;url=https://m/x.plist']];
   for (const [kind, word, up, href] of kinds) {
@@ -2368,7 +2368,7 @@ test("the base branch's build sheet has Visit or Install, stale while an older v
     ['web', 'Visit', { port: 8500, serving: { sha: '54837cd', at: ago(9) } }, 'Visit opens 54837cd, the version from before this build.'],
     ['app', 'Install', { url: 'https://m/main.apk' }, 'Install gets the version from before this build.'],
   ])) {
-    const foot = (change) => ui.buildFoot(ui.mainBuild({ kind, branch: 'main', sha: '58818ab', since: ago(0.1), url: null, port: null, serving: null, waits: null, tap: false, newest: false, ...change }));
+    const foot = (change) => ui.buildFoot(ui.mainBuild({ kind, branch: 'main', sha: '58818ab', since: ago(0.1), url: null, port: null, serving: null, waits: null, tap: false, newest: false, ...change }), '', 'https://mac.ts.net/b');
     const running = { state: 'running', newest: true };
     assert.equal(text(foot({ ...running, ...old })), `${says} Bump ${word} (stale)`);
     assert.equal(text(foot({ ...running, waits: 'next, after the tests of T-9', ...old })), `Next, after the tests of T-9. ${says} Bump ${word} (stale)`);

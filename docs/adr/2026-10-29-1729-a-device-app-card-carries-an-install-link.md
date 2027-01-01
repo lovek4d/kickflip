@@ -8,6 +8,8 @@ Superseded in part by [a board's build script serves or builds each card and mai
 
 Superseded in part by [only the owner or Auto-build starts a card run](2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md): a session no longer builds an install after each push; only the owner's Build and Auto-build start a card run.
 
+What a stored link's host means is in [an install's address is made when it is used](2026-12-31-2359-an-installs-address-is-made-when-it-is-used.md).
+
 A card whose PR builds a device app (iOS, Android) can carry an install: the item's `install` `{url, label?, built_at, sha?}`, set only with `board.mjs item set <key> --install <url> [--install-sha <sha>] [--install-label <text>]` and removed with `--clear-install`.
 
 - **The link is the install.** iOS takes an `itms-services://?action=download-manifest&url=https://…/manifest.plist` link, Android an https `.apk` link; the CLI refuses any other scheme. The build's files sit in the site's `public/installs/<wave>-<id>/`, which the board serves with no login, as it serves all of `public/`, since iOS's installer fetches the manifest and `.ipa` without cookies. `board/server.mjs` gives `.plist`, `.ipa` and `.apk` their types.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addPrototype } from './store.mjs';
-import { closeTask, home, at, site, write, read, run, board, question, designPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
+import { hubAddress } from '../shared/hub-call.mjs';
+import { closeTask, home, at, site, write, read, run, board, question, designPath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf, boardsManifest } from './board-fixture.mjs';
 
 test('question add appends valid questions and rejects the whole file otherwise', async () => {
   const drawn = (more = {}) => ({ id: 'A', label: 'Keep', diagram: [[{ text: 'Hub' }, { text: 'Board', tone: 'info', to: [0] }], [{ text: 'Owner', tone: 'success' }]], practice: ['One place to change.'], ...more });
@@ -65,6 +66,17 @@ test('question add appends valid questions and rejects the whole file otherwise'
   const added = read(site('orch', 'data', 'owner.json')).items;
   assert.deepEqual(added.map((q) => q.id), ['q1', 'q2', 'q4', 'q5', 'q-merged', 'q-done']);
   assert.ok(added.every((q) => !Number.isNaN(Date.parse(q.asked_at))));
+});
+
+// [An install's address is made when it is used](../docs/adr/2026-12-31-2359-an-installs-address-is-made-when-it-is-used.md)
+test('a question’s full address of one of the hub’s own pages is stored without a host', async () => {
+  boardsManifest();
+  await recordPrototype();
+  // The fixture's commands know their hub by port 1.
+  assert.equal((await addPrototypeQuestion(hubAddress('/orch/prototype-site.html?q=q1', 1))).code, 0);
+  write(path.join(home, 'q.json'), question('q2', { url: hubAddress('/audit/notes.html', 1) }));
+  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
+  assert.deepEqual(read(site('orch', 'data', 'owner.json')).items.map((q) => q.url), ['prototype-site.html?q=q1', '/audit/notes.html']);
 });
 
 // docs/adr/2026-12-31-2340-a-prototypes-options-are-one-page.md

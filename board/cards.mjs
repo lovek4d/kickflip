@@ -238,7 +238,7 @@ export const readMarksFile = (site) => path.join(site, 'data', 'read.json');
 export const readMarks = async (site) => (await readJSON(readMarksFile(site), {})).cards || {};
 
 // keys: the cards on the board. Each keeps the later of its mark and marks[key]; a card with no mark yet is read up to
-// now, so a card new to the board badges only what comes after it; a key not on the board loses its mark. The marks are
+// now, so a new card badges only what comes after it; a key not on the board loses its mark. The marks are
 // sorted by key.
 export const markRead = (site, keys, marks = {}) => editJSON(readMarksFile(site), (file) => {
   const now = new Date().toISOString();
@@ -693,7 +693,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (next !== undefined && clearNext) fail('pass --next or --clear-next, not both');
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = unblock ? null : undefined;
-  const built = installOf({ install, installSha, installLabel, clearInstall });
+  const built = await installOf({ install, installSha, installLabel, clearInstall });
   if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady,fromAsk, phase, hold, deps, gainDeps, loseDeps, blockedUntil, look, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false) && noTicket === undefined) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --from-ask, --phase, --unblocked, --blocked-by, --blocked-until, --look, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket, --no-ticket, --allow-ticket or --check');
   if (pushed !== undefined) {
     if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');

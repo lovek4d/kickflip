@@ -53,6 +53,15 @@ export const hubUrl = async (route, { home = os.homedir(), port = hubPort(), ...
 // hubUrl, or this host's address while the tailnet has none.
 export const anyUrl = (route, { port = hubPort() } = {}) => hubUrl(route, { port }).catch(() => localUrl(route, port));
 
+// A full address of one of the hub's own pages → its path, which still opens after the host's name changes; any other
+// address → itself. The hub's own addresses are this host's and, while the tailnet is on, the tailnet's.
+export async function hubPath(address, { port = hubPort() } = {}) {
+  if (!/^https?:\/\//i.test(address)) return address;
+  const url = new URL(address);
+  const own = [localUrl(undefined, port), `http://localhost:${port}`, await anyUrl(undefined, { port })];
+  return own.some((hub) => new URL(hub).origin === url.origin) ? url.pathname + url.search + url.hash : address;
+}
+
 // The tailnet's / and every try port (../hub/try.mjs) unserved. → the words saying what it did.
 export async function unserveAll(options) {
   // try.mjs reaches back to install's checks through readiness, so it loads only here.

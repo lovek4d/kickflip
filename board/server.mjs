@@ -337,7 +337,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { compressed } from './compress.mjs';
-import { INSTALL_TYPES, installFiles } from './install-files.mjs';
+import { hostedManifest, installFiles } from './install-files.mjs';
+import { CONTENT_TYPES as types } from './content-types.mjs';
 import { leftThisTurn } from './left-idle.mjs';
 import { unreadRequest, BUILD_REFUSED, launchesDue, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, triageWaitOf, eventWaits, boardAskWaits, waitsStep, slimDone, needsAnswer, ownerActions, pullOf, refOf } from './domain.mjs';
 import { summaryWaits } from './bell-step.mjs';
@@ -452,13 +453,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     recorded = recorded.then(() => appendRecord(here, key, entry)).catch((err) => console.error(`Record of ${entry.call} on ${key} failed:`, err.message));
     track(recorded, { name: 'audit records' });
   };
-  const types = {
-    '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-    '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
-    '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
-    ...INSTALL_TYPES,
-  };
-
   async function send(res, code, headers, body) {
     if (!['GET', 'HEAD'].includes(res.req?.method) && !res.req.boardRead) dataVersion++;
     const { body: out, headers: how } = await compressed(Buffer.isBuffer(body) ? body : Buffer.from(body ?? ''), headers['content-type'], res.req?.headers['accept-encoding']);
@@ -1022,7 +1016,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (!shell && ext === '.html') body = (await pageHeaders(body.toString('utf8'))).replaceAll('{{title}}', esc((await config()).title)).replaceAll('{{touchIcon}}', await touchIcon());
       if (preview && !recorded && ext === '.html') body = await withPreviewFrame(body);
       if (!shell && ext === '.html') body = Buffer.from(await versionAssets(body, p));
-      const etag = ext === '.html' ? `W/"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` : `W/"${versionOf(st)}"`;
+      if (ext === '.plist' && p.startsWith('/installs/')) body = Buffer.from(hostedManifest(String(body), file, p, req.headers));
+      const etag = ext === '.html' || ext === '.plist' ? `W/"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 20)}"` : `W/"${versionOf(st)}"`;
       const pinned = ext !== '.html' && url.searchParams.get('v') === versionOf(st);
       const headers = { 'content-type': routeRecord(types, ext) || 'application/octet-stream', 'cache-control': pinned ? 'public, max-age=31536000, immutable' : 'no-cache', etag,
         ...(preview ? SANDBOX : {}), ...(preview && ['.js', '.mjs'].includes(ext) ? SANDBOX_MODULE : {}) };
