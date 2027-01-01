@@ -52,8 +52,9 @@ async function withPage({ width = 390, height = 700, boards = MANY }, run) {
     // Past a scroll's event and a resize observer's report.
     const settle = () => ev('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(1))))');
     const scrollTo = async (y) => { await ev(`list().scrollTop = ${y}`); await settle(); };
+    const resize = async (to) => { await setScreen(tab, { width, height: to, touch: width < 900 }); await settle(); };
     await settle();
-    await run({ ev, settle, scrollTo });
+    await run({ ev, settle, scrollTo, resize });
   } finally { await tab.close(); }
 }
 
@@ -92,13 +93,28 @@ test('at 1280px the rail starts at the end, and keeps its place as it is collaps
   });
 });
 
-test('a list shorter than the screen sits at its top, right under the Hub and usage', skip, async () => {
-  await withPage({ boards: FEW }, async ({ ev, settle }) => {
+for (const width of [390, 1280]) {
+  test(`at ${width}px a list shorter than the screen sits at the bottom with the empty space under the Hub, and is at its end once the window is too short for it`, skip, async () => {
+    await withPage({ width, boards: FEW }, async ({ ev, settle, resize }) => {
+      if (width < 900) await ev('side.toggle()');
+      await settle();
+      const list = await ev("box('.sb-scroll')");
+      assert.equal((await ev("box('.sb-top')")).bottom, list.top);
+      assert.equal(list.bottom - (await ev("box('[data-new-board]')")).bottom, 8);
+      assert.ok((await ev("box('.sb-boards')")).top - list.top > 50);
+      await resize(list.top * 2 + 10);
+      assert.ok(await ev('list().scrollTop') > 0);
+      assert.equal(await ev(ATEND), 0);
+    });
+  });
+}
+
+test('a list longer than the screen still scrolls up to its first card', skip, async () => {
+  await withPage({}, async ({ ev, settle, scrollTo }) => {
     await ev('side.toggle()');
     await settle();
-    const list = await ev("box('.sb-scroll')");
-    assert.equal((await ev("box('.sb-top')")).bottom, list.top);
-    assert.ok((await ev("box('.sb-boards')")).top - list.top <= 16);
+    await scrollTo(0);
+    assert.equal((await ev("box('.sb-boards')")).top - (await ev("box('.sb-scroll')")).top, 8);
   });
 });
 

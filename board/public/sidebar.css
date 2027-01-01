@@ -36,6 +36,8 @@
 /* More of the list follows below (sidebar.js): its bottom edge fades. */
 .sidebar .sb-scroll.sb-more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), rgba(0,0,0,.15)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), rgba(0,0,0,.15)); }
 .sidebar .sb-scroll > section { flex: none; }
+/* A list that fits sits at the sidebar's bottom, by the thumb. An auto margin takes only spare room, so a longer list still scrolls to its start. */
+.sidebar .sb-scroll > section:first-child { margin-top: auto; }
 .sidebar .sb-pages .sb-label { margin-top: 0; }
 .sidebar .sb-boards .sb-label { margin-top: 16px; }
 /* A card (ui-sidebar.js card): its icon at the left, its title over its one status, its Action needed at the top right.

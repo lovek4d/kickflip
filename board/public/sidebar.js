@@ -120,8 +120,8 @@
       list?.classList.toggle('sb-more', list.scrollTop + list.clientHeight < list.scrollHeight - 1);
     }
     // The list's place: how far it is scrolled, less the height of the top above it, so its cards stay where they are on
-    // screen as the top grows or shrinks. null, until the sidebar has shown, is the list's end. This tab keeps it over a
-    // reload.
+    // screen as the top grows or shrinks. null, until the sidebar has shown a list that scrolls, is the list's end. This
+    // tab keeps it over a reload.
     let place = null;
     try { place = JSON.parse(sessionStorage.getItem(PLACE_KEY)); } catch { /* no storage: the list starts at its end */ }
     // The scrollTop last set or read here: any other is the owner's scroll.
@@ -143,7 +143,7 @@
       const box = scroller();
       box.scrollTop = place === null ? box.scrollHeight : place + topHeight();
       scrolled = box.scrollTop;
-      if (showing()) place ??= scrolled - topHeight();
+      if (showing() && box.scrollHeight > box.clientHeight) place ??= scrolled - topHeight();
       markMore();
     }
     function keepPlace() {
@@ -555,7 +555,7 @@
     const checkDevice = () => deviceState().then((d) => { device = d; paint(); });
     // Scroll doesn't bubble, so it is heard on the way down; a turned phone or a dragged rail resizes the list.
     aside.addEventListener('scroll', () => { readPlace(); markMore(); }, true);
-    if (globalThis.ResizeObserver) new ResizeObserver(() => { if (data && isShort() !== tooShort()) putBack(); else markMore(); }).observe(aside);
+    if (globalThis.ResizeObserver) new ResizeObserver(() => { if (data && (place === null || isShort() !== tooShort())) putBack(); else markMore(); }).observe(aside);
     // A phone drops a hidden page with no pagehide.
     addEventListener('pagehide', keepPlace);
     document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlace(); });

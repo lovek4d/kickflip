@@ -103,6 +103,14 @@ test('in a window so short that the top takes over half of it, the whole sidebar
   assert.deepEqual([p.body.classList.contains('sb-short'), p.body.scrollTop], [true, 400]);
 });
 
-test('a list that fits starts at its top', () => {
-  assert.equal(page({ rail: true, size: { top: 100, cards: 200, window: 800 } }).at(), 0);
+test('a list that fits has no place to keep, so it is at its end once it has grown past the screen', () => {
+  const p = page({ rail: true, size: { top: 100, cards: 200, window: 800 } });
+  p.leave();
+  assert.equal(p.session.size, 0);
+  p.size.cards = 2000;
+  p.sidebar.setData(DATA);
+  assert.equal(p.at(), END);
+  p.scrollTo(300);
+  p.sidebar.setData(DATA);
+  assert.equal(p.at(), 300);
 });
