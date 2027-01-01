@@ -1395,18 +1395,15 @@ export function tapPlan(card, kind, body, cards = new Map()) {
   const ref = card?.ref || key;
   const bare = !String(body.text || '').trim() && !(Array.isArray(body.files) && body.files.length);
   // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: a tap drawn from a
-  // version of the card it has moved from changes nothing; nor does a bare Start on a staged or ready card, which
-  // has had its Start (a ready one the pull starts). A Start drawn before the card moved stands while the card
+  // version of the card it has moved from changes nothing. A Start drawn before the card moved stands while the card
   // has still had none, as when a prototype pick moved it on a moment before the tap
-  // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+  // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md); one it has had already
+  // never gets here (first-wins.mjs).
   const tap = describeTap(kind, body);
   const implement = kind === 'item-message' && body.intent === 'build';
-  if (card && (tap.versioned || implement)) {
+  if (card && (tap.versioned || (implement && card.lane === 'done')) && body.version !== undefined && String(body.version) !== card.version) {
     const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
-    const stale = body.version !== undefined && String(body.version) !== card.version && (!implement || had);
-    if (stale || (kind === 'item-message' && bare && card.lane === 'todo' && ['staging', 'ready'].includes(card.storedPhase))) {
-      return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${atOf(card)} now`}, so nothing changed.` } };
-    }
+    return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${atOf(card)} now`}, so nothing changed.` } };
   }
   const event = { do: 'event' };
   const line = { do: 'line', command: tap.line };

@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTab } from '../shared/chrome.mjs';
 import { untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, emptyStorage, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
@@ -82,6 +82,7 @@ async function onPage(data, fn, size = { width: 390, height: 700 }) {
     const settled = () => ev('new Promise((ok) => { const last = new IntersectionObserver(() => { last.disconnect(); ok(); }); last.observe(document.body); })');
     const show = async (selector) => { await ev(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: 'center', behavior: 'instant' })`); await settled(); };
     await setScreen(tab, { ...size, touch: size.width < 900 });
+    await emptyStorage(tab, pages.origin);
     await tab.cdp('Page.enable');
     const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
     await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html` });

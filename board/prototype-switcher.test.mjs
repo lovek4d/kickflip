@@ -204,7 +204,7 @@ function prototypePage(url, { framed = false, inSheet = false, pillBoard = null,
   }
   win.top = framed || inSheet ? { AppShell: { open: (to) => { moves.push(['app', to]); return true; } } } : win;
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'ui-links.js', 'ui-enums.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
   win.PrototypeSwitcher.mount({ prototypeOptions, initial: 'A', render: (key) => rendered.push(key) });
   const part = (sel) => controls[0].parts[sel];

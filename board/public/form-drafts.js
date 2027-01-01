@@ -20,42 +20,29 @@
 //   BoardUI.formDrafts.ids(root)              the forms of root with something kept
 //   BoardUI.formDrafts.watch(root, fn)        fn(id) hears each form of root another device changed, open here or not.
 //                                             → stops it
-//   BoardUI.formDrafts.take(root, drafts)     a board answer's drafts
-//   BoardUI.formDrafts.load(root)             asks for them, for a page no board answer reaches; a failure leaves what
-//                                             the page has
+//   BoardUI.formDrafts.load(root)             asks root for its drafts (draft-sends.js)
 // Load it after ui.js and draft-sends.js.
 (function () {
   const { BoardDraftBox, BoardUI: { draftSends } } = /** @type {any} */ (globalThis);
   const HUB = '/_hub';
   const isForm = (id) => id.startsWith('form:');
-  // By root and id: {root, id, fields, heard: the server's draft, views: the open forms' {fill, own: the names changed in
-  // it}}.
+  // By root and id: {root, id, shown: the fields its views and watchers have, views: the open forms' {fill, own: the names
+  // changed in it}}.
   const forms = new Map();
   const watchers = new Set();
-  // The changes the server hasn't answered for.
-  const unanswered = ({ root, id }) => draftSends.of(root, id) ?? { fields: {}, times: {} };
-  function put(form, name, value) { if (value === null) delete form.fields[name]; else form.fields[name] = value; }
-  function formOf(root, id) {
+  // The fields with something kept, as this device has them.
+  const fieldsOf = ({ root, id }) => Object.fromEntries(Object.entries(draftSends.of(root, id)?.fields ?? {}).filter(([, value]) => value !== null));
+  function formOf(root, id, shown = fieldsOf({ root, id })) {
     const key = `${root}|${id}`;
-    if (!forms.has(key)) {
-      const form = { root, id, fields: {}, heard: null, views: new Set() };
-      for (const [name, value] of Object.entries(unanswered(form).fields)) put(form, name, value);
-      forms.set(key, form);
-    }
+    if (!forms.has(key)) forms.set(key, { root, id, shown, views: new Set() });
     return forms.get(key);
   }
 
-  function hear(form, draft) {
-    if (draft.at <= (form.heard?.at || '')) return false;
-    form.heard = draft;
-    return true;
-  }
-  // The server's fields in place of the page's, but for those with a change here it hasn't answered for.
+  // Tells the form's views and watchers the fields that aren't as they have them.
   function settle(form) {
-    const { fields = {}, times = {} } = form.heard;
-    const mine = unanswered(form).times;
-    const changed = Object.keys(times).filter((name) => !(name in mine) && (fields[name] ?? null) !== (form.fields[name] ?? null));
-    for (const name of changed) put(form, name, fields[name] ?? null);
+    const was = form.shown;
+    const now = form.shown = fieldsOf(form);
+    const changed = Object.keys({ ...was, ...now }).filter((name) => was[name] !== now[name]);
     for (const view of form.views) {
       const names = changed.filter((name) => !view.own.has(name));
       if (names.length) view.fill(names);
@@ -63,44 +50,31 @@
     if (changed.length) for (const { root, fn } of watchers) if (root === form.root) fn(form.id);
   }
   // When a field last changed, by the clock of the device it changed on, '' for never.
-  const changedAt = (form, name) => unanswered(form).times[name] ?? form.heard?.times?.[name] ?? '';
+  const changedAt = ({ root, id }, name) => draftSends.of(root, id)?.times[name] ?? '';
   // Changes fields, {name: value}, each at its time in times, or now, later than the change before it, answered or not.
   function change(form, fields, times = {}, how = {}) {
     const names = Object.keys(fields);
     if (!names.length) return;
-    for (const name of names) put(form, name, fields[name]);
     const at = (name) => times[name] ?? BoardDraftBox.stamp({ times: { [name]: changedAt(form, name) } }, name);
     draftSends.put(form.root, { id: form.id, text: '', files: [], fields, times: Object.fromEntries(names.map((name) => [name, at(name)])) }, how);
-  }
-
-  function take(root, drafts) {
-    for (const [id, draft] of Object.entries(drafts || {})) {
-      if (!isForm(id)) continue;
-      const form = formOf(root, id);
-      if (hear(form, draft)) settle(form);
-    }
-  }
-  async function load(root) {
-    try {
-      const r = await fetch(`${root}/api/drafts`, { cache: 'no-store' });
-      if (r.ok) take(root, (await r.json()).drafts);
-    } catch { /* out of reach: the page keeps what it has */ }
+    form.shown = fieldsOf(form);
   }
 
   function open(root, id, fill) {
     const form = formOf(root, id);
     const view = { fill, own: new Set() };
     form.views.add(view);
+    const names = () => Object.keys(fieldsOf(form));
     return {
-      fields: () => ({ ...form.fields }),
+      fields: () => fieldsOf(form),
       set(name, value) {
-        if ((form.fields[name] ?? null) === value) return;
+        if ((fieldsOf(form)[name] ?? null) === value) return;
         view.own.add(name);
         change(form, { [name]: value });
       },
-      ref: () => ({ root, id, names: Object.keys(form.fields) }),
-      sent: () => ({ root, id, names: Object.keys(form.fields), times: Object.fromEntries(Object.keys(form.fields).map((name) => [name, changedAt(form, name)])) }),
-      changedAt: () => Object.keys(form.fields).map((name) => changedAt(form, name)).sort().at(-1) ?? '',
+      ref: () => ({ root, id, names: names() }),
+      sent: () => ({ root, id, names: names(), times: Object.fromEntries(names().map((name) => [name, changedAt(form, name)])) }),
+      changedAt: () => names().map((name) => changedAt(form, name)).sort().at(-1) ?? '',
       close() { form.views.delete(view); draftSends.flush(root, { id }); },
     };
   }
@@ -111,28 +85,22 @@
       // At the time each was sent, so the newest change still wins: what was typed since stays, on any device.
       const sent = Object.keys(times).filter((name) => changedAt(form, name) <= times[name]);
       change(form, nulls(sent), Object.fromEntries(sent.map((name) => [name, new Date(Date.parse(times[name]) + 1).toISOString()])), { now: true, keepalive });
-    } else change(form, nulls([...new Set([...names, ...Object.keys(form.fields)])]), {}, { now: true, keepalive });
+    } else change(form, nulls([...new Set([...names, ...Object.keys(fieldsOf(form))])]), {}, { now: true, keepalive });
   }
   // The forms of root with something kept.
-  const ids = (root) => [...forms.values()].filter((form) => form.root === root && Object.keys(form.fields).length).map((form) => form.id);
+  const ids = (root) => draftSends.ids(root).filter((id) => isForm(id) && Object.keys(fieldsOf({ root, id })).length);
   function watch(root, fn) {
     const watcher = { root, fn };
     watchers.add(watcher);
     return () => watchers.delete(watcher);
   }
 
-  draftSends.onKept(({ root, id }, kept) => {
-    if (!isForm(id)) return;
-    const form = formOf(root, id);
-    hear(form, kept);
-    settle(form);
-  });
-  // What an earlier page left unsent.
-  for (const { root, draft } of draftSends.all()) if (isForm(draft.id)) formOf(root, draft.id);
+  // One nothing here has drawn yet is new to its watchers whole.
+  draftSends.onKept(({ root, id }) => { if (isForm(id)) settle(formOf(root, id, {})); });
   // Coming back to the page, an open form takes what another device typed meanwhile.
   globalThis.document?.addEventListener?.('visibilitychange', () => {
-    if (!document.hidden) for (const root of new Set([...forms.values()].filter((form) => form.views.size).map((form) => form.root))) load(root);
+    if (!document.hidden) for (const root of new Set([...forms.values()].filter((form) => form.views.size).map((form) => form.root))) draftSends.load(root);
   });
 
-  globalThis.BoardUI.formDrafts = { HUB, taskForm: (form, key) => `form:${form}:item:${key}`, open, empty, ids, watch, take, load };
+  globalThis.BoardUI.formDrafts = { HUB, taskForm: (form, key) => `form:${form}:item:${key}`, open, empty, ids, watch, load: draftSends.load };
 })();

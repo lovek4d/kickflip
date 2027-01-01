@@ -271,7 +271,10 @@ window.AppShell = (function () {
       await B.synced;
       othersTurn = true;
       ui.loadCopy.sync();
-      if (data?.sites?.length) ui.dropGone(new Set([...data.sites, ...(data.starting || [])].map((s) => s.route)));
+      if (data?.sites?.length) {
+        const routes = new Set([...data.sites, ...(data.starting || [])].map((s) => s.route));
+        ui.followRenames(routes).then(() => ui.dropGone(routes));
+      }
       if (current.view.kind !== 'hub') ui.pageCopy.refill(HUB_PAGES, SHAPE, getJSON);
       for (const route of boards()) await keepFresh(route);
       // Read afresh each time the app opens, as nothing tells the page a skill changed.

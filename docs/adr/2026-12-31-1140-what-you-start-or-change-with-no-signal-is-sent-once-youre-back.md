@@ -22,7 +22,7 @@ device's notifications go through `changes.js` as a `tap`:
   answer in JSON, since an answer without a reason reads as no answer and is tried again.
 
 A sign-in PIN being voided goes the same way. The files of a question whose page was left are a draft, which
-[is kept on the device until its server answers](2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md).
+[goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md).
 
 Left to one try on purpose: stopping a process, Exit orchestrator, Restart hub, Claude's sign-in and its cancel, showing
 a PIN and the test notification. Each is about this moment, and a late one could stop or end something started since. A

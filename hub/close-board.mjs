@@ -42,12 +42,17 @@ export function closedBoards(manifest = readManifest()) {
 export async function closeBoard(route, name, { live, stop, run } = {}) {
   checkRoute(route);
   return withSessionLock(route, async () => {
+    if (isClosed(route)) return { route, kept: [], next: '/_hub/', already: 'done' };
     checkClose(route, name);
     const { was: cursor } = await takeSession(route, 'close', { live, stop, run, before: watcherCursor });
     const { site, ...closed } = await closeEntry(route, cursor);
     return { ...closed, kept: site.base ? await removeBaseBoardTrees(route, site) : [], next: '/_hub/' };
   });
 }
+
+// A close, reopen or delete is first wins: one of a board already so changes nothing and answers {already: 'done'}.
+const isOpen = (route) => Boolean(routeRecord(readManifest().sites, route));
+const isClosed = (route) => !isOpen(route) && isBoardSite(routeRecord(readManifest().closed, route)?.site);
 
 // What refuses a close before anything stops.
 function checkClose(route, name) {
@@ -106,6 +111,7 @@ export async function reopenBoard(route) {
   checkRoute(route);
   return withSessionLock(route, async () => {
     const closed = routeRecord(readManifest().closed, route);
+    if (!closed && isOpen(route)) return { route, already: 'done' };
     if (!isBoardSite(closed?.site)) refuse('That board is not closed.', 404);
     const { base } = closed.site;
     const gone = base && !fs.existsSync(base.path);
@@ -206,6 +212,7 @@ export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir
   checkRoute(route);
   return withSessionLock(route, async () => {
     const entry = routeRecord(readManifest().closed, route);
+    if (!entry && !isOpen(route)) return { route, kept: [], already: 'done' };
     if (!isBoardSite(entry?.site)) refuse('That board is not closed.', 404);
     const dir = path.resolve(entry.site.dir);
     if (path.dirname(dir) !== path.resolve(sitesDir())) refuse(`Its folder ${dir} is outside the hub’s sites folder; delete refused.`, 409);

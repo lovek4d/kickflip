@@ -1,136 +1,100 @@
-// [A draft is kept on the device until its server answers](../../docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)
+// [What you change goes straight into the device's copy](../../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
 // The one sender of drafts, for the reply and New task boxes (drafts.js), the questions' picks, notes and files
-// (ui-questions.js questionDrafts) and the forms' fields (form-drafts.js). A change is kept in this browser as it is made,
-// goes to its server (shared/drafts.mjs) after a pause in changes, and is tried by the shared retries (app-sends.js) until
-// the server answers, over a reload too. It is quiet: a failed one draws nothing and holds no other send. One sender for
-// the whole app, whichever page is open.
-// A draft's changes are {id, text, files, choice?, fields?, times}: times names each field that changed, a form's by its
-// fields' names, and when, by this device's clock. Only those are changes; the server reads no other. A draft's changes
-// wait as one, each field its newest.
+// (ui-questions.js questionDrafts) and the forms' fields (form-drafts.js). This device has one record of each draft
+// (device-store.js, draft-record.js), which a change here and a server's answer both go into as they come, the newer of
+// each field, and which every box draws from. What was changed here goes to its server (shared/drafts.mjs) after a pause
+// in changes, and is tried by the shared retries (app-sends.js) until the server answers, over a reload too. It is quiet:
+// a failed one draws nothing and holds no other send. One sender for the whole app, whichever page is open.
+// A change is {id, text, files, choice?, fields?, times}: times names each field that changed, a form's by its fields'
+// names, and when, by this device's clock. Only those are changes.
 //   BoardUI.draftSends.put(root, draft, {now, keepalive})  a change to a draft of the site at root, a ClaudeSite root or
 //                                   HUB (form-drafts.js); now sends it without the pause, and keepalive in a request that
 //                                   outlives the page
-//   BoardUI.draftSends.of(root, id)      its changes the server hasn't answered for, or null
-//   BoardUI.draftSends.all(root)         every draft's, as {root, draft}, root's alone when given
-//   BoardUI.draftSends.over(kept, changes)  the draft kept with changes, if any, made to it, for one that is no form's
+//   BoardUI.draftSends.take(root, drafts, asOf)  a server's answer with every draft it has, {id: draft}, or none where it
+//                                   says they haven't changed. One it lacks goes from the device, unless a change to it is
+//                                   unsent or it was saved after asOf, the server's time of the answer
+//   BoardUI.draftSends.load(root)        asks for them, for a page no board answer reaches; a failure leaves what the
+//                                   device has
+//   BoardUI.draftSends.of(root, id)      the draft as this device has it, or null
+//   BoardUI.draftSends.ids(root)         every draft's id
 //   BoardUI.draftSends.flush(root, {id, keepalive})  ends the pause of root's changes, or of one draft's
 //   BoardUI.draftSends.again()           tries every one that failed now, as a server is back in reach
-//   BoardUI.draftSends.onKept(fn)        fn({root, id}, kept) hears each draft as its server keeps it, once a save is
-//                                   answered. → stops it
-// Load it after draft-box.js and app-sends.js, and before form-drafts.js.
+//   BoardUI.draftSends.dropAnswered(gone)  drops the drafts of each root gone(root) is true for, but for the unsent
+//   BoardUI.draftSends.onKept(fn)        fn({root, id}) hears each draft that changed but for a change put here. → stops it
+// Load it after draft-box.js, app-sends.js and device-store.js, and before form-drafts.js.
 (function () {
   const { BoardDraftBox, BoardUI } = /** @type {any} */ (globalThis);
-  const { retryClock, outboxSends, sendWithin } = BoardUI;
-  const STORED = 'kickflip.unsaved:';
-  const FIELDS = ['text', 'files', 'choice'];
-
-  // ---- A draft's changes ----
-  // later's changes joined to earlier's, the newer of each field.
-  function joined(earlier, later) {
-    if (!earlier) return later;
-    const older = Object.keys(earlier.times).filter((name) => !(later.times[name] >= earlier.times[name]));
-    const taken = (from) => Object.fromEntries(older.filter((name) => name in from).map((name) => [name, from[name]]));
-    const times = { ...later.times, ...taken(earlier.times) };
-    if (later.fields) return { ...later, fields: { ...earlier.fields, ...later.fields, ...taken(earlier.fields) }, times };
-    return { ...later, ...taken(earlier), times };
-  }
-  // draft without its changes made by the times an answered save carried, or null with none left.
-  function since(draft, answered) {
-    const names = Object.keys(draft.times).filter((name) => !(draft.times[name] <= answered[name]));
-    if (!names.length) return null;
-    const only = (from) => Object.fromEntries(names.filter((name) => name in from).map((name) => [name, from[name]]));
-    return { ...draft, ...(draft.fields ? { fields: only(draft.fields) } : {}), times: only(draft.times) };
-  }
-  function over(kept, changes) {
-    if (!changes) return kept;
-    const names = FIELDS.filter((name) => name in changes.times);
-    return { ...kept, ...Object.fromEntries(names.map((name) => [name, changes[name]])), times: { ...kept.times, ...changes.times } };
-  }
-
-  // ---- This browser's store ----
-  // Every tab of the app writes to it, so a write joins what another tab left there and an answer takes out only what it
-  // answers.
-  const store = {
-    read(sendId) { try { return JSON.parse(localStorage.getItem(STORED + sendId)); } catch { return null; } },
-    write(sendId, m) {
-      try { if (m) localStorage.setItem(STORED + sendId, JSON.stringify(m)); else localStorage.removeItem(STORED + sendId); } catch { /* storage blocked or full: this page alone keeps it */ }
-    },
-    all() {
-      try {
-        return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith(STORED)).map((k) => JSON.parse(localStorage.getItem(k)));
-      } catch { return []; }
-    },
-    join(m) { this.write(m.sendId, { ...m, draft: joined(this.read(m.sendId)?.draft, m.draft) }); },
-    answer(sendId, times) {
-      const m = this.read(sendId);
-      const draft = m && since(m.draft, times);
-      this.write(sendId, draft && { ...m, draft });
-    },
-  };
+  const { retryClock, outboxSends, sendWithin, device, draftRecord } = BoardUI;
+  const idOf = (root, id) => `${root}|${id}`;
+  const keyOf = (sendId) => `draft|${sendId}`;
+  const recordsOf = (root = null) => device.all(root === null ? 'draft|' : `draft|${root}|`);
+  const recordAt = (sendId) => device.get(keyOf(sendId));
 
   // ---- Sending ----
-  // By sendId, <root>|<draft id>: {sendId, root, draft, ts} and what app-sends.js adds.
-  const entries = new Map(store.all().map((m) => [m.sendId, m]));
-  const idOf = (root, id) => `${root}|${id}`;
-  // By sendId: the timer of a change still in its pause, the times the last try carried and its answer, and the times of a
-  // save sent in a request that outlives the page.
+  // By sendId, <root>|<draft id>: the timer of a change still in its pause, the times the last try carried and its
+  // answer, and the times of a save sent in a request that outlives the page.
   const pauses = new Map();
   const tried = new Map();
   const answers = new Map();
   const leaving = new Map();
+  // The drafts whose board is closed or removed: they wait, unsent, for it to be back.
+  const parked = new Set();
   const listeners = new Set();
+  const tell = ({ root, id }) => { for (const fn of listeners) fn({ root, id }); };
+  const unsent = (root = null) => recordsOf(root).filter((m) => m.unsent.length);
+  const timesOf = (m) => draftRecord.unsentOf(m).times;
 
-  async function post({ root, draft }, { signal, keepalive = false }) {
-    const r = await fetch(`${root}/api/drafts`, { method: 'POST', signal, keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...draft, text: BoardDraftBox.fit(draft.text) }) });
+  async function post(m, { signal, keepalive = false }) {
+    const draft = draftRecord.unsentOf(m);
+    const r = await fetch(`${m.root}/api/drafts`, { method: 'POST', signal, keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...draft, text: BoardDraftBox.fit(draft.text) }) });
     if (!r.ok) {
-      // A board that was removed takes no draft, now or later.
-      const reason = r.headers?.get('x-kickflip-down') === 'removed' ? 'No such board' : (await r.json().catch(() => null))?.error;
-      throw Object.assign(new Error(`drafts ${r.status}`), { status: r.status, reason });
+      if (r.headers?.get('x-kickflip-down') === 'removed') parked.add(m.sendId);
+      throw Object.assign(new Error(`drafts ${r.status}`), { status: r.status, reason: (await r.json().catch(() => null))?.error });
     }
     return r.json();
   }
-  // The server answered for the changes made by times: what changed since stays, to go next.
-  function answered(sendId, times) {
-    store.answer(sendId, times);
-    const m = entries.get(sendId);
-    const draft = m && since(m.draft, times);
-    if (draft) entries.set(sendId, { sendId, root: m.root, draft, ts: m.ts }); else entries.delete(sendId);
-  }
-  const tell = ({ root, draft }, kept) => { for (const fn of listeners) fn({ root, id: draft.id }, kept); };
+  // The server answered a save of the fields in times with the draft as it keeps it, or refused it with none: what
+  // changed since stays unsent, to go next.
+  const answered = (sendId, times, kept) => device.edit(keyOf(sendId), (m) => (kept ? draftRecord.answered(m, times, kept) : draftRecord.refused(m, times)));
 
   const clock = retryClock({ later: (ms, fn) => setTimeout(fn, ms), online: () => true, shown: () => false });
+  const entries = () => unsent().filter((m) => !parked.has(m.sendId));
   const sends = outboxSends({
-    clock, quiet: true, entries: () => [...entries.values()], laneOf: (m) => m.sendId, alive: () => true,
-    next: (sendId, fresh) => [entries.get(sendId)].filter((m) => m && fresh(m) && !pauses.has(sendId) && !leaving.has(sendId)),
+    clock, quiet: true, entries, laneOf: (m) => m.sendId, alive: () => true,
+    next: (sendId, fresh) => entries().filter((m) => m.sendId === sendId && fresh(m) && !pauses.has(sendId) && !leaving.has(sendId)),
     save(list) {
-      for (const m of list) entries.set(m.sendId, m);
-      for (const sendId of [...entries.keys()]) if (!list.some((m) => m.sendId === sendId)) answered(sendId, tried.get(sendId));
+      for (const { sendId, tries, retryAt } of list) {
+        const m = recordAt(sendId);
+        if (m.tries !== tries || m.retryAt !== retryAt) device.edit(keyOf(sendId), (now) => now && { ...now, tries, retryAt });
+      }
+      for (const { sendId } of entries()) if (!list.some((m) => m.sendId === sendId)) answered(sendId, tried.get(sendId), answers.get(sendId));
     },
     async post(m, signal) {
-      tried.set(m.sendId, m.draft.times);
+      tried.set(m.sendId, timesOf(m));
       answers.set(m.sendId, await post(m, { signal }));
     },
-    sent: (m) => tell(m, answers.get(m.sendId)),
-    // One the server refuses, such as a field too long to keep, stays in its box alone.
-    refused: (m) => answered(m.sendId, tried.get(m.sendId)),
+    sent: (m) => tell({ root: m.root, id: m.draft.id }),
+    // One the server refuses, such as a field too long to keep, stays on this device alone.
+    refused: (m) => answered(m.sendId, tried.get(m.sendId), null),
     changed: () => {},
   });
 
   // Sends m now, beside a try that may not outlive the page.
   async function leave(m) {
-    const { times } = m.draft;
-    if (leaving.get(m.sendId) === times) return;
-    leaving.set(m.sendId, times);
+    const times = timesOf(m);
+    const carried = JSON.stringify(times);
+    if (leaving.get(m.sendId) === carried) return;
+    leaving.set(m.sendId, carried);
     const kept = await sendWithin((signal) => post(m, { signal, keepalive: true })).catch(() => null);
-    if (leaving.get(m.sendId) === times) leaving.delete(m.sendId);
-    if (kept) { answered(m.sendId, times); tell(m, kept); }
+    if (leaving.get(m.sendId) === carried) leaving.delete(m.sendId);
+    if (kept) { answered(m.sendId, times, kept); tell({ root: m.root, id: m.draft.id }); }
     sends.flush(m.sendId);
   }
   function go(sendId, keepalive = false) {
     clearTimeout(pauses.get(sendId));
     pauses.delete(sendId);
-    const m = entries.get(sendId);
-    if (!m) return;
+    const m = recordAt(sendId);
+    if (!m?.unsent.length) return;
     if (keepalive) leave(m);
     else if (m.tries) sends.tryNow(sendId);
     else sends.flush(sendId);
@@ -138,30 +102,63 @@
 
   function put(root, draft, { now = false, keepalive = false } = {}) {
     const sendId = idOf(root, draft.id);
-    const was = entries.get(sendId);
-    const m = { ts: new Date().toISOString(), ...was, sendId, root, draft: joined(was?.draft, draft) };
-    entries.set(sendId, m);
-    store.join(m);
+    const of = { sendId, root, ts: new Date().toISOString() };
+    device.edit(keyOf(sendId), (m) => draftRecord.changed(m, of, draft));
+    parked.delete(sendId);
     clearTimeout(pauses.get(sendId));
     if (now || keepalive) go(sendId, keepalive);
     else pauses.set(sendId, setTimeout(() => go(sendId), BoardDraftBox.PAUSE_MS));
   }
-  const all = (root = null) => [...entries.values()].filter((m) => root === null || m.root === root);
   function flush(root, { id = null, keepalive = false } = {}) {
-    for (const m of all(root)) if ((id === null || m.draft.id === id) && (keepalive || pauses.has(m.sendId))) go(m.sendId, keepalive);
+    for (const m of unsent(root)) if ((id === null || m.draft.id === id) && (keepalive || pauses.has(m.sendId))) go(m.sendId, keepalive);
+  }
+
+  // ---- The server's drafts ----
+  function take(root, drafts, asOf) {
+    // It answers, so it is open again.
+    for (const { sendId } of recordsOf(root)) if (parked.delete(sendId)) go(sendId);
+    if (!drafts) return;
+    for (const [id, draft] of Object.entries(drafts)) {
+      const sendId = idOf(root, id);
+      if (device.edit(keyOf(sendId), (m) => draftRecord.taken(m, { sendId, root, id }, draft))) tell({ root, id });
+    }
+    // One with no at was never on the server, which refused it.
+    for (const { sendId, draft } of recordsOf(root)) {
+      if (draft.at <= asOf && !Object.hasOwn(drafts, draft.id)) device.edit(keyOf(sendId), (m) => (m?.unsent.length ? m : undefined));
+    }
+  }
+  async function load(root) {
+    // One saved while the answer is on its way may be missing from it.
+    const asOf = recordsOf(root).map((m) => m.draft.at ?? '').sort().at(-1) ?? '';
+    try {
+      const r = await fetch(`${root}/api/drafts`, { cache: 'no-store' });
+      if (r.ok) take(root, (await r.json()).drafts, asOf);
+    } catch { /* out of reach: the page keeps what it has */ }
   }
 
   // As the page may go, every change goes at once.
-  const leaveAll = () => { for (const { sendId } of all()) go(sendId, true); };
+  const leaveAll = () => { for (const { sendId } of unsent()) go(sendId, true); };
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) leaveAll(); else clock.look(); });
   globalThis.addEventListener?.('pagehide', leaveAll);
   globalThis.addEventListener?.('online', clock.all);
 
+  device.onChange((keys, { tab }) => {
+    const drafts = keys.filter((key) => key.startsWith('draft|')).map((key) => device.get(key)).filter(Boolean);
+    for (const { root, draft } of drafts) tell({ root, id: draft.id });
+    if (drafts.length && !tab) sends.resume();
+  });
+
   BoardUI.draftSends = {
-    put, over, flush,
-    of: (root, id) => entries.get(idOf(root, id))?.draft ?? null,
-    all: (root) => all(root).map((m) => ({ root: m.root, draft: m.draft })),
-    again: clock.all,
+    put, flush, take, load,
+    of: (root, id) => recordAt(idOf(root, id))?.draft ?? null,
+    ids: (root) => recordsOf(root).map((m) => m.draft.id),
+    again() {
+      const back = [...parked];
+      parked.clear();
+      clock.all();
+      for (const sendId of back) go(sendId);
+    },
+    dropAnswered(gone) { for (const { sendId, root, unsent: waits } of recordsOf()) if (!waits.length && gone(`${root}/`)) device.edit(keyOf(sendId), () => undefined); },
     onKept(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };
   // What an earlier page left goes out at once.

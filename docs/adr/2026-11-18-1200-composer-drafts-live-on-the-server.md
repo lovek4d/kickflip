@@ -4,7 +4,7 @@ Amended by [a send takes what its box shows](2026-12-31-0748-a-send-takes-what-i
 
 Amended by [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md): a form's fields are a draft too, the hub keeps its own forms', a question's draft has files, and the store is `shared/drafts.mjs`.
 
-Amended by [a draft is kept on the device until its server answers](2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md): each change is kept in the browser and retried until the server has it, and an unanswered one holds back only its own field.
+Amended by [what you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md): each device keeps every draft as its server last said it, with its own changes in it, each retried until the server has it and holding back only its own field.
 
 Amended by [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md): the newest change to each field wins, by the device's clock, in place of the last save to arrive, and the design a prototype page last showed is a draft too.
 

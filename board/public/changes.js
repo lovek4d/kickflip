@@ -1,25 +1,20 @@
 // [A change sent again runs once and never undoes a newer one](../../docs/adr/2026-12-26-1400-a-change-sent-again-runs-once-and-never-undoes-a-newer-one.md)
 // The settings' own sender, for the hub page, Hub settings and Board settings: a change shows on its control at once and
 // is sent until the server takes it or refuses it (app-sends.js), whichever page is open. The control pulses meanwhile,
-// red from the first failed try. It is one for the whole app, and a change left by a reload goes on from this browser's
-// store, but for a secret, which is never stored, and a tap, which starts something on the host and so goes with its page
+// red from the first failed try. It is one for the whole app, and a change left by a reload goes on from this device's
+// store (device-store.js), but for a secret, which is never stored, and a tap, which starts something on the host and so
+// goes with its page
 // ([What you start or change with no signal is sent once you're back](../../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)).
-// Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
+// A setting is newest wins; closing, reopening or deleting a board, and placing or dismissing a routed message, is first
+// wins ([What you change goes straight into the device's copy](../../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)).
+// Needs ui.js, ui-sheet.js, app-sends.js and device-store.js; toasts.js when it toasts.
 (function () {
-  const { retryClock, outboxSends, stateOf, openSheets, madeNow, heardOf, iconText } = globalThis.BoardUI;
-  const STORED = 'kickflip.change:';
-  const store = {
-    all() {
-      try {
-        return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith(STORED)).map((k) => JSON.parse(localStorage.getItem(k)));
-      } catch { return []; }
-    },
-    put(m) { try { localStorage.setItem(STORED + m.sendId, JSON.stringify(m)); } catch { /* storage blocked or full */ } },
-    drop(m) { try { localStorage.removeItem(STORED + m.sendId); } catch { /* storage blocked here */ } },
-  };
+  const { retryClock, outboxSends, stateOf, openSheets, madeNow, heardOf, iconText, device } = globalThis.BoardUI;
+  const SET = 'set|';
+  const inOrder = (list) => list.sort((a, b) => a.ts.localeCompare(b.ts));
 
   // {sendId, name, url, method, type, body, ts, at?, value?, secret?, tap?} and what app-sends.js adds. ts is when the owner made it.
-  let entries = store.all().sort((a, b) => a.ts.localeCompare(b.ts));
+  let entries = inOrder(device.all(SET));
   let online = true;
   const waiting = new Map();
   const answers = new Map();
@@ -32,8 +27,10 @@
   const tries = new Map();
 
   function save(list) {
-    for (const m of entries) if (!list.some((o) => o.sendId === m.sendId)) store.drop(m);
-    for (const m of list) if (!m.secret && !m.tap && !entries.includes(m)) store.put(m);
+    const had = new Set(entries.map((m) => m.sendId));
+    for (const m of entries) if (!list.some((o) => o.sendId === m.sendId)) device.edit(SET + m.sendId, () => undefined);
+    // One another tab saw answered doesn't come back.
+    for (const m of list) if (!m.secret && !m.tap && !entries.includes(m)) device.edit(SET + m.sendId, (now) => (now || !had.has(m.sendId) ? m : undefined));
     entries = list;
   }
 
@@ -228,6 +225,17 @@
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
   globalThis.addEventListener?.('online', () => { online = true; clock.all(); });
   sends.resume();
+  // What an earlier page left, from a store that opened after this page did. One set again here since is over.
+  device.onChange((keys, { tab }) => {
+    if (tab) return;
+    const left = keys.filter((key) => key.startsWith(SET)).map((key) => device.get(key)).filter((m) => m && !entries.some((o) => o.sendId === m.sendId));
+    if (!left.length) return;
+    const over = left.filter((m) => entries.some((o) => o.name === m.name));
+    for (const m of over) device.edit(SET + m.sendId, () => undefined);
+    entries = inOrder([...entries, ...left.filter((m) => !over.includes(m))]);
+    changed();
+    sends.resume();
+  });
 
   globalThis.BoardUI.changes = {
     send, draw, reached, takeBack, toast,

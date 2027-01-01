@@ -48,7 +48,7 @@ function pageOn(hub, { skew = 0, kept = new Map() } = {}) {
   document.body.innerHTML = `<form action="/_hub/settings/codex" role="group">${['half', 'auto', 'off'].map((v) => `<button name="value" value="${v}" aria-pressed="${v === 'half'}">${v}</button>`).join('')}</form>`;
   for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js']) vm.runInContext(read(file), context);
   context.BoardUI.openSheets = () => [];
-  for (const file of ['app-sends.js', 'changes.js']) vm.runInContext(read(file), context);
+  for (const file of ['app-sends.js', 'draft-record.js', 'device-store.js', 'changes.js']) vm.runInContext(read(file), context);
   const { changes } = context.BoardUI;
   const button = (v) => document.body.querySelectorAll('button').find((b) => b.getAttribute('value') === v);
   return {

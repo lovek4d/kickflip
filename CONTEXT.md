@@ -367,6 +367,21 @@ A press of a button on the board by the owner, recorded as an event. The board s
 Rules: [every owner tap the server can apply draws at once](docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md), [a tap waits for the server to record it](docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md), [owner taps wait for the host in the outbox](docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md), [only a send the owner tapped toasts when it fails](docs/adr/2026-12-01-2200-only-a-send-the-owner-tapped-toasts-when-it-fails.md), [a failed send retries by itself, and an X takes it back](docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md), [a tap moves its task at once and pulses until it's saved](docs/adr/2026-12-26-1130-a-tap-moves-its-task-at-once-and-pulses-until-its-saved.md), [a pure tap plan decides what an owner tap does](docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md).
 _Avoid_: action, click
 
+**Newest wins**:
+The kind of change where the one made last stands, whichever arrives last: typed words, picks, settings, read marks, and a tap that sets a state either way, such as Done and Reopen.
+Rules: [what you change goes straight into the device's copy](docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md), [every choice is kept before it's confirmed](docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md), [an old tap on a task never undoes a newer one](docs/adr/2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md).
+_Avoid_: last write wins
+
+**First wins**:
+The kind of change where the first to reach the server stands and a repeat counts as done: Start, Merge, closing a board. It holds for one round of the task's state, so a Start after the task went back to Todo is a new one.
+Rules: [what you change goes straight into the device's copy](docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md).
+_Avoid_: act, once only
+
+**Append**:
+The kind of change where each one is added, and none replaces or joins another: messages, requests, new tasks, answers, files.
+Rules: [what you change goes straight into the device's copy](docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md).
+_Avoid_: additive, keep all
+
 **Item file**:
 The JSON file a board's tasks are stored in, with its title and repo. It is storage only: no lane shows it as a group or a label.
 Rules: [waves are dropped; deps and Related carry order and grouping](docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md), [a lineup is called a wave, and the wave file an item file](docs/adr/2026-11-09-2100-a-lineup-is-called-a-wave-and-the-wave-file-an-item-file.md).
@@ -1131,7 +1146,9 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `attach.js` | Picking and uploading attachments, each to the site of the board view around its composer, and keeping each picked file on the device until the board has it ([a picked file is kept on the device until the board has it](docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)); it needs `ui-snapshot.js` |
 | `form-drafts.js` | `BoardUI.formDrafts`: what is typed in a form and not confirmed, kept as a draft on its board's server or the hub's, each task's and each form's its own ([every form keeps what you typed](docs/adr/2026-12-26-1900-every-form-keeps-what-you-typed.md)); `form-drafts.test.mjs` tests it |
 | `draft-box.js` | What every drafted text box shares, with `shared/drafts.mjs` too: its 20,000-character cap, the pause before a save, the time each change is stamped with, and what runs as the page hides ([a drafted text box holds 20,000 characters](docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md)). And for any box of the page, whether it was left and the wait for a press to end ([a box you emptied stays empty when you leave it](docs/adr/2026-12-31-0739-a-box-you-emptied-stays-empty-when-you-leave-it.md)) |
-| `draft-sends.js` | `BoardUI.draftSends`, the one sender of every draft, a box's, a question's or a form's: each change kept in this browser until its server answers, tried by the shared retries and over a reload, and drawing nothing ([a draft is kept on the device until its server answers](docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)); `draft-sends.test.mjs` tests it |
+| `device-store.js` | `BoardUI.device`: what the owner changed on this device, a record for each draft, setting and send, in the database the boards' copies are in, or in localStorage while that doesn't open ([what you change goes straight into the device's copy](docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)); `device-store.test.mjs` tests it |
+| `draft-record.js` | `BoardUI.draftRecord`: what a change, an answer and another tab's record each make of a draft's record, the newest of each field and which ones the server hasn't answered for |
+| `draft-sends.js` | `BoardUI.draftSends`, the one reader and sender of every draft, a box's, a question's or a form's: what its server says joined with what was typed here, tried by the shared retries and over a reload, and drawing nothing; `draft-sends.test.mjs` tests it |
 | `drafts.js` | `B.drafts`: the thread reply and New task boxes' drafts, text and files, saved on the board server (a question's unsent pick, note and files, `q:<id>`, and the design a prototype page last showed, `shown:<page>`, are `BoardUI.questionDrafts` in `ui-questions.js`), and drawn from every answer of it, for every device ([composer drafts live on the server](docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md), [every choice is kept before it's confirmed](docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md)) |
 | `prototype.html` | The one prototype page: the server fills in a recorded topic's title, header and options, and `app.html`'s stylesheets and scripts; the stage that contains each option, and the pill's room below it |
 | `prototype-kit.js` | The **kit** and the stage: draws a prototype's one file once and switches its options in place, each scroll kept, or, for a prototype recorded with a file per option, ends the last option's cleanup, listeners and timers and renders the next into a fresh stage at the same scroll; turns links and forms in the stage into toasts; `prototype-kit.test.mjs` tests it |

@@ -62,7 +62,7 @@ async function checkMergeable(site, key, tapped) {
   if (!cardPRs(item, boardRepoOf(site, itemFile)).length) fail(`${key} has no repo`);
 }
 const claimMerge = (site, key) => editItem(site, key, (item) => {
-  if (item.merging) throw Object.assign(new BoardError(`${key} is already merging. Its thread will say how that ends.`), { notMerged: true });
+  if (item.merging) throw Object.assign(new BoardError(`${key} is already merging. Its thread will say how that ends.`), { notMerged: true, merging: true });
   item.merging = { at: new Date().toISOString(), pid: process.pid };
 });
 // → whether the card was merging
@@ -83,13 +83,17 @@ export async function mergeCard(site, key, opts) {
 // The owner's Merge tap: the card reads merging and its "Merge requested" line, with sendId, is written, or it throws why
 // there is nothing to merge, a refusal with status 409, which the page's outbox drops
 // (docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md). → a function that merges, its outcome a thread line, and never
-// rejects. A failure with no line of its own leaves the merge to settleMerges, as GitHub may have merged by then.
+// rejects, or null when another tap's merge runs, as the first one stands. A failure with no line of its own leaves the
+// merge to settleMerges, as GitHub may have merged by then.
 /** @param {string} site @param {string} key @param {{anyway?: boolean, sendId?: string}} [opts] */
 export async function tapPRMerge(site, key, { anyway, sendId } = {}) {
   try {
     await checkMergeable(site, key, true);
     await claimMerge(site, key);
-  } catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
+  } catch (e) {
+    if (e.merging) return null;
+    throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e;
+  }
   try {
     await appendCommand(site, key, { who: 'love', command: 'merge', sendId });
     await liftAsk(site, key);

@@ -1,5 +1,7 @@
 # A draft is kept on the device until its server answers
 
+Superseded by [What you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md): a draft's record stays on the device once its server has answered, and only its unsent mark goes. The one sender, its retries and its quiet stand. A refused change stays in its box on this device, and one for a board that is closed waits for it to open again.
+
 lovek4d/kickflip#2251. Amends [composer drafts live on the server](2026-11-18-1200-composer-drafts-live-on-the-server.md)
 (how a save is sent), [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md)
 (what a page takes while a change is unanswered) and [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md)

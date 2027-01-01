@@ -262,10 +262,12 @@ export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageG
 
 const refused = (status, message) => Object.assign(new Error(message), { status });
 // The owner puts request id's ask, which no board took, on the board at route: filed there as an ask with its words,
-// intent and files from the last board's copy, its routed line naming the owner, and its row placed.
+// intent and files from the last board's copy, its routed line naming the owner, and its row placed. First wins: one
+// already on a board stays there.
 export async function placeRow(id, route, { manifest = readManifest() } = {}) {
   const boards = listBoards(manifest);
   const entry = readRouted().find((e) => e.id === id);
+  if (entry?.placed) return;
   if (!entry?.unplaced) throw refused(409, "that row isn't waiting for a board");
   const target = boards.find((b) => b.route === route);
   if (!target) throw refused(404, `no board at /${route} in the hub's manifest`);

@@ -20,7 +20,7 @@ function page() {
   }, document);
   const store = new Map();
   const B = (root) => ({ root, site: { root: '/_hub' }, store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, v) },
-    $: (s) => root.querySelector(s), alive: () => true, tick() {}, atUnmount() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) });
+    $: (s) => root.querySelector(s), alive: () => true, tick() {}, atUnmount() {}, own() {}, on: (target, type, fn) => listeners.push({ target, type, fn }) });
   const click = (target) => listeners.filter((l) => l.type === 'click' && l.target?.contains?.(target)).forEach((l) => l.fn({ target }));
   return { document, listeners, Element, B, click };
 }
@@ -28,7 +28,7 @@ function page() {
 const SHEET = vm.createContext({ BoardUI: {} });
 vm.runInContext(fs.readFileSync(new URL('../board/public/ui-sheet.js', import.meta.url), 'utf8'), SHEET);
 const BOARD_UI = { sheetHead: SHEET.BoardUI.sheetHead, BUSY: ' disabled aria-busy="true"', onBackdrop: (ev, backdrop) => ev.target === backdrop, outsideBox: () => true,
-  swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {} };
+  swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {}, device: { onChange: () => () => {} } };
 
 test('Show PIN opens Sign in a device on the PIN and the address, drains to orange, renews at 0 after voiding the old PIN, and voids the live one on close or pagehide', async () => {
   const { listeners, Element, B, click } = page();

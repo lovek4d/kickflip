@@ -9,9 +9,8 @@ import { fillRefs } from '../shared/refs.mjs';
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
 // docs/adr/2026-12-22-1403-a-merge-runs-in-the-background-and-its-task-says-so.md: GitHub's refusal is a thread line.
-// docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a tap with nothing to merge is answered 409, which the outbox drops
-// rather than reading it not sent and sending it again; a failed run a later run of the same check replaced holds nothing.
-test("the Merge tap merges the card in the board server, and a refusal goes in the card's thread, with no event to wake the session; a done card's tap is a 409", async (t) => {
+// docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a failed run a later run of the same check replaced holds nothing.
+test("the Merge tap merges the card in the board server, and a refusal goes in the card's thread, with no event to wake the session; a tap on a merged card counts as done", async (t) => {
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
   fs.mkdirSync(data, { recursive: true });
@@ -41,6 +40,5 @@ test("the Merge tap merges the card in the board server, and a refusal goes in t
   assert.equal(thread('t/A1').at(-1), 'Merged PR o/r#7');
   assert.doesNotMatch(events(), /card-merge/);
 
-  const again = await tap('t/A1');
-  assert.deepEqual([again.status, await again.json()], [409, { error: 't/A1 is done' }]);
+  assert.equal((await (await tap('t/A1')).json()).already, 'done');
 });

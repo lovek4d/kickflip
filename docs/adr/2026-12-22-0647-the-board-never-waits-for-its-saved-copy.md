@@ -7,6 +7,10 @@ paint and the first load, [A board out of reach keeps its copy, undimmed, or sho
 on when the landing shows, and [The hub page paints its last answer at once](2026-11-17-1700-the-hub-page-paints-its-last-answer-at-once.md)
 on the live answer waiting for the copy.
 
+Extended by [What you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
+to what the owner changed, which is in the same database. Nothing drawn waits for that either, but a change has to be
+kept somewhere, so after 2 seconds with no database it goes to localStorage.
+
 ## Context
 
 A board read its saved copy, then loaded the live board. Opening the browser's database can fire no event at all, neither

@@ -127,7 +127,7 @@ async function openBoard(route, { width = 1280, height = 1000, scheme = 'light',
     await seen(`window.taps > ${before}`, 'the click');
   };
   const page = {
-    tab, ev, spot,
+    tab, ev, seen, spot,
     async load(ahead) {
       const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(null); } }); });
       await tab.cdp('Page.navigate', { url: `${pages.origin}/page.html?route=${route}&ahead=${ahead}` });
@@ -300,7 +300,8 @@ describe('a removed chip', { skip: !chromeInstalled, concurrency: 4 }, () => {
       await page.clock(60_000);
       await page.click(removal('glossary'));
       await other.load(1);
-      const held = await other.ev(`JSON.parse(localStorage.getItem('site:tabs:outbox')).map((m) => [m.fields.tag, m.heldUntil > Date.now()])`);
+      await other.seen(`BoardUI.device.list('outbox', 'tabs').length`, "the device's store is read");
+      const held = await other.ev(`BoardUI.device.list('outbox', 'tabs').map((m) => [m.fields.tag, m.heldUntil > Date.now()])`);
       assert.deepEqual([held, boardAt('tabs').sent], [[['glossary', true]], []]);
       // Dies with no event run.
       page.tab.cdp('Page.crash').catch(() => {});

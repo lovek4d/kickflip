@@ -22,9 +22,9 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 // The sheets' header is the board's own (ui-sheet.js sheetHead), and so is how a live status is drawn
 // (ui-progress-bar.js counted).
 const SHARED = vm.createContext({ BoardUI: {} });
-for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
-const { sheetHead, counted, withCount, iconText } = SHARED.BoardUI;
-const BOARD_UI = { sheetHead, counted, withCount, iconText,header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {}, pageCopy: { saveAnswer: async () => {}, answer: async () => { throw new Error('down'); } }, onceOnline: (what) => `${what} will show once you’re back online.` };
+for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-sheet.js', 'draft-record.js', 'device-store.js']) vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), SHARED);
+const { sheetHead, counted, withCount, iconText, device } = SHARED.BoardUI;
+const BOARD_UI = { sheetHead, counted, withCount, iconText, device, header: () => '', BUSY: ' disabled aria-busy="true"', waitOn: (control, promise) => promise, onBackdrop: (ev, backdrop) => ev.target === backdrop, swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '', foldKind: () => () => {}, pageCopy: { saveAnswer: async () => {}, answer: async () => { throw new Error('down'); } }, onceOnline: (what) => `${what} will show once you’re back online.` };
 const memoryStore = () => { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), set: (k, v) => m.set(k, v) }; };
 const HUB_PAGE = () => ({ site: { root: '/_hub' }, store: memoryStore(), tick() {}, own() {}, alive: () => true, toast() {} });
 // hub-kit.js's surface with no save or load of its own; live(B, opts) gives a test the view's paint through heard(opts).
@@ -193,7 +193,7 @@ test('Hub settings modals keep summaries, turn this device on, pause the hub inl
       return { ok: false, json: async () => ({}) };
     },
   });
-  for (const file of ['draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
+  for (const file of ['draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'form-drafts.js', 'ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   heldLive(context, (opts) => { live = opts; });

@@ -78,8 +78,7 @@ test("a slow Merge answers its tap at once and reads merging until GitHub finish
   assert.equal((await first).status, 200);
 
   const second = await tap('A1', 'two');
-  assert.equal(second.status, 409);
-  assert.match((await second.json()).error, ALREADY);
+  assert.equal((await second.json()).already, 'done');
   await assert.rejects(mergeCard(site, 't/A1'), ALREADY);
   assert.deepEqual(words('A1'), ['Merge requested']);
 
@@ -96,7 +95,7 @@ test('two devices tapping Merge at once start one merge', async (t) => {
   const { tap } = client(base);
   const answers = await Promise.all([tap('A1', 'phone'), tap('A1', 'desk')]);
   await settled();
-  assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(answers.map((r) => r.status), [200, 200]);
   assert.equal(mergesOf(20), 1);
   assert.deepEqual(words('A1'), ['Merge requested', 'Merged PR o/r#20']);
 });

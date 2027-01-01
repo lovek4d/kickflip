@@ -13,7 +13,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = ['ui-icon-text', 'ui-requests', 'ui', 'ui-sheet', 'draft-box', 'ui-links', 'ui-enums', 'ui-progress-bar', 'ui-threads', 'ui-questions', 'ui-markdown', 'dialogs', 'app-sends', 'draft-sends', 'app-questions-sheet'];
+const SCRIPTS = ['ui-icon-text', 'ui-requests', 'ui', 'ui-sheet', 'draft-box', 'ui-links', 'ui-enums', 'ui-progress-bar', 'ui-threads', 'ui-questions', 'ui-markdown', 'dialogs', 'app-sends', 'draft-record', 'device-store', 'draft-sends', 'app-questions-sheet'];
 
 // Runs in the page: count questions, the second with a diagram in each choice, on a sheet whose send waits, or fails
 // when window.failSend is set.
@@ -31,8 +31,7 @@ function scenario(count) {
   const sheet = document.querySelector('dialog');
   sheet.style.animation = 'none';
   const kept = {};
-  // No server answers a draft here, and none left by an earlier page of this browser counts.
-  localStorage.clear();
+  // No server answers a draft here, and none left by an earlier page of this browser counts, as each has its own address.
   win.BoardUI.questionDrafts.use({ root: location.href });
   const qs = win.BoardQuestionsSheet(sheet, {
     board: () => board, send: () => (win.failSend ? Promise.reject(new Error('no')) : new Promise(() => {})), unreachable() {}, toast() {},

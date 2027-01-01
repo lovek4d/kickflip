@@ -427,7 +427,7 @@ test('closing a board through the hub requires JSON, same-origin access and its 
     assert.equal(deleted.status, 200);
     assert.equal(read(file).closed?.[route], undefined);
     assert.equal(fs.existsSync(dir), false);
-    assert.equal((await post('/_hub/delete-board', { route })).status, 404);
+    assert.equal((await (await post('/_hub/delete-board', { route })).json()).already, 'done');
   } finally { await writeManifestFile(original); }
 });
 

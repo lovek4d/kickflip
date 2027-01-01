@@ -37,7 +37,7 @@ function page({ reviewers = [ANN, BOB], answer = () => ({}), confirm = true, dra
   };
   serveDrafts(globals, drafts);
   const context = pageContext(globals);
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-hub.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js','hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-hub.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'form-drafts.js','hub-reviewers.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const settle = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r)); };
   const fire = async (target, type, extra = {}) => {
     for (const l of listeners.filter((x) => x.target === root && x.type === type)) l.fn({ target, preventDefault() {}, ...extra });

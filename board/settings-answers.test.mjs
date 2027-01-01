@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, emptyStorage, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { openTab } from '../shared/chrome.mjs';
 
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
@@ -138,8 +138,7 @@ async function settings({ width = 1000 } = {}) {
   await tab.cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await tab.cdp('Page.enable');
   const loaded = /** @type {Promise<void>} */ (new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); }));
-  // The tabs share one Chrome's storage, where an edit the test before left unsaved is kept as a draft.
-  await tab.cdp('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+  await emptyStorage(tab, origin);
   await tab.cdp('Page.navigate', { url: `${origin}/orch/` });
   await loaded;
   const run = async (expression) => {
@@ -148,7 +147,6 @@ async function settings({ width = 1000 } = {}) {
     return r.result.value;
   };
   const when = (expression, what) => run(`when(async () => (${expression}))`).catch((e) => { throw new Error(`${what}: ${e.message}`); });
-  await run(`new Promise((resolve) => { const r = indexedDB.deleteDatabase('kickflip-boards'); r.onsuccess = r.onerror = () => resolve(true); })`);
   const tap = (sel) => run(`document.querySelector(${JSON.stringify(sel)}).click()`);
   const DRAWN = `!/Loading/.test(text('.settings-body')) && document.querySelector('[data-tk="project"]') && document.querySelector('[data-script="build"]') && document.querySelector('[data-perm]') && document.querySelector('[data-pick]') && document.querySelector('[data-schedule]') && document.querySelector('#rules .rule') && document.querySelector('[data-override]') && document.querySelector('#buildTarget').options.length === 2 && document.querySelector('#boardDescription').value`;
   const drawn = (what) => when(`Boolean(${DRAWN})`, what);

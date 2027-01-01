@@ -47,7 +47,7 @@ test("a New ask reads the owner's Start from a stored field: its quick or the St
   assert.equal(implementAsk(eventLog(s.site), plain), true);
 });
 
-test('a Start that arrives after the ask was sorted goes to the task it became, as its own Start would, and is refused once the task has had one', async (t) => {
+test('a Start that arrives after the ask was sorted goes to the task it became, as its own Start would, and is done already once the task has had one', async (t) => {
   const s = await shop(t);
   const id = await s.ask('Fix the header');
   await s.settled();
@@ -56,7 +56,7 @@ test('a Start that arrives after the ask was sorted goes to the task it became, 
   assert.equal(s.cardOf(id).phase, 'staging');
   assert.deepEqual(s.starts(), [], 'staged as the task, with no message left on the ask');
   const again = await s.start(id);
-  assert.deepEqual([again.status, /already staged/.test(again.error)], [409, true]);
+  assert.deepEqual([again.status, again.already, s.cardOf(id).phase], [200, 'done', 'staging']);
 });
 
 test('a resend of a Start the board already took answers as recorded', async (t) => {

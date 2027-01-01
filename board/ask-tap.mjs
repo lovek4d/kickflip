@@ -9,7 +9,7 @@ import { letStart } from './go-ahead.mjs';
 
 // [A new ask has a Start while it waits](../docs/adr/2026-12-23-2347-a-new-ask-has-a-start-while-it-waits.md): a Start
 // tapped on a New ask that has since been sorted is the task's own, so body takes the task's key. Its version '' is one
-// the task never had, so tapPlan refuses it once the task has had its Start. → why it starts nothing, or null
+// the task never had, so it is done already once the task has had its Start (first-wins.mjs). → why it starts nothing, or null
 async function lateStart(site, body) {
   const id = String(body.key).slice('ask:'.length);
   const card = await askCardOf(site, id);

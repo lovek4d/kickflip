@@ -79,7 +79,7 @@ test('a waiting script is Action needed on its card and pushes at once; Run is t
 
   const run = (more = {}) => send(base, 'script-run', { key: 't/A1', id: s.id, sha: s.sha, ...more });
   assert.deepEqual([(await run({ sendId: 'run-1' })).status, (await run({ sendId: 'run-1' })).status], [200, 200], 'one sent again, its answer lost, reads as sent');
-  assert.equal((await run()).status, 400);
+  assert.equal((await (await run()).json()).already, 'done');
   await runEnded();
   const result = w.events().find((e) => e.kind === 'script-result');
   assert.deepEqual([result.data.key, result.data.id, result.data.exit], ['t/A1', s.id, 0]);
@@ -89,7 +89,7 @@ test('a waiting script is Action needed on its card and pushes at once; Run is t
   assert.deepEqual([ran.script.state, ran.script.exit, ran.script.log], ['finished', 0, `script-${s.id}.log`]);
   assert.match(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'logs', ran.script.log), 'utf8'), /oops/);
   assert.equal((await card(base)).action, null);
-  assert.equal((await send(base, 'script-run', { key: 't/A1', id: s.id, sha: s.sha })).status, 400);
+  assert.equal((await (await run()).json()).already, 'done');
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the Run leaves the owner's line.
   assert.deepEqual(w.lines().filter((m) => m.command).map((m) => [m.text, m.who]), [['Ran the script', 'love']]);
 });

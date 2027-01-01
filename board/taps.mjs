@@ -9,6 +9,7 @@ import { BoardError } from './checks.mjs';
 import { SCRIPT_EVENTS, TAP_KINDS, itemRefs } from './domain.mjs';
 import { eventId, readEvents, readJSON } from './files.mjs';
 import { stopAgents } from './headless.mjs';
+import { alreadyMade } from './first-wins.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { lateTap, madeBefore } from './made.mjs';
 import { tapPRMerge } from './merge-card.mjs';
@@ -47,8 +48,8 @@ const refuse = (status, words) => { throw Object.assign(new BoardError(words), {
 /** @param {string} site @param {{now: () => Date, copy: () => any, sharedBoard: () => Promise<any>, appendEvents: (list: any[]) => Promise<string[]>, once: (sendId: string | null, work: () => Promise<any>) => Promise<any>, track: Function, stale: () => void, changed: () => void, resume: (key: string) => Promise<void>, land: (key: string) => void, runScript: (key: string, id: string, cwd: string, body: string) => void}} board */
 export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, track, stale, changed, resume, land, runScript }) {
   const hold = sendHolds();
-  // The script offers whose Run or Decline is being recorded, so two taps at once record one.
-  const scriptTaps = new Set();
+  // The state each script offer goes to by a Run or Decline being recorded, so two taps at once record one.
+  const scriptTaps = new Map();
   const appendEvent = async (kind, data) => (await appendEvents([[kind, data]]))[0];
   const questions = async () => (await readJSON(path.join(site, 'data', 'owner.json'), { items: [] })).items || [];
 
@@ -77,7 +78,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
       }
       else if (effect.do === 'merge') {
         const merge = await tapPRMerge(site, key, { anyway: effect.anyway, sendId });
-        track(merge(), { name: `the merge of ${key}` });
+        if (merge) track(merge(), { name: `the merge of ${key}` });
       }
       else if (effect.do === 'plan') await planAgain(site, key, effect.kind, effect.ask, id);
       else if (effect.do === 'show') await askVisual(site, key, id, effect.ask);
@@ -91,12 +92,13 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     return id;
   }
   // What the tap does to its card, drawn from the built one: a refused tap changes nothing. refusal(card): why else it is
-  // refused, or null. → {plan, ref}
+  // refused, or null. → {plan, ref}, or null for a tap its card already had (first-wins.mjs)
   async function planned(kind, body, refusal = (_card) => null) {
     const { items } = await sharedBoard();
     const card = items.find((i) => i.key === String(body.key || ''));
     const why = refusal(card);
     if (why) refuse(409, why);
+    if (card && describeTap(kind, body).rule === 'first wins' && alreadyMade(card, kind, body)) return null;
     const plan = tapPlanSaying(card, kind, body, itemRefs(items));
     return Array.isArray(plan) ? { plan, ref: card?.ref } : refuse(plan.refuse.status, plan.refuse.words);
   }
@@ -153,20 +155,23 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
   }
 
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md: a Run or Decline only of the
-  // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once.
+  // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once. First wins: the
+  // same tap again is done. → what take answers
   async function tapScript(kind, { key, id, sha }, sendId) {
     const runs = kind === SCRIPT_EVENTS.run;
     const read = await readScriptOffer(site, key, id);
+    const state = scriptTaps.get(id) ?? read.state;
+    if ((runs ? ['running', 'finished', 'failed'] : ['declined']).includes(state)) return { id: null, already: 'done' };
     const cwd = runs ? builderRepo(site).lands.dir : undefined;
-    if (read.state !== 'waiting' || scriptTaps.has(id)) refuse(400, `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${runs ? 'Run' : 'Decline'}.`);
+    if (state !== 'waiting') refuse(400, `That script is ${state}, so it takes no ${runs ? 'Run' : 'Decline'}.`);
     if (runs && sha !== read.offer.sha) refuse(409, 'This script changed since the page drew it. Read it again before you run it.');
     if (runs && scriptSha(read.offer.body) !== read.offer.sha) refuse(409, 'This script\'s stored text no longer matches the text that was offered. It is not run.');
-    scriptTaps.add(id);
+    scriptTaps.set(id, runs ? 'running' : 'declined');
     try {
       const event = await appendEvent(kind, { key, id, ...(runs ? { sha: read.offer.sha } : {}), ...(sendId ? { sendId } : {}) });
       await appendCommand(site, key, { who: 'love', command: describeTap(kind).line, sendId });
       if (runs) runScript(key, id, cwd, String(read.offer.body));
-      return event;
+      return { id: event };
     } finally { scriptTaps.delete(id); }
   }
 
@@ -174,8 +179,8 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
   async function undo({ send, key, tap }) {
     await afterChain;
     return takeBack(site, { send: String(send || ''), key: key && String(key), tap }, async (kind, data) => {
-      const { plan, ref } = await planned(kind, data);
-      await apply(plan, kind, data, data.sendId, ref);
+      const tap = await planned(kind, data);
+      if (tap) await apply(tap.plan, kind, data, data.sendId, tap.ref);
     });
   }
 
@@ -211,13 +216,15 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     const gone = stopped || refusedRequest(kind, body, owner);
     if (gone) refuse(400, gone);
     if (kind === 'skill-run' || body.skill !== undefined) await refuseSkill(site, body.skill);
-    if (lateTap()) {
+    const nothing = async (already) => {
       await sayLate(site, body, sendId, appendEvent);
-      return { id: null, already: 'changed' };
-    }
+      return { id: null, already };
+    };
+    if (lateTap()) return nothing('changed');
     if (describeTap(kind).live) { const copied = await copy(); if (copied) refuse(409, copied); }
     const tap = TAP_KINDS.has(kind) ? await planned(kind, body, refusal) : null;
     delete body.version;
+    if (TAP_KINDS.has(kind) && !tap) return nothing('done');
     if (kind === 'card-hold' && body.hold) {
       const end = durationEnd(now(), body.for);
       if (!end || end === FOREVER) refuse(400, 'A block needs an end: a time in the next 30 days, or what it waits on.');
@@ -225,7 +232,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
       body.until = /** @type {Date} */ (end).toISOString();
     }
     const key = String(body.key || ''), of = String(body.id || '');
-    if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) return { id: await tapScript(kind, { key, id: of, sha: body.sha }, sendId) };
+    if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) return tapScript(kind, { key, id: of, sha: body.sha }, sendId);
     if (UNLOGGED_TAPS.has(kind)) {
       const after = await once(sendId, () => sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(site, key, of, { sendId })));
       if (typeof after === 'function') track(after(), { name: `${kind} of ${body.key}` });
@@ -269,7 +276,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     // line and an answer set's events included
     // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
     // → {id}, the event's id or null for none, and already: 'changed' for a tap older than the last change of what it
-    // sets; {ids} for an answer set; or what takeBack answers.
+    // sets, 'done' for a first wins one the task already had; {ids} for an answer set; or what takeBack answers.
     /** @param {string} kind @param {any} body @param {{owner: boolean, refusal?: (card: any) => string | null}} from @returns {Promise<any>} */
     async take(kind, body, { owner, refusal }) {
       // A Start with no sign-in is dropped.

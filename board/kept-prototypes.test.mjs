@@ -90,7 +90,7 @@ function pageScripts(saved = []) {
   const urls = new Set(saved);
   const caches = { open: async () => ({ keys: async () => [...urls].map((url) => ({ url })), delete: async (url) => urls.delete(url) }) };
   const context = vm.createContext({ caches, URL, location: { href: 'https://mac.ts.net/shop/', hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   return { ui: context.BoardUI, urls };
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));

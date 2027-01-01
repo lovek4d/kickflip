@@ -73,7 +73,7 @@ async function load(width) {
 <dialog id="settings" class="settings-modal"><div class="sheet-head"><h2>Settings</h2></div>
 <p><button id="toBranch">branch</button><button id="toChoose">choose</button><button id="toKey">key</button></p></dialog>
 <script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script>
-<script src="${pub}draft-box.js"></script><script src="${pub}app-sends.js"></script><script src="${pub}draft-sends.js"></script><script src="${pub}form-drafts.js"></script>
+<script src="${pub}draft-box.js"></script><script src="${pub}app-sends.js"></script><script src="${pub}draft-record.js"></script><script src="${pub}device-store.js"></script><script src="${pub}draft-sends.js"></script><script src="${pub}form-drafts.js"></script>
 <script src="${pub}dialogs.js"></script><script src="${pub}linear-key.js"></script><script>
 settings.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(settings); });
 toBranch.addEventListener('click', () => BoardDialogs.branchSheet({ repo: { github: 'o/r', branch: 'main' }, site: '/shop', save: async () => {} }));

@@ -54,7 +54,7 @@
       async load() {
         if (!site) return;
         try { board = await (await fetch(site.url('api/board'), { cache: 'no-store' })).json(); } catch { return; }
-        questionDrafts.take(board.drafts);
+        globalThis.BoardUI.draftSends.take(site.root, board.drafts, board.generatedAt);
         own.changed();
       },
     });

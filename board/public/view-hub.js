@@ -158,9 +158,10 @@ ${globalThis.RunsSheet.markup()}${pinModalMarkup()}`,
         load();
       });
       // [The hub page's New lists only the router's requests](../../docs/adr/2026-12-24-1220-the-hub-pages-new-lists-only-the-routers-requests.md):
-      // the tasks this browser's store still holds from the hub page's former New task box, each {sendId, text, files?,
+      // the tasks this device's store still holds from the hub page's former New task box, each {sendId, text, files?,
       // uploads?}, less those the hub lists. Copy takes a task's words; Dismiss, after a confirm, drops it from the store.
       const neverSent = () => B.store.get('outbox', []).filter((m) => !last?.routed?.some((r) => r.id === m.sendId));
+      B.own(globalThis.BoardUI.device.onChange((keys) => { if (keys.some((key) => key.startsWith('send|outbox|'))) paint(); }));
       B.on(root, 'click', async (ev) => {
         const b = ev.target.closest('[data-copy-unsent], [data-drop-unsent]');
         if (!b) return;

@@ -39,7 +39,7 @@ function page(sites = stores(), { clock = START } = {}) {
     fetch: (...args) => { const call = answer(...args); calls.add(call); call.catch(() => {}).finally(() => calls.delete(call)); return call; },
     setTimeout: (fn, ms) => { const timer = { fn, ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); } });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'form-drafts.js', 'rules-editor.js']) vm.runInContext(read(file), context);
   // The editor and its drafts await only promises and the store's writes.
   const settle = async () => { do { await Promise.allSettled([...calls]); await new Promise(setImmediate); } while (calls.size); };
   // The pause in typing after which a draft saves.

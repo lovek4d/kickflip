@@ -2,10 +2,10 @@
 // thread and notes (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md,
 // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md, docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md), flashing the lines the catch-up changed, and the sign
 // on a card that changed lanes or was updated (docs/adr/2026-11-02-2354-an-updated-card-takes-a-brief-tint.md).
-// Needs app-core.js and ui-snapshot.js; app.js paints it.
+// Needs app-core.js, device-store.js and ui-snapshot.js; app.js paints it.
 BoardView.part((B) => {
   const { $$, state } = B;
-  const { THINGS, patchedThing, takePatched, takeAnswer, logAsks, logsUrl, takeLogs, outputAbove, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, saveBoard, openedThreads, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions } = BoardUI;
+  const { THINGS, patchedThing, takePatched, takeAnswer, logAsks, logsUrl, takeLogs, outputAbove, dropUnkept, dropOpened, dropPages, keepFiles, copyOf, boardCopy, saveBoard, openedThreads, changedLines, updateSign, SYNC_PARTS, syncUrl, owedParts, withQuestions, device } = BoardUI;
   // The hub serves every site from one origin, so each board keeps its own key in the one store.
   const KEY = B.site.url('');
   const SHAPE = document.documentElement.dataset.shape;
@@ -37,8 +37,10 @@ BoardView.part((B) => {
     if (!owed || state.view !== 'fresh' || !state.board) return;
     owed = false;
     const copy = copyOf(state.board, state.kept, { shape: SHAPE, savedAt: state.board.generatedAt || new Date().toISOString(), owes: state.owes });
+    const answered = device.answered(B.route);
     try {
-      const stored = await saveBoard(KEY, copy, held);
+      const stored = await saveBoard(KEY, copy, held, answered);
+      device.forget(answered);
       held = stored.held;
       B.store.set('copyVersion', { shape: SHAPE, version: stored.version });
     } catch { B.store.set('copyVersion', null); }
@@ -48,6 +50,7 @@ BoardView.part((B) => {
   const saveCopyLater = () => { owed = true; };
   const saveCopySoon = () => { owed = true; soon ||= B.later(1000, saveCopy); };
   B.tick(saveCopy);
+  B.own(device.handsOff(B.route, saveCopyLater));
   // What can't wait for the check: the page going to the background, which iOS may end with no pagehide, or closing,
   // and leaving the board.
   B.on(document, 'visibilitychange', () => { if (document.hidden) saveCopy(); });

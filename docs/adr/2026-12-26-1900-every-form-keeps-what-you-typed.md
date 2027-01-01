@@ -4,7 +4,7 @@ Status: accepted (lovek4d/kickflip#2141). Amends [composer drafts live on the se
 
 Amended by [Board Settings keeps unsaved edits as drafts, with Discard beside Save](2026-12-29-1300-board-settings-keeps-unsaved-edits-with-discard-beside-save.md): Discard also empties a form there, and a form still open once it is confirmed keeps what was typed since.
 
-Amended by [a draft is kept on the device until its server answers](2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md): a form's changes go by the sender every draft shares.
+Amended by [what you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md): a form's changes go by the sender every draft shares.
 
 Closing a form lost what was in it: a task's Blocked until words, Change branch's pick, Rename board's name, Add build target's name, and every field of New board and New course. Hub settings' Reviewers asked before leaving, and then kept nothing. Files attached to a question were lost on a reload.
 

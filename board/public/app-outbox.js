@@ -6,8 +6,8 @@ globalThis.BoardView.part((B) => {
 
   // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md,
   // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
-  // The outbox: the taps of a card's reply box that the board hasn't recorded yet, in send order, kept in this browser
-  // under the board's own keys, so a reload keeps them. Each is {sendId, key, kind?, text, files, intent?, fields?, ts,
+  // The outbox: the taps of a card's reply box that the board hasn't recorded yet, in send order, each a record of this
+  // device's (device-store.js), so a reload keeps them. Each is {sendId, key, kind?, text, files, intent?, fields?, ts,
   // heldUntil?, atOnce?, until?}, with what its tries leave on it (app-sends.js): kind is its event (item-message when
   // absent), fields the rest of its event's data (a Block's hold and for), until when a timed Block ends, for the page to
   // draw. The board records a sendId once (server.mjs), so a
@@ -163,8 +163,14 @@ globalThis.BoardView.part((B) => {
     markSends.flush('read');
   }
   // What an earlier page read and never sent reads as read here too.
-  Object.assign(B.seen, unsentMarks()[0]?.marks);
+  const readHere = () => Object.assign(B.seen, unsentMarks()[0]?.marks);
+  readHere();
+  // The device's store brought sends of this board's that the page didn't have (app.js).
+  function heardSends() {
+    readHere();
+    BoardUI.outboxChanged();
+  }
 
   B.outbox = { outbox, setOutbox, keep, sendBox, queuedFor, startsAsk, isOnAsk, partOf, settingOf, waits, nextOf, eventOf, bodyOf, heldUrl, takeBack, shown, clock, sendLapsed, sendRead };
-  Object.assign(B, { sendHeld, dropHeld, holdOn, resendReads: markSends.resume });
+  Object.assign(B, { sendHeld, dropHeld, holdOn, heardSends, resendReads: markSends.resume });
 });

@@ -50,7 +50,7 @@ const FIRST_PAINT = `if (location.pathname.endsWith('/prototype-pill.html')) {
 // The board's page: the reader sheet, which a touch drags to dismiss, framing the viewer over a page that can scroll, with
 // its own board on the frame, as app-reader.js framePage puts it there.
 const sheetPage = (query) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${appLinks().appStyles}</head><body>
-<div style="height:3000px">the board</div>${appLinks().appScripts.replace(/<script src="(?!ui|draft-box|app-sends|draft-sends)[^"]*"><\/script>\n?/g, '')}
+<div style="height:3000px">the board</div>${appLinks().appScripts.replace(/<script src="(?!ui|draft-|app-sends|device-store)[^"]*"><\/script>\n?/g, '')}
 <dialog class="sheet reader-sheet reader-page" style="animation:none"><div class="reader-body"><iframe class="reader-frame"></iframe></div></dialog>
 <script>const s = document.querySelector('dialog'); s.addEventListener('reader-leave', (e) => { window.left = e.detail; });
 BoardUI.swipeToDismiss(s); s.showModal(); document.documentElement.scrollTop = 500;
@@ -58,7 +58,7 @@ const site = { root: new URL('.', location.href).href.replace(/\\/$/, ''), url: 
 BoardUI.questionDrafts.use(site);
 fetch('api/board').then((r) => r.json()).then((b) => {
   window.board = b;
-  BoardUI.questionDrafts.take(b.drafts);
+  BoardUI.draftSends.take(site.root, b.drafts, b.generatedAt);
   const frame = document.querySelector('iframe');
   frame.pillBoard = BoardUI.pillBoard(site, { board: () => window.board, landed: () => true });
   frame.src = 'prototype-pill.html?${query}';

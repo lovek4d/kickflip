@@ -5191,7 +5191,7 @@ test("a question's files join its draft with its note, come back on another devi
   await phone.settle();
   phone.server.drafts = { 'q:q1': { text: '', files: [shot], at: draftAt(1) } };
   await phone.change({});
-  assert.deepEqual(phoneBoxes.boxes.get('q:q1').map((p) => p.file), [shot]);
+  assert.deepEqual(JSON.parse(JSON.stringify(phoneBoxes.boxes.get('q:q1').map((p) => p.file))), [shot]);
   phone.answer('q1');
   await phone.send();
   phone.page.runTimers(1000);
@@ -6450,7 +6450,7 @@ const draftAt = (n) => `2026-11-13T13:00:0${n}.000Z`;
 async function resendDrafts(b) {
   b.page.runTimers(15_000);
   await b.settle();
-  b.page.advance(1000);
+  b.page.advance(2000);
   b.page.runTimers(250);
   await b.settle();
 }
@@ -6555,7 +6555,7 @@ test('a Block from a focused thread box takes the words it showed at the tap, it
   p.b.view.unmount();
 });
 
-// [A draft is kept on the device until its server answers](../docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)
+// [What you change goes straight into the device's copy](../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
 test("a reply sent with no signal, then a reload: its box is empty over the board's older draft, and the message goes once", async () => {
   const drafts = { 'item:w/T1': { text: 'ship it', files: [], at: draftAt(1), times: { text: draftAt(1) } } };
   const setup = { open: ['w/T1'], board: { ...boardOf([workCard('T1')]), drafts }, threads: { 'w/T1': [] } };
@@ -6615,12 +6615,12 @@ test("a draft saved on another device fills its box with the board that brings i
   box().blur();
   b.page.fire(b.root, 'focusout', { target: box() });
   await b.settle();
-  assert.deepEqual(draftPosts(b), [{ id: 'item:w/T1', text: 'Mac words', files: [shot] }], 'the newest change wins');
+  assert.deepEqual(draftPosts(b).map((d) => d.text), ['Mac words'], 'the newest change wins');
   assert.deepEqual(draftChanges(b), [['text']], "its files are the phone's to change");
 
-  await drafted('Stale', draftAt(1));
+  await drafted('Stale', draftAt(1), [shot]);
   assert.equal(box().value, 'Mac words');
-  assert.equal(boxes.boxes.get('item:w/T1').length, 1);
+  assert.equal(boxes.boxes.get('item:w/T1').length, 0, 'the phone took its file off');
   b.view.unmount();
 });
 
@@ -9449,7 +9449,7 @@ test("a question's unsent pick and note draw from the board's q: drafts and save
   await v.settle();
   assert.deepEqual(draftPosts(v).at(-1), { id: 'q:q1', text: 'Mac note', files: [], choice: 'A' });
 
-  v.server.drafts = drafted('Phone again', draftAt(3), 'B');
+  v.server.drafts = drafted('Phone again', '2099-01-01T00:00:00.000Z', 'B');
   await v.change({});
   const copy = (id) => JSON.parse(JSON.stringify(v.page.win.BoardUI.getDraft(id)));
   assert.deepEqual([copy('q1'), checked('B')], [{ choice: 'B', note: 'Phone again' }, true], 'a newer draft from elsewhere redraws the card');
@@ -12668,14 +12668,12 @@ test("the design a prototype last showed is a draft of its own: one from another
   const board = { ...questionsBoard([openQuestion('q1', 'item:w/P1', { url: 'prototype-x1.html?q=q1' })], []), items: [workCard('P1', { ref: '#287', questions: { topic: 'item:w/P1' } })], drafts: shown('B', draftAt(1)) };
   const b = boardOnDom({ board, threads: {}, width: 1280 });
   await b.settle();
-  const { questionDrafts, getDraft } = /** @type {any} */ (b.page.win).BoardUI;
+  const { getDraft } = /** @type {any} */ (b.page.win).BoardUI;
   b.view.B.openPage('https://mac.ts.net/board-a/prototype-x1.html?q=q1');
   const { pillBoard } = b.root.querySelector('#readerSheet iframe.reader-frame');
   assert.equal(pillBoard.shown('prototype-x1.html'), 'B');
   pillBoard.show('prototype-x1.html', 'C');
   assert.deepEqual([pillBoard.shown('prototype-x1.html'), { ...getDraft('q1') }], ['C', {}], 'looking at C picks nothing');
-  const kept = JSON.parse(JSON.stringify(questionDrafts.kept()));
-  assert.deepEqual(kept.map((d) => [d.key, d.copy.choice]), [['shown:prototype-x1.html', 'C']]);
   const again = boardOnDom({ board, threads: {}, width: 1280, stored: [...b.storage] });
   assert.equal(/** @type {any} */ (again.page.win).BoardUI.questionDrafts.shown('prototype-x1.html'), 'C', 'as the page left it');
   await resendDrafts(again);
@@ -12685,9 +12683,7 @@ test("the design a prototype last showed is a draft of its own: one from another
   await b.settle();
   assert.deepEqual(draftPosts(b), [{ id: 'shown:prototype-x1.html', text: '', files: [], choice: 'C' }]);
 
-  questionDrafts.use(b.view.B.site, kept);
-  assert.equal(pillBoard.shown('prototype-x1.html'), 'C', 'as the board was left');
-  questionDrafts.take(shown('D', '2027-01-01T00:00:00.000Z'));
+  await b.change({ board: { ...board, drafts: shown('D', '2099-01-01T00:00:00.000Z') } });
   assert.equal(pillBoard.shown('prototype-x1.html'), 'D');
   b.view.unmount();
 });

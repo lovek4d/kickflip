@@ -20,8 +20,9 @@ every tap on a task.
   the screen. Words the owner typed, such as a board's new name or a rule, stay in their box with the reason, since
   putting the old ones back would lose them.
 - **A second change to one setting takes the first's place,** and its retry.
-- **It goes on once its page is closed or loaded again,** from this browser's storage. A secret, such as Linear's key, is kept
-  in the page alone, so a reload drops it.
+- **It goes on once its page is closed or loaded again,** from the device's database
+  ([What you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)).
+  A secret, such as Linear's key, is kept in the page alone, so a reload drops it.
 
 ## Once, and never backwards
 

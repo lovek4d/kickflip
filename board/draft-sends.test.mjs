@@ -1,4 +1,4 @@
-// [A draft is kept on the device until its server answers](../docs/adr/2026-12-31-1134-a-draft-is-kept-on-the-device-until-its-server-answers.md)
+// [What you change goes straight into the device's copy](../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
 // The one sender of drafts (public/draft-sends.js) under its three savers, a reply's or New task's box, a question's note
 // and a form's fields, over the server's own store (shared/drafts.mjs), with no browser. Devices over one store are the
 // owner's, and a device's kept is its browser's storage, which a reload keeps.
@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { answerDrafts, readDrafts } from '../shared/drafts.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { memoryIndexedDB } from './memory-idb.mjs';
 
 const START = Date.now() - 3_600_000;
 const ROOT = 'https://mac.ts.net/shop';
@@ -16,20 +17,21 @@ const read = (file) => fs.readFileSync(new URL(`./public/${file}`, import.meta.u
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 // A page of a device, its clock starting at clock. pass(ms) moves it, running the timers as they come due. down cuts it
-// off, and hang leaves its requests with no answer. boxes are the ids of the text boxes it draws.
-function page(site, { clock = START, kept = new Map(), boxes = [REPLY, 'ask'], down = false } = {}) {
+// off, hang leaves its requests with no answer, and closed has the hub answer them in a closed board's place. boxes are
+// the ids of the text boxes it draws. idb: the device's database, none for a browser that refuses it.
+function page(site, { clock = START, kept = new Map(), idb = /** @type {any} */ (undefined), boxes = [REPLY, 'ask'], down = false, closed = false } = {}) {
   let now = clock;
   const out = new Set();
   let timers = [];
   const heard = new Map();
   const listen = (type, fn) => heard.set(type, [...(heard.get(type) ?? []), fn]);
-  const p = { down, hang: false, posts: [], kept };
+  const p = { down, closed, hang: false, posts: [], kept, idb };
   class PageDate extends Date { constructor(at = now) { super(at); } static now() { return now; } }
   const document = { hidden: false, activeElement: null, addEventListener: listen, documentElement: {} };
   const attached = new Map();
   const attachHeard = [];
   const running = new Set();
-  const context = vm.createContext({ Date: PageDate, document, AbortController, CSS: { escape: (s) => s }, addEventListener: listen, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  const context = vm.createContext({ ...(idb ? { indexedDB: idb, BroadcastChannel: idb.BroadcastChannel } : {}), Date: PageDate, document, AbortController, CSS: { escape: (s) => s }, addEventListener: listen, matchMedia: () => ({ matches: false, addEventListener() {} }),
     location: { hostname: 'h', host: 'h' }, navigator: { onLine: true },
     setTimeout: (fn, ms) => { const timer = { fn, at: now + ms }; timers.push(timer); return timer; },
     clearTimeout: (timer) => { timers = timers.filter((t) => t !== timer); },
@@ -43,12 +45,13 @@ function page(site, { clock = START, kept = new Map(), boxes = [REPLY, 'ask'], d
       if (method === 'POST') p.posts.push({ ...JSON.parse(body), keepalive });
       if (p.hang) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
       if (p.down) throw new TypeError('Failed to fetch');
+      if (p.closed) return { ok: false, status: 503, headers: new Headers({ 'x-kickflip-down': 'removed' }), json: async () => ({}) };
       const saving = answerDrafts(site, method === 'POST' ? async () => JSON.parse(body) : null);
       out.add(saving);
       const [status, answer] = await saving.finally(() => out.delete(saving));
       return { ok: status === 200, status, json: async () => structuredClone(answer) };
     } });
-  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'draft-box.js', 'app-sends.js', 'draft-sends.js', 'form-drafts.js', 'ui-questions.js', 'drafts.js']) vm.runInContext(read(file), context);
+  for (const file of ['ui-icon-text.js', 'ui-progress-bar.js', 'ui-enums.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'form-drafts.js', 'ui-questions.js', 'drafts.js']) vm.runInContext(read(file), context);
   const ui = context.BoardUI;
   // Until the store has answered every request made and the page has made no more.
   const settle = async () => { do { await Promise.all(out); for (let i = 0; i < 6; i++) await new Promise(setImmediate); } while (out.size); };
@@ -65,6 +68,7 @@ function page(site, { clock = START, kept = new Map(), boxes = [REPLY, 'ask'], d
 
   return Object.assign(p, {
     ui, settle, leaveQuestions,
+    unsent: () => ui.device.all('draft|').filter((m) => m.unsent.length).length,
     box: (id) => drawn.get(id).value,
     type(id, text) { drawn.get(id).value = text; fire('input', drawn.get(id)); },
     // Focus into the box, and out of it to elsewhere.
@@ -89,15 +93,12 @@ function page(site, { clock = START, kept = new Map(), boxes = [REPLY, 'ask'], d
     async online() { p.down = false; for (const fn of heard.get('online')) fn(); await settle(); },
     async load() {
       B.state.landed = true;
-      const drafts = await readDrafts(site);
-      B.drafts.take(drafts);
-      ui.questionDrafts.take(drafts);
-      ui.formDrafts.take(ROOT, drafts);
+      ui.draftSends.take(ROOT, await readDrafts(site), new Date().toISOString());
       await settle();
     },
   });
 }
-const reload = (site, from, how = {}) => page(site, { kept: from.kept, clock: START + 600_000, ...how });
+const reload = (site, from, how = {}) => page(site, { kept: from.kept, idb: from.idb, clock: START + 600_000, ...how });
 
 test('a message sent with no signal leaves its box empty over a reload, here and on another device', async () => {
   const site = tempDir('draft-sends-');
@@ -113,7 +114,7 @@ test('a message sent with no signal leaves its box empty over a reload, here and
   assert.equal(back.box(REPLY), '', "the board's older draft stays out of it");
   await back.online();
   assert.equal((await readDrafts(site))[REPLY].text, '');
-  assert.equal(back.kept.size, 0, 'what the server answered for leaves the device');
+  assert.equal(back.unsent(), 0);
   const mac = page(site);
   await mac.load();
   assert.equal(mac.box(REPLY), '');
@@ -137,7 +138,7 @@ test('what is typed with no signal in a reply, a form and a question is there af
   await back.pass(60_000);
   const drafts = await readDrafts(site);
   assert.deepEqual([drafts[REPLY].text, drafts['form:rename'].fields, drafts['q:q1'].text, drafts['q:q1'].choice], ['half a reply', { name: 'Skate Park' }, 'because', 'A']);
-  assert.equal(back.kept.size, 0);
+  assert.equal(back.unsent(), 0);
   const { length } = back.posts;
   await back.pass(120_000);
   assert.equal(back.posts.length, length, 'and nothing more is sent');
@@ -244,7 +245,7 @@ test('a save that gets no answer gives up at the time limit of any send, and goe
   phone.hang = false;
   await phone.pass(20_000);
   assert.equal((await readDrafts(site))[REPLY].text, 'one two');
-  assert.equal(phone.kept.size, 0);
+  assert.equal(phone.unsent(), 0);
 });
 
 test('what was typed while a save was out goes after it, and a page being left sends it at once, beside that save', async () => {
@@ -258,20 +259,81 @@ test('what was typed while a save was out goes after it, and a page being left s
   await phone.leave();
   assert.deepEqual(phone.posts.map((d) => [d.text, d.keepalive]), [['one', false], ['one two', true]], 'once, though the page tells of it twice');
   assert.equal((await readDrafts(site))[REPLY].text, 'one two');
-  assert.equal(phone.kept.size, 0);
+  assert.equal(phone.unsent(), 0);
 });
 
-test('two tabs of one browser keep both their changes to a draft, and an answer to one leaves the other', async () => {
+test('two tabs of one browser keep both their changes to a draft, each showing the other, with the database and without', async () => {
+  for (const idb of [undefined, memoryIndexedDB()]) {
+    const site = tempDir('draft-sends-');
+    const kept = new Map();
+    const [one, two] = [START, START + 10].map((clock) => page(site, { kept, idb, clock, down: true }));
+    await two.settle();
+    one.ui.setDraft('q1', { choice: 'A' });
+    await one.settle();
+    two.ui.setDraft('q1', { ...two.ui.getDraft('q1'), note: 'why' });
+    await one.pass(1000);
+    const back = reload(site, one, { down: true });
+    await back.settle();
+    assert.deepEqual(plain(back.ui.getDraft('q1')), { choice: 'A', note: 'why' });
+    if (idb) assert.deepEqual([one, two].map((tab) => plain(tab.ui.getDraft('q1'))), [{ choice: 'A', note: 'why' }, { choice: 'A', note: 'why' }]);
+  }
+});
+
+test("words the board has answered for are in their box after a reload, with no signal and before the board's copy is saved", async () => {
   const site = tempDir('draft-sends-');
-  const kept = new Map();
-  const [one, two] = [START, START + 10].map((clock) => page(site, { kept, clock, down: true }));
-  one.ui.setDraft('q1', { choice: 'A' });
-  two.ui.setDraft('q1', { note: 'why' });
-  await one.pass(1000);
-  const left = () => plain(reload(site, one, { down: true }).ui.getDraft('q1'));
-  assert.deepEqual(left(), { choice: 'A', note: 'why' });
-  await one.online();
-  assert.deepEqual(left(), { note: 'why' });
+  const phone = page(site, { idb: memoryIndexedDB() });
+  await phone.settle();
+  phone.type(REPLY, 'ship it');
+  await phone.pass(1000);
+  assert.equal(phone.unsent(), 0);
+  phone.type('ask', 'typed as the page goes');
+  await phone.settle();
+  const back = reload(site, phone, { down: true });
+  await back.settle();
+  assert.deepEqual([back.box(REPLY), back.box('ask'), back.unsent()], ['ship it', 'typed as the page goes', 1]);
+});
+
+test('a change a fast clock dates ahead is the board’s once it answers, so another device’s next one shows', async () => {
+  const site = tempDir('draft-sends-');
+  const phone = page(site, { clock: new Date(Date.now() + 3_600_000).getTime() });
+  phone.type(REPLY, 'from the fast phone');
+  await phone.pass(1000);
+  assert.equal(phone.unsent(), 0);
+  const mac = page(site, { clock: new Date(Date.now() + 1000).getTime() });
+  await mac.load();
+  mac.type(REPLY, 'from the Mac');
+  await mac.pass(1000);
+  await phone.load();
+  assert.equal(phone.box(REPLY), 'from the Mac');
+});
+
+test('a draft unsent as its board is closed waits on the device, and goes once the board is reopened', async () => {
+  const site = tempDir('draft-sends-');
+  const phone = page(site);
+  phone.type(REPLY, 'sent before');
+  await phone.pass(1000);
+  phone.closed = true;
+  phone.type('ask', 'not sent yet');
+  await phone.pass(60_000);
+  assert.equal(phone.posts.length, 2, 'a closed board isn’t asked again and again');
+  phone.ui.draftSends.dropAnswered(() => true);
+  assert.deepEqual(plain(phone.ui.draftSends.ids(ROOT)), ['ask'], 'what it had goes with its copy');
+  const back = reload(site, phone, { closed: true });
+  assert.equal(back.box('ask'), 'not sent yet');
+  back.closed = false;
+  await back.load();
+  assert.equal((await readDrafts(site)).ask.text, 'not sent yet');
+});
+
+test('a draft an older page left unsent goes into the database as the page opens, and is sent', async () => {
+  const site = tempDir('draft-sends-');
+  const sendId = `${ROOT}|${REPLY}`;
+  const at = new Date(START).toISOString();
+  const kept = new Map([[`kickflip.unsaved:${sendId}`, JSON.stringify({ sendId, root: ROOT, draft: { id: REPLY, text: 'before the update', files: [], times: { text: at } }, ts: at })]]);
+  const phone = page(site, { kept, idb: memoryIndexedDB() });
+  await phone.settle();
+  assert.equal(phone.box(REPLY), 'before the update');
+  assert.deepEqual([kept.size, (await readDrafts(site))[REPLY].text], [0, 'before the update']);
 });
 
 test("a question's file that finishes uploading after its page is left joins its draft, with no signal too", async () => {
@@ -293,11 +355,12 @@ test("a question's file that finishes uploading after its page is left joins its
   assert.deepEqual([text, files.map((f) => f.url)], ['see this', [shot.url]]);
 });
 
-test('a save the server refuses is dropped, its words staying in the form', async () => {
+test('a save the server refuses goes no more, its words staying in the form', async () => {
   const site = tempDir('draft-sends-');
   const phone = page(site);
   const form = phone.ui.formDrafts.open(ROOT, 'form:rename', () => {});
   form.set('name', 'x'.repeat(20_001));
   await phone.pass(120_000);
-  assert.deepEqual([phone.posts.length, phone.kept.size, form.fields().name.length], [1, 0, 20_001]);
+  await phone.load();
+  assert.deepEqual([phone.posts.length, phone.unsent(), form.fields().name.length], [1, 0, 20_001]);
 });

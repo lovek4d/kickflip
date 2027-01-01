@@ -40,7 +40,8 @@ const SENT = [
   ['/_hub/close-board', { route: 'nope', name: 'Nope' }, { refused: true }],
   ['/_hub/close-board/*', null, { method: 'GET', to: '/_hub/close-board/shop' }],
   ['/_hub/reopen-board', { route: 'nope' }, { from: '/_hub/*-board', refused: true }],
-  ['/_hub/delete-board', { route: 'nope' }, { from: '/_hub/*-board', refused: true }],
+  // One that is gone already counts as deleted.
+  ['/_hub/delete-board', { route: 'nope' }, { from: '/_hub/*-board' }],
   ['/_hub/linear/projects', { team: 'ENG', name: 'Shop' }, { refused: true }],
   ['/_hub/settings/linear', form({ remove: '1' }), { from: '/_hub/settings/*' }],
   ['/_hub/settings/slack-emoji', { emoji: {} }, { refused: true }],

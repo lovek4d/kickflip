@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { SCRIPT_EVENTS, TAP_KINDS } from './domain.mjs';
 import { appendEvents, readJSON } from './files.mjs';
+import { alreadyMade } from './first-wins.mjs';
 import { taking } from './made.mjs';
 import { LINES, TAPS, describeTap } from './requests.mjs';
 import { TAKE_BACK } from './sends.mjs';
@@ -130,6 +131,40 @@ test("a caller's own refusal goes ahead of the card's, and a Block with no end i
   assert.deepEqual(s.did, [['resume', KEY]]);
 });
 
+// [What you change goes straight into the device's copy](../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
+test('first wins: a Start the task has had is done, with its words kept, and one after it went back to Todo counts', async () => {
+  const s = shop();
+  await s.take('item-message', { intent: 'build', sendId: 'a1', version: 'todo/discussing' });
+  assert.equal((await s.card()).phase, 'staging');
+  // The other device drew its Start before the first landed.
+  assert.deepEqual(await s.take('item-message', { intent: 'build', sendId: 'b1', version: 'todo/discussing' }), { id: null, already: 'done' });
+  assert.deepEqual(s.events(), []);
+  assert.deepEqual(await s.take('item-message', { intent: 'build', sendId: 'b2', version: 'todo/discussing', text: 'Keep it small' }), { id: null, already: 'done' });
+  assert.deepEqual(s.events().map((e) => e.data.text), ['Keep it small']);
+  await s.take('card-cancel', { sendId: 'a2' });
+  assert.notEqual((await s.card()).phase, 'staging');
+  assert.deepEqual(await s.take('card-cancel', { sendId: 'b3' }), { id: null, already: 'done' });
+  await s.take('item-message', { intent: 'build', sendId: 'b4' });
+  assert.equal((await s.card()).phase, 'staging');
+});
+
+test('a tap is already made only in the round its task is in: a Start once started, a Merge once merging or merged', () => {
+  const at = (lane, more = {}) => ({ kind: 'work', lane, storedPhase: null, version: `${lane}/new`, ...more });
+  const start = (card, body = {}) => alreadyMade(card, 'item-message', { intent: 'build', version: 'todo/discussing', ...body });
+  assert.deepEqual([at('todo', { storedPhase: 'discussing' }), at('todo', { storedPhase: 'ready' }), at('progress'), at('done')].map((card) => start(card)), [false, true, true, false]);
+  assert.equal(start(at('todo', { storedPhase: 'ready' }), { version: 'todo/new', text: 'And a test' }), false, 'words sent from where it is now are a message');
+  const merge = (card) => alreadyMade(card, 'card-merge', {});
+  assert.deepEqual([at('review'), at('review', { merging: true }), at('review', { landing: { on: 'line' } }), at('done', { phase: 'merged' }), at('done', { phase: 'closed' })].map(merge), [false, true, false, true, false], 'a land whose tests ran may wait for this Merge');
+});
+
+test('a Start or Merge refused for another reason stays refused', async () => {
+  const blocked = shop({ item: { lane: 'review', held: true, merge_ready: { at: '2026-12-31T10:00:00.000Z' }, mergeReady: true } });
+  await assert.rejects(blocked.take('card-merge', {}), /is blocked .*so its Merge waits/);
+  assert.deepEqual(blocked.did, []);
+  const done = shop({ item: { lane: 'done' } });
+  await assert.rejects(done.take('item-message', { intent: 'build', version: 'todo/discussing' }), refused(409, /already done, so nothing changed/));
+});
+
 test("a script's Run needs the text the page drew, and one Decline ends the offer", async () => {
   const s = shop();
   write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { [path.basename(s.site)]: { dir: s.site, cmd: ['node', 'board/server.mjs'], branch: 'main', owner: { repo: home } } } });
@@ -138,11 +173,12 @@ test("a script's Run needs the text the page drew, and one Decline ends the offe
   await store.appendMessage(s.site, KEY, { text: 'Run this.', script: file });
   const { script } = (await storedThread(s.site, KEY)).find((m) => m.script);
   await assert.rejects(s.take('script-run', { id: script.id, sha: 'another' }), refused(409, /changed since the page drew it/));
-  const both = await Promise.allSettled([1, 2].map((n) => s.take('script-decline', { id: script.id, sendId: `n${n}` })));
-  assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected'], 'two taps at once record one');
+  const both = await Promise.all([1, 2].map((n) => s.take('script-decline', { id: script.id, sendId: `n${n}` })));
+  assert.equal(both.filter((answer) => answer.already === 'done').length, 1, 'two taps at once record one');
   assert.equal(s.events().filter((e) => e.kind === 'script-decline').length, 1);
   assert.deepEqual(await s.lines(), [LINES['script-declined'].words]);
-  await assert.rejects(s.take('script-decline', { id: script.id }), refused(400, /takes no Decline/));
+  assert.equal((await s.take('script-decline', { id: script.id })).already, 'done');
+  await assert.rejects(s.take('script-run', { id: script.id, sha: script.sha }), refused(400, /is declined, so it takes no Run/));
   assert.deepEqual(s.did, []);
 });
 

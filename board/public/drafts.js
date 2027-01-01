@@ -6,10 +6,8 @@
 // has it; what the box already holds in step sends nothing.
 // A change says when it was made by this device's clock, and the server keeps the newest change to each field and answers
 // with the draft as it keeps it (docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md).
-// The site's answers carry every draft, {id: {text, files, at, times}}, at the server's time of its last save, which the
-// view hands to take. A box and its files show the server's draft with the changes it hasn't answered for over it, except
-// a box with focus (unless it is empty and has yet to be typed in or take a draft), which takes it once it loses focus.
-//   B.drafts.take(drafts)          a site answer's drafts
+// A box and its files show this device's record of the draft, which the site's answers go into too, except a box with
+// focus (unless it is empty and has yet to be typed in or take a draft), which takes it once it loses focus.
 //   B.drafts.text(id)              the text a box drawn anew starts with
 //   B.drafts.put(id, text)         puts text in the box, drawn or not, and saves it (an unsent message back in it)
 //   B.drafts.keepShown(id)         a tap is taking the box's words: it shows them, whatever its draft gets, until the
@@ -29,11 +27,9 @@ globalThis.BoardDrafts = (function () {
 
   function create(B) {
     const site = B.site.root;
-    // id → the newest {text, files, at, times} the server has, as far as this page has heard.
-    const known = new Map();
     // id → the {text, files} the box last held in step with its draft: as drawn, taken or changed here.
     const synced = new Map();
-    // The boxes whose synced draft is the board's saved copy's, which the first load may correct in a focused box.
+    // The boxes that took their draft before the board's first load, which may correct it in a focused box.
     const fromCopy = new Set();
     const sync = (id, draft) => {
       synced.set(id, draft);
@@ -53,8 +49,7 @@ globalThis.BoardDrafts = (function () {
     };
     const held = (id) => ({ text: box(id)?.value ?? synced.get(id)?.text ?? '', files: BoardAttach.files(id, site) });
     const quieted = (id) => (quiet.get(id) || 0) > Date.now();
-    // The draft as this device has it: the server's, with the changes it hasn't answered for over it.
-    const draftOf = (id) => draftSends.over(known.get(id) ?? EMPTY, draftSends.of(site, id));
+    const draftOf = (id) => draftSends.of(site, id) ?? EMPTY;
 
     function save(id, { text = undefined, now = false } = {}) {
       const draft = { ...held(id), ...(text === undefined ? {} : { text }) };
@@ -72,8 +67,8 @@ globalThis.BoardDrafts = (function () {
     // The draft into its box and files, unless the box is being typed in or sent from, or holds what no draft has.
     function fill(id) {
       if ([...taking].some((t) => t.id === id)) return;
-      if (!known.has(id) && !draftSends.of(site, id)) return;
-      const d = draftOf(id);
+      const d = draftSends.of(site, id);
+      if (!d) return;
       const mine = held(id);
       const ta = box(id);
       // A box focused before its first draft came from the server, and not yet typed in, has nothing to keep, so it
@@ -93,19 +88,9 @@ globalThis.BoardDrafts = (function () {
       } finally { restoring = null; }
     }
 
-    function hear(id, d) {
-      if (d.at <= (known.get(id)?.at || '')) return false;
-      known.set(id, d);
-      return true;
-    }
-    function take(drafts) {
-      if (!drafts) return;
-      for (const [id, d] of Object.entries(drafts)) if (KEPT.test(id) && hear(id, d)) fill(id);
-    }
-
     function text(id) {
-      if (!known.has(id) && !draftSends.of(site, id)) return '';
-      const d = draftOf(id);
+      const d = draftSends.of(site, id);
+      if (!d) return '';
       sync(id, { text: d.text, files: d.files });
       return d.text;
     }
@@ -156,15 +141,10 @@ globalThis.BoardDrafts = (function () {
       fill(id);
     });
     B.own(BoardAttach.onChange((id) => { if (KEPT.test(id) && id !== restoring && !BoardAttach.busy(id, site) && !quieted(id)) save(id, { now: true }); }));
-    B.own(draftSends.onKept(({ root, id }, kept) => {
-      if (root !== site || !KEPT.test(id)) return;
-      hear(id, kept);
-      fill(id);
-    }));
-    // What an earlier page left unsent, before any answer of the server's.
-    for (const { draft } of draftSends.all(site)) if (KEPT.test(draft.id)) fill(draft.id);
+    B.own(draftSends.onKept(({ root, id }) => { if (root === site && KEPT.test(id)) fill(id); }));
+    for (const id of draftSends.ids(site)) if (KEPT.test(id)) fill(id);
 
-    return { take, text, put, keepShown, send };
+    return { text, put, keepShown, send };
   }
 
   return { create };

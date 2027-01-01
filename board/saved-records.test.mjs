@@ -12,10 +12,11 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const line = (text) => ({ ts: '2026-12-31T10:00:00.000Z', who: 'claude', text });
 const card = (key, title = key) => ({ key, lane: 'todo', title });
 
-// A page's scripts over the device's storage idb.
-function pageOn(idb) {
-  const context = vm.createContext({ indexedDB: idb, IDBKeyRange: keyRange, URL, location: { href: KEY, hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-try.js', 'ui-snapshot.js', 'ui-live-logs.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+// A page's scripts over the device's storage idb. fetch answers it, by default as out of reach.
+function pageOn(idb, fetch = /** @returns {Promise<any>} */ async (_url) => { throw new TypeError('Failed to fetch'); }) {
+  const context = vm.createContext({ indexedDB: idb, IDBKeyRange: keyRange, URL, location: { href: KEY, hostname: 'mac.ts.net', host: 'mac.ts.net' }, navigator: { onLine: true }, fetch, AbortController,
+    setTimeout: () => 0, clearTimeout: () => {} });
+  for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-enums.js', 'ui-patch.js', 'ui-try.js', 'draft-box.js', 'app-sends.js', 'draft-record.js', 'device-store.js', 'draft-sends.js', 'ui-snapshot.js', 'ui-live-logs.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   return context.BoardUI;
 }
 
@@ -187,7 +188,53 @@ test("the copies an earlier version kept as one record each go with their store,
   idb.stores.set('pages', new Map([['/_hub/api/hub', { savedAt: '2026-12-31T10:00:00.000Z', body: {} }]]));
   const ui = pageOn(idb);
   assert.equal(await ui.boardCopy(KEY), null);
-  assert.deepEqual([[...idb.stores.keys()].sort(), idb.pages.size], [['pages', 'records'], 1]);
+  assert.deepEqual([[...idb.stores.keys()].sort(), idb.pages.size], [['mine', 'pages', 'records'], 1]);
+});
+
+// [What you change goes straight into the device's copy](../docs/adr/2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md)
+const quiet = async () => { for (let i = 0; i < 6; i++) await new Promise(setImmediate); };
+test('a send the board answered is kept until the copy that shows it is saved, so a page that ends between the two sends it again', async () => {
+  const d = await savedDevice();
+  let owed = 0;
+  d.ui.device.handsOff('shop', () => { owed++; });
+  d.ui.device.saveList('outbox', 'shop', [{ sendId: 's1', text: 'Hello' }]);
+  d.ui.device.saveList('outbox', 'shop', []);
+  const kept = async () => { const back = pageOn(d.idb); await quiet(); return plain(back.device.list('outbox', 'shop').map((m) => m.sendId)); };
+  assert.deepEqual([plain(d.ui.device.list('outbox', 'shop')), owed, await kept()], [[], 1, ['s1']]);
+  const answered = d.ui.device.answered('shop');
+  await d.ui.saveBoard(KEY, copyAt(d.ui, 2000, 'with it'), null, answered);
+  d.ui.device.forget(answered);
+  assert.deepEqual([await kept(), plain(d.ui.device.answered('shop'))], [[], []]);
+});
+
+test("the copy holds none of the board's drafts, which a catch-up puts with the device's", async () => {
+  const d = await savedDevice();
+  const at = '2026-12-31T10:00:00.000Z';
+  const whole = d.at.get;
+  await d.ui.syncCopy(KEY, '2', async (url) => ({ ...await whole(url), ...(url.endsWith('api/board') ? { drafts: { ask: { text: 'from the Mac', files: [], at, times: { text: at } } } } : {}) }));
+  assert.equal([...d.idb.records.keys()].some((k) => k.endsWith('#board/drafts')), false);
+  const back = pageOn(d.idb);
+  await quiet();
+  assert.equal(back.draftSends.of('https://mac.ts.net/shop', 'ask').text, 'from the Mac');
+});
+
+test('what was typed and sent on a board since renamed goes to the name it has now', async () => {
+  const d = await savedDevice();
+  const { device, draftSends } = d.ui;
+  const time = '2026-12-31T10:00:00.000Z';
+  device.saveList('outbox', 'shop', [{ sendId: 's1', ts: time, text: 'Hello' }]);
+  draftSends.put('https://mac.ts.net/shop', { id: 'ask', text: 'half typed', files: [], times: { text: time } });
+  await quiet();
+  // The hub answers the old name's address with the new one's page.
+  const back = pageOn(d.idb, async (url) => ({ ok: false, status: 503, redirected: url.includes('/shop/'), url: url.replace('/shop/', '/skate/'), json: async () => ({}) }));
+  await quiet();
+  const routes = new Set(['skate']);
+  await back.followRenames(routes);
+  await back.dropGone(routes);
+  await quiet();
+  const after = pageOn(d.idb);
+  await quiet();
+  assert.deepEqual([plain(after.device.list('outbox', 'skate')).map((m) => m.text), after.draftSends.of('https://mac.ts.net/skate', 'ask').text, plain(after.device.routes())], [['Hello'], 'half typed', ['skate']]);
 });
 
 test("a closed board's records all go, and another board's stay", async () => {

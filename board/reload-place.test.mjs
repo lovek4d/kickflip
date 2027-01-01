@@ -166,8 +166,6 @@ function scenario() {
       await drawn(() => view.B.state.landed);
       await reached(async () => (await view.B.readCopy())?.savedAt === view.B.state.board.generatedAt, 'copied');
     },
-    // The New task draft as this device's copy of the board has it.
-    copiedDraft: async () => (await view.B.readCopy()).board.drafts.ask.text,
     // Lets the held board through, and resolves once it lands.
     async release() { if (view.B.state.landed) throw new Error('landed before its release'); release(); await drawn(() => view.B.state.landed); },
     async ready(id = 't29') { await drawn(() => el(id)); },
@@ -475,7 +473,7 @@ test('earlier Activity steps load above the line being read without moving it, a
   await unmoved();
 }));
 
-test('the sheets come back over the saved copy too, New task with the device\'s newer words over the copy\'s draft', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
+test('the sheets come back over the saved copy too, New task with the words the board never answered for', { skip: !chromeInstalled }, () => inTab(1280, async (tab) => {
   await tab.ev(`T.newTask('Half')`);
   await tab.reload();
   await tab.ev(`T.copied()`);
@@ -484,10 +482,9 @@ test('the sheets come back over the saved copy too, New task with the device\'s 
   await tab.ev(`T.stub('held', true)`);
   await tab.reload();
   assert.deepEqual(await tab.ev(`T.sheets()`), ['new task']);
-  assert.equal(await tab.ev(`T.copiedDraft()`), 'Half', 'the copy has the older words');
-  assert.equal(await tab.ev(`T.asking()`), 'Half a thought', 'the device\'s own newer words show over the saved copy');
+  assert.equal(await tab.ev(`T.asking()`), 'Half a thought', 'over the saved copy');
   await tab.ev(`T.release()`);
-  assert.equal(await tab.ev(`T.asking()`), 'Half a thought');
+  assert.equal(await tab.ev(`T.asking()`), 'Half a thought', "over the board's older answer");
 }));
 
 test('a log and a visual come back where they were read, one beneath the other, on a reload and a switch of boards', { skip: !chromeInstalled }, () => inTab(390, async (tab) => {

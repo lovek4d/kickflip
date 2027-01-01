@@ -4,6 +4,8 @@ Card #744 (T-400), from #735 (T-398). The owner tapped Implement on T-398, which
 
 Rule C is extended by [An old tap on a task never undoes a newer one](2026-12-31-1240-an-old-tap-on-a-task-never-undoes-a-newer-one.md): a tap older than the last change of what it sets is dropped quietly, before its version is checked.
 
+Rule C is amended by [What you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md): a Start, Merge or Cancel the task has already had is answered as done, not with a 409.
+
 ## Decision
 
 - **A. What the owner owes comes only from the card's state.** The orchestrator's mark (`waits_on_owner`, set by `reply`/`thread --implement` or `--close`, and `question resolve` with either flag) holds the phase and lane it was set in; the board reads it only while the card keeps both (domain.mjs `ownerWaitOf`). Implement is owed only from new or discussing (`OWES_IMPLEMENT`), and `--implement` is refused on a card already staged, ready or past Todo. A question resolved with a flag on a grilling card that the answer moves on is marked again in its new phase when that phase still owes the tap. A mark from before marks held their phase reads as it did.

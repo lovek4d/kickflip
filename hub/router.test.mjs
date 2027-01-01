@@ -390,7 +390,9 @@ test("the owner puts an unplaced ask on a board: it's filed there with its words
   assert.deepEqual([logged.route, logged.eventId, logged.unplaced, logged.placed], ['a', e.id, undefined, true]);
   const row = (await routedRows({ manifest })).find((r) => r.id === 'r3');
   assert.deepEqual([row.placed, row.to.route, row.unplaced], [true, 'a', undefined]);
-  await assert.rejects(placeRow('r3', 'b', { manifest }), /isn't waiting for a board/);
+  // First wins: another device's tap on it after that is done, and leaves it where it is.
+  await placeRow('r3', 'b', { manifest });
+  assert.deepEqual([read(ROUTED_LOG).routed[0].route, events(a[1].dir).length], ['a', 1]);
 });
 
 test("the router's Haiku call starts stripped: no MCP servers, settings files or slash commands, no tools, no session", () => {

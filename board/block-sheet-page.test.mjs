@@ -9,7 +9,7 @@ import path from 'node:path';
 import { HOLD_CHOICES } from '../hub/duration.mjs';
 import { openTab } from '../shared/chrome.mjs';
 import { STILL, untilInPage } from '../shared/page-wait.mjs';
-import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, emptyStorage, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
@@ -19,8 +19,6 @@ const shots = process.env.KICKFLIP_SHOTS;
 function mount(holdChoices) {
   const win = /** @type {any} */ (window);
   win.sent = [];
-  // The tabs share one Chrome's storage, where an unanswered tap waits to be sent again.
-  localStorage.clear();
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   const card = { key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'progress', title: 'Audit log filters keep their place on reload', internal: true, holdable: true, finishable: true, hasNotes: true,
     deps: [], blockedBy: [], manualSteps: [], othersAt: [], tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [], next: 'Land it' };
@@ -91,6 +89,7 @@ for (const [width, height] of [[390, 844], [1280, 900]]) {
         const at = await ev(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
         for (const type of ['mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
       };
+      await emptyStorage(tab, pages.origin);
       await setScreen(tab, { width, height, scale: 2, touch: width < 600 });
       await tab.cdp('Page.navigate', { url });
       assert.ok(await seen(`document.querySelector('details.item[data-key="w/T-21"] > summary')`), 'the card is drawn');

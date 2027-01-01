@@ -151,16 +151,14 @@ test('what the owner wrote always arrives: a late reply, and the words of a late
   assert.deepEqual([s.item().lane, s.item().phase], ['todo', 'discussing']);
 });
 
-test('a Start stands though its conversation moved on since, and a second Start is refused with why', async (t) => {
+test('a Start stands though its conversation moved on since, and a second Start counts as done', async (t) => {
   const s = await shop(t, { lane: 'todo', phase: 'backlog' });
   await s.send(null, ago(2), { kind: 'item-message', text: 'One more thing', intent: 'reply' });
   assert.equal(s.item().phase, 'discussing');
   const start = { kind: 'item-message', text: '', intent: 'build', version: 'todo/discussing' };
   assert.equal((await s.tap('state', ago(12), start)).already, undefined);
   assert.equal(s.item().phase, 'staging');
-  const second = await s.tap('state', ago(1), start);
-  assert.equal(second.status, 409);
-  assert.match(second.error, /already/);
+  assert.equal((await s.tap('state', ago(1), start)).already, 'done');
 });
 
 test('an X tapped before the newer change undoes nothing, and one whose tap never came moves no time', async (t) => {

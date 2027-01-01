@@ -60,6 +60,7 @@ test('close and reopen retain the folder and complete manifest entry, close stop
     assert.deepEqual([stops[0][0].sessionId, stops[0][1].cwd], [id, home]);
     assert.equal(readManifest().sites.shop, undefined);
     assert.deepEqual(readManifest().closed.shop.site, site);
+    assert.equal((await closeBoard('shop', 'The Shop')).already, 'done', 'a close of a closed board');
     assert.deepEqual(listBoards().map((b) => b.route), []);
     assert.deepEqual(closedBoards().map((b) => [b.route, b.title]), [['shop', 'The Shop']]);
     assert.deepEqual([readManifest().version, readManifest().migrated], [1, ['hub-flag']]);
@@ -81,6 +82,9 @@ test('close and reopen retain the folder and complete manifest entry, close stop
     assert.deepEqual(reopened, { route: 'shop', session: id });
     assert.deepEqual(readManifest().sites.shop, site);
     assert.equal(readManifest().closed, undefined);
+    assert.equal((await reopenBoard('shop')).already, 'done', 'a reopen of an open one');
+    await assert.rejects(deleteClosedBoard('shop'), { status: 404 });
+    assert.equal((await deleteClosedBoard('gone')).already, 'done', 'a delete of one that is gone');
     assert.equal(read(web('resume-state.json')).shop, undefined, 'its old outage ended');
   }
 });

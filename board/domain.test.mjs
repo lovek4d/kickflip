@@ -3377,17 +3377,14 @@ const tapCard = (more = {}) => ({ key: 'w/A1', ref: '#1', kind: 'work', lane: 't
 const EVENT = { do: 'event' };
 const IN_DONE = '#1 is already in Done, so its item file stays as it is.';
 
-test('tapPlan refuses a tap drawn from a version of the card it has moved from, and a bare Start it has had, naming where it is', () => {
+test('tapPlan refuses a tap drawn from a version of the card it has moved from, naming where it is', () => {
   const rows = [
     // [card, kind, body, the refusal's words or null]
     [tapCard({ lane: 'progress', version: 'progress/new', storedPhase: null }), 'card-done', { version: 'todo/ready' }, '#1 is already in progress, so nothing changed.'],
     [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'card-cancel', { version: 'todo/staging' }, '#1 is already ready, so nothing changed.'],
     [tapCard({ ref: null, version: 'todo/discussing' }), 'card-hold', { key: 'w/A1', version: 'todo/new', hold: true }, 'w/A1 is discussing now, so nothing changed.'],
     [tapCard({ storedPhase: null, version: 'todo/new' }), 'card-merge', { version: 'review/new' }, '#1 is new now, so nothing changed.'],
-    [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: ' ' }, '#1 is already staged, so nothing changed.'],
-    [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build' }, '#1 is already ready, so nothing changed.'],
-    [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, '#1 is already ready, so nothing changed.'],
-    [tapCard({ lane: 'progress', storedPhase: null, version: 'progress/new' }), 'item-message', { intent: 'build', version: 'todo/prototyping' }, '#1 is already in progress, so nothing changed.'],
+    [tapCard({ lane: 'done', storedPhase: null, version: 'done/closed' }), 'item-message', { intent: 'build', version: 'todo/prototyping' }, '#1 is already done, so nothing changed.'],
     // A drawn version that matches, a Start with words, a plain message, no version, or no card: nothing refused.
     [tapCard(), 'card-done', { version: 'todo/discussing' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: 'and add a test' }, null],

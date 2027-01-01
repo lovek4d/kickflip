@@ -108,7 +108,6 @@ test("the hub page at 390px and 1280px lists a Slack request in New and no board
     await page.shown('#status:not(:empty)');
     await page.run(`BoardDialogs.confirm = async () => true; document.querySelector('[data-drop-unsent]').click()`);
     await page.gone('.never-sent');
-    assert.deepEqual(await page.run(`JSON.parse(localStorage.getItem(${JSON.stringify(key)})).map((m) => m.sendId)`), ['r1']);
-    await page.run(`localStorage.clear()`);
+    assert.deepEqual(await page.run(`BoardUI.device.list('outbox', '_hub').map((m) => m.sendId)`), ['r1']);
   }
 });

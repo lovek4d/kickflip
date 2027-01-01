@@ -25,14 +25,13 @@ window.BoardView = (function () {
 
   // docs/adr/2026-12-24-0900-a-reload-keeps-the-open-cards-and-the-place.md
   // docs/adr/2026-12-25-1110-a-reload-closes-done-tasks-and-keeps-open-sheets.md
-  // A reload keeps each board's open cards, sheets, place, unsaved picks and notes and the designs its prototypes last
-  // showed, and nothing of the Done lane's (app-lanes.js). This tab's
+  // A reload keeps each board's open cards, sheets and place, and nothing of the Done lane's (app-lanes.js). This tab's
   // sessionStorage takes them as the page hides or goes (a phone drops a hidden page with no pagehide), marking the
   // history entry, and a reload, or a load of a marked entry, seeds `places` from them. `reloaded` marks a seeded place,
   // and `returns` the board the reload is of, whose address opens no card. A sheet's saved state is JSON (app-core.js
   // keepSheet).
   const RELOAD_KEY = 'boardPlaces';
-  const reloadKept = ({ openItems, threads, sheets, y, tops, from, drafts }) => ({ openItems, threads, sheets, y, tops, from, drafts });
+  const reloadKept = ({ openItems, threads, sheets, y, tops, from }) => ({ openItems, threads, sheets, y, tops, from });
   function keepForReload() {
     const out = {};
     for (const [route, place] of places) out[route] = reloadKept(place);
@@ -60,12 +59,20 @@ window.BoardView = (function () {
     globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) keepForReload(); });
   }
 
-  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:.
+  // Every board shares the hub's one origin, so each keeps its keys under site:<route>:, and what it sends in
+  // device-store.js, a record for each entry of its LISTS.
   function storeFor(route) {
+    const { device } = globalThis.BoardUI;
     const keyOf = (k) => `site:${route}:${k}`;
     return {
-      get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
-      set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)); } catch {} },
+      get(k, d) {
+        if (device.LISTS.includes(k)) return device.list(k, route);
+        try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v); } catch { return d; }
+      },
+      set(k, v) {
+        if (device.LISTS.includes(k)) { device.saveList(k, route, v); return; }
+        try { localStorage.setItem(keyOf(k), JSON.stringify(v)); } catch {}
+      },
     };
   }
 
@@ -194,9 +201,8 @@ window.BoardView = (function () {
         archived: { ...state.archived, cards: [...state.archived.cards], linked: [...state.archived.linked] } }));
       B.drafts = BoardDrafts.create(B);
       const { questionDrafts } = BoardUI;
-      questionDrafts.use(B.site, place?.drafts);
+      questionDrafts.use(B.site);
       B.own(questionDrafts.withFiles(B.site.root));
-      keep(() => ({ drafts: questionDrafts.kept() }));
       // What was typed or picked is sent as a box loses focus and as the board is left (draft-sends.js).
       const { draftSends } = BoardUI;
       B.on(B.root, 'focusout', () => draftSends.flush(B.site.root));
@@ -302,9 +308,7 @@ window.BoardView = (function () {
         B.renderWaits(d);
         B.paintMain();
         B.takeMarks(d.items);
-        B.drafts.take(d.drafts);
-        BoardUI.questionDrafts.take(d.drafts);
-        globalThis.BoardUI.formDrafts.take(B.site.root, d.drafts);
+        BoardUI.draftSends.take(B.site.root, d.drafts, d.generatedAt);
         for (const it of d.items) if (state.openItems.has(it.key)) markSeen(it);
         // An open card's thread is renderThread's (app-threads.js), so a lane repaint leaves it as it is.
         const strips = B.captureStrips();
@@ -522,6 +526,12 @@ window.BoardView = (function () {
     // The files a reload left in the board's text boxes go up now too, their drafts in (attach.js resume).
     const resend = () => { resent = true; B.resendOutbox(); B.resendReads(); B.resendAnswers(); BoardAttach.resume(B.site.root); };
     const resendOnce = () => { if (!resent) resend(); };
+    // What the device's store hands over late, as its database opens after the board landed, or the board was renamed.
+    B.own(globalThis.BoardUI.device.onChange((keys, { tab }) => {
+      if (tab || !keys.some((key) => key.startsWith('send|') && key.split('|')[2] === B.route)) return;
+      B.heardSends();
+      if (resent) resend();
+    }));
     // A failed answer, carried to showDown for BoardUI.downOf.
     const unanswered = (r) => Object.assign(new Error(`board ${r.status}`), { answer: r });
     // Asks for the board since a change number, whole with none. tag: since is the board on screen's, so an unchanged one

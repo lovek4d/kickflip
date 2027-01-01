@@ -12,7 +12,7 @@ import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-snapshot.js', 'hub-kit.js'];
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'draft-record.js', 'device-store.js', 'ui-snapshot.js', 'hub-kit.js'];
 
 function scenario() {
   const out = /** @type {Record<string, any>} */ ({});

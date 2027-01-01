@@ -8,6 +8,10 @@ them read "Marked as staged" and nothing said so. Extends
 [A pure tap plan decides what an owner tap does](2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md) and
 [The page reads its requests from one table](2026-12-02-2200-the-page-reads-its-requests-from-one-table.md).
 
+Amended by [What you change goes straight into the device's copy](2026-12-31-2130-what-you-change-goes-straight-into-the-devices-copy.md):
+a description also says whether the newest, the first or each of a kind counts, and one the task has already had is
+answered as done before the card's refusals are asked.
+
 ## Decision
 
 - **`board/taps.mjs` takes every tap.** `take(kind, body, {owner, refusal})` holds the send, asks each refusal in one

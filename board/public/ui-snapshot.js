@@ -2,8 +2,8 @@
 // KEPT), which the board page paints live on open and catches up from
 // (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.md, docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md,
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
-// Needs ui.js and ui-enums.js; the outbox's drawing, tapped, needs ui-order.js and app-sends.js too, and a board's sync
-// ui-live-logs.js.
+// Needs ui.js, ui-enums.js and device-store.js, which has the database and what the owner changed here; the outbox's
+// drawing, tapped, needs ui-order.js and app-sends.js too, and a board's sync ui-live-logs.js and draft-sends.js.
 (function () {
   const { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, tapOf, undone } = globalThis.BoardUI;
   // [One table says what a device keeps](../../docs/adr/2026-12-25-1050-one-table-says-what-a-device-keeps.md)
@@ -68,25 +68,24 @@
   }
 
   // One transaction on a store this device keeps: 'records', the boards' copies (saveBoard), 'pages', a side page's answers
-  // (pageCopy), or, in a database of its own, 'files', the picked files the board doesn't have yet (attach.js). The
-  // upgrade drops 'boards', which held each board's copy as one record.
-  // fn(store) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
+  // (pageCopy), 'mine', what the owner changed (device-store.js), or, in a database of its own, 'files', the picked files
+  // the board doesn't have yet (attach.js); or on several of one database, given as a list.
+  // fn(store, …) → the request whose result it resolves with. Rejects where IndexedDB is missing or refuses.
   // A browser may answer an open with no event at all, so this may never settle and nothing drawn from the network waits
   // for it ([The board never waits for its saved copy](../../docs/adr/2026-12-22-0647-the-board-never-waits-for-its-saved-copy.md)).
+  function openFiles() {
+    const open = indexedDB.open('kickflip-files', 1);
+    open.onupgradeneeded = () => { if (!open.result.objectStoreNames.contains('files')) open.result.createObjectStore('files'); };
+    return open;
+  }
   function copyStore(name, mode, fn) {
     return new Promise((resolve, reject) => {
-      const files = name === 'files';
-      const open = files ? indexedDB.open('kickflip-files', 1) : indexedDB.open('kickflip-boards', 3);
-      open.onupgradeneeded = () => {
-        const db = open.result;
-        if (db.objectStoreNames.contains('boards')) db.deleteObjectStore('boards');
-        for (const s of files ? ['files'] : ['records', 'pages']) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
-      };
+      const open = name === 'files' ? openFiles() : globalThis.BoardUI.device.open();
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const db = open.result;
         const tx = db.transaction(name, mode);
-        const req = fn(tx.objectStore(name));
+        const req = fn(...[name].flat().map((s) => tx.objectStore(s)));
         tx.oncomplete = () => { db.close(); resolve(req.result); };
         tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
       };
@@ -240,16 +239,43 @@
     filesTurn = filesTurn.then(() => (newer() ? undefined : matchFiles(key, items, threads, shown, newer))).catch(() => {});
     return filesTurn;
   }
-  // Everything saved here of a site the hub no longer lists, one closed or removed. routes: those it lists.
-  async function dropGone(routes) {
-    const gone = (url) => {
-      const route = decodeURIComponent(new URL(url, location.href).pathname.split('/')[1]);
-      return route !== '' && route !== '_hub' && !routes.has(route);
+  // [A board is renamed with its route](../../docs/adr/2026-12-02-1100-a-board-is-renamed-with-its-route.md)
+  // What the owner changed here on a board since renamed, and the files it sends, go under the route it has now, which
+  // the hub's redirect of its old one tells. routes: those the hub lists.
+  async function followRenames(routes) {
+    const { device } = globalThis.BoardUI;
+    const rootOf = (route) => new URL(`/${encodeURIComponent(route)}`, location.href).href;
+    for (const from of device.routes().filter((route) => !routes.has(route))) {
+      const r = await fetch(`${rootOf(from)}/api/drafts`, { cache: 'no-store' }).catch(() => null);
+      const to = r?.redirected && decodeURIComponent(new URL(r.url).pathname.split('/')[1]);
+      if (!routes.has(to)) continue;
+      await moveFiles(rootOf(from), rootOf(to));
+      device.rename(from, to);
+    }
+  }
+  const moveFiles = (from, to) => copyStore('files', 'readwrite', (store) => {
+    const rows = store.getAll();
+    rows.onsuccess = () => {
+      for (const row of rows.result.filter((f) => f.site === from)) {
+        store.put({ ...row, site: to }, `${to}/${row.upload}`);
+        store.delete(`${from}/${row.upload}`);
+      }
     };
+    return rows;
+  }).catch(() => {});
+  // Everything saved here of a site the hub no longer lists, one closed or removed, but for what the owner changed there
+  // that it hasn't answered for, which waits for it to be back. routes: those the hub lists.
+  async function dropGone(routes) {
+    const { device, draftSends } = globalThis.BoardUI;
+    const routeOf = (url) => decodeURIComponent(new URL(url, location.href).pathname.split('/')[1]);
+    const gone = (url) => !['', '_hub', ...routes].includes(routeOf(url));
+    draftSends.dropAnswered(gone);
+    const waiting = device.routes();
     for (const name of ['records', 'pages', 'files']) {
+      const drops = (url) => gone(url) && !(name === 'files' && waiting.includes(routeOf(url)));
       await copyStore(name, 'readwrite', (store) => {
         const urls = store.getAllKeys();
-        urls.onsuccess = () => { for (const url of urls.result) if (gone(url)) store.delete(url); };
+        urls.onsuccess = () => { for (const url of urls.result) if (drops(url)) store.delete(url); };
         return urls;
       }).catch(() => {});
     }
@@ -259,10 +285,10 @@
   // [The device saves only what changed](../../docs/adr/2026-12-31-1640-the-device-saves-only-what-changed.md)
   // The copy of the board at key, the board view's site URL, is a head at key, {shape, savedAt, version, owes, order, save},
   // order the cards' keys and save naming the save that wrote it, and a record for each part of the copy at `<key>#<part>`:
-  // `board/<field>` for each of the board's fields but its cards, `items/<task>` for each card, `<row>/<task>` for each
-  // thing of TASK_KEPT, and for an asked row `<row>/<task>#<log>` for each log of the task's, its place with it
-  // (ui-live-logs.js logsIn). The head and its parts are written, and read, in one transaction.
-  const partsOf = ({ board: { items, ...fields }, ...copy }) => new Map([
+  // `board/<field>` for each of the board's fields but its cards and its drafts (device-store.js has those), `items/<task>`
+  // for each card, `<row>/<task>` for each thing of TASK_KEPT, and for an asked row `<row>/<task>#<log>` for each log of
+  // the task's, its place with it (ui-live-logs.js logsIn). The head and its parts are written, and read, in one transaction.
+  const partsOf = ({ board: { items, drafts: _, ...fields }, ...copy }) => new Map([
     ...Object.entries(fields).map(([name, field]) => [`board/${name}`, field]),
     ...items.map((i) => [`items/${i.key}`, i]),
     ...TASK_KEPT.flatMap((name) => Object.entries(copy[name]).flatMap(([key, thing]) => (KEPT[name].asked
@@ -276,13 +302,15 @@
   // the stored copy is still that one, only the parts that aren't held's own objects are written, as a patch leaves what
   // it doesn't change the same object, and of the logs only those that hold more (ui-live-logs.js sameLog). Over any other
   // copy every part is written, but one of the same shape that is newer, or as new with nothing owed, is left as it is.
+  // answered: the keys of the entries whose answers the copy shows (device-store.js handsOff), deleted with its save.
   // → {held, version}: held for the next save, and the stored copy's number
-  async function saveBoard(key, copy, held) {
+  async function saveBoard(key, copy, held, answered = []) {
     const parts = partsOf(copy);
     const { version } = copy.board;
     const save = `${Date.now()}-${Math.random()}`;
     let stored = { held: { save, parts }, version };
-    await copyStore('records', 'readwrite', (store) => {
+    await copyStore(['records', 'mine'], 'readwrite', (store, mine) => {
+      for (const at of answered) mine.delete(at);
       const was = store.get(key);
       was.onsuccess = () => {
         const head = was.result;
@@ -353,6 +381,8 @@
       for (const name of SYNCED) takeAnswer(kept[name], Object.keys(rest.threads), rest[name]);
       board = withQuestions(board, rest.questions);
     }
+    // A patch with no drafts says none changed since the copy's, which were taken then.
+    globalThis.BoardUI.draftSends.take(key.replace(/\/$/, ''), answer.drafts, answer.generatedAt);
     const save = (held) => saveBoard(key, copyOf(board, kept, { shape, savedAt: board.generatedAt }), held);
     const stored = await save(was?.held ?? null);
     if (stored.version !== board.version) return stored.version;
@@ -588,5 +618,5 @@
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.keptAt ?? null, it.waitsOn ?? null,
     it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
-  Object.assign(globalThis.BoardUI, { keptMaps, THINGS, patchedThing, takePatched, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, dropGone, copyOf, readCopy, copyStore, saveBoard, syncCopy, pageCopy, openedThreads, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, sendWords, changedLines, updateSign });
+  Object.assign(globalThis.BoardUI, { keptMaps, THINGS, patchedThing, takePatched, takeAnswer, dropUnkept, dropOpened, dropPages, keepFiles, followRenames, dropGone, copyOf, readCopy, copyStore, saveBoard, syncCopy, pageCopy, openedThreads, boardCopy, SYNC_PARTS, syncUrl, owedParts, withQuestions, tapped, answered, outgoing, sendWords, changedLines, updateSign });
 })();

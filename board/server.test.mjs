@@ -771,11 +771,12 @@ test("an owner tap carries the card version it was drawn from: one whose card ha
   const tapEvents = () => eventLog(site).filter((e) => e.data?.key === 't/VT1');
   const card = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/VT1');
   assert.equal((await card()).version, 'todo/ready');
-  for (const body of [{ kind: 'item-message', key: 't/VT1', text: '', intent: 'build', version: 'todo/discussing', sendId: 'v-1' }, { kind: 'card-done', key: 't/VT1', version: 'todo/discussing' }]) {
-    const r = await post(body);
-    assert.equal(r.status, 409, body.kind);
-    assert.match((await r.json()).error, /already ready.*nothing changed/, body.kind);
-  }
+  const r = await post({ kind: 'card-done', key: 't/VT1', version: 'todo/discussing' });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /already ready.*nothing changed/);
+  // First wins: a Start it has had already is done (taps.test.mjs).
+  const start = await (await ok200(post({ kind: 'item-message', key: 't/VT1', text: '', intent: 'build', version: 'todo/discussing', sendId: 'v-1' }))).json();
+  assert.equal(start.already, 'done');
   assert.deepEqual([item().phase, item().lane ?? 'todo', item().done, tapEvents().length], ['ready', 'todo', undefined, 0]);
   // A tap drawn from where the card is goes through.
   await ok200(post({ kind: 'card-hold', key: 't/VT1', hold: false, version: 'todo/ready' }));
@@ -1019,7 +1020,7 @@ test("a Reopen moves a Done card back to In Review with its line, records card-r
   assert.equal(logged().length, before);
 });
 
-test("a Cancel on a staged or ready Todo card moves it back to backlog, or to discussing once the owner wrote on it, with its line, records card-cancel; one on any other card is refused and records nothing", async () => {
+test("a Cancel on a staged or ready Todo card moves it back to backlog, or to discussing once the owner wrote on it, with its line, records card-cancel; one on a card past Todo is refused and records nothing", async () => {
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   const logged = () => eventLogText(site).split('\n').filter(Boolean);
@@ -1027,7 +1028,7 @@ test("a Cancel on a staged or ready Todo card moves it back to backlog, or to di
   await putWave(JSON.stringify({ items: [
     { id: 'CA1', title: 'One', lane: 'todo', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
     { id: 'CA2', title: 'Two', lane: 'todo', phase: 'ready', talked_at: '2026-11-01T00:00:00.000Z', ready_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
-    { id: 'CA3', title: 'Three', lane: 'todo', phase: 'discussing', lane_at: '2026-11-01T00:00:00.000Z' },
+    { id: 'CA3', title: 'Three', lane: 'done', lane_at: '2026-11-01T00:00:00.000Z' },
   ] }));
   for (const [id, phase] of [['CA1', 'backlog'], ['CA2', 'discussing']]) {
     const [status, out] = await post({ kind: 'card-cancel', key: `t/${id}` });

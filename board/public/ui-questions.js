@@ -24,31 +24,26 @@
   // the note, choice the pick, absent until one is made, and files its uploads, which attach.js holds and withFiles keeps
   // in step; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
   // questions sheet and the prototype viewer's pill (prototype-switcher.js) read and write it here: getDraft and
-  // setDraft work on this page's copy, and setDraft hands each change to draft-sends.js, which keeps it on this device and
-  // sends it until the server has it.
+  // setDraft work on this page's copy of the device's record, and setDraft hands each change to draft-sends.js, which
+  // keeps it there and sends it until the server has it.
   // The design each prototype page last showed is a draft beside them, shown:<page>, a choice alone: looking at a design
   // isn't picking it. A change names the fields that changed and when by this device's clock, and the server keeps the
   // newest change to each (docs/adr/2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md).
-  //   questionDrafts.use(site, kept)   starts a copy for that board's ClaudeSite.site, which a page does as it mounts,
-  //                                    from what kept() gave as the board was last left, if anything, and what this device
-  //                                    has yet to send
-  //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, but for the
-  //                                    fields changed here the server hasn't answered for → the questions changed
-  //   questionDrafts.onTake(fn)        fn(ids) after the server's draft replaced those ids' copies, or told(id) → off
+  //   questionDrafts.use(site)         starts a copy for that board's ClaudeSite.site, which a page does as it mounts,
+  //                                    from this device's records
+  //   questionDrafts.onTake(fn)        fn(ids) after a change from elsewhere replaced those ids' copies, or told(id) → off
   //   questionDrafts.told(id)          id's copy was set outside the questions sheet, which draws it again
   //   questionDrafts.taken(id, {choice, note})  a send took these: each still held is emptied
   //   questionDrafts.shown(page), show(page, option)  the design a prototype page last showed, undefined for none, and one
   //                                    the owner now looks at
-  //   questionDrafts.kept()            as JSON, the designs last shown
   //   questionDrafts.withFiles(root)   joins each question's uploads on the board at root to its draft, and puts a draft's
   //                                    in its box, which a page does once use has run → off, after which an upload still
   //                                    running joins its draft as it ends
   const questionDrafts = (function () {
-    // Each by its draft's id: copies {choice?, note?, files?}, was the same as last set, whose fields a change is told by,
-    // and heard the server's draft.
+    // Each by its draft's id: copies {choice?, note?, files?}, and was the same as last set, whose fields a change is told
+    // by.
     const copies = new Map();
     const was = new Map();
-    const heard = new Map();
     const listeners = new Set();
     let site = null;
     let listening = null;
@@ -57,12 +52,7 @@
     const copyOf = (d) => ({ ...(d.choice === undefined ? {} : { choice: d.choice }), ...(d.text ? { note: d.text } : {}), ...(d.files?.length ? { files: d.files } : {}) });
     const sameFiles = (a = [], b = []) => a.length === b.length && a.every((f, i) => f.url === b[i].url);
     const put = (key, d) => { copies.set(key, d); was.set(key, { ...d }); };
-    const hear = (key, d) => { const newer = d.at > (heard.get(key)?.at || ''); if (newer) heard.set(key, d); return newer; };
-    // The draft as this device has it: the server's, with the changes it hasn't answered for over it.
-    const draftOf = (key) => {
-      const { draftSends } = globalThis.BoardUI;
-      return draftSends.over(heard.get(key) ?? { text: '', files: [] }, draftSends.of(site.root, key));
-    };
+    const draftOf = (key) => globalThis.BoardUI.draftSends.of(site.root, key) ?? { text: '', files: [], times: {} };
     // The draft in place of the copy. → whether that changed it.
     function settle(key) {
       const before = copies.get(key) ?? {};
@@ -70,7 +60,7 @@
       put(key, now);
       return before.choice !== now.choice || (before.note || '') !== (now.note || '') || !sameFiles(before.files, now.files);
     }
-    const tell = (keys) => { const ids = keys.filter(isQuestion).map((key) => key.slice(2)); if (ids.length) for (const fn of listeners) fn(ids); return ids; };
+    function told(id) { for (const fn of listeners) fn([id]); }
     // Hands the copy of key to the sender, times naming the fields that changed.
     function keep(key, times, how = {}) {
       const d = copies.get(key);
@@ -98,7 +88,7 @@
       const over = draftOf(key);
       const d = { ...copies.get(key) };
       const times = {};
-      const empty = (name, field) => { delete d[name]; times[field] = new Date(new Date(over.times?.[field] ?? over.at ?? 0).getTime() + 1).toISOString(); };
+      const empty = (name, field) => { delete d[name]; times[field] = new Date(new Date(over.times[field] ?? 0).getTime() + 1).toISOString(); };
       if (d.choice !== undefined && d.choice === sent.choice) empty('choice', 'choice');
       if (d.note && d.note.trim() === sent.note) empty('note', 'text');
       if (!Object.keys(times).length) return;
@@ -136,33 +126,22 @@
     }
     return {
       withFiles,
-      use(next, kept = []) {
+      use(next) {
         const { draftSends } = globalThis.BoardUI;
         site = next;
-        for (const map of [copies, was, heard]) map.clear();
-        for (const { key, copy, server } of kept) {
-          put(key, copy);
-          if (server) heard.set(key, server);
-        }
-        for (const { draft } of draftSends.all(site.root)) if (KEYS.test(draft.id)) settle(draft.id);
-        listening ??= draftSends.onKept(({ root, id }, answer) => {
-          if (root !== site.root || !KEYS.test(id)) return;
-          hear(id, answer);
-          if (settle(id)) tell([id]);
+        for (const map of [copies, was]) map.clear();
+        for (const key of draftSends.ids(site.root)) if (KEYS.test(key)) settle(key);
+        listening ??= draftSends.onKept(({ root, id: key }) => {
+          if (root === site.root && KEYS.test(key) && settle(key) && isQuestion(key)) told(key.slice(2));
         });
       },
       get: (id) => copies.get('q:' + id) ?? {},
       set: (id, d) => set('q:' + id, d),
       taken,
-      take(drafts) {
-        if (!drafts) return [];
-        return tell(Object.entries(drafts).filter(([key, d]) => KEYS.test(key) && hear(key, d) && settle(key)).map(([key]) => key));
-      },
       shown: (page) => copies.get('shown:' + page)?.choice,
       show: (page, option) => set('shown:' + page, { choice: option }),
-      kept: () => [...copies].filter(([key]) => !isQuestion(key)).map(([key, copy]) => ({ key, copy, server: heard.get(key) })),
       onTake(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-      told(id) { for (const fn of listeners) fn([id]); },
+      told,
     };
   })();
   const getDraft = (id) => questionDrafts.get(id);

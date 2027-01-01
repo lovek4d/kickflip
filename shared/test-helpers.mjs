@@ -522,6 +522,13 @@ export async function setScreen(tab, { width, height, scale = 1, touch = false }
   await tab.cdp('Emulation.setScrollbarsHidden', { hidden: true });
 }
 
+/**
+ * Empties what a file's tabs, which share one Chrome's storage, have saved at origin: the boards' copies, and what the
+ * test before changed. Call it before the tab opens its page.
+ * @param {{cdp: (method: string, params?: object) => Promise<any>}} tab @param {string} origin
+ */
+export const emptyStorage = (tab, origin) => tab.cdp('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage,indexeddb' });
+
 // docs/adr/2026-11-13-1030-render-and-layout-tests-share-one-chrome-per-file.md
 // One headless Chrome for the calling test file, started before its tests and stopped after them; each page a test loads
 // gets a tab of its own. → {probe(url, width), port}
