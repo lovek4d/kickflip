@@ -473,8 +473,14 @@ test("rules add, edit and remove keep a board's rules in its board.json and the 
   assert.deepEqual([cfg.title, cfg.reviewer_picks, cfg.rules.map((r) => [r.id, r.text, r.by])], ['Orch', ['rann'], [[boardId, 'Ask before touching main', 'owner']]]);
   assert.deepEqual({ ...read(at('kickflip', 'settings.json')), rules: undefined }, { ...settings, rules: undefined });
   const list = await board('rules', 'list', '--site', 'orch');
-  assert.equal(list.out, `hub ${hubId} claude Screenshots in every PR\nboard ${boardId} owner Ask before touching main\n`);
-  assert.equal((await board('rules', 'list')).out, `hub ${hubId} claude Screenshots in every PR\n`);
+  assert.equal(list.out, `hub ${hubId} claude everyone Screenshots in every PR\nboard ${boardId} owner everyone Ask before touching main\n`);
+  assert.equal((await board('rules', 'list')).out, `hub ${hubId} claude everyone Screenshots in every PR\n`);
+
+  const forTwo = /^id (\S+)$/m.exec((await board('rules', 'add', '--site', 'orch', '--for', 'planners,orchestrator', '--text', 'Draw it first')).out)[1];
+  assert.match((await board('rules', 'edit', forTwo, '--site', 'orch', '--for', 'builders')).out, /^no longer told: orchestrator, planners$/m);
+  assert.match((await board('rules', 'list', '--site', 'orch')).out, new RegExp(`^board ${forTwo} owner builders Draw it first$`, 'm'));
+  assert.doesNotMatch((await board('rules', 'edit', forTwo, '--site', 'orch', '--for', 'everyone')).out, /no longer/);
+  assert.equal((await board('rules', 'remove', forTwo, '--site', 'orch')).code, 0);
 
   assert.equal((await board('rules', 'edit', boardId, '--site', 'orch', '--text', 'Ask first')).code, 0);
   assert.equal((await board('rules', 'edit', hubId, '--hub', '--text', 'Screenshots always')).code, 0);
@@ -493,6 +499,8 @@ test('rules refuse a board rule without --site, an empty text, an unknown author
     [['rules', 'add', '--site', 'orch', '--text', '  '], 1, /non-empty/],
     [['rules', 'add', '--site', 'orch'], 1, /non-empty/],
     [['rules', 'add', '--site', 'orch', '--text', 'x', '--by', 'bob'], 1, /--by takes owner or claude/],
+    [['rules', 'edit', 'r9', '--site', 'orch'], 1, /takes --text, --for or both/],
+    [['rules', 'add', '--site', 'orch', '--text', 'x', '--for', 'builder'], 1, /--for takes orchestrator, builders, planners/],
     [['rules', 'edit', 'r9', '--site', 'orch', '--text', 'x'], 1, /no board rule "r9"/],
     [['rules', 'remove', 'r9', '--hub'], 1, /no hub rule "r9"/],
     [['rules', 'remove', '--site', 'orch'], 2, /rules remove takes <id>/],

@@ -16,6 +16,8 @@ import { listBoard } from '../shared/test-helpers.mjs';
 
 const AT = '2026-12-24T10:00:00.000Z';
 const brief = { heading: 'Brief for round 1', text: 'Settled: the footer folds.', at: AT };
+// A rule for everyone, and one for each audience.
+const RULES = [{ id: 'r0', text: 'Rule for everyone' }, ...['orchestrator', 'builders', 'planners'].map((a) => ({ id: a, text: `Rule for ${a}`, for: [a] }))];
 
 // A board of one task whose build has a worktree, and the launch of a run of it, which launch answers as
 // agents.mjs launchAgent does. → the adapter's arguments
@@ -30,7 +32,7 @@ async function launchOf(t, card, { item = {}, record = {}, launch = async (args)
   const tree = tempDir('tree-');
   fs.mkdirSync(path.join(data, 'agents'), { recursive: true });
   const write = (name, value) => fs.writeFileSync(path.join(data, name), typeof value === 'string' ? value : JSON.stringify(value));
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', repo }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', repo, rules: RULES }));
   write('events.jsonl', '');
   write('owner.json', { topics: [], items: [] });
   write('items.json', { items: [{ id: 'A1', title: 'feat(board): one', lane: 'progress', ...item }] });
@@ -63,6 +65,15 @@ for (const [kind, [card, options, wants]] of Object.entries({ ...KINDS, skill: S
     assert.match(sent.prompt, wants.opens);
     assert.equal(sent.kind, 'claude');
     assert.equal(Boolean(sent.system && sent.deny), kind === 'skill', 'only a skill gets the board its words apart from its prompt');
+  });
+}
+
+// [Each rule says which agents it's for](../docs/adr/2026-12-31-2045-each-rule-says-which-agents-its-for.md)
+for (const [kind, [card, options]] of Object.entries({ ...KINDS, skill: SKILL_RUN })) {
+  const told = ['lander', 'rebase'].includes(kind) ? [] : ['everyone', AGENT_KINDS[kind === 'skill' ? 'reader' : kind].plans ? 'planners' : 'builders'];
+  test(`a ${kind} is told ${told.length ? `the rules for ${told.join(' and ')}` : 'no rules'}`, async (t) => {
+    const sent = await launchOf(t, card, options);
+    assert.deepEqual(`${sent.prompt}\n${sent.system ?? ''}`.match(/(?<=Rule for )\w+/g) ?? [], told);
   });
 }
 

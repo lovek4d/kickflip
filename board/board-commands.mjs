@@ -25,6 +25,7 @@ const reviewers = (how) => (site, _, f) => {
   if (!f.name?.length && how !== 'set') throw new UsageError(`reviewers ${how} needs --name <reviewer>`);
   return store.pickReviewers(site, how, f.name || []);
 };
+const RULE_FOR = (more) => value(`who is told it: orchestrator, builders, planners, with a comma between two, or everyone${more}`, { value: '<who>' });
 const ruleOf = (f) => `${f.hub ? 'hub' : 'board'} rule`;
 
 /** @type {Record<string, import('./command-record.mjs').Command>} */
@@ -149,7 +150,7 @@ export const BOARD_COMMANDS = {
     run: reviewers('remove'),
   },
   'rules list': {
-    says: 'Prints the hub\'s rules, then the board\'s, one "<hub|board> <id> <owner|claude> <text>" line each.',
+    says: 'Prints the hub\'s rules, then the board\'s, one "<hub|board> <id> <owner|claude> <who it is for> <text>" line each.',
     more: "The board's need --site.",
     read: true,
     run: (site) => store.listRules(site),
@@ -160,16 +161,18 @@ export const BOARD_COMMANDS = {
     flags: {
       text: words('the rule', { required: true }),
       hub: on('a hub rule, for every board'),
+      for: RULE_FOR(', which it is when left out; name agents only when the owner says which'),
       by: value("claude when you codify one on the owner's word", { value: 'claude' }),
     },
     said: (site, _, f) => `${ruleOf(f)} added`,
     run: (site, _, f) => store.addRuleTo(site, f),
   },
   'rules edit': {
-    says: 'Rewords a rule, keeping who added it.',
+    says: 'Rewords a rule, changes who it is for, or both, keeping who added it; prints who is no longer told it.',
+    more: 'Never take a rule that limits what agents may do away from any of them unless the owner says so.',
     args: [RULE],
-    flags: { text: words('its new words', { required: true }), hub: HUB_RULE },
-    said: (site, [id], f) => `${ruleOf(f)} ${id} reworded`,
+    flags: { text: words('its new words'), for: RULE_FOR(''), hub: HUB_RULE },
+    said: (site, [id], f) => `${ruleOf(f)} ${id} changed`,
     run: (site, [id], f) => store.editRuleIn(site, id, f),
   },
   'rules remove': {

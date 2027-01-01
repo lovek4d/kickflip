@@ -1018,8 +1018,8 @@ Rules: [one table says which waits and events wake the orchestrator](docs/adr/20
 _Avoid_: action, request
 
 **Rule**:
-A standing instruction from the owner to orchestrators, one line of text kept on Settings. A hub rule applies to every board, and a board can add its own.
-Rules: [rules live on Settings, at hub and board level](docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md), [the standing words print once while a context lasts](docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md).
+A standing instruction from the owner to a board's agents, one line of text kept on Settings, for everyone or for some of the orchestrator, builders and planners. A hub rule applies to every board, and a board can add its own.
+Rules: [rules live on Settings, at hub and board level](docs/adr/2026-10-29-1639-rules-live-on-settings-at-hub-and-board-level.md), [each rule says which agents it's for](docs/adr/2026-12-31-2045-each-rule-says-which-agents-its-for.md), [the standing words print once while a context lasts](docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md).
 _Avoid_: preference, setting, policy
 
 **Standing words**:

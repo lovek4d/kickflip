@@ -13,7 +13,7 @@ import { boardConfig, editJSON, readEvents, readJSON } from './files.mjs';
 import { entryName, takesEntry } from './made.mjs';
 import { boardTimes, hubTimes, savedSettings } from './page-changes.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
-import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
+import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, audienceWord, orchestratorChanges, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
 import { pickedReviewers, readReviewerList, reviewerNamed } from '../shared/reviewer-list.mjs';
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
@@ -169,7 +169,7 @@ export async function refuseCopy(site, home) {
 }
 const writeBoardRules = (site, change) => writeBoardJSON(site, (cfg) => {
   const result = ruleCall(() => change(rulesOf(cfg)));
-  return { set: { rules: result.rules }, ...result };
+  return { set: { rules: result.rules }, ...result, changes: orchestratorChanges(rulesOf(cfg), result.rules) };
 });
 
 const validGithubLogin = (value) => typeof value === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(value);
@@ -400,12 +400,13 @@ export async function saveBoardDefault(key, value, { from, now = new Date() } = 
 
 export const settingsLines = (settings) => Object.entries(settings).map(([k, v]) => `setting ${k.replace(/_/g, '-')} ${k === 'tickets' ? JSON.stringify(v ?? { source: 'none' }) : k === 'github_login' ? v : k === 'build_target' ? v || 'default' : BOARD_DEFAULT_CHOICES[k] ? v : v ? 'on' : 'off'}`);
 
-// change(list) → {rules, rule} from hub/rules.mjs; → {file, lines} naming the rule's id.
+// change(list) → {rules, rule, dropped?} from hub/rules.mjs; → {file, lines} naming the rule's id, then who is no longer
+// told it.
 async function changeRules(site, hub, change) {
   const r = hub ? ruleCall(() => change(readHubRules())) : await writeBoardRules(site, change);
   if (hub) { try { await writeHubRules(r.rules); } catch (e) { if (e instanceof RuleError) fail(e.message); throw e; } }
   await savedSettings(hub ? hubTimes() : boardTimes(site), [entryName(hub ? '/_hub/settings/rules' : PAGE_NAMES.rules, r.rule.id)]);
-  return { file: hub ? hubSettingsFile() : r.file, lines: [`id ${r.rule.id}`] };
+  return { file: hub ? hubSettingsFile() : r.file, lines: [`id ${r.rule.id}`, ...(r.dropped?.length ? [`no longer told: ${r.dropped.join(', ')}`] : [])] };
 }
 
 // An id given without --hub that names a hub rule, or the reverse, says which flag it needed.
@@ -417,20 +418,27 @@ async function checkRuleId(site, id, hub) {
   fail(`no ${hub ? 'hub' : 'board'} rule "${id}"${other.includes(id) ? `; it is a ${hub ? 'board' : 'hub'} rule, so ${hub ? 'drop' : 'pass'} --hub` : ''}`);
 }
 
-// The hub rules, then this board's with --site: one `<hub|board> <id> <owner|claude> <text>` line each.
+// The hub rules, then this board's with --site: one `<hub|board> <id> <owner|claude> <audience> <text>` line each,
+// the audience everyone or its names with commas.
 export async function listRules(site) {
-  const line = (scope) => (r) => `${scope} ${r.id} ${r.by === 'claude' ? 'claude' : 'owner'} ${r.text}`;
+  const line = (scope) => (r) => `${scope} ${r.id} ${r.by === 'claude' ? 'claude' : 'owner'} ${audienceWord(r)} ${r.text}`;
   return { lines: [...readHubRules().map(line('hub')), ...(site ? (await readBoardRules(site)).map(line('board')) : [])] };
 }
 
-export function addRuleTo(site, { text, hub = false, by }) {
+// --for's value as a rule's audience list, undefined when it isn't given.
+const givenFor = (value) => (value === undefined ? undefined : value === 'everyone' ? [] : value.split(','));
+
+/** @param {string | undefined} site @param {{ text: string, hub?: boolean, by?: string, for?: string }} change */
+export function addRuleTo(site, { text, hub = false, by, for: to }) {
   if (!hub) needSite(site);
-  return changeRules(site, hub, (list) => addRule(list, { text, by }));
+  return changeRules(site, hub, (list) => addRule(list, { text, by, for: givenFor(to) }));
 }
 
-export async function editRuleIn(site, id, { text, hub = false }) {
+/** @param {string | undefined} site @param {string} id @param {{ text?: string, hub?: boolean, for?: string }} change */
+export async function editRuleIn(site, id, { text, hub = false, for: to }) {
+  if (text === undefined && to === undefined) fail('rules edit takes --text, --for or both');
   await checkRuleId(site, id, hub);
-  return changeRules(site, hub, (list) => editRule(list, id, text));
+  return changeRules(site, hub, (list) => editRule(list, id, { text, for: givenFor(to) }));
 }
 
 export async function removeRuleFrom(site, id, { hub = false }) {
@@ -438,7 +446,7 @@ export async function removeRuleFrom(site, id, { hub = false }) {
   return changeRules(site, hub, (list) => removeRule(list, id));
 }
 
-// Board Settings' save (server.mjs POST /api/rules). → {file, rules, changes}
+// Board Settings' save (server.mjs POST /api/rules). → {file, rules, changed, changes: the orchestrator's, or null}
 export const saveBoardRules = (site, incoming, base) => writeBoardRules(site, (list) => applyRules(list, incoming, base));
 
 export const boardRepoOf = (site, itemFile) => (site && listBoards().find((b) => samePath(b.dir, site))?.github) || itemFile.repo;

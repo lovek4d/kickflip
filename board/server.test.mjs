@@ -1673,7 +1673,10 @@ test("the settings page's rules save writes board.json, keeps its other keys and
     const before = (await rulesEvents()).length;
     const same = await (await save({ rules: second.rules.map(({ id, text }) => ({ id, text })), base: second.rules.map((x) => x.id) })).json();
     assert.equal(same.id, null);
-    for (const bad of [{ rules: 'x' }, { rules: [{ text: '' }] }, { rules: [{ id: 'r1', text: 'x', by: 'claude' }] }]) {
+    // A rule that isn't the orchestrator's is saved, and wakes nobody.
+    const builders = await (await save({ rules: [...second.rules.map(({ id }) => ({ id })), { id: 'b1', text: 'Name each test', for: ['builders'] }], base: second.rules.map((x) => x.id) })).json();
+    assert.deepEqual([builders.id, builders.rules.at(-1).text, builders.rules.at(-1).for], [null, 'Name each test', ['builders']]);
+    for (const bad of [{ rules: 'x' }, { rules: [{ text: '' }] }, { rules: [{ id: 'r1', text: 'x', by: 'claude' }] }, { rules: [{ text: 'x', for: ['landers'] }] }]) {
       const refused = await save(bad);
       assert.deepEqual([refused.status, typeof (await refused.json()).error], [400, 'string'], JSON.stringify(bad));
     }

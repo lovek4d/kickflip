@@ -8,7 +8,7 @@
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
 // auto_merge (false when absent) lets the session merge
 // an approved, green, clean PR itself; off, the card shows the owner's Merge (settings.mjs settingsOf). rules are the owner's standing instructions to this
-// board's session [{id, text, by, at}] (board.mjs rules, hub/rules.mjs). reviewer_picks are the ids of the hub's reviewer
+// board's session (board.mjs rules, hub/rules.mjs). reviewer_picks are the ids of the hub's reviewer
 // list this board picks (../shared/reviewer-list.mjs; board.mjs reviewers, the settings page). items is "waves" (every
 // ~/.claude/waves/*/wave.json, the default) or an item file (data/items.json format) relative to the site dir; slug names a file's items
 // (its keys are <slug>/<id>), defaulting to the file's basename. Reviewer links live per PR in
@@ -260,8 +260,8 @@
 //                                ids): what the owner typed or chose and hasn't confirmed, each field the newest change by its
 //                                device's clock, without waking Claude → the draft as kept. A bad body → 400 {error}
 //   GET  /api/rules              {board, hub}: board.json's rules and the hub's from settings.json (hub/rules.mjs)
-//   POST /api/rules              {rules: [{id?, text?}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
-//                                when anything changed a `rules {scope: "board", added, edited, removed}` event, which
+//   POST /api/rules              {rules: [{id?, text?, for?}], base: [id]} → board.json's rules (settings.mjs saveBoardRules),
+//                                and when the orchestrator's changed a `rules {scope: "board", added, edited, removed}` event, which
 //                                wakes Claude. → {rules, id}; a bad list → 400 {error}
 //   POST /api/reviewers          {ticks: {id: boolean}} → board.json's picks → {id, board}
 //   GET  /api/schedules          {schedules: [{id, text, cadence, due_at, last?, last_ref, fired_at?, skipped?}]}: board.json's
@@ -385,7 +385,7 @@ import { everyMinute } from './minute.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { recordEvents } from './talked.mjs';
 import { boardConfig, readEvents, readJSON, replaceJSON, tellOnWrite } from './files.mjs';
-import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
+import { readHubRules } from '../hub/rules.mjs';
 import { boardAt, sessionTurn, linksOf, samePath, withTasks, MISDIRECTED } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { orchestratorNow, orchestratorOut } from '../hub/sessions.mjs';
@@ -876,7 +876,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/rules' && req.method === 'POST') {
         const body = await readBody(req);
         const saved = await saveBoardRules(here, body.rules, body.base ?? []);
-        const id = rulesChanged(saved.changes) ? await appendEvent('rules', { scope: 'board', ...saved.changes }) : null;
+        const id = saved.changes ? await appendEvent('rules', { scope: 'board', ...saved.changes }) : null;
         return json(res, 200, { rules: saved.rules, id });
       }
       if (p === '/api/reviewers' && req.method === 'POST') {

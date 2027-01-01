@@ -119,8 +119,8 @@
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
 //                     setOvernight) → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/presence, /_hub/jank  what a page tells the hub as the owner uses it (presence-routes.mjs)
-//   /_hub/settings/rules POST {rules: [{id?, text?}], base: [id]} saves the hub rules in settings.json (rules.mjs
-//                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
+//   /_hub/settings/rules POST {rules: [{id?, text?, for?}], base: [id]} saves the hub rules in settings.json (rules.mjs
+//                     applyRules) and, when the orchestrators' changed, sends every board a `rules {scope: "hub", added, edited,
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
 //   /_hub/api/dismiss-row POST {id} hides that New row from /_hub/api/hub's routed for good (router.mjs dismissRow) → {dismissed};
 //                     400 {error} for no id
@@ -234,7 +234,7 @@ import { listBoards, isListening, isBoardSite, sendToBoards, checkListening, rec
 import { liveSessions, ps as askPs } from './live.mjs';
 import { oneAtATime, sharedPs } from './one-check.mjs';
 import { boardLinksReader } from './board-links.mjs';
-import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
+import { RuleError, applyRules, orchestratorChanges, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
 import { sidebarSites, startRoute, hubHealth } from './home.mjs';
 import { needsCopies } from './needs-copy.mjs';
@@ -1389,19 +1389,20 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#nightly');
     }
     if (p === '/_hub/settings/rules' && req.method === 'POST') {
-      let body, saved;
+      let saved, changes;
       try {
-        body = await readJSONBody(req, 64 * 1024);
-        saved = applyRules(readHubRules(), body.rules, body.base ?? []);
-        if (changed(saved.changes)) await writeHubRules(saved.rules);
+        const body = await readJSONBody(req, 64 * 1024);
+        const before = readHubRules();
+        saved = applyRules(before, body.rules, body.base ?? []);
+        changes = orchestratorChanges(before, saved.rules);
+        if (saved.changed) await writeHubRules(saved.rules);
       } catch (e) {
         if (!(e instanceof RuleError) && !(e instanceof SyntaxError)) throw e;
         return sendJSON(400, { error: e.message });
       }
-      if (!changed(saved.changes)) return sendJSON(200, { rules: saved.rules, changed: false, events: [], failed: [] });
-      const sent = await sendToBoards(listBoards(loadManifest()), 'rules', { scope: 'hub', ...saved.changes });
+      const sent = await sendToBoards(changes ? listBoards(loadManifest()) : [], 'rules', { scope: 'hub', ...changes });
       log(`hub rules saved: rules → ${sent.events.map((e) => e.route).join(', ') || 'no board'}${sent.failed.length ? `; ${sent.failed.join('; ')}` : ''}`);
-      return sendJSON(200, { rules: saved.rules, changed: true, ...sent });
+      return sendJSON(200, { ...saved, ...sent });
     }
     // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
     if (p === '/_hub/mcp') {

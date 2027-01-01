@@ -57,7 +57,7 @@
   <div class="muted small edit-note" id="saveStatus" role="status"></div>
   </div>
   <h2>Rules</h2>
-  <p class="muted small">Standing instructions for this board's Claude session. It sees them each time it wakes, and says what changes when you save.</p>
+  <p class="muted small">This board’s agents follow its rules and the hub’s. Each is told only the rules for it.</p>
   <div id="rules"><p class="muted small">Loading…</p></div>
   <div class="replies" id="rulesReplies"></div>
   <h2>Schedules</h2>
@@ -668,20 +668,20 @@
     });
 
     // Saving writes board.json through POST api/rules, whose `rules {scope: "board"}` event wakes Claude to acknowledge
-    // the change; replies show below, newest first.
+    // a change to the orchestrator's; replies show below, newest first.
     const rulesURL = site.url('api/rules');
     let rulesEditor = null;
     B.atUnmount(() => rulesEditor?.close());
     answers.load(rulesURL, (d) => {
-      if (rulesEditor) rulesEditor.set(d.board);
+      if (rulesEditor) rulesEditor.set(d.board, d.hub);
       else rulesEditor = RulesEditor.mount($('#rules'), {
-        rules: d.board, buttons: { primary: 'primary', quiet: '', icon: 'ghost' }, empty: 'No rules for this board yet.',
+        rules: d.board, hub: d.hub, buttons: { primary: 'primary', quiet: '', icon: 'ghost' },
         placeholder: 'Add a rule, such as: Ask before touching main', drafts: site.root,
         async save(body, at, draft) {
-          const { answer, out, why, replaced } = await answers.save(rulesURL, body, { at, quiet: true, draft, kept: ({ rules }) => ({ board: rules }) });
+          const { answer, why, replaced } = await answers.save(rulesURL, body, { at, quiet: true, draft, kept: ({ rules }) => ({ board: rules }) });
           if (replaced) return null;
           if (why) throw new Error(why);
-          return { rules: answer.board, message: out.id ? 'Saved. Claude acknowledges it below.' : out.already ? 'Saved.' : 'Nothing changed.' };
+          return { rules: answer.board };
         },
       });
     }, { onWait: waitIn('#rules') }).catch(() => { $('#rules').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });

@@ -48,12 +48,13 @@ const thread = (root) => boardCli(root, 'item', 'thread', 'hub/T-1');
 // newer keys: the settings are read as the keys the release prints (`only`), and the checkout's other keys are left out.
 // A setting this checkout dropped on purpose is listed in DROPPED_SETTINGS and left out too
 // (docs/adr/2026-12-21-2230-the-upgrade-test-names-each-setting-dropped-on-purpose.md).
+// Who a rule is for, a word a release from before it leaves out, is left out of each rule's line.
 /** @type {string[]} */
 const DROPPED_SETTINGS = [];
 const readings = (root, only) => {
   const settings = JSON.parse(boardCli(root, 'settings'));
   const keys = only ?? Object.keys(settings).filter((k) => !DROPPED_SETTINGS.includes(k));
-  return { thread: thread(root), rules: boardCli(root, 'rules', 'list'), settings: Object.fromEntries(keys.map((k) => [k, settings[k]])) };
+  return { thread: thread(root), rules: boardCli(root, 'rules', 'list').replace(/^((?:hub|board) \S+ \S+) everyone /gm, '$1 '), settings: Object.fromEntries(keys.map((k) => [k, settings[k]])) };
 };
 
 test("a board the last npm release made reads the same under this checkout's server, which runs the migrations the release lacked", { skip: process.env.KICKFLIP_UPGRADE_TEST === '1' ? false : 'set KICKFLIP_UPGRADE_TEST=1 to run it: it installs the last npm release' }, async (t) => {

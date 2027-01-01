@@ -1,5 +1,6 @@
 // docs/adr/2026-11-16-2000-edits-save-when-focus-leaves-them.md,
-// docs/adr/2026-12-30-2215-a-half-typed-rule-is-kept-as-a-draft.md
+// docs/adr/2026-12-30-2215-a-half-typed-rule-is-kept-as-a-draft.md,
+// docs/adr/2026-12-31-2045-each-rule-says-which-agents-its-for.md
 // The rules editor (public/rules-editor.js) on a mini DOM, over the page's form drafts and the server's own store of
 // them. Two pages over one store stand for the owner's two devices.
 import { test } from 'node:test';
@@ -72,7 +73,14 @@ function page(sites = stores(), { clock = START } = {}) {
       type: (box, text) => { box.value = text; return fire(box, 'input'); },
       // Focus moving off a box, as a tap elsewhere does.
       leave: async (box) => { box.blur(); await fire(box, 'focusout'); await tick(); },
+      enter: (box) => fire(box, 'keydown', { key: 'Enter' }),
       edit: (id) => fire(rule(id).querySelector('[data-act="edit"]'), 'click'),
+      // The groups a rule has a card in.
+      at: (id) => Array.from(el.querySelectorAll(`.rule[data-key="${id}"]`), (card) => card.dataset.at),
+      // Taps button, such as [data-act="move"], on a rule's card in a group.
+      tap: (id, at, button) => fire($(`.rule[data-key="${id}"][data-at="${at}"]`).querySelector(button), 'click'),
+      // Who the add box's rule is for, as its pressed chips say.
+      addTo: () => Array.from(el.querySelectorAll('.rule-add .rule-pick')).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent),
       // Settings closing: the editor lets its drafts go, and the box loses focus as its dialog shuts.
       async close() {
         const boxes = el.querySelectorAll('textarea');
@@ -91,18 +99,18 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const RULES = () => [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }, { id: 'r2', text: 'Screenshots', by: 'claude', at: '2026-10-21T00:00:00Z' }];
 // The fake host: the page's own payload goes through the hub's applyRules.
 function host() {
-  const h = { rules: RULES(), saved: [], drafts: [], refuse: '', changes: null };
+  const h = { rules: RULES(), saved: [], drafts: [], refuse: '' };
   h.save = async (body, at, draft) => {
     h.saved.push(plain(body));
     h.drafts.push(draft && plain(draft));
     if (h.refuse) throw new Error(h.refuse);
-    ({ rules: h.rules, changes: h.changes } = applyRules(h.rules, body.rules, body.base));
-    return { rules: h.rules, message: 'Saved.' };
+    ({ rules: h.rules } = applyRules(h.rules, body.rules, body.base));
+    return { rules: h.rules };
   };
   return h;
 }
 
-test('a rule saves when focus leaves its box, an added rule when focus leaves the add box, a removal at once; Escape and an unchanged edit save nothing, and a refusal keeps what was typed', async () => {
+test('a rule saves when focus leaves its box, an added rule at Enter or Add and not when focus leaves the add box, a removal at once; Escape and an unchanged edit save nothing, and a refusal keeps what was typed', async () => {
   const h = host();
   const p = page().mount(h.rules, h.save);
   assert.equal(p.$('[data-act="save"]'), null, 'no Save button');
@@ -128,24 +136,30 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
   h.refuse = 'The host is asleep.';
   await p.leave(p.box());
   assert.equal(p.box().value, 'Ask twice', 'a refused save keeps the box and its text');
-  assert.match(p.$('.rule-status').textContent, /host is asleep/);
+  assert.match(p.rule('r1').querySelector('.rule-said').textContent, /host is asleep/, 'and the rule itself says why');
   h.refuse = '';
   await p.leave(p.box());
   assert.match(p.rule('r1').textContent, /Ask twice/);
 
+  let before = h.saved.length;
   await p.type(p.add(), 'Run the tests');
   await p.leave(p.add());
+  assert.equal(h.saved.length, before, 'leaving the add box adds nothing');
+  assert.equal(p.add().value, 'Run the tests');
+  await p.enter(p.add());
   assert.equal(h.saved.at(-1).rules.at(-1).text, 'Run the tests');
   assert.equal(h.rules.at(-1).id, h.saved.at(-1).rules.at(-1).id, 'a new rule keeps the id the page gave it');
   assert.equal(p.add().value, '');
-  const before = h.saved.length;
-  await p.leave(p.add());
+  await p.type(p.add(), 'Name each test');
+  await p.fire(p.$('.rule-add'), 'submit');
+  assert.equal(h.rules.at(-1).text, 'Name each test');
+  before = h.saved.length;
+  await p.enter(p.add());
   assert.equal(h.saved.length, before, 'an empty add box saves nothing');
 
   await p.fire(p.rule('r2').querySelector('[data-act="remove"]'), 'click');
-  assert.deepEqual(h.saved.at(-1).rules, ['r1', h.rules[1].id].map((id) => ({ id })), 'the ones left go without the text they already have');
-  assert.deepEqual(h.changes.removed, ['Screenshots']);
-  assert.deepEqual(Array.from(h.rules, (r) => r.text), ['Ask twice', 'Run the tests']);
+  assert.deepEqual(h.saved.at(-1).rules, ['r1', ...h.rules.slice(1).map((r) => r.id)].map((id) => ({ id })), 'the ones left go without the text they already have');
+  assert.deepEqual(Array.from(h.rules, (r) => r.text), ['Ask twice', 'Run the tests', 'Name each test']);
   assert.equal(p.rule('r2'), null);
 });
 
@@ -178,7 +192,7 @@ for (const root of ['/shop', '/_hub']) {
     await q.leave(q.box('r1'));
     assert.equal(h.rules[0].text, 'Ask before ma');
     await q.type(q.add(), 'Run the tests');
-    await q.leave(q.add());
+    await q.enter(q.add());
     assert.equal(q.add().value, '');
     assert.equal(q.box(), null);
     assert.equal(await kept(sites[root], 'form:rule-add'), undefined, 'adding a rule empties its draft');
@@ -252,14 +266,18 @@ test('switching away from the window saves nothing, and keeps the rule half type
 test('a tap from the add box into a rule half typed stays in it as the rule added is drawn', async () => {
   const h = host();
   const mac = page();
-  const p = mac.mount(h.rules, h.save);
+  let take;
+  const p = mac.mount(h.rules, (...args) => new Promise((resolve) => { take = () => resolve(h.save(...args)); }));
   await p.edit('r1');
   await p.type(p.box(), 'Ask before ma');
   await p.type(p.add(), 'Run the tests');
   p.add().focus();
+  await p.enter(p.add());
   p.box().focus();
   await p.fire(p.add(), 'focusout', { relatedTarget: p.box() });
   await mac.tick();
+  await take();
+  await mac.settle();
   assert.equal(h.rules.at(-1).text, 'Run the tests');
   assert.equal(p.box().focused, true);
   assert.equal(p.box().value, 'Ask before ma');
@@ -269,17 +287,19 @@ test('a tap from the add box into a rule half typed stays in it as the rule adde
 // a redraw before the click would take away the button it is on.
 for (const [pointer, lifted] of [['a mouse', false], ['a finger', true]]) {
   for (const act of ['edit', 'remove']) {
-    test(`one tap with ${pointer} on ${act === 'edit' ? 'Edit' : '✕'} lands when the add box is left with words in it`, async () => {
+    test(`one tap with ${pointer} on ${act === 'edit' ? 'Edit' : '✕'} lands when another rule's box is left with new words in it`, async () => {
       const h = host();
       const mac = page();
       const p = mac.mount(h.rules, h.save);
-      await p.type(p.add(), 'Run the tests');
-      p.add().focus();
+      await p.edit('r2');
+      await p.type(p.box('r2'), 'Screenshots always');
+      const left = p.box('r2');
+      left.focus();
       const button = p.rule('r1').querySelector(`[data-act="${act}"]`);
       await p.fire(mac.document, 'pointerdown');
       if (lifted) await p.fire(mac.document, 'pointerup');
-      p.add().blur();
-      await p.fire(p.add(), 'focusout');
+      left.blur();
+      await p.fire(left, 'focusout');
       if (!lifted) {
         await mac.tick();
         assert.deepEqual(h.saved, [], 'nothing while the press is on');
@@ -288,7 +308,7 @@ for (const [pointer, lifted] of [['a mouse', false], ['a finger', true]]) {
       assert.equal(button.isConnected, true, 'the click still finds its button');
       await p.fire(button, 'click');
       await mac.tick();
-      assert.deepEqual(Array.from(h.rules, (r) => r.text), act === 'edit' ? ['Ask first', 'Screenshots', 'Run the tests'] : ['Screenshots', 'Run the tests']);
+      assert.deepEqual(Array.from(h.rules, (r) => r.text), act === 'edit' ? ['Ask first', 'Screenshots always'] : ['Screenshots always']);
       if (act === 'edit') assert.equal(p.box('r1').focused, true);
     });
   }
@@ -305,7 +325,7 @@ test('the draft goes once the server takes the rule, keeps what was typed since,
   }));
   await p.type(p.add(), 'One');
   await mac.pause();
-  await p.leave(p.add());
+  await p.enter(p.add());
   assert.equal(p.add().value, '', 'it shows as a rule at once');
   assert.equal(await kept(sites['/shop'], 'form:rule-add'), 'One', 'and its words are kept until the server has it');
   await p.type(p.add(), 'Tw');
@@ -318,7 +338,7 @@ test('the draft goes once the server takes the rule, keeps what was typed since,
   assert.equal(await kept(sites['/shop'], 'form:rule-add'), 'Tw');
 
   const q = mac.mount(h.rules, (body, at, draft) => new Promise((resolve, reject) => { answer = { refuse: (why) => reject(new Error(why)), draft }; }));
-  await q.leave(q.add());
+  await q.enter(q.add());
   answer.refuse('A list takes at most 50 rules.');
   await mac.settle();
   assert.equal(q.add().value, 'Tw');
@@ -331,6 +351,72 @@ test('the draft goes once the server takes the rule, keeps what was typed since,
   await mac.settle();
   await q.close();
   assert.equal(await kept(sites['/shop'], 'form:rule:r1'), 'Ask twice');
+});
+
+test('Move saves who a rule is for at each tap, its open picker going along, and a refused one goes back and says so on the rule', async () => {
+  const h = host();
+  const p = page().mount(h.rules, h.save);
+  const pick = (at, to) => p.tap('r1', at, `[data-to="${to}"]`);
+  await p.tap('r1', 'everyone', '[data-act="move"]');
+  await pick('everyone', '');
+  assert.deepEqual(h.saved, [], 'a tap on who it is already for saves nothing');
+  await pick('everyone', 'builders');
+  assert.deepEqual(h.saved, [{ rules: [{ id: 'r1', for: ['builders'] }, { id: 'r2' }], base: ['r1', 'r2'] }]);
+  assert.deepEqual(p.at('r1'), ['builders']);
+  assert.match(p.rule('r1').querySelector('.rule-said').textContent, /^Saved\. Builders are told as they start\.$/);
+  await pick('builders', 'orchestrator');
+  assert.deepEqual(h.rules[0].for, ['orchestrator', 'builders']);
+  assert.deepEqual(p.at('r1'), ['orchestrator', 'builders']);
+
+  h.refuse = 'The host is asleep.';
+  await pick('builders', 'orchestrator');
+  assert.deepEqual(p.at('r1'), ['orchestrator', 'builders']);
+  assert.match(p.rule('r1').querySelector('.rule-said').textContent, /host is asleep/);
+  h.refuse = '';
+  await pick('builders', 'planners');
+  assert.equal(h.rules[0].for, undefined, 'all of them picked is everyone');
+  assert.deepEqual(p.at('r1'), ['everyone']);
+  await p.tap('r1', 'everyone', '[data-act="move"]');
+  assert.equal(p.$('.rule-move'), null, 'Move again closes it');
+});
+
+test('a rule for two agents is one rule: its edit shows in both groups, and a removal in one leaves none in the other', async () => {
+  const h = host();
+  h.rules[0].for = ['orchestrator', 'planners'];
+  const p = page().mount(h.rules, h.save);
+  assert.deepEqual(p.at('r1'), ['orchestrator', 'planners']);
+  await p.tap('r1', 'planners', '[data-act="edit"]');
+  const boxes = p.root.querySelectorAll('.rule-input');
+  assert.deepEqual(Array.from(boxes, (b) => b.closest('.rule').dataset.at), ['planners'], 'one box, in the card tapped');
+  await p.type(boxes[0], 'Ask before main');
+  await p.leave(boxes[0]);
+  assert.deepEqual(Array.from(p.root.querySelectorAll('.rule[data-key="r1"] .rule-text'), (t) => t.textContent), ['Ask before main', 'Ask before main']);
+  await p.tap('r1', 'orchestrator', '[data-act="remove"]');
+  assert.deepEqual(p.at('r1'), []);
+  assert.deepEqual(Array.from(h.rules, (r) => r.id), ['r2']);
+});
+
+test('who a new rule is for is kept with its words until it is added, then is everyone again; a refused one keeps both', async () => {
+  const h = host();
+  const mac = page();
+  let p = mac.mount(h.rules, h.save);
+  assert.deepEqual(p.addTo(), ['Everyone']);
+  await p.type(p.add(), 'Name each test');
+  await p.fire(p.$('.rule-add [data-to="builders"]'), 'click');
+  await p.close();
+  assert.deepEqual(h.saved, []);
+  p = mac.mount(h.rules, h.save);
+  assert.deepEqual([p.add().value, p.addTo()], ['Name each test', ['Builders']]);
+  h.refuse = 'The host is asleep.';
+  await p.enter(p.add());
+  assert.deepEqual([p.add().value, p.addTo()], ['Name each test', ['Builders']]);
+  h.refuse = '';
+  await p.enter(p.add());
+  assert.deepEqual([h.rules.at(-1).text, h.rules.at(-1).for], ['Name each test', ['builders']]);
+  assert.deepEqual([p.add().value, p.addTo()], ['', ['Everyone']]);
+  await p.close();
+  p = mac.mount(h.rules, h.save);
+  assert.deepEqual([p.add().value, p.addTo()], ['', ['Everyone']]);
 });
 
 test("the board server's pass over its drafts drops the edit of a rule its board.json no longer holds", async () => {

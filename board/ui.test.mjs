@@ -2975,7 +2975,7 @@ test('a question card and a full plan link refs too, to the board page from anot
   ]);
 });
 
-test('the rules editor sends the whole list with the ids it loaded, tags Claude\'s rules, and takes colours only from colors.css', () => {
+test('the rules editor draws a group for each audience, sends the whole list with the ids it loaded, tags Claude\'s rules, and takes colours only from colors.css', () => {
   const ctx = vm.createContext({ Date: PageDate });
   vm.runInContext(fs.readFileSync(new URL('./public/rules-editor.js', import.meta.url), 'utf8'), ctx);
   const ed = ctx.RulesEditor;
@@ -2983,19 +2983,31 @@ test('the rules editor sends the whole list with the ids it loaded, tags Claude\
   assert.match(ed.render(list), /Added by Claude/);
   assert.equal(text(ed.render(list)).match(/Added by Claude/g).length, 1);
   assert.match(ed.render(list), /Screenshots &lt;b&gt;/);
-  assert.doesNotMatch(ed.render(list, { readOnly: true }), /<button/);
-  assert.match(ed.render([], { empty: 'None.' }), /None\./);
+  // Each group's words: its name, then its rules.
+  const groups = (html) => html.split('<div class="rule-group">').slice(1).map((g) => [/<h3>([^<]*)/.exec(g)[1], ...[...g.matchAll(/class="rule-text">([^<]*)|class="rule-none">([^<]*)/g)].map((m) => m[1] ?? m[2])]);
+  assert.deepEqual(groups(ed.render([])), [['Everyone', 'No rules for everyone.'], ['Orchestrator', 'No rules of its own.'], ['Builders', 'No rules of its own.'], ['Planners', 'No rules of its own.']]);
+  const two = ed.rows([{ id: 't1', text: 'First' }, { id: 't2', text: 'Both', for: ['orchestrator', 'planners'] }, { id: 't3', text: 'Second' }]);
+  const hub = ed.rows([{ id: 'h1', text: 'From the hub', by: 'owner', for: ['planners'] }]);
+  assert.deepEqual(groups(ed.render(two, { hub })), [['Everyone', 'Second', 'First'], ['Orchestrator', 'Both'], ['Builders', 'No rules of its own.'], ['Planners', 'Both', 'From the hub']], "newest first, the hub's last, and one for two agents in both");
+  assert.match(text(ed.render(two)), /Also Planners[^]*Also Orchestrator/);
+  const ofHub = ed.render([], { hub });
+  assert.doesNotMatch(ofHub, /<button/, "the hub's rules can't be changed here");
+  assert.match(ofHub, /Every board[^]*href="\/_hub\/#rules"/);
   const html = ed.render(list, { buttons: { quiet: 'btn quiet', icon: 'ghost' } });
   assert.match(html, /class="ghost" data-act="remove"/);
   assert.doesNotMatch(html, /data-act="(undo|done|cancel|save)"/);
-  assert.match(ed.render(list, { editing: { r1: undefined } }), /<textarea class="rule-input"[^>]*>Ask first<\/textarea>/);
-  assert.match(ed.render(list, { editing: { r1: 'Ask before main' } }), /<textarea class="rule-input"[^>]*>Ask before main<\/textarea>/);
-  assert.match(ed.render(list, { editing: { r1: undefined } }), /<div class="rule-need" hidden>/);
-  assert.match(ed.render(list, { editing: { r1: '' } }), /<div class="rule-need"><span>A rule needs words\.<\/span><button[^>]*data-act="remove"/);
-  assert.doesNotMatch(ed.render(list, { editing: { r1: undefined } }), /<button[^>]*data-act="(done|cancel)"/);
+  const editing = (typed) => ed.render(list, { editing: { r1: { text: typed, at: 'everyone' } } });
+  assert.match(editing(undefined), /<textarea class="rule-input"[^>]*>Ask first<\/textarea>/);
+  assert.match(editing('Ask before main'), /<textarea class="rule-input"[^>]*>Ask before main<\/textarea>/);
+  assert.match(editing(undefined), /<div class="rule-need" hidden>/);
+  assert.match(editing(''), /<div class="rule-need"><span>A rule needs words\.<\/span><button[^>]*data-act="remove"/);
+  assert.doesNotMatch(editing(undefined), /<button[^>]*data-act="(done|cancel)"/);
+  const held = new Map(plain(list).map((r) => [r.id, r]));
   list[0].text = 'Ask before main';
-  list.push({ key: 'r3', id: 'r3', text: 'New', by: 'owner' });
-  assert.deepEqual(plain(ed.payload(list, new Set(['r1', 'r2', 'r3']), new Map([['r1', 'Ask first'], ['r2', 'Screenshots <b>']]))), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2' }, { id: 'r3', text: 'New' }], base: ['r1', 'r2', 'r3'] }, 'an unchanged rule goes without its text');
+  list.push(...ed.rows([{ id: 'r3', text: 'New', by: 'owner' }, { id: 'r4', text: 'Newer', by: 'owner', for: ['builders'] }]));
+  assert.deepEqual(plain(ed.payload(list, new Set(['r1', 'r2', 'r3', 'r4']), held)), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2' }, { id: 'r3', text: 'New' }, { id: 'r4', text: 'Newer', for: ['builders'] }], base: ['r1', 'r2', 'r3', 'r4'] }, 'an unchanged rule goes without its text');
+  list[1].for = ['planners'];
+  assert.deepEqual(plain(ed.payload(list, new Set(), held)).rules[1], { id: 'r2', for: ['planners'] }, 'and a moved one with who it is for alone');
 
   const shared = definedIn(colorsCss);
   assert.deepEqual([...usedIn(ed.CSS)].filter((v) => !shared.has(v)), []);

@@ -26,7 +26,7 @@ const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.
 export const DRAFT = 'a draft .md of your own under $TMPDIR';
-export const ORCHESTRATORS_RULES = "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
+export const ORCHESTRATORS_RULES = "Rules from the hub and this board, some of them for the orchestrator too: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:";
 export const ruleLines = (rules, heading = 'Rules from the hub and this board:') => (rules.length ? [heading, ...rules.map((r) => `- ${r}`), ''] : []);
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: the cards the card links (briefFacts' links).
 export const linkLines = (links) => (links.length ? [

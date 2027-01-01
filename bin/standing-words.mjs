@@ -5,7 +5,7 @@
 // ([The standing words print once while a context lasts](../docs/adr/2026-12-25-0242-the-standing-words-print-once-while-a-context-lasts.md)).
 import fs from 'node:fs';
 import path from 'node:path';
-import { readHubRules, ruleLines } from '../hub/rules.mjs';
+import { readHubRules, ruleLines, rulesFor } from '../hub/rules.mjs';
 import { readBoardRules, readBoardSettings, settingsLines } from '../board/settings.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { waitLine } from './event-lines.mjs';
@@ -20,7 +20,7 @@ export const QUIET = "quiet The owner doesn't read this session's terminal. Answ
 // rule's its text. A file that can't be read throws, so no rule reads as removed.
 /** @param {string} dir @returns {Promise<Record<string, string>>} */
 export const standingWords = (dir) => sureRead("the rules and settings aren't known", async () => ({
-  ...Object.fromEntries(ruleLines(readHubRules(), await readBoardRules(dir)).map((l) => [`rule ${l}`, `rule ${l}`])),
+  ...Object.fromEntries(ruleLines(rulesFor(readHubRules(), 'orchestrator'), rulesFor(await readBoardRules(dir), 'orchestrator')).map((l) => [`rule ${l}`, `rule ${l}`])),
   ...Object.fromEntries(Object.entries(await readBoardSettings(dir)).map(([k, v]) => [`setting ${k}`, settingsLines({ [k]: v })[0]])),
   quiet: QUIET,
 }));

@@ -275,7 +275,7 @@
           formDrafts.load(formDrafts.HUB);
           rules = RulesEditor.mount(rulesBox, {
             rules: last.rules, buttons: { primary: 'btn', quiet: 'btn quiet', icon: 'btn quiet' }, drafts: formDrafts.HUB,
-            empty: 'No rules for every board yet.', placeholder: 'Add a rule, such as: Screenshots in every PR that changes a page',
+            placeholder: 'Add a rule, such as: Screenshots in every PR that changes a page',
             async save(body, at, draft) {
               const { ok, out, already, why, replaced } = await changes.send({ url: '/_hub/settings/rules', at, quiet: true, body, draft });
               if (replaced) return null;
@@ -283,13 +283,12 @@
                 if (active !== 'rules' || !B.alive()) changes.refusedToast(why);
                 throw new Error(why);
               }
-              if (already) { await answers.load(); return { rules: last.rules, message: 'Saved.' }; }
-              const n = out.events.length;
+              if (already) { await answers.load(); return { rules: last.rules }; }
               last.rules = out.rules;
               answers.keep();
               B.$('[data-summary="rules"]').textContent = out.rules.length ? `${out.rules.length} rule${out.rules.length === 1 ? '' : 's'}` : 'None yet';
               rulesJSON = JSON.stringify(out.rules);
-              return { rules: out.rules, message: !out.changed ? 'Nothing changed.' : `Saved. Sent to ${n} board${n === 1 ? '' : 's'}${out.failed.length ? `; ${out.failed.length} could not take it.` : '.'}` };
+              return { rules: out.rules, note: out.failed.length ? `${out.failed.length} board${out.failed.length === 1 ? '' : 's'} could not take it.` : '' };
             },
           });
           rulesJSON = json;
@@ -334,7 +333,7 @@
             returnFocus = opener || B.$(`#${id}`);
             B.$('#hubSettingsTitle').textContent = [...sections, ...keys].find(([section]) => section === id)[1];
             B.$('#hubSettingsModal .sheet-head .muted').textContent = keys.some(([key]) => key === id) ? 'Integrations' : 'Hub settings';
-            content.innerHTML = id === 'rules' ? '<div id="hubRules" class="rules-box"></div>' : '<p class="note">Loading…</p>';
+            content.innerHTML = id === 'rules' ? '<p class="muted small">Agents on every board follow these, as well as their own board’s rules. Each is told only the rules for it.</p><div id="hubRules" class="rules-box"></div>' : '<p class="note">Loading…</p>';
             if (id === 'devices') loadDevices();
             flash = null;
             paint();

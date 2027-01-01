@@ -322,10 +322,10 @@ test('after a save, the next open shows the new value from the copy', { skip }, 
     await p.tap('[data-override="auto_close"][value="on"]');
     await p.run(`(() => { const d = document.querySelector('#boardDescription'); d.focus(); d.value = 'Sells hats'; d.blur(); })()`);
     await p.tap('#rules [data-act="remove"]');
-    await p.when(`posts.length === 4 && document.querySelector('[data-perm]').checked && text('#overridesCount') === '· 1' && /^Saved/.test(text('#boardDescriptionStatus')) && /No rules/.test(text('#rules'))`, 'each saves');
+    await p.when(`posts.length === 4 && document.querySelector('[data-perm]').checked && text('#overridesCount') === '· 1' && /^Saved/.test(text('#boardDescriptionStatus')) && /No rules for everyone/.test(text('#rules')) && /Rule removed/.test(text('#rules'))`, 'each saves');
     await p.when(`(async () => (await copied('/orch/api/permissions')).permissions[0].on && (await copied('/orch/api/settings')).overrides.auto_close && (await copied('/orch/api/description')).description === 'Sells hats' && !(await copied('/orch/api/rules')).board.length)()`, 'each save reaches its copy');
     await p.run('closeSettings().then(() => { gate(); openSettings(); })');
-    await p.when(`document.querySelector('[data-perm]')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules/.test(text('#rules'))`, 'the new values draw while the live answers are held');
+    await p.when(`document.querySelector('[data-perm]')?.checked && text('#overridesCount') === '· 1' && document.querySelector('#boardDescription').value === 'Sells hats' && /No rules for everyone/.test(text('#rules'))`, 'the new values draw while the live answers are held');
     assert.equal(await p.run(`document.querySelector('[data-tk-source="linear"]').getAttribute('aria-pressed')`), 'true', 'a save keeps the rest of the answer');
   } finally { await p.close(); }
 });

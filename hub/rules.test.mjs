@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
-import { ruleText, rulesOf, addRule, editRule, removeRule, applyRules, changed, ruleLines, RULE_MAX, RuleError } from './rules.mjs';
+import { ruleText, rulesOf, addRule, editRule, removeRule, applyRules, orchestratorChanges, rulesFor, ruleLines, RULE_MAX, RuleError } from './rules.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -39,35 +39,60 @@ test('add, edit and remove change one rule each, keep who added it, and refuse a
   assert.equal(addRule([], { text: 'Mine' }).rule.by, 'owner');
   assert.throws(() => addRule(saved, { text: 'x', by: 'bob' }), /--by takes owner or claude/);
 
-  const edited = editRule(saved, 'r2', 'Ask first', NOW);
-  assert.deepEqual(edited.rules[1], { id: 'r2', text: 'Ask first', by: 'claude', at: NOW.toISOString() });
-  assert.throws(() => editRule(saved, 'r9', 'x'), /no rule "r9"/);
-  assert.throws(() => editRule(saved, '../x', 'x'), /rule id/);
+  const edited = editRule(saved, 'r2', { text: 'Ask first' }, NOW);
+  assert.deepEqual(edited.rules[1], { ...saved[1], text: 'Ask first', edited: NOW.toISOString() });
+  assert.throws(() => editRule(saved, 'r9', { text: 'x' }), /no rule "r9"/);
+  assert.throws(() => editRule(saved, '../x', { text: 'x' }), /rule id/);
 
   assert.deepEqual(removeRule(saved, 'r1').rules, [saved[1]]);
   assert.throws(() => removeRule(saved, 'r9'), /no rule "r9"/);
 });
 
+test("a rule is told to the agents it is for, to everyone with none or all of them picked, and an edit says who no longer is", () => {
+  const add = (to) => addRule([], { text: 'x', for: to }, NOW).rule;
+  assert.deepEqual(add(['planners', 'builders']).for, ['builders', 'planners']);
+  for (const to of [[], ['planners', 'builders', 'orchestrator']]) assert.ok(!('for' in add(to)));
+  for (const bad of [['builder'], 'builders', null]) assert.throws(() => add(bad), /--for takes orchestrator, builders, planners/);
+
+  const list = [saved[0], { ...saved[1], for: ['builders', 'planners'] }];
+  assert.deepEqual(['orchestrator', 'builders', 'planners'].map((a) => rulesFor(list, a).map((r) => r.id)), [['r1'], ['r1', 'r2'], ['r1', 'r2']]);
+
+  const moved = editRule(list, 'r1', { for: ['orchestrator'] }, NOW);
+  assert.deepEqual([moved.rule, moved.dropped], [{ ...saved[0], for: ['orchestrator'] }, ['builders', 'planners']], 'a move is no rewording');
+  const widened = editRule(list, 'r2', { for: [] }, NOW);
+  assert.deepEqual([widened.rule, widened.dropped], [saved[1], []]);
+});
+
+test('a Settings save changes who a rule is for, and the orchestrator hears only of what changed for it', () => {
+  const list = [saved[0], { ...saved[1], for: ['builders'] }];
+  const save = (...incoming) => { const r = applyRules(list, incoming, ['r1', 'r2'], NOW); return [r.changed, r.rules[0].for, r.rules[1].for, orchestratorChanges(list, r.rules)]; };
+  assert.deepEqual(save({ id: 'r1' }, { id: 'r2' }), [false, undefined, ['builders'], null]);
+  assert.deepEqual(save({ id: 'r1' }, { id: 'r2', text: 'Ask twice' }), [true, undefined, ['builders'], null], "a builders' rule reworded keeps who it is for");
+  assert.deepEqual(save({ id: 'r1', for: ['planners'] }, { id: 'r2', for: [] }), [true, ['planners'], undefined, { added: [saved[1].text], edited: [], removed: [saved[0].text] }]);
+  assert.throws(() => save({ id: 'r1', for: ['owner'] }, { id: 'r2' }), RuleError);
+  assert.deepEqual(applyRules(list, [{ id: 'r1' }, { id: 'gone', for: ['builders'] }, { id: 'r2' }], ['r1', 'r2', 'gone']).rules, list, 'one removed elsewhere stays removed');
+});
+
 test("a Settings save keeps unchanged rules, rewords edited ones, adds new ones as the owner's, and names each change", () => {
-  const { rules, changes } = applyRules(saved, [{ id: 'r2', text: 'Ask before   touching main' }, { text: 'New one' }], ['r1', 'r2'], NOW);
+  const { rules, changed } = applyRules(saved, [{ id: 'r2', text: 'Ask before   touching main' }, { text: 'New one' }], ['r1', 'r2'], NOW);
   assert.deepEqual(rules[0], saved[1]);
   assert.deepEqual({ ...rules[1], id: 'x' }, { id: 'x', text: 'New one', by: 'owner', at: NOW.toISOString() });
-  assert.deepEqual(changes, { added: ['New one'], edited: [], removed: ['Screenshots in every PR'] });
-  assert.equal(changed(changes), true);
+  assert.deepEqual(orchestratorChanges(saved, rules), { added: ['New one'], edited: [], removed: ['Screenshots in every PR'] });
+  assert.equal(changed, true);
 
   const reworded = applyRules(saved, [{ id: 'r1', text: 'Screenshots in each PR' }, { id: 'r2', text: saved[1].text }], ['r1', 'r2'], NOW);
-  assert.deepEqual(reworded.rules[0], { ...saved[0], text: 'Screenshots in each PR', at: NOW.toISOString() });
-  assert.deepEqual(reworded.changes.edited, [{ from: 'Screenshots in every PR', to: 'Screenshots in each PR' }]);
+  assert.deepEqual(reworded.rules[0], { ...saved[0], text: 'Screenshots in each PR', edited: NOW.toISOString() });
+  assert.deepEqual(orchestratorChanges(saved, reworded.rules).edited, [{ from: 'Screenshots in every PR', to: 'Screenshots in each PR' }]);
 
   const same = applyRules(saved, saved.map(({ id, text }) => ({ id, text })), ['r1', 'r2']);
   assert.deepEqual(same.rules, saved);
-  assert.equal(changed(same.changes), false);
+  assert.equal(same.changed, false);
 });
 
 test('a Settings save keeps a rule added elsewhere after the page loaded, and refuses a malformed list', () => {
-  const { rules, changes } = applyRules(saved, [{ id: 'r1', text: saved[0].text }], ['r1'], NOW);
+  const { rules, changed } = applyRules(saved, [{ id: 'r1', text: saved[0].text }], ['r1'], NOW);
   assert.deepEqual(rules, saved);
-  assert.equal(changed(changes), false);
+  assert.equal(changed, false);
   for (const bad of [null, 'x', [{ text: '' }], [{ id: 'r1', text: 'x', by: 'claude' }], [{ id: 'bad id', text: 'x' }]]) assert.throws(() => applyRules(saved, bad, []), RuleError, JSON.stringify(bad));
   assert.throws(() => applyRules(saved, [], [1]), /base/);
 });
@@ -75,9 +100,9 @@ test('a Settings save keeps a rule added elsewhere after the page loaded, and re
 // [What you start or change with no signal is sent once you're back](../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)
 test('a save from an old copy keeps another device’s edit of a rule the owner left alone, and doesn’t bring back one it removed', () => {
   const edited = [{ ...saved[0], text: 'Reworded elsewhere' }];
-  const { rules, changes } = applyRules(edited, [{ id: 'r1' }, { id: 'r2' }, { id: 'rnew', text: 'Added here' }], ['r1', 'r2', 'rnew'], NOW);
+  const { rules } = applyRules(edited, [{ id: 'r1' }, { id: 'r2' }, { id: 'rnew', text: 'Added here' }], ['r1', 'r2', 'rnew'], NOW);
   assert.deepEqual(rules.map((r) => [r.id, r.text]), [['r1', 'Reworded elsewhere'], ['rnew', 'Added here']]);
-  assert.deepEqual(changes, { added: ['Added here'], edited: [], removed: [] });
+  assert.deepEqual(orchestratorChanges(edited, rules), { added: ['Added here'], edited: [], removed: [] });
   assert.throws(() => applyRules(saved, [{}], []), RuleError);
 });
 
@@ -157,6 +182,10 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     const events = eventLog(siteDir).filter((e) => e.kind === 'rules');
     assert.deepEqual(events.map((e) => e.data), [{ scope: 'hub', added: ['Screenshots </script> in every PR'], edited: [], removed: [] }]);
     assert.deepEqual((await hubRules()).map((x) => x.text), ['Screenshots </script> in every PR']);
+
+    const forBuilders = await (await post({ rules: [{ id: settings.rules[0].id }, { text: 'Run the linter', for: ['builders'] }], base: [] })).json();
+    assert.deepEqual([forBuilders.changed, forBuilders.events], [true, []], "a builders' rule wakes no orchestrator");
+    await post({ rules: [{ id: settings.rules[0].id }], base: forBuilders.rules.map((x) => x.id) });
 
     const again = await (await post({ rules: settings.rules.map(({ id, text }) => ({ id, text })), base: settings.rules.map((x) => x.id) })).json();
     assert.deepEqual([again.changed, again.events], [false, []]);

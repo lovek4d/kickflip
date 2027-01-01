@@ -87,6 +87,16 @@ test('a changed rule or setting prints alone, and one that is gone prints as no 
   assert.deepEqual(standing(await s.wake()), [HELD]);
 });
 
+// [Each rule says which agents it's for](../docs/adr/2026-12-31-2045-each-rule-says-which-agents-its-for.md)
+test("the session is told its own rules alone, and one moved to other agents prints as no longer standing", async (t) => {
+  const s = shop(t);
+  const rule = (id, to) => ({ id, text: `Rule ${id}`, for: to });
+  s.board({ rules: [rule('b1', ['orchestrator']), rule('b2', ['builders']), rule('b3', ['orchestrator', 'planners'])] });
+  assert.deepEqual(standing(await s.wake()), ['rule hub Hub rule', 'rule board Rule b1', 'rule board Rule b3', ...SETTINGS, QUIET]);
+  s.board({ rules: [rule('b1', ['builders']), rule('b2', ['builders']), rule('b3', ['orchestrator', 'planners'])] });
+  assert.deepEqual(standing(await s.wake()), ['no longer: rule board Rule b1', OTHERS_HELD]);
+});
+
 test('a compaction, told by the SessionStart hook, brings every word back whole on the next wake, once', async (t) => {
   const s = shop(t);
   s.waits(wait('staging', 'T-1', STAGING_STEP), wait('answer', 'T-2'));

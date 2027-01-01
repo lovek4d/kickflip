@@ -35,12 +35,15 @@ test("a task's first PR waits until the orchestrator writes, a draft's too, and 
   assert.deepEqual(waits(item, { prs: { 'o/r#7': { ...open, state: 'MERGED' } } }), []);
 });
 
-test("a task's first PR is stamped once, on a board with rules of its own alone", async () => {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'A2', title: 'Two', lane: 'progress' }] });
+test("a task's first PR is stamped once, on a board with rules of its own for the orchestrator alone", async () => {
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }, { id: 'A2', title: 'Two', lane: 'progress' }, { id: 'A3', title: 'Three', lane: 'progress' }] });
   const cfg = read(site('orch', 'board.json'));
   const link = async (id, ...args) => { const r = await onOrch('item', 'set', `w/${id}`, ...args); assert.equal(r.code, 0, r.err); };
   await link('A1', '--pr', 'o/r#7');
   assert.equal(itemOf('A1').first_pr_at, undefined);
+  write(site('orch', 'board.json'), { ...cfg, rules: [{ id: 'r1', text: 'Run the linter.', for: ['builders'] }] });
+  await link('A3', '--pr', 'o/r#12');
+  assert.equal(itemOf('A3').first_pr_at, undefined, "a builders' rule asks the orchestrator nothing");
   write(site('orch', 'board.json'), { ...cfg, rules: [{ id: 'r1', text: 'Post each PR to the channel.' }] });
   await link('A1', '--pr', 'o/r#8');
   assert.equal(itemOf('A1').first_pr_at, undefined, 'its first came before the rules');

@@ -367,7 +367,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   assert.ok(grill.includes('as one round') && grill.includes('never into the chat') && grill.includes('after the round, finish'));
   assert.ok(proto.includes('never asking in the chat'));
   const ruled = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', rules: ['Push main after every land'] });
-  assert.match(ruled, /Rules from the hub and this board, written for the orchestrator:/);
+  assert.match(ruled, /Rules from the hub and this board, some of them for the orchestrator too:/);
   assert.ok(ruled.includes('- Push main after every land'));
   assert.ok(builderBrief({ ...card, rules: ['x'] }).includes('Rules from the hub and this board:\n- x'), "a builder's rules aren't relabelled");
 });
