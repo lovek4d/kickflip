@@ -71,7 +71,7 @@ async function rebaseOnto(dir, repo, onto, { branch, base, say = console.log, ag
     const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);
     git(dir, 'rebase', '--abort');
     if (!conflicted.length) fail(`rebasing ${branch} onto ${base} failed: ${rebased.err}`);
-    landRefusal('conflicts', `rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}`, { hit: { base, files: conflicted } });
+    landRefusal('conflicts', `rebasing ${branch} onto ${base} conflicts in ${conflicted.join(', ')}; resolve it in ${dir} and ${again}\nTo resolve it: \`git -c core.commentChar=';' rebase ${onto}\`, keep both sides' intent in each conflict, and \`git -c core.commentChar=';' rebase --continue\`.`, { hit: { base, files: conflicted } });
   }
   resetCeilings(dir, onto);
   say(`rebased ${branch} onto ${base} (${short(repo, onto)})`);

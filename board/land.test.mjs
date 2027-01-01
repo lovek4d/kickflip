@@ -138,7 +138,7 @@ test('a land refuses a rebase that conflicts, naming the files, and keeping them
   const { repo, refuses, land } = built(t);
   commit(worktree(), 'shared/notes.md', 'branch\n', 'feat: work');
   commit(repo, 'shared/notes.md', 'main\n');
-  await refuses(`rebasing A1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again`);
+  await refuses(`rebasing A1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again\nTo resolve it: \`git -c core.commentChar=';' rebase main\`, keep both sides' intent in each conflict, and \`git -c core.commentChar=';' rebase --continue\`.`);
   await assert.rejects(land(), { refusal: 'conflicts', hit: { base: 'main', files: ['shared/notes.md'] } });
   assert.equal(git(worktree(), 'status', '--porcelain'), '');
   assert.equal(fs.readFileSync(path.join(worktree(), 'shared', 'notes.md'), 'utf8'), 'branch\n');

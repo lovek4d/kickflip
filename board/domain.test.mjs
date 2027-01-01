@@ -1375,7 +1375,7 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
   // docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md: the reply waits on the orchestrator in In Review.
   const reopened = reopen(said);
   assert.deepEqual(state(reopened, 'A4'), ['review', null, null, null, 'Waiting for the orchestrator']);
-  assert.deepEqual(orchestratorWaits(buildBoard(reopened)).filter((w) => w.key === 'w/A4').map((w) => [w.kind, w.since, w.next]), [['reply', '2026-10-23T11:30:00Z', "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it"]]);
+  assert.deepEqual(orchestratorWaits(buildBoard(reopened)).filter((w) => w.key === 'w/A4').map((w) => [w.kind, w.since, w.next]), [['reply', '2026-10-23T11:30:00Z', "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it. Where it asks for more, the move is yours: builder resume, item review or item reopen"]]);
   assert.deepEqual(card(said, 'A6').blockedBy, []);
   assert.deepEqual(state(reopened, 'A7'), ['review', null, null, null, 'Waiting for the orchestrator']);
   assert.equal(card(reopened, 'A7').reopened, true);
@@ -1947,8 +1947,9 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   const b = buildBoard({ fromWaves: false, now: Date.parse(at(30)), files: [{ slug: 'w', itemFile: { internal: true, items } }] });
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
-  const { next: stagingNext, ...staging } = card('S1').waits[0];
-  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
+  const { next: stagingNext, how, ...staging } = card('S1').waits[0];
+  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true });
+  assert.deepEqual(how, [stagingNext.replace('Judge the staged task against the whole board', '')]);
   assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing --text "<why>", which cancels its Start, and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready\. A question alone needs no cancel: add it, and the task waits staged for the answer\. Where something goes wrong and why isn't confirmed, send a reader first: /);
   assert.ok(stagingNext.includes('that no open, unstarted task is the same feature (merge them with item replace)'), 'the check merges one feature into one task');
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
@@ -1990,7 +1991,9 @@ test("a card owing a brief reads briefing and what, and waits on the orchestrato
   for (const [kind, word, output, name] of [['grill', 'briefing grill…', 'questions', 'grill'], ['prototype', 'briefing prototype…', 'design', 'prototype']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, { since: at(5), words: word, briefing: true }], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design, so ask for several only when the owner asked for variants or a comparison, or it is a plain A or B, and for a tap on a question say which of its options to draw' : ''}` }, kind);
+    const { how, ...brief } = it.waits[0];
+    assert.ok(brief.next.endsWith(how[0]) && how[0].startsWith(', with what the discussion settled'), kind);
+    assert.deepEqual(brief, { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw on its own, and each owner request the task owes (a Prototype tap) as one of its own; each is one design, so ask for several only when the owner asked for variants or a comparison, or it is a plain A or B, and for a tap on a question say which of its options to draw' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'discussing', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
@@ -2754,7 +2757,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const both = built({ items: [{ id: 'T1', title: 'Todo', phase: 'ready' }, { id: 'P1', title: 'Building', lane: 'progress' }], threads: { 'w/T1': refused['w/A1'] },
     agents: { P1: handed.A1 } });
   assert.deepEqual(orchestratorWaits(both).map((w) => w.key), ['w/T1', 'w/P1']);
-  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, lead: "Verify the builder's judgment calls", next: orchestratorWaits(both)[1].next });
+  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, next: orchestratorWaits(both)[1].next, how: orchestratorWaits(both)[1].how });
   assert.equal(both.items.find((i) => i.key === 'w/P1').waitFacts, undefined, 'the facts stay off the task');
 });
 

@@ -14,11 +14,13 @@ const MORE = { prototype: EACH_PROTOTYPE,[READER]: READER_JOB };
 export const runChoice = (kind, runs) => `Take --resume <run> when the new work follows from what that run did, as a change to its page does, and it carries on knowing all it read; take --fresh for a different thing, for new ideas, and always for a second opinion or a check of that ${kind}'s own work. To resume: ${runs.map(({ run, says }) => `${run}, ${says}`).join('; ')}`;
 
 // owed: the entry of item.briefs with no brief yet; stopped, one an agent stop gave back (stopped-brief.mjs giveBack);
-// earlier, the runs it can resume.
-/** @param {string} key @param {import('./stored.d.ts').ItemBrief} owed */
-export function briefNext(key, { kind, stopped, earlier }) {
+// earlier, the runs it can resume. → the wait's {next, how?}, how the part every brief of the kind shares
+// (../bin/standing-words.mjs)
+/** @param {string} key @param {import('./stored.d.ts').ItemBrief} owed @returns {{next: string, how?: string[]}} */
+export function briefStep(key, { kind, stopped, earlier }) {
   const brief = `item_brief ${key} --kind ${kind} --file <draft.md>${earlier ? ' with --resume <run> or --fresh' : ''}`;
   const choice = earlier ? `. ${runChoice(kind, earlier)}` : '';
-  if (stopped) return `You stopped its ${kind} agent, so what it was asked is yours again: brief it again with ${brief}, saying what to do differently, or answer it in the thread${choice}`;
-  return `Write the ${kind} brief: ${brief}, with what the discussion settled, what is still open, what the ${COVERS[kind]} should cover and the files that matter${MORE[kind] ?? ''}${choice}`;
+  if (stopped) return { next: `You stopped its ${kind} agent, so what it was asked is yours again: brief it again with ${brief}, saying what to do differently, or answer it in the thread${choice}` };
+  const how = `, with what the discussion settled, what is still open, what the ${COVERS[kind]} should cover and the files that matter${MORE[kind] ?? ''}`;
+  return { next: `Write the ${kind} brief: ${brief}${how}${choice}`, how: [how] };
 }

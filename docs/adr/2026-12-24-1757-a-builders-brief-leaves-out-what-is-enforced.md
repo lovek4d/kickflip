@@ -4,7 +4,7 @@ A builder stopped to ask whether it could bring whole files over with git, becau
 
 So the build, lander and rebase briefs leave out a line that a guard, a hook or a command's own refusal already gives. Cutting one takes the file that enforces it; a line nothing enforces stays.
 
-**Files.** The brief says nothing of how to change files, which the worktree guard's refusal says as it matters ([A builder writes scratch files from the shell](2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md)). One sentence stays because nothing else says it: auto mode's denial tells the session not to get the action done with a different tool, and to stop and ask, so the brief says to redo an edit with Edit or Write.
+**Files.** The brief says nothing of how to change files, which the worktree guard's refusal says as it matters ([A builder writes scratch files from the shell](2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md)). What the brief says of an edit auto mode denies is in [An instruction is said once, when it matters](2026-12-31-2210-an-instruction-is-said-once-when-it-matters.md).
 
 **Cut, and what enforces each:**
 

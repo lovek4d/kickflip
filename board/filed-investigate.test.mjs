@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
-import { CAUSE_FIRST, investigateNext } from './reader-waits.mjs';
+import { CAUSE_FIRST, investigateStep } from './reader-waits.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
 import { board, home, site, read, lines } from './board-fixture.mjs';
 
@@ -29,7 +29,7 @@ const investigate = (id, agents = {}) => {
 
 test('a task the orchestrator files owes the investigation a task of the owner\'s does, in the same words', async () => {
   await filed('F1');
-  assert.equal(investigate('F1').next, investigateNext({ key: 'audit/F1' }));
+  assert.equal(investigate('F1').next, investigateStep({ key: 'audit/F1' }).next);
   assert.equal(found('F1').waits_on_owner, undefined, 'its first line marks no Start');
 });
 
@@ -83,12 +83,12 @@ test('item add --implement is refused and names thread --implement', async () =>
 
 test('the investigation, the staging step and the instructions say the same sentence on a cause', () => {
   const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'skills', 'kickflip-orchestrator', 'SKILL.md'), 'utf8');
-  for (const words of [investigateNext({ key: 'audit/A1' }), STAGING_STEP.next, skill]) assert.ok(words.includes(CAUSE_FIRST), words.slice(0, 60));
+  for (const words of [investigateStep({ key: 'audit/A1' }).next,STAGING_STEP.next, skill]) assert.ok(words.includes(CAUSE_FIRST), words.slice(0, 60));
 });
 
 test('the investigation names reply for a task an ask became, and thread for any other', () => {
-  const asked = investigateNext({ key: 'audit/A1', fromAsk: 'a1' });
-  const filedOne = investigateNext({ key: 'audit/A1' });
+  const asked = investigateStep({ key: 'audit/A1', fromAsk: 'a1' }).next;
+  const filedOne = investigateStep({ key: 'audit/A1' }).next;
   assert.ok(asked.startsWith('Investigate audit/A1: write its notes (item notes), then reply; a build or fix reply'));
   assert.ok(filedOne.startsWith('Investigate audit/A1: write its notes (item notes), then answer in its thread (thread audit/A1 --text, with --implement when only Start is left); a build or fix reply'));
   assert.equal(filedOne.replace('answer in its thread (thread audit/A1 --text, with --implement when only Start is left)', 'reply'), asked);

@@ -415,7 +415,8 @@ test("builder verified leaves a card handed back while one of its questions is o
   const failed = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(failed.code, 1);
   const conflict = `rebasing me/orch/a1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again`;
-  assert.equal(failed.err, `${conflict}\n`);
+  const whole = `${conflict}\nTo resolve it: \`git -c core.commentChar=';' rebase main\`, keep both sides' intent in each conflict, and \`git -c core.commentChar=';' rebase --continue\`.`;
+  assert.equal(failed.err, `${whole}\n`);
   assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), (await onOrch('builder', 'calls', 'w/A1')).out.includes('\nverified ')], ['progress', 'string', main, true]);
   assert.equal(record().rerun, undefined, 'a session\'s own build has no session the board can resume');
 
@@ -425,8 +426,8 @@ test("builder verified leaves a card handed back while one of its questions is o
   write(file, { ...record(), session: { id: 's9', pid: null, log: 's9.log' }, calls: [...record().calls, { at: new Date().toISOString(), text: 'Kept the old size' }] });
   const resumes = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(resumes.code, 1, resumes.out);
-  assert.equal(resumes.err, `${conflict}\nThe board resumes its builder with that.\n`);
-  assert.deepEqual([record().rerun.text, newsOf(record()), typeof record().verified.at], [`Its merge failed: ${conflict}`, [['land', conflict]], 'string']);
+  assert.equal(resumes.err, `${whole}\nThe board resumes its builder with that.\n`);
+  assert.deepEqual([record().rerun.text, newsOf(record()), typeof record().verified.at], [`Its merge failed: ${conflict}`, [['land', whole]], 'string']);
 });
 
 // A verified build with nothing to land, its card In Progress as the board settled it, whose build record keeps the

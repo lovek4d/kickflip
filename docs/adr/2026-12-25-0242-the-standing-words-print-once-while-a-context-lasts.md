@@ -6,6 +6,8 @@ Amends:
 - [The watcher collapses repeat waits, and a hook refuses filtering them](2026-11-15-1930-the-watcher-collapses-repeat-waits-and-a-hook-refuses-filtering-them.md): a new wait can print by its lead, and a wake that tells standing words takes no filter at all.
 - [The hub's Codex share is the only Codex setting](2026-11-01-2355-the-hubs-codex-share-is-the-only-codex-setting.md): an orchestrator isn't told the setting on every prompt.
 
+Amended by [An instruction is said once, when it matters](2026-12-31-2210-an-instruction-is-said-once-when-it-matters.md): a wait names the steps it shares (`how`) in place of a lead, and what to do while a setting is on is a standing word.
+
 ## Context
 
 An orchestrator's average wake was about 490 words, and 321 of them were the same every time: the rules, the settings and the instruction to keep its terminal quiet. The next steps of a staged task and of a builder's calls, 238 and 153 words, printed whole for each task. A session keeps what it was told until its context is compacted, so the repeats bought nothing in between.

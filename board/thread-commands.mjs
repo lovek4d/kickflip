@@ -5,6 +5,7 @@ import { UsageError, questionWords, questionsWithRefs, readInput, readJSONInput,
 import { KEY, REF, on, path, value, words } from './command-record.mjs';
 import { card, onCard, store } from './command-store.mjs';
 import { readImages } from './message-images.mjs';
+import { VISUAL_SHELL } from './design-rules.mjs';
 import { visualCheck } from './page-check.mjs';
 import { askedAfter, itemTopics, withQuestions } from './question-commands.mjs';
 
@@ -187,7 +188,7 @@ export const THREAD_COMMANDS = {
     says: "Posts an .html page that draws its answer on the task's thread and prints its link; a written answer is a thread message, not a page. The page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.",
     more: 'Any agent may, on the task it works on. Yours answers the Visual requests open on the task. It is copied to public/visuals/<id>/<slug>.html, a new name each time. artifact add, its old name, is the same command.',
     args: [KEY],
-    flags: { file: path('the page (.html)', { required: true, value: '<page.html>' }), title: words('its title', { required: true }), replaces: value("the page on the task's thread this one is a new version of, which stays as an earlier version", { value: '<page>', more: "Its link as visual add printed it. A page's reader adds a version of its own first without it." }) },
+    flags: { file: path(`the page (.html); with no design of its own, copy ${VISUAL_SHELL} and fill it as its opening comment says`, { required: true, value: '<page.html>' }), title: words('its title', { required: true }), replaces: value("the page on the task's thread this one is a new version of, which stays as an earlier version", { value: '<page>', more: "Its link as visual add printed it. A page's reader adds a version of its own first without it." }) },
     run: async (site, [key], f) => (await posts()).addVisual(site, key, f, visualCheck()),
   },
   'answer post': {

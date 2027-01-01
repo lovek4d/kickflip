@@ -186,11 +186,10 @@ test("a builder's brief has it stop any process it starts in the background befo
 
 // docs/adr/2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md
 // docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md
-test("a build, lander and rebase brief say how to redo a denied edit, and leave out what a guard or a command's refusal says", () => {
+test("a build, lander and rebase brief have a denied edit asked about, never made another way, and leave out what a guard or a command's refusal says", () => {
   const briefs = [builderBrief(card), builderBrief({ ...card, fix: { pr: 3, failing: [] } }), landerBrief({ ...card, why: undefined }), rebaseBrief({ ...card, pr: 3 })];
   for (const brief of briefs) {
-    assert.match(brief, /^If auto mode denies an edit, redo it with Edit or Write\.$/m);
-    assert.doesNotMatch(brief, /Change files with|shell script/, 'the worktree guard says how the worktree\'s files change');
+    assert.match(brief, /^Change files with Edit or Write from the start, never with a script\. If auto mode denies an edit, don't make it another way: ask, and go on with the rest\.$/m);
     assert.doesNotMatch(brief, /never push/i, 'the worktree guard refuses a push');
     assert.doesNotMatch(brief, /Land refuses|done refuses (without|a count|a task key|while)|done waits until/);
   }

@@ -23,8 +23,8 @@
 //                             It then prints:
 //   waits <kind> <ref> <key>[ bumped] since <iso>[, picked up <iso>]: <next>
 //                             each wait on the orchestrator, a line for each of a card's waits, bumped cards first, then the owner's replies and answers, New, Todo, In Progress and In Review, oldest first in each, from data/orchestrator-waits.json,
-//                             (when new or changed since the last wake, a long next step its kind shares whole once and by
-//                             its lead after; the rest on one `waits still waiting: <kind> <ref>, … · <kind> …` line
+//                             (when new or changed since the last wake, the steps it shares with other waits once and left
+//                             out after; the rest on one `waits still waiting: <kind> <ref>, … · <kind> …` line
 //                             naming each and the board.mjs waits command that prints them in full again),
 //                             which the board server keeps (board/server.mjs checkWaits); a session's first watcher on a
 //                             board wakes at once to print them while one needs the orchestrator: handle each one on every wake
@@ -39,6 +39,7 @@
 //     setting <name> <value>  each board setting from board.json: auto-merge, auto-close, skip-draft and the rest on|off,
 //                             github-login <login> and tickets <json> when set
 //                             (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md)
+//     with <setting> on: …    what to do while auto-start or auto-close is on, there only while it is (WHILE_ON)
 //     quiet <text>            the fixed instruction to keep the terminal quiet (QUIET), then
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
 //                             `usage paused <iso|forever> manual hub` under Pause hub

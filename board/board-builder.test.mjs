@@ -194,6 +194,10 @@ test('builder asks --wait returns once every ask is answered and fails after its
   await checked();
   t.mock.timers.tick(9 * 60_000);
   await assert.rejects(waiting, { message: 'ask1 still waiting on the orchestrator after 9 minutes; run builder asks w/A1 --wait again' });
+  const again = store.listAsks(site('orch'), 'w/A1', { wait: true, now });
+  await checked();
+  t.mock.timers.tick(22 * 60_000);
+  await assert.rejects(again, { message: 'ask1 still waiting on the orchestrator after half an hour: record each as a builder call of kind question, and hand back' });
   t.mock.timers.reset();
   assert.equal((await orch('builder', 'answer', 'w/A1', 'ask1', '--text', 'Follow the probe.')).code, 0);
   assert.deepEqual((await orch('builder', 'asks', 'w/A1', '--wait')).out.trim().split('\n'), ['ask1. Spec contradicts the probe?', '  answered: Follow the probe.']);

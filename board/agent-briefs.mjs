@@ -9,19 +9,21 @@ import { guideWords } from './pr-guide.mjs';
 import { standardWords } from './commit-message.mjs';
 import { READER } from './agent-kinds.mjs';
 import { commandsFor } from './brief-commands.mjs';
-import { DESIGN_RULES } from './design-rules.mjs';
+import { DESIGN_RULES, VISUAL_SHELL } from './design-rules.mjs';
 import { mergeStep, stackLines } from './stack-brief.mjs';
+
+export { VISUAL_SHELL };
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 // What the summary a build's done owes says (hand-back-calls.mjs recordSummary).
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 // A progress line's text, as each brief asks for it.
 export const PLAIN = `<plain, ${LINE_WORDS}>`;
-// docs/adr/2026-12-31-1521-a-builder-writes-scratch-files-from-the-shell.md: said in each brief whose run has the
-// worktree's allow rules and guard. Those briefs leave out what a guard or a command's refusal says as it matters, a push
-// and a shell edit among it (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md). Auto mode's own
-// denial tells a session not to do the action with a different tool, so the redo is said here.
-const EDITS = 'If auto mode denies an edit, redo it with Edit or Write.';
+// [An instruction is said once, when it matters](../docs/adr/2026-12-31-2210-an-instruction-is-said-once-when-it-matters.md)
+// Said in each brief whose run has the worktree's allow rules and guard. Those briefs leave out what a guard or a
+// command's refusal says as it matters, a push among it
+// (docs/adr/2026-12-24-1757-a-builders-brief-leaves-out-what-is-enforced.md).
+const EDITS = "Change files with Edit or Write from the start, never with a script. If auto mode denies an edit, don't make it another way: ask, and go on with the rest.";
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.
@@ -41,7 +43,8 @@ export const standalone = (c) => `A question stands alone: its context and each 
 // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: said in each brief whose agent
 // writes words on the board with command, which takes the refs.
 export const refsLine = (c, command) => `Your words on the board (questions, notes, thread lines) name a PR, issue or Linear ticket only as {ref1}, {ref2} …, each with a ${c.flag(command, 'ref', '{"type":"pr"|"issue"|"linear","project":"owner/repo"|"ENG","id":12}')} in that order; a bare #12, repo#12 or owner/repo#12 is refused. Task keys stay T-12.`;
-const askBoardLine = (c, key) => `When this repo doesn't explain why something is the way it is and another board in the hub owns that part, ask that board's orchestrator with ${c.call('ask', { route: '<route>', question: '<question>', from: key })} and carry on; ${c.call('boards')} lists the boards. ${c.call('asks')} prints its answer, and ${c.call('asks', { wait: true })} waits for it.`;
+// whole: each call in full, for an agent with no tool descriptions to read, and for a prototype's brief.
+const askBoardLine = (c, key, whole = !c.tools) => !whole ? `Ask the board that owns a part this repo doesn't explain with ${c.use('ask')}.` : `When this repo doesn't explain why something is the way it is and another board in the hub owns that part, ask that board's orchestrator with ${c.call('ask', { route: '<route>', question: '<question>', from: key })} and carry on; ${c.call('boards')} lists the boards. ${c.call('asks')} prints its answer, and ${c.call('asks', { wait: true })} waits for it.`;
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md: the thread is the owner's record,
 // read with item thread; the notes hold the orchestrator's and planners' decisions and never quote it.
 export const threadCommand = (c, key) => c.call('item thread', { key });
@@ -51,8 +54,12 @@ const glossaryName = (glossary) => glossary ?? 'CONTEXT.md';
 export const threadLine = (c, key) => `The task's thread is the owner's record: ${threadCommand(c, key)} prints it in order, the owner's messages (who: love), their Start and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
 
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md):
-// a fix run's done (fix) pushes to its open PR.
-const finishSteps = (c, { key, worktree, base, fix = null, stack = null }) => [
+// a fix run's done (fix) pushes to its open PR. With the board's tools a build is told the rest as it comes (told): by
+// done's answer, and by the words a refused land resumes it with, a conflict's rebase among them (land.mjs rebaseOnto).
+const finishSteps = (c, { key, worktree, base, fix = null, stack = null, told = false }) => told ? [
+  '- Stop once done returns: the board checks the build and lands it, and brings you back with why when either fails.',
+  `- If done refuses for a reason you can't fix, record why with ${c.use('builder call')} and run it again: that hands the task back.`,
+] : [
   ...(fix ? [] : [`- With no unverified calls, done leaves the build ready to land and returns; stop there. The board lands it: it rebases onto ${base} once, runs the tests the change affects once, fast-forwards ${base} and closes the task (on a board with pull requests it pushes the branch and opens a draft PR instead, titled by ${c.flag('builder done', 'title', '<type>(<scope>): <what the PR does>')}, written from the whole diff, else the task's title; with Auto merge off the task waits for the owner's Merge).`]),
   ...stack ? [] : [`- ${fix ? 'On a conflict' : 'A refused land resumes you with why. On a conflict'}, run \`${rebase(base)}\` in ${worktree}, resolve each conflict keeping both sides' intent, continue with \`git -c core.commentChar=';' rebase --continue\`, and run done again.`],
   '- On failing tests, fix them, commit, and run done again.',
@@ -71,12 +78,12 @@ export const CHROME_LINE =`In a script of your own, start a headless Chrome with
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
-const heavyLine = (c) => `Run anything heavy (a big build, a long test run) as ${c.call('turn', { command: '<command>' })}: it starts at once, and waits only while a benchmark runs or the host is busy; while it is busy, a run of more than one test file and a simulator command are refused outside it. Run a benchmark with ${c.flag('turn', 'quiet', true)}: it runs alone, after every land, its last line says whether it did, and it is stopped after 10 minutes, so one of many runs takes ${c.flag('turn', 'runs', '<n>')}, a turn for each. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
+const heavyLine = (c, whole = !c.tools) => !whole ? `Run a benchmark, a big build or a long test run through ${c.use('turn')}. ${CHROME_LINE}` : `Run anything heavy (a big build, a long test run) as ${c.call('turn', { command: '<command>' })}: it starts at once, and waits only while a benchmark runs or the host is busy; while it is busy, a run of more than one test file and a simulator command are refused outside it. Run a benchmark with ${c.flag('turn', 'quiet', true)}: it runs alone, after every land, its last line says whether it did, and it is stopped after 10 minutes, so one of many runs takes ${c.flag('turn', 'runs', '<n>')}, a turn for each. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // How a builder hands part of its card to helpers running beside it, which the board launches and counts.
 const helperSteps = (c, key) => [
-  `5. To run a separate part of the work in parallel, ask the board for a helper: ${c.call('agent launch', { key, name: '<short-name>', task: '<the whole task, with the files and what to hand back>' })}, adding ${c.flag('agent launch', 'writes', true)} when it changes code or runs tests (it gets its own worktree off your branch, and waits for a free task slot). Then ${c.call('agent wait', { key, name: '<short-name>' })}, which prints its hand-back; it returns within 10 minutes, so run it again while it says still running, and do the task yourself if it says the helper exited. Merge a writing helper's work with ${c.call('agent merge', { key, name: '<short-name>' })} before you finish. The Agent tool's subagents share your folder, so use them only to read, search and measure; a helper with ${c.flag('agent launch', 'writes', true)}, in its own worktree, is the one for writing code in parallel.`,
+  c.tools ? `5. For a separate part to run in parallel, ask the board for a helper with ${c.use('agent launch')}; the Agent tool's subagents share your folder, so they only read, search and measure.` : `5. To run a separate part of the work in parallel, ask the board for a helper: ${c.call('agent launch', { key, name: '<short-name>', task: '<the whole task, with the files and what to hand back>' })}, adding ${c.flag('agent launch', 'writes', true)} when it changes code or runs tests (it gets its own worktree off your branch, and waits for a free task slot). Then ${c.call('agent wait', { key, name: '<short-name>' })}, which prints its hand-back; it returns within 10 minutes, so run it again while it says still running, and do the task yourself if it says the helper exited. Merge a writing helper's work with ${c.call('agent merge', { key, name: '<short-name>' })} before you finish. The Agent tool's subagents share your folder, so use them only to read, search and measure; a helper with ${c.flag('agent launch', 'writes', true)}, in its own worktree, is the one for writing code in parallel.`,
 ];
 
 const bodyLine = (c, worktree, fix) => (fix
@@ -121,20 +128,20 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     ] : []),
     `1. Run ${c.call('builder start', { key, kind: 'build', label: fix ? 'Fix CI' : undefined })}. If it refuses, stop.`,
     notesStep(c, key),
-    `2. Report progress with ${c.call('builder progress', { key, phase: 'reading|building|checking|landing', text: PLAIN })}, at least every 10 minutes. The board adds the stage the owner reads (Reading, Working or Verifying); don't start the text with it. The phases:`,
+    `2. Report progress with ${c.call('builder progress', { key, phase: 'reading|building|checking|landing', text: PLAIN })}, at least every 10 minutes.${c.tools ? '' : " The board adds the stage the owner reads (Reading, Working or Verifying); don't start the text with it."} The phases:`,
     '   - reading: the notes and the code, until the first test is written.',
     '   - building: the tests, the code, the ADR and docs, their commit, then the runs of the tests you write or change.',
     "   - checking: your own review of the diff before you hand back, which the owner reads as Working too.",
     '   - landing: set by the finish step itself; you never report it.',
-    `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. Then run ${c.call('builder ask', { key, text: '<question>', summary: `<it in ${LINE_WORDS}>` })}, do any work the answer can't change, and wait with ${c.call('builder asks', { key, wait: true })}, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question with ${c.call('builder call', { key, text: '<question>', kind: 'question' })} and hand back.`,
-    `4. Record each judgment call the notes leave open with ${c.call('builder call', { key, text: '<call>' })} instead of guessing silently or asking. A problem you find outside your task is a call "Found: <what>" for the orchestrator to file at review; ask about it at once only when it stalls other tasks' builds or lands. A bug you fix that comes from a broader design problem (how the code reached the broken state, and what else can reach it the same way) is fixed anyway, and is a call "Design: <the problem>, <your recommendation>" for the orchestrator to put to the owner on the task.`,
+    `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. ${c.tools ? `Then run ${c.use('builder ask')}, do any work the answer can't change, and wait with ${c.use('builder asks')}.` : `Then run ${c.call('builder ask', { key, text: '<question>', summary: `<it in ${LINE_WORDS}>` })}, do any work the answer can't change, and wait with ${c.call('builder asks', { key, wait: true })}, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question with ${c.call('builder call', { key, text: '<question>', kind: 'question' })} and hand back.`}`,
+    `4. Record each judgment call the notes leave open with ${c.use('builder call', { key, text: '<call>' })} instead of guessing silently or asking. A problem you find outside your task is a call "Found: <what>" for the orchestrator to file at review; ask about it at once only when it stalls other tasks' builds or lands. A bug you fix that comes from a broader design problem (how the code reached the broken state, and what else can reach it the same way) is fixed anyway, and is a call "Design: <the problem>, <your recommendation>" for the orchestrator to put to the owner on the task.`,
     ...helperSteps(c, key),
     '',
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,
     ...(rework ? [reworkLine(rework, base)] : []),
     ...(takeover ? takeoverLines(c, { ...takeover, worktree, base }) : []),
     ...stackLines(stack, { own: Boolean(fix?.repo) }),
-    `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build.`,
+    `${threadLine(c, key)} Read it with the notes: a message of the owner's is an instruction, and where a later one contradicts the notes, the owner's message wins. ${c.tools ? `Words that print after a command as "New on ${key} while you build: …" are the orchestrator's or the board's, and instructions too.` : `What reaches the task while you build (the orchestrator's words, which quote the owner's relevant messages as "Owner, verbatim: …", a new notes section) prints after a command or tool call as "New on ${key} while you build: …": take it in before you hand back. The owner's messages on the thread during your build reach you only that way; the orchestrator relays what belongs in your build.`}`,
     `In checking, list the deliverables the card asks for (the notes and the thread name them: a table, a before/after timing, a doc, a test) and tick each against evidence in your diff or output. A deliverable you could not produce, such as one that needs a local stack a headless run lacks, is a call "Missing: <deliverable>, <why>", never a quiet gap.`,
     `${heavyLine(c)} A timing you measure while the host is busy, without it or with a run beside it, is provisional: say so wherever you report it, and record the call as "Provisional: <timing>, taken while the host was busy".`,
     askBoardLine(c, key),
@@ -143,24 +150,26 @@ export function builderBrief({ route, tools, key, ref, ticket = null, title, not
     ...linkLines(links),
     ...ruleLines(rules),
     'Commit as soon as the change and its tests are written, before you run the tests or any other long check: the owner sees each commit at once and can build it. Each fix is a further commit.',
-    `When new words reach you, the \`test\` run you have going stops with no result. Make the change they ask for, commit it, then run the checks once, on the final commit.`,
-    `Write tests first, and run only the test files you write or change, with ${c.call('test', { dir: worktree ?? '<your worktree>', base })}, as part of building: it runs just those. In a repo with its own test script it runs nothing: test what you changed with the repo's own tools, plainly, and say what you ran as you hand back. Run no other test set, the full suite above all, and don't rebase before you finish: the board runs the full suite itself when the task lands, so a run of yours would only do it twice and slow every other build and land on this host. ${fix ? `Before it hands the task back, ${done} runs your change's own tests and the repo-wide checks (none in a repo with its own test script) and refuses naming each failing test, so you fix them, commit and run it again.` : `${done} runs no test: it hands the build off and returns at once, and the board then runs your change's own tests and the repo-wide checks (none in a repo with its own test script). When one fails there, or as the task lands, the board brings you back with the failing tests, for you to fix and rerun.`} Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
+    ...(c.tools ? [] : [`When new words reach you, the \`test\` run you have going stops with no result. Make the change they ask for, commit it, then run the checks once, on the final commit.`]),
+    `Write tests first, and run only the test files you write or change, with ${c.call('test', { dir: worktree ?? '<your worktree>', base })}, as part of building: it runs just those. In a repo with its own test script it runs nothing: test what you changed with the repo's own tools, plainly, and say what you ran as you hand back. Run no other test set, the full suite above all, and don't rebase before you finish: the board runs the full suite itself when the task lands, so a run of yours would only do it twice and slow every other build and land on this host. ${c.tools ? '' : fix ? `Before it hands the task back, ${done} runs your change's own tests and the repo-wide checks (none in a repo with its own test script) and refuses naming each failing test, so you fix them, commit and run it again. ` : `${done} runs no test: it hands the build off and returns at once, and the board then runs your change's own tests and the repo-wide checks (none in a repo with its own test script). When one fails there, or as the task lands, the board brings you back with the failing tests, for you to fix and rerun. `}Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
     `A process you start in the background (CPU load such as \`yes\` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a \`trap\` or an explicit \`kill\`: never leave one running detached.`,
-    'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub.',
+    ...(c.tools ? [] : ['A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub.']),
     EDITS,
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`,
     '',
     `To finish, run ${c.call('builder done', { key, risk: 'low|medium|high', calls: '<n>', summary: SUMMARY_HINT, text: '<what you checked>', 'body-file': fix ? undefined : '<path>' })}.`,
-    `- ${doneFlag('summary')} is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls.`,
+    ...(c.tools ? [] : [`- ${doneFlag('summary')} is the owner's plain account of the build: it posts as the Builder's message in the thread, above your judgment calls.`]),
     ...(fix?.repo ? [] : [bodyLine(c, worktree, fix)]),
     ...(fix ? [] : [`- A land squashes the branch into one commit, with its first commit's subject unless you pass ${doneFlag('title')}. Before you finish, check that this subject and your ${doneFlag('body-file')} describe the finished change, not an approach you left; where the subject doesn't, pass ${doneFlag('title', '<type>(<scope>): <summary>')}.`]),
-    "- The PR's title and body, like a commit message, leave the board: name no work in them that never left it.",
+    ...(c.tools ? [] : ["- The PR's title and body, like a commit message, leave the board: name no work in them that never left it."]),
     '- Your words on the board (calls, the summary) name a PR, issue or Linear ticket in full, owner/repo#12 or ENG-12, never a bare #12, which can link to the wrong repo. Task keys stay T-12.',
-    `- ${doneFlag('risk')} is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.`,
+    ...(c.tools ? [] : [`- ${doneFlag('risk')} is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.`]),
     `- Pass no ${doneFlag('owner-step')} for what you or the Orchestrator can check with a test, a command or a screenshot: it keeps the finished task waiting on the owner. What only they can check (a real phone, their own account, a step only they can take) you record as a judgment call and pass as ${doneFlag('owner-step', '<the step>')}.`,
-    `- If you recorded a judgment call, it hands the task ${fix ? 'back, once those tests pass,' : 'off'} for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.`,
-    "- If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
-    ...finishSteps(c, { key, worktree, base, fix, stack }),
+    ...(c.tools ? [] : [
+      `- If you recorded a judgment call, it hands the task ${fix ? 'back, once those tests pass,' : 'off'} for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.`,
+      "- If your change touches the page (board/public, shared/colors.css), it hands the task off for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
+    ]),
+    ...finishSteps(c, { key, worktree, base, fix, stack, told: c.tools && !fix }),
   ].join('\n');
 }
 
@@ -181,9 +190,10 @@ export function landerBrief({ route, tools, key, ref, ticket = null, title, thre
     ] : []),
     '',
     ...stackLines(stack),
-    threadLine(c, key),
+    // A resumed builder's own brief holds them.
+    ...(resumed && c.tools ? [] : [threadLine(c, key)]),
     EDITS,
-    `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`,
+    ...(resumed && c.tools ? [] : [`Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}.`]),
     '',
     `To finish, run ${finishCommand(c, key)}.`,
     ...finishSteps(c, { key, worktree, base, stack }),
@@ -254,6 +264,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
   const addCall = c.call('question add', { file: '<json>' });
   const { own, named, past } = runOf(agent);
   const grill = kind === 'grill';
+  const whole = !(grill && c.tools);
   return [
     `You are the headless ${grill ? 'grill' : 'prototype'} planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person: the owner answers on the board, and a later planner or builder picks up from their answers. Read and run in ${repo}; write no output code ${grill ? 'there' : `in ${repo} itself`}, never restart the hub or a board server, and never push.`,
     '',
@@ -261,7 +272,7 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
     ...orchestratorsBrief(brief, grill ? 'questions' : 'design'),
     `1. Run ${c.call('builder start', { key, kind, agent: named })}. If it refuses, stop.`,
     notesStep(c, key, named),
-    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossaryName(glossary)}, and the tasks its notes and thread link. ${askBoardLine(c, key)}`,
+    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(c, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossaryName(glossary)}, and the tasks its notes and thread link. ${askBoardLine(c, key, whole)}`,
     progressStep(c, key, named),
     grill
       ? `4. Find every decision the task leaves open: read the code it touches and answer what the code answers yourself. Post each decision left as a question for the owner with ${addCall} on topic item:${key}, one per decision, your recommendation first. ${standalone(c)} ${refsLine(c, 'question add')} Each question reaches the owner as you add it, so add one once it is final; the orchestrator settles any the board already answers.`
@@ -281,8 +292,8 @@ export function plannerBrief({ route, tools, key, ref, title, notes, thread, kin
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, say so in that notes section, for the orchestrator to brief the prototype. ${prototype === 'yes' ? 'The board' : "The owner's Start tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),
     '',
-    pageLine(c, key),
-    heavyLine(c),
+    pageLine(c, key, whole),
+    heavyLine(c, whole),
     ...linkLines(links),
     ...ruleLines(rules, ORCHESTRATORS_RULES),
     `Whatever you hand back ends the owner's request: a question, a prototype, a page or a report. Ask only what needs asking. With nothing to ask or show, write what you settled and why as a short report in markdown, in ${DRAFT}, and post it with ${c.call('report post', { key, file: '<report.md>' })}. To finish, run ${c.call('builder done', { key, agent: named })}.`,
@@ -313,7 +324,7 @@ export function readerBrief({ route, tools, key, ref, title, notes, agent = 'mai
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     progressStep(c, key, named),
     `4. Do the job the orchestrator's brief gives.${brief.skills?.length ? ` Run ${brief.skills.map((s) => `\`${s}\``).join(', ')} for it, each invoked with the Skill tool: its findings go in your report, and where it says to edit, commit, post or ask, don't. Where one makes an HTML page of its own, place that page with ${visualCall(c, key)} in place of step 5's report, fixing each fault it names. If one can't be invoked, say so in the report.` : ''} Verify each claim before you keep it, by reading the code or running a read-only command that shows it, and drop what you can't show. Measure (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder under $TMPDIR.${heavyLine(c)} Say where each number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.`,
-    ...(page ? pageStep(c, key, visuals) : [`5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with ${c.call('report post', { key, file: '<report.md>' })}, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} to $TMPDIR, fill it as its opening comment says, never with pages of prose, and place it with ${visualCall(c, key)}. It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault ${c.named('visual add')} names.`]),
+    ...(page ? pageStep(c, key, visuals) : [`5. Write one report in markdown, in ${DRAFT}: the conclusion first, then its evidence. Faults go in a section of their own, ranked worst first, each with its severity, its file and line, and the concrete failure in one sentence; when you looked for faults and found none, say so. Post it with ${c.call('report post', { key, file: '<report.md>' })}, which keeps it with this run and links it in the thread; posting again replaces it. Only where a finding reads better drawn (numbers as a chart, a path as a flowchart, a before and after, a screenshot), draw it as well: copy ${VISUAL_SHELL} to $TMPDIR, fill it as its opening comment says, never with pages of prose, and place it with ${visualCall(c, key)}.${c.tools ? '' : ` It must scroll to its end at 390px and 1280px with no dialog, fixed or sticky parts or script errors; fix each fault ${c.named('visual add')} names.`}`]),
     '6. Ask no questions, of the owner or in the report: what you could not settle, the report says. The orchestrator reads the report, folds what matters into the task\'s notes and acts on it, so write no notes, task state or Next.',
     '',
     ...linkLines(links),
@@ -324,16 +335,12 @@ export function readerBrief({ route, tools, key, ref, title, notes, agent = 'mai
   ].join('\n');
 }
 
-// [Any agent delivers a page, and Visual asks the orchestrator to show it](../docs/adr/2026-12-25-2200-any-agent-delivers-a-page-and-visual-asks-the-orchestrator-to-show-it.md)
-// The page an agent copies and fills, styled by the board's own sheets
-// (docs/adr/2026-12-21-0505-a-visual-draws-with-the-boards-live-stylesheets.md).
-export const VISUAL_SHELL = fileURLToPath(new URL('./visual-shell.html', import.meta.url));
 const visualCall = (c, key) => c.call('visual add', { key, file: '<page.html>', title: '<what it shows>' });
 // What a builder's, grill's or prototype's brief says of a page beside its own work.
-const pageLine = (c, key) => `Where a flow with several steps, a comparison or a change over time reads better drawn, show the owner one page on this task: copy ${VISUAL_SHELL} to $TMPDIR, fill it as its opening comment says, and place it with ${visualCall(c, key)}, fixing each fault it names. What takes a sentence stays a sentence.`;
+const pageLine = (c, key, whole = !c.tools) => !whole ? `Where a flow, a comparison or a change over time reads better drawn, show the owner one page with ${c.use('visual add')}. What takes a sentence stays a sentence.` : `Where a flow with several steps, a comparison or a change over time reads better drawn, show the owner one page on this task: copy ${VISUAL_SHELL} to $TMPDIR, fill it as its opening comment says, and place it with ${visualCall(c, key)}, fixing each fault it names. What takes a sentence stays a sentence.`;
 // The step of a reader whose report is a page. visuals: the links of those already on the task.
 export const pageStep = (c, key, visuals) => [
   `5. Your report is one HTML page that shows the owner data, research or a workflow, such as a diagram, a flow or a comparison, and never how the product should look: that is a prototype's. Copy the visual shell, ${VISUAL_SHELL}, to $TMPDIR and fill it as its opening comment says: keep its <link>s and <style> block whole, write the header, and draw each diagram, chart or flow in its own captioned frame at its natural size. Draw a part of the board it points at from the shell's sample markup and the board's real classes, which its links style, and never restyle them. No board script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS, script and images inline; it may load a library such as Mermaid or D3 from a CDN.`,
   `   ${DESIGN_RULES}`,
-  `   Place it with ${visualCall(c, key)}, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
+  `   Place it with ${visualCall(c, key)}${c.tools ? '; fix each fault it names and add it again' : ', which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again'}. Once placed it is copied to the board and linked in the thread. To fix a placed page, add it again: the first stays as its earlier version.${visuals.length ? ` When yours revises a visual already on the task, add ${c.flag('visual add', 'replaces', '<page>')}, the one it revises: ${visuals.join(', ')}.` : ''}`,
 ];

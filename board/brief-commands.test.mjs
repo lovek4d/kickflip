@@ -53,13 +53,37 @@ test("a Claude agent's brief of each kind names only its role's tools, each call
   }
 });
 
-test("a brief for an agent with no tools names the same commands as the shell runs them, and no tool", () => {
+// [An instruction is said once, when it matters](../docs/adr/2026-12-31-2210-an-instruction-is-said-once-when-it-matters.md)
+test("a builder with the board's tools is told when to use each, and the tool or its answer says how; every rule on stopping, edits and the owner stays", () => {
+  const brief = builderBrief({ ...card, tools: true });
+  for (const tool of ['builder_ask', 'builder_asks', 'builder_call', 'agent_launch', 'turn', 'ask', 'visual_add']) assert.ok(brief.includes(`\`${tool}\``), `it names ${tool}`);
+  for (const rule of ['Never restart the hub', 'never wait on a person', "the owner's message wins", '"New on w/A1 while you build: …"', 'never leave one running detached', "don't make it another way: ask", '`owner-step`', "don't rebase before you finish", 'Stop once done returns']) assert.ok(brief.includes(rule), rule);
+  const says = (tool, field) => (field ? TOOLS[tool].input.properties[field] : TOOLS[tool]).description;
+  assert.match(says('turn'), /one test file and a type check aren't heavy/);
+  assert.match(says('visual_add', 'file'), /copy \S*visual-shell\.html and fill it/);
+  // Claude Code cuts a longer description off.
+  for (const [name, { description }] of Object.entries(TOOLS)) assert.ok(description.length <= 2048, name);
+});
+
+test("a prototype's brief keeps its calls whole, and a resumed builder's land brief leaves out what its own brief said", () => {
+  const prototype = plannerBrief({ ...card, tools: true, kind: 'prototype' });
+  for (const call of ['ask', 'turn', 'visual_add']) assert.ok(prototype.includes(`\`mcp__kickflip__${call} {`), call);
+  const land = (resumed) => landerBrief({ ...card, tools: true, resumed, why: 'a conflict' });
+  assert.ok(!land(true).includes('item_thread') && !land(true).includes('a Conventional subject'));
+  assert.ok(land(false).includes('item_thread') && land(false).includes('a Conventional subject'), 'a fresh lander has no brief but this');
+});
+
+test("a brief for an agent with no tools names the same commands as the shell runs them, and those its tools' descriptions stand for, and no tool", () => {
   const withTools = briefsOf(true);
   for (const [i, [kind, , brief]] of briefsOf(false).entries()) {
     assert.ok(!brief.includes('mcp__'), kind);
     assert.ok(!Object.keys(TOOLS).some((name) => name.includes('_') && new RegExp(`\\b${name}\\b`).test(brief)), `${kind}: no tool by its short name`);
     const shell = [...brief.matchAll(/`kickflip board --site shop ([a-z]+(?: [a-z]+)?)/g)].map(([, words]) => (Object.hasOwn(COMMANDS, words) ? words : words.split(' ')[0]));
-    assert.deepEqual(shell, [...withTools[i][2].matchAll(TOOL_CALL)].map(([, name]) => TOOLS[name].command), `${kind}: the same commands in the same places`);
+    let at = 0;
+    for (const [, name] of withTools[i][2].matchAll(TOOL_CALL)) {
+      at = shell.indexOf(TOOLS[name].command, at) + 1;
+      assert.ok(at, `${kind}: ${name} in the same place`);
+    }
   }
 });
 

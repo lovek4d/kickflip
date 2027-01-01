@@ -96,6 +96,14 @@ test("the owner's word on a building task says its builder never sees it until r
   assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id> --summary "<100 characters or fewer>", or answer it$/);
 });
 
+test("the owner's word on a task in Review or Done names the moves that are the orchestrator's", () => {
+  const said = { id: 'm5', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'Still cut off' }, reply: null };
+  for (const item of [{ lane: 'review', lane_at: at(2), reopened_at: at(2) }, { lane: 'done', lane_at: at(2) }]) {
+    assert.match(wait('reply', { items: [card(item)], events: [said] }),
+      /^Act on the owner's reply: .*\. Where it asks for more, the move is yours: builder resume, item review or item reopen$/, item.lane);
+  }
+});
+
 test("a hand-back's calls wait says where a Found call goes, to retry a rebase run once, and to record an owner step", () => {
   const handed = { A1: { main: { kind: 'claude', started: at(1), done: at(5), handed_back: at(5), calls: [{ at: at(3), text: 'x' }] } } };
   const next = wait('calls', { items: [card({ lane: 'progress', next: "Verify the builder's judgment calls" })], agents: handed });

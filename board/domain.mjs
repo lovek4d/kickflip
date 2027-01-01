@@ -31,8 +31,8 @@ import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
 import { sendsAway, whenWritten } from './requests.mjs';
-import { briefNext } from './brief-next.mjs';
-import { endedRuns, investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
+import { briefStep } from './brief-next.mjs';
+import { endedRuns, investigateStep, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
 import { BRIEF_KINDS, HELPER, READER, beside,builds, inQueue, kindNow, liveWords, movesCard, ownsBuild, plannerWord, plans, queuedPlannerCard, runsBeside } from './agent-kinds.mjs';
 import { plannerOn } from './planner-turn.mjs';
@@ -65,9 +65,9 @@ import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
 import { atOf } from './tap-plan.mjs';
 import { plannersOf } from './task-planners.mjs';
-import { INTAKE_NEXT } from './intake-next.mjs';
+import { intakeStep } from './intake-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
-import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
+import { relatedCandidates } from './likeness.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { besideRuns, buildStale, lastActivity, plannerStale, processGone, tooQuiet } from './silence.mjs';
@@ -1253,7 +1253,6 @@ function tagsLine(items, it, archived) {
   const listed = tags.map((t) => `"${t.name}" (on ${t.cards.slice(0, TAG_EXAMPLES).map((c) => `"${c.title}"`).join(', ')})`);
   return ` Tags (add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none): ${listed.join('; ')}.`;
 }
-const candidatesLine = (key, cards) => (cards.length ? ` Likely related (check them, don't hunt): ${namedList(cards)}. ${REPLACES(key)}` : '');
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, an ask's picked up when the orchestrator read it (message-state.mjs pickedUpAt).
 function intakeWaits(items, events, { delivered, messages }, moved, { archivedTags, cardNotes }) {
@@ -1267,7 +1266,7 @@ function intakeWaits(items, events, { delivered, messages }, moved, { archivedTa
     const from = intakeFrom(e);
     // One an agent filed, or that has its answer and waits on its sort alone, is no act of the owner's to answer.
     const request = from !== 'agent' && ['waiting', 'working'].includes(it.ask?.state);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? pickedUpAt(messages.messages, delivered, e) : null, next: INTAKE_NEXT[e.kind](key, candidatesLine(key, relatedCandidates(items, it, cardNotes)) + tagsLine(items, it, archivedTags), e, it.goAhead) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), from, ...(request ? { request } : {}), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: e.kind === 'ask' ? pickedUpAt(messages.messages, delivered, e) : null, ...intakeStep(key, e, { goAhead: it.goAhead, related: relatedCandidates(items, it, cardNotes), tags: tagsLine(items, it, archivedTags) }) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
@@ -1439,7 +1438,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
     startFailed && { kind: 'resuming', since: startFailed.at, next: `The board couldn't start its builder: ${startFailed.error}. It tries again by itself: fix what stopped it, or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', from: 'board', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
-    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: investigateNext(it) },
+    facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, ...investigateStep(it) },
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.
     // It is picked up when the message was handed over, not at a line written before that.
@@ -1459,7 +1458,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
     runWait(it, facts.runs.filter((r) => r.skill || !unasked)),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype or reader until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, tap: Boolean(owed.tap), next: briefNext(it.key, owed) },
+    owed && { kind: 'brief', since: owed.at, tap: Boolean(owed.tap), ...briefStep(it.key, owed) },
     visualWait(it),
     ...facts.quiet.map((run) => plannerStale(it.key, run)),
     // While the owner owes the card an answer, the waits below are theirs to unblock.

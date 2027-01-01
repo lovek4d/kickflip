@@ -36,6 +36,12 @@ export function commandsFor({ route, role, tools = true }) {
   const shellFlag = (command, name, value) => (value === undefined || value === true ? `--${name}` : `--${name} ${shellValue(fieldOf(command, name), value)}`);
   const toolValue = (command, name, value) => (fieldOf(command, name).list ? [value] : value);
   return {
+    // Whether the agent reads each command's tool description, which says its fields, what it prints and what it refuses.
+    tools,
+    // The command for a line that says when to run it: by its tool's name, or whole for the shell, which describes nothing.
+    use(command, input) {
+      return tools ? `\`${this.named(command)}\`` : this.call(command, input);
+    },
     // The command run with input ({<field>: its value, true for a switch}, an undefined one left out), in backticks.
     call(command, input = {}) {
       const { args, input: { required } } = toolOf(command);

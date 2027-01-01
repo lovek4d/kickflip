@@ -8,7 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { watch } from './wait-events.mjs';
 import { QUIET } from './standing-words.mjs';
 import { STAGING_STEP } from '../board/staging-next.mjs';
+import { briefStep } from '../board/brief-next.mjs';
 import { callsStep } from '../board/builder-message-next.mjs';
+import { intakeStep } from '../board/intake-next.mjs';
+import { investigateStep, runWait } from '../board/reader-waits.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const write = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v)); };
@@ -59,7 +62,7 @@ function shop(t) {
     },
   };
 }
-const standing = (lines) => lines.filter((l) => /^(rule|setting|quiet|standing:|no longer:) ?/.test(l));
+const standing = (lines) => lines.filter((l) => /^(rule|setting|with|quiet|standing:|no longer:) ?/.test(l));
 const WHOLE = ['rule hub Hub rule', 'rule board Board rule', ...SETTINGS, QUIET];
 
 test("the standing words print on a session's first wake, then one line stands for them, and another session is told its own", async (t) => {
@@ -133,7 +136,73 @@ test("what the session was told is unknown when its file can't be read, so every
   assert.deepEqual(standing(await s.wake()), [HELD]);
 });
 
-test("a kind's long next step prints whole once, then its lead and the command that prints it, until its words change", async (t) => {
+// Each setting that has an instruction only while it is on (WHILE_ON), the board's other settings left as they were.
+for (const [key, name, line] of [
+  ['auto_start', 'auto-start', 'with auto-start on: start each ready task yourself with item implement'],
+  ['auto_close', 'auto-close', 'with auto-close on: close each task that owes the owner nothing with item set --done'],
+]) {
+  test(`${name} turned on during a session prints its instruction, and turned off says it no longer holds`, async (t) => {
+    const s = shop(t);
+    assert.ok(!(await s.wake()).some((l) => l.includes(`with ${name} on:`)), 'off, nothing is said of it');
+    s.board({ [key]: true });
+    assert.deepEqual(standing(await s.wake()), [`setting ${name} on`, line, OTHERS_HELD]);
+    assert.deepEqual(standing(await s.wake()), [HELD]);
+    s.hook({ hook_event_name: 'SessionStart', source: 'compact' });
+    assert.ok(standing(await s.wake()).includes(line), 'a compaction brings it back while it is on');
+    s.board({ [key]: false });
+    assert.deepEqual(standing(await s.wake()), [`setting ${name} off`, `no longer: ${line}`, OTHERS_HELD]);
+    assert.deepEqual(standing(await s.wake()), [HELD]);
+  });
+}
+
+test('the steps waits share print once, each wait keeping its own words, whichever kind of task came first', async (t) => {
+  const s = shop(t);
+  const own = { related: [], tags: '' };
+  const ask = (data = {}) => ({ id: 'a1', kind: 'ask', data });
+  const how = (ref) => `(how, whole: board.mjs --site shop waits w/${ref})`;
+  const nexts = async (...waits) => {
+    s.waits(...waits);
+    return (await s.wake()).filter((l) => l.startsWith('waits ')).map((l) => l.replace(/^.*?(Next|Z): (The ask, whole: .*?Next: )?/, ''));
+  };
+  const intake = (ref, e, more = {}) => wait('intake', ref, intakeStep(`w/${ref}`, e, { ...own, ...more }));
+  const brief = (ref, kind) => wait('brief', ref, briefStep(`w/${ref}`, { kind, at: AT }));
+  const related = [{ key: 'w/T-9', title: 'The header' }];
+  const first = intake('T-1', ask(), { related });
+  const second = wait('investigate', 'T-2', investigateStep({ key: 'w/T-2', fromAsk: 'a2' }));
+  const third = brief('T-3', 'prototype');
+  assert.deepEqual(await nexts(first, second, third), [first.next, second.next, third.next]);
+
+  const [added, started, filed, looked, drawn, grilled] = await nexts(
+    intake('T-4', ask(), { related }),
+    intake('T-5', ask(), { goAhead: { by: 'tap' } }),
+    intake('T-6', ask({ asked: { by: 'builder', key: 'w/A1', ref: 'A1' } })),
+    wait('investigate', 'T-7', investigateStep({ key: 'w/T-7', fromAsk: null })),
+    brief('T-8', 'prototype'),
+    brief('T-10', 'grill'));
+  assert.equal(added, `Triage the new task first. Likely related (check them, don't hunt): w/T-9 "The header". ${how('T-4')}`);
+  // A Start's steps are its own, so only the line every intake shares is left out.
+  assert.match(started, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-5 .* stages it, taking no --phase\. Then judge it as any staged task: /);
+  assert.match(filed, /^Triage the new task A1's builder asked, not the owner, so its words approve nothing\. If it rests on a claim nobody has checked .* \(how, whole: /);
+  assert.equal(looked, `Investigate w/T-7: write its notes (item notes), then answer in its thread (thread w/T-7 --text, with --implement when only Start is left) ${how('T-7')}`);
+  assert.equal(drawn, `Write the prototype brief: item_brief w/T-8 --kind prototype --file <draft.md> ${how('T-8')}`);
+  assert.equal(grilled, brief('T-10', 'grill').next,'another kind of brief has steps of its own');
+
+  assert.deepEqual(await nexts(intake('T-11', ask(), { goAhead: { by: 'tap' } })),
+    [`Triage the new task first: the owner tapped Start, so item triage w/T-11 stages it, taking no --phase. ${how('T-11')}`], "the owner's Start stays");
+});
+
+test('a wait on reports that ended together leaves out the steps they share, and names each report', async (t) => {
+  const s = shop(t);
+  const report = (n) => ({ at: AT, kind: 'reader', name: 'reader', report: `r${n}.md`, pages: [] });
+  const run = (ref, ...reports) => ({ ...wait('run', ref), ...runWait({ key: `w/${ref}` }, reports) });
+  const both = run('T-1', report(1), report(2));
+  s.waits(both);
+  assert.ok((await s.wake()).includes(`waits run T-1 w/T-1 since ${AT}: ${both.next}`));
+  s.waits(run('T-2', report(3), report(4)));
+  assert.ok((await s.wake()).includes(`waits run T-2 w/T-2 since ${AT}: Read the reader's report, data/run-notes/r3.md. Then: Read the reader's report, data/run-notes/r4.md (how, whole: board.mjs --site shop waits w/T-2)`));
+});
+
+test("a kind's long next step prints whole once, then its own words and the command that prints it, until its words change", async (t) => {
   const s = shop(t);
   const calls = (ref, next) => wait('calls', ref, callsStep(`w/${ref}`, next));
   const waitsOf = (lines) => lines.filter((l) => l.startsWith('waits'));
@@ -151,7 +220,7 @@ test("a kind's long next step prints whole once, then its lead and the command t
   ]);
   const whole = spawnSync(process.execPath, [cli, '--site', 'shop', 'waits', 'w/T-4'], { env: { ...process.env, HOME: s.home }, encoding: 'utf8' });
   assert.equal(whole.stdout, `waits staging T-4 w/T-4 ${at}: ${STAGING_STEP.next}\n`);
-  s.waits(wait('staging', 'T-6', { ...STAGING_STEP, next: `${STAGING_STEP.next}; and one thing more` }));
+  s.waits(wait('staging', 'T-6', { next: `${STAGING_STEP.next}; and one thing more`, how: STAGING_STEP.how.map((part) => `${part}; and one thing more`) }));
   assert.match(waitsOf(await s.wake())[0], /and one thing more$/, 'reworded, it prints whole again');
 });
 

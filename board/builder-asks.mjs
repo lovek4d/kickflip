@@ -72,7 +72,9 @@ export async function answerBuilder(site, key, id, reply, { deferred = false, su
 // → {lines}: each ask, then its answer, deferral or "waiting on the orchestrator". With wait it blocks until no ask is
 // waiting on the orchestrator, giving up after timeout minutes (9, under a Bash tool call's 10) so the builder runs it again.
 // It polls every ms, its deadline read off now(). A builder waiting is at a stopping point, so news for it or a pause
-// asked meanwhile ends the wait with its reply (builderReply).
+// asked meanwhile ends the wait with its reply (builderReply). A wait that gives up on an ask GIVE_UP old has the builder
+// hand back with it instead.
+const GIVE_UP = 30 * 60_000;
 export async function listAsks(site, key, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
   needSite(site);
   const minutes = Number(timeout);
@@ -86,6 +88,7 @@ export async function listAsks(site, key, { wait = false, timeout = 9, every = 2
     if (!wait || !waiting.length) return { lines };
     const reply = await builderReply(site, key, {});
     if (reply.length) return { lines: [...lines, ...reply] };
+    if (now() >= deadline && waiting.some((a) => now() - Date.parse(a.at) >= GIVE_UP)) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on the orchestrator after half an hour: record each as a builder call of kind question, and hand back`);
     if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on the orchestrator after ${minutes} minutes; run builder asks ${key} --wait again`);
     // poll: builder-asks-wait
     await pollPause(every);
