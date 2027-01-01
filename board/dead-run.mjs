@@ -3,9 +3,9 @@
 // passes carry it out: runs.mjs reviveBuilders and launchRebases, and land-pass.mjs launchLanders through landStep.
 
 // kind is build, rebase or land. launched is whether a run was launched for this work before, alive whether that one
-// works (run-alive.mjs runWorks), limited whether it ended on a usage limit Keep going leaves (a land's or rebase's on a busy host's
-// refusal too), relaunched the launches after the first (a build's entry keeps whether there was one), and held the
-// words for what holds a launch of it now, or null.
+// works (run-alive.mjs runWorks), limited whether it ended on a usage limit Keep going leaves, relaunched the
+// launches after the first (a build's entry keeps whether there was one), and held the words for what holds a launch of
+// it now, or null.
 // - running: it works.
 // - limited: a build ended on the usage limit. It pauses until the reset, then carries on in its own session.
 // - fault: it went again after its relaunch, so it is handed back. A hold keeps a build's hand-back waiting.

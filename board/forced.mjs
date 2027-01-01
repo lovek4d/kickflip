@@ -21,13 +21,12 @@ export function firstIn(items) {
   return (list) => byRank(list, (e) => ranks.get(e.key) ?? 0);
 }
 
-const PAST = { pause: 'Running past your pause', usage: 'Running past the usage pause', busy: 'Running past the busy Mac' };
+const PAST = { pause: 'Running past your pause', usage: 'Running past the usage pause' };
 // The line of built card it on Force run, {state: 'runs' | 'limit' | 'blocked', words (a Said), agent?, until?}, or null
 // with nothing to say: what it runs past, or what it still waits for. Only a task with work to run has one: a ready
 // one, an agent open or due, or a land. A ready one runs past nothing until it starts, so it has a line only while it
-// waits. A busy Mac holds only work that builds, so nothing else runs past one. due is the board's launches due
-// (domain.mjs launchesDue), runs {<kind>: usage-gate.mjs forceRuns'}. The page words when a limit resets, until, in its own time,
-// after the name of its agent.
+// waits. due is the board's launches due (domain.mjs launchesDue), runs {<kind>: usage-gate.mjs forceRuns'}. The page
+// words when a limit resets, until, in its own time, after the name of its agent.
 export function forceLine(it, due, runs) {
   if (!it.forcedAt || !runs) return null;
   const mine = due.filter((d) => d.key === it.key && d.run !== 'pull');
@@ -40,5 +39,5 @@ export function forceLine(it, due, runs) {
   const { past, until } = runs[kind];
   if (until) return { state: 'limit', words: 'Force run waits', agent: adapterOf(kind).name, until };
   if (it.blocked && (ready || building)) return { state: 'blocked', words: saying(blockSaid(it), (why) => `Force run waits: blocked ${why}`) };
-  return past && (past === 'busy' ? building : running) ? { state: 'runs', words: PAST[past] } : null;
+  return past && running ? { state: 'runs', words: PAST[past] } : null;
 }

@@ -77,6 +77,7 @@ export const withUnpushed = (count) => (count ? ` with ${count} unpushed commit$
 /** @type {Record<string, {mark: string, text: (inputs: any) => string, tone?: string, fault?: boolean, wait?: string | null, once?: boolean, longest?: any, detail?: (inputs: any) => any, more?: boolean | ((inputs: any) => boolean), lead?: string, reason?: (inputs: any) => string}>} */
 export const HUB_LINES = {
   // Holds and waits.
+  // Draws the lines already in threads.
   'host-busy': { once: true, tone: 'grey', mark: HELD, text: () => 'Paused: host is busy, work will resume when the host recovers' },
   // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md: a hold or skip's start
   // (words say what holds it) and its end, each once per change (cards.mjs appendHold).

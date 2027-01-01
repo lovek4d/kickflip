@@ -6,8 +6,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { sureRead } from '../shared/sure-read.mjs';
 import { BoardError } from './checks.mjs';
 import { git } from './git.mjs';
+import { untilHostEases } from './host-eases.mjs';
 import { untilGone } from './land-queue.mjs';
-import { failingOnBase, passTests, testTurn, untilHostEases } from './test-runs.mjs';
+import { failingOnBase, passTests, testTurn } from './test-runs.mjs';
 import { testedRef } from './worktree.mjs';
 
 const notPushed = (name) => `not pushed: ${name} was closed, sent back or stopped while its build was tested`;
@@ -134,9 +135,10 @@ export async function throughTestGate(purpose, { dir, repo, branch, base, name, 
     if (excused) await found(excused);
     if (marks) markTested(repo, branch, at.head);
   };
+  const job = { card: name, kind: turn.outside ? 'check' : 'land', site: ask.site, key: ask.key, first: ask.first, blocked: ask.blocked };
   const untilMovedOn = async () => {
     for (;;) {
-      await untilHostEases({ say, report, wait, forced, signal });
+      await untilHostEases({ job, say, report, wait, forced, signal });
       await times.ready();
       const at = await readied();
       if (!at.tested) await test(at);

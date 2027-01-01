@@ -182,7 +182,7 @@
 // answering are logged to auto-restarts.jsonl.
 // It runs caffeinate -s while Keep awake is on; one a stopped hub left, the next takes over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
-// It keeps machine-state.json, a load and memory sample a minute over 24 hours, and holds new builds and landers while the Mac is busy
+// It keeps machine-state.json, a load and memory sample a minute over 24 hours, by which heavy work waits while the Mac is busy
 // (shared/machine-gate.mjs; docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
 // Each served card and main has its own try port, a loopback relay (try.mjs) on 127.0.0.1:<port> that tailscale serve
 // maps on the tailnet while it's on, that passes the same owner gate; its build script gets HOST=127.0.0.1 to listen on.

@@ -4,16 +4,17 @@ import path from 'node:path';
 import * as store from './store.mjs';
 import { ownTests } from './affected.mjs';
 import { scriptFileOf } from './build-script.mjs';
+import { untilHostEases } from './host-eases.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
-import { LEFT_TO_LAND, nodeTests, passTests, testTurn, untilHostEases } from './test-runs.mjs';
+import { LEFT_TO_LAND, nodeTests, passTests, testTurn } from './test-runs.mjs';
 import { CLOSED, STOPPED, watchTask } from './task-watch.mjs';
 
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a builder runs only
 // its own tests; the land runs the tests the change affects, once, after its rebase. named, --file's test files, absolute
 // or from dir, run in their place, for the ones a failed land names
 // ([A hand-back runs the change's own tests and the repo checks](../docs/adr/2026-12-22-0515-a-hand-back-runs-the-changes-own-tests-and-the-repo-checks.md)).
-// They run beside the host's line, once no benchmark has the turn. In a repo with its own test script it runs nothing:
-// the script can't be split, and its builder tests the change with the repo's own tools
+// They run beside the host's line, once no benchmark has the turn and, for more than one file, the host isn't busy. In a
+// repo with its own test script it runs nothing: the script can't be split, and its builder tests the change with the repo's own tools
 // ([Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)).
 /** @param {any} site @param {{dir?: string, base?: string, file?: string[]}} flags */
 export async function testBuild(site, { dir: at = '.', base = 'main', file: named }) {
@@ -31,7 +32,8 @@ export async function testBuild(site, { dir: at = '.', base = 'main', file: name
   const signal = task?.signal;
   try {
     await testTurn(name, async () => {
-      await untilHostEases({ report, forced: card ? () => isForced(site, card) : undefined, signal });
+      // One test file isn't heavy, run here or directly (hooks-plugin/hooks/heavy-commands.mjs).
+      if (files.length > 1) await untilHostEases({ job: { card: name, kind: 'test', site, key: card, first }, report, forced: card ? () => isForced(site, card) : undefined, signal });
       await passTests(dir, { runTests: (tree, opts) => nodeTests(tree, { ...opts, files }), outcome: 'fix them and run test again', report, whose, signal });
     }, { report, site, key: card, first, outside: true, signal });
   } catch (e) {

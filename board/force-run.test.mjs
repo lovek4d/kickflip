@@ -13,8 +13,7 @@ import { forceStands } from './forced.mjs';
 import { isForced, rankOn } from './owner-marks.mjs';
 import { RANK, laneOrder } from './page-enums.mjs';
 import { ownerKind } from './sign-in-paths.mjs';
-import { HOST_BUSY, untilHostEases } from './test-runs.mjs';
-import { forceRuns, gateFor, holdOn, launchHeldWords, usageGate } from '../shared/usage-gate.mjs';
+import { forceRuns, gateFor, heldFor, launchHeldWords, usageGate } from '../shared/usage-gate.mjs';
 
 const NOW = Date.parse('2026-12-29T15:00:00.000Z');
 const ago = (min) => new Date(NOW - min * 60_000).toISOString();
@@ -32,11 +31,10 @@ const PAUSED = gate({ hubPause: 'forever' });
 const USED = gate(claude(95));
 const LIMIT = gate({ ...claude(100), hubPause: 'forever' });
 const holdsOf = (g) => ({
-  landHeld: { claude: launchHeldWords(g, 'claude', true) }, plannersHeld: holdOn(g, 'claude') ? { until: null } : null,
-  launchHolds: { claude: { build: holdOn(g, 'claude', true), other: holdOn(g, 'claude') } },
+  landHeld: { claude: launchHeldWords(g, 'claude') }, plannersHeld: heldFor(g, 'claude') ? { until: null } : null,
 });
 const outside = (g) => ({ ...holdsOf(g), forced: { ...holdsOf(gateFor(g, true)), runs: { claude: forceRuns(g, 'claude') } } });
-const pausing = (g) => ({ claude: holdOn(g, 'claude') === 'paused' });
+const pausing = (g) => ({ claude: heldFor(g, 'claude') });
 const launch = (g) => ({ pausing: pausing(g), pausingForced: pausing(gateFor(g, true)) });
 /** @param {any} g @param {any[]} items @param {Record<string, any>} [more] */
 const built = (g, items, { agents = {}, ...more } = {}) => buildBoard(/** @type {any} */ ({ now: NOW, fromWaves: false, events: [], threads: {}, ...outside(g), launch: launch(g),
@@ -63,11 +61,10 @@ test('a forced task takes no slot and is pulled with none free, ahead of a bumpe
 });
 
 test("a pause asks every running build to stop but a forced one's, which stops only at Claude's limit, and a stopped one resumes past the pause and the cap", () => {
-  const held = (g) => (kind, forced) => holdOn(gateFor(g, forced), kind) === 'paused';
+  const held = (g) => (kind, forced) => heldFor(gateFor(g, forced), kind);
   const asked = (g) => pauseWork(built(g, [building('B1'), building('B2', FORCED)], { agents: { B1: run(), B2: run() } }).items, { now: NOW, usageHeld: held(g) }).ask;
   for (const g of [PAUSED, USED]) assert.deepEqual(asked(g), ['w/B1']);
   assert.deepEqual(asked(LIMIT), ['w/B2', 'w/B1']);
-  assert.deepEqual(asked(BUSY), []);
   const stopped = { B1: run({ pause: { cause: 'usage', words: 'hub paused', at: ago(9), paused: ago(8) } }), B2: run({ pause: { cause: 'blocked', words: 'blocked', at: ago(9), paused: ago(8) } }) };
   const resumes = (g, more) => launchesDue(built(g, [building('B1', more), building('B2', more)], { agents: stopped }).items, { ...launch(g), cap: 0, now: NOW }).filter((d) => d.run === 'resume').map((d) => [d.key, d.forced]);
   assert.deepEqual(resumes(PAUSED, {}), []);
@@ -80,7 +77,7 @@ test("a forced task's verified build lands past every hold but the limit", () =>
   const verified = (more) => building('V1', { land: { state: 'verified', since: ago(2) }, ...more });
   const step = (g, more) => built(g, [verified(more)], { agents }).items[0].land.hold?.step;
   const free = step(gate(), {});
-  for (const g of [BUSY, PAUSED, USED]) assert.equal(step(g, FORCED), free);
+  for (const g of [PAUSED, USED]) assert.equal(step(g, FORCED), free);
   assert.equal(step(LIMIT, FORCED), step(LIMIT, {}));
 });
 
@@ -88,28 +85,21 @@ test('its line says what it runs past in orange, and what it still waits for', (
   /** @type {(g: any, item?: any, more?: any) => any} */
   const words = (g, item = building('B1', FORCED), more = { agents: { B1: run() } }) => { const line = lineOf(g, item, more); return line && [line.state, line.words]; };
   assert.deepEqual(words(PAUSED), ['runs', 'Running past your pause']);
-  assert.deepEqual(words(BUSY), ['runs', 'Running past the busy Mac']);
+  assert.equal(words(BUSY), null, 'a busy Mac holds no agent');
   assert.deepEqual(words(USED), ['runs', 'Running past the usage pause']);
   assert.equal(words(gate()), null, 'nothing is held');
   assert.equal(words(PAUSED, building('B1')), undefined, 'not on Force run');
   assert.equal(words(PAUSED, { id: 'D1', title: 'An idea', created: ago(9), ...FORCED }, {}), null, 'nothing to run');
   assert.deepEqual(lineOf(LIMIT, building('B1', FORCED), { agents: { B1: run() } }), { state: 'limit', words: 'Force run waits', agent: 'Claude', until: RESETS });
-  for (const g of [PAUSED, BUSY, USED]) assert.equal(words(g, ready('R1', FORCED), {}), null, 'a ready one runs past nothing until it starts');
+  for (const g of [PAUSED, USED]) assert.equal(words(g, ready('R1', FORCED), {}), null, 'a ready one runs past nothing until it starts');
   assert.equal(words(LIMIT, ready('R1', FORCED), {})[0], 'limit');
   const [, blocked] = words(PAUSED, ready('R1', { ...FORCED, blocked_until: 'the release is out' }), {});
   assert.match(blocked, /^Force run waits: blocked until the release is out$/);
   assert.equal(built(PAUSED, [ready('R1', { ...FORCED, deps: ['R2'] }), ready('R2')]).items.find((i) => i.id === 'R1').forceLine.words, 'Force run waits: blocked by R2');
-  const planner = { agents: { G1: { main: { kind: 'grill', label: 'Grill planner', started: ago(3) } } } };
-  assert.equal(words(BUSY, { id: 'G1', title: 'Grill me', phase: 'discussing', created: ago(9), ...FORCED }, planner), null, 'a busy Mac holds no planner');
 });
 
-test("a forced task reads no busy line, and a hold it runs past doesn't grey the board", () => {
-  const more = { launch: { ...launch(BUSY) }, hostHold: { cause: 'load', since: ago(5), kinds: ['claude'] } };
-  const busy = (item) => built(BUSY, [item], more).items[0].busyHold;
-  assert.ok(busy(ready('R1')));
-  assert.equal(busy(ready('R1', FORCED)), undefined);
+test("a hold a forced task runs past doesn't grey the board", () => {
   const heldBy = (g, item) => { const b = built(g, [item]); return boardHold(b.items, /** @type {any} */ ({ ...outside(g), launch: launch(g) }), launchesDue(b.items, { ...launch(g), now: NOW })); };
-  assert.deepEqual([heldBy(BUSY, ready('R1')), heldBy(BUSY, ready('R1', FORCED))], ['busy', null]);
   assert.deepEqual([heldBy(PAUSED, ready('R1')), heldBy(PAUSED, ready('R1', FORCED)), heldBy(LIMIT, ready('R1', FORCED))], ['paused', null, 'paused']);
 });
 
@@ -195,16 +185,4 @@ test("the orchestrator turns it on or off only by the message in which the owner
   assert.match((await force('--quote', 'm1', '--off')).out, /Force run off/);
   assert.equal(item().force_run, undefined);
   assert.deepEqual(said().map(([who, text]) => [who, text]), [['claude', 'Force run on'], ['claude', 'Force run off']]);
-});
-
-test("a forced task's test run waits for no busy host, and one turned on while it waits goes on", async (t) => {
-  onHome(t);
-  write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
-  const steps = [];
-  const say = (l) => steps.push(l);
-  assert.equal(await untilHostEases({ say, forced: async () => true, wait: async () => assert.fail('it waits for nothing') }), false);
-  assert.deepEqual(steps, []);
-  let on = false;
-  assert.equal(await untilHostEases({ say, forced: async () => on, wait: async () => { on = true; } }), true);
-  assert.deepEqual(steps, [HOST_BUSY]);
 });

@@ -150,20 +150,13 @@ for (const [name, kind] of Object.entries(KINDS)) {
     await launchesOnce(b, 'hold lifted');
   });
 
-  // [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
-  const builds = !/planner|beside/.test(name);
-  test(`${name} on a bumped task ${builds ? 'waits for a busy host, then launches' : 'launches on a busy host'}`, async (t) => {
+  // [A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+  test(`${name} launches on a busy host`, async (t) => {
     const b = await board(t, kind);
-    const machine = path.join(home, '.claude', 'kickflip', 'machine-state.json');
-    write(b.data('events.jsonl'), { id: 'cb', ts: AT, kind: 'card-bump', data: { key: KEY } });
-    write(machine, { state: 'busy', reason: 'load high' });
+    write(path.join(home, '.claude', 'kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
     await b.check();
     await b.check();
-    assert.deepEqual([b.launched.length, b.faults()], [builds ? 0 : 1, []]);
-    fs.rmSync(machine);
-    await b.check();
-    await b.check();
-    assert.deepEqual([b.launched.length, b.faults()], [1, []], 'once, when the host eased if not before');
+    assert.deepEqual([b.launched.length, b.faults()], [1, []]);
   });
 
   // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
@@ -226,33 +219,26 @@ for (const [name, kind] of Object.entries(KINDS)) {
 // [A held start is no refusal in any lane](../docs/adr/2026-12-30-2204-a-held-start-is-no-refusal-in-any-lane.md)
 // The record a Block during a land leaves: closed and marked, for the Unblock to restart.
 const stopped = { ...ran, done: LATER, hold_stopped: true };
-const inSettings = (file, value) => () => write(path.join(home, '.claude', 'kickflip', file), value);
-/** @type {Record<string, [() => void, () => void, RegExp]>} */
-const HOLDS = {
-  'a busy host': [inSettings('machine-state.json', { state: 'busy', reason: 'load high' }), inSettings('machine-state.json', { state: 'normal' }), /^Start paused: .*host is busy/],
-  'a pause': [inSettings('settings.json', { paused_until: 'forever' }), inSettings('settings.json', {}), /^Start paused: .*paused the hub/],
-};
+const settings = (value) => write(path.join(home, '.claude', 'kickflip', 'settings.json'), value);
 const unblock = (b) => runs.resume(b.site, KEY, { launch: b.launch, stale: () => {} });
 const said = () => fs.readFileSync(threadFile(path.join(home, 'site'), KEY), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
-for (const [hold, [begin, lift, words]] of Object.entries(HOLDS)) {
-  // One with a PR owes no Next, so only the block's mark tells the restart to find it.
-  for (const [task, item] of [['a task', building], ['a task with a PR', { ...building, prs: [{ number: 5 }] }]]) {
-    test(`an Unblock on ${task} In Progress under ${hold} says it waits, and starts it once that lifts`, async (t) => {
-      const b = await board(t, { item, record: stopped });
-      begin();
-      assert.equal((await unblock(b)).held, true);
-      await b.check();
-      await b.check();
-      assert.deepEqual([b.launched.length, b.faults()], [0, []]);
-      assert.match(said().at(-1).text, words);
-      assert.deepEqual((await b.waits()).filter((w) => w.owed || w.free), [], 'no one is waited on');
-      lift();
-      await b.check();
-      await b.check();
-      assert.deepEqual([b.launched.length, b.faults()], [1, []]);
-    });
-  }
+// One with a PR owes no Next, so only the block's mark tells the restart to find it.
+for (const [task, item] of [['a task', building], ['a task with a PR', { ...building, prs: [{ number: 5 }] }]]) {
+  test(`an Unblock on ${task} In Progress under a pause says it waits, and starts it once that lifts`, async (t) => {
+    const b = await board(t, { item, record: stopped });
+    settings({ paused_until: 'forever' });
+    assert.equal((await unblock(b)).held, true);
+    await b.check();
+    await b.check();
+    assert.deepEqual([b.launched.length, b.faults()], [0, []]);
+    assert.match(said().at(-1).text, /^Start paused: .*paused the hub/);
+    assert.deepEqual((await b.waits()).filter((w) => w.owed || w.free), [], 'no one is waited on');
+    settings({});
+    await b.check();
+    await b.check();
+    assert.deepEqual([b.launched.length, b.faults()], [1, []]);
+  });
 }
 
 test('a build a block stopped is not restarted beside a run still open on its task', async (t) => {
@@ -270,15 +256,6 @@ test("an Unblock whose start is refused for another reason still reads Couldn't 
   assert.match(said().at(-1).text, /^Couldn't start: /);
 });
 
-test('a helper a busy host holds keeps back no planner that was opened with it', async (t) => {
-  const b = await board(t, KINDS['a planner opened and never launched']);
-  write(path.join(home, '.claude', 'kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
-  const due = { run: 'unlaunched', key: KEY, kind: 'claude', rank: 0 };
-  const pass = await sureRead('it waits', () => runs.tick(b.site, [], { launch: b.launch, stale: () => {} }, [{ ...due, name: 'scan', builds: true }, { ...due, name: 'main', builds: false }]));
-  assert.deepEqual([b.launched.length, pass.held], [1, true]);
-  assert.match(b.launched[0], /Do the grill\./);
-});
-
 // attemptLaunch on a run that opens as open says, launching nothing real. → what the try left
 async function attempted(t, open, run = {}) {
   const b = await board(t, { item: building });
@@ -292,7 +269,7 @@ async function attempted(t, open, run = {}) {
 test('a start that refuses is given up with its line; one a hold refused stays due', async (t) => {
   assert.deepEqual(await attempted(t, fails(new BoardError('no worktree'))), { left: [['refused']], log: ['refused'], pass: { held: false, refused: false } });
   t.mock.timers.reset();
-  assert.deepEqual(await attempted(t, fails(Object.assign(new BoardError('the host is busy'), { hold: 'busy' }))), { left: [['due', 'held']], log: ['held'], pass: { held: true, refused: false } });
+  assert.deepEqual(await attempted(t, fails(Object.assign(new BoardError('the hub is paused'), { hold: 'paused' }))), { left: [['due', 'held']], log: ['held'], pass: { held: true, refused: false } });
 });
 
 test("a start that fails in a way it doesn't know goes to the server's log and stays due, and the pass goes on", async (t) => {

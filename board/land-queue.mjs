@@ -59,6 +59,8 @@ export async function untilGone(files, { signal, recheck = RECHECK_MS } = {}) {
 }
 // The queue of the host's line for heavy work (turn-line.mjs), beside the land lock's own, land.
 export const LINE = 'landtest';
+// The queue of the heavy jobs that wait for a busy host (host-eases.mjs).
+export const EASING = 'busy';
 export const queueDir = (name) => path.join(kickflipDir(), `${name}.queue`);
 export const ticketPid = (ticket) => Number(ticket.split('-')[2]);
 export const readTicket =(queue, ticket) => { try { return JSON.parse(fs.readFileSync(path.join(queue, ticket), 'utf8')); } catch { return {}; } };
@@ -115,7 +117,7 @@ export function takeTurn(name, ask) {
   if (next !== last) writeJSON(turnOf(name), { last: next });
 }
 const turnKept = (name) => { if (!fs.existsSync(turnOf(name))) writeJSON(turnOf(name), { last: null }); };
-const writeJSON = (file, content) => {
+export const writeJSON = (file, content) => {
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(content));
   fs.renameSync(tmp, file);
@@ -175,10 +177,10 @@ const holdingQueuedLock = (name, card, fn, opts = {}, ticket = ticketName(opts.a
 export const holdingLandLock = (card, fn, opts) => holdingQueuedLock('land', card, fn, opts);
 
 const asksOf = async (name, site) => (await queuedAsks(name)).filter((a) => a.key && a.site && samePath(a.site, site));
-// The asks of the board at site's cards waiting to land or in the host's line, as queuedAsks reads them.
-export const waitingOf = async (site) => [...await asksOf('land', site), ...await asksOf(LINE, site)];
-// Moves the queued lands of the card key on the board at site, and everything of it waiting in the host's line, to the
-// rank first. Those of one rank go in ask order.
+// The asks of the board at site's cards waiting to land, in the host's line or for a busy host, as queuedAsks reads them.
+export const waitingOf = async (site) => (await Promise.all(['land', LINE, EASING].map((name) => asksOf(name, site)))).flat();
+// Moves the queued lands of the card key on the board at site, and everything of it waiting in the host's line or for a
+// busy host, to the rank first. Those of one rank go in ask order.
 // → how many of a land's asks it moved
 export async function moveQueuedLand(site, key, first) {
   const move = async (name) => {
@@ -189,8 +191,10 @@ export async function moveQueuedLand(site, key, first) {
     return mine.filter((a) => !a.check).length;
   };
   const lands = await move('land');
-  // Under the line's lock (turn-line.mjs lineLocked), so an entry that leaves meanwhile isn't written back.
-  return lands + (fs.existsSync(queueDir(LINE)) ? await withFileLock(path.join(kickflipDir(), LINE), () => move(LINE)) : 0);
+  // Under the queue's lock (turn-line.mjs lineLocked, host-eases.mjs), so an entry that leaves meanwhile isn't written back.
+  const moveLocked = async (name) => (fs.existsSync(queueDir(name)) ? withFileLock(path.join(kickflipDir(), name), () => move(name)) : 0);
+  await moveLocked(EASING);
+  return lands + await moveLocked(LINE);
 }
 
 // The host's land queue in its order: the land holding the lock, running, then the asks waiting, each {card, running,

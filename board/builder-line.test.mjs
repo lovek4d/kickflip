@@ -81,7 +81,6 @@ test('a briefed line says what keeps its builder from starting', () => {
   assert.equal(words({ item: { ...READY, blocked_until: 'the release is out' } }), 'Builder · briefed · blocked until the release is out');
   assert.equal(words({ item: { ...READY, stalled: { reason: 'Which one?', at: at(9) } } }), 'Builder · briefed · waiting for you');
   assert.equal(words({ item: READY, threads: { 'w/A1': [{ ts: at(9), who: 'claude', kind: 'hub', line: BUILD_REFUSED, text: "Couldn't start: no worktree" }] } }), 'Builder · briefed · waiting for orchestrator');
-  assert.equal(words({ item: READY, hostHold: { cause: 'load', since: at(9), kinds: ['claude'] } }), "Builder · briefed · starts when this Mac isn't busy");
 });
 
 test("a pause reads when the builder starts, in grey, and a block before it", () => {

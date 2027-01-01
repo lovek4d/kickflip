@@ -6,7 +6,7 @@ import { launchedPid, underClaim } from './headless.mjs';
 import { holdError } from './held-starts.mjs';
 import { gateOn } from './owner-marks.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
-import { heldFor, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
+import { heldFor, readUsageGate } from '../shared/usage-gate.mjs';
 
 // Why a launch answered ended (headless.mjs launchClaimed), for the audit log.
 export const ENDED_FIRST = 'Its run was stopped or closed before its agent was up.';
@@ -32,7 +32,6 @@ const failures = new Map();
  * @property {string} [agent] the run's agent, whose launch claim this is: main unless named
  * @property {{call: string, reason: string, inputs?: any}} entry the audit log's record of it, without its result
  * @property {string} [kind] whose usage holds it, claude unless its open answers one
- * @property {boolean} [builds] whether its agent writes a task's code, whose launch a busy host holds
  * @property {boolean} [claimed] whether it opens under its launch claim; without, launch takes the claim itself
  * @property {() => any} open opens its run → what launch takes, or null when there is nothing to launch any more
  * @property {(opened: any) => any} [opened] what else its open leaves, once the run is open
@@ -81,7 +80,7 @@ export async function attemptLaunch(site, run, io, pass) {
     await run.opened?.(opened);
     const gate = await gateOn(site, key);
     const kind = opened.kind ?? run.kind ?? 'claude';
-    if (heldFor(gate, kind, run.builds)) throw holdError(pauseReasonFor(gate, kind), gate, kind);
+    if (heldFor(gate, kind)) throw holdError(gate, kind);
     return run.launch(opened, claim);
   };
   let launched = null;

@@ -219,10 +219,6 @@
     : `<div class="line3 sub agent planner">${countedText('', words, since, links)}</div>`);
   // [A task's live lines run red, its own work, its agents, then thinking…](../../docs/adr/2026-12-30-2310-a-tasks-live-lines-run-red-work-agents-thinking.md)
   const isRed = (line) => line.startsWith('<div class="line3 sub refused');
-  // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-  // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
-  // from when the hold began, with no dot since nothing runs.
-  const busyStatus = (hold, links) => `<div class="line3 sub agent">${countedText('busy-hold', hold.words, hold.since, links, '')}</div>`;
   const unreadCount = (othersAt, seenAt) => (seenAt ? (othersAt || []).filter((t) => String(t) > seenAt).length : 0);
   // When a block or a pause ends, as a card reads it: the time today, the weekday within six days, else the date
   // (docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md).
@@ -470,7 +466,6 @@
     const wait = it.working ? '' : orchestrator;
     const paused = buildPaused(it);
     const status = paused ? pausedStatus(it, links)
-      : it.busyHold ? busyStatus(it.busyHold, links)
       : it.planning ? agentStatus(it.planning, links)
       : it.landLine ? landStatus(it, links)
       : it.verifying && !it.rebaseFailed ? `<div class="line3 sub agent${tone(it)}">${countedText('', it.verifying.words, it.verifying.since, links)}</div>`

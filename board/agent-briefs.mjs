@@ -71,7 +71,7 @@ export const CHROME_LINE =`In a script of your own, start a headless Chrome with
 
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // [Only lands, benchmarks and Builds take turns](../docs/adr/2026-12-31-1130-only-lands-benchmarks-and-builds-take-turns.md)
-const heavyLine = (c) => `Run anything heavy (a big build, a long test run) as ${c.call('turn', { command: '<command>' })}: it starts at once, and waits only while a benchmark runs or the host is busy. Run a benchmark with ${c.flag('turn', 'quiet', true)}: it runs alone, after every land, and its last line says whether it did. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
+const heavyLine = (c) => `Run anything heavy (a big build, a long test run) as ${c.call('turn', { command: '<command>' })}: it starts at once, and waits only while a benchmark runs or the host is busy; while it is busy, a run of more than one test file and a simulator command are refused outside it. Run a benchmark with ${c.flag('turn', 'quiet', true)}: it runs alone, after every land, its last line says whether it did, and it is stopped after 10 minutes, so one of many runs takes ${c.flag('turn', 'runs', '<n>')}, a turn for each. Screenshots, a page check, one test file and a type check aren't heavy: run them plainly. ${CHROME_LINE}`;
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // How a builder hands part of its card to helpers running beside it, which the board launches and counts.

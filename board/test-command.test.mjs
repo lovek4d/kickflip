@@ -69,10 +69,14 @@ test('words the builder has read already still stop the run they came during', a
   assert.match(out, stopped);
 });
 
-test("a bumped task's run waits for a busy host, and words stop it there", async (t) => {
+// [A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+test("a bumped task's run of more than one file waits for a busy host, and words stop it there; one file goes ahead", async (t) => {
   await building(t);
-  assert.equal((await onOrch('item', 'bump', KEY)).code, 0);
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  await testing(async () => { await running(); go('on\n'); });
+  fs.rmSync(said('began'));
+  fs.writeFileSync(path.join(worktree(), 'second.test.mjs'), '');
+  assert.equal((await onOrch('item', 'bump', KEY)).code, 0);
   const out = await testing(async (first) => {
     assert.equal(await first, 'waiting: the host is busy');
     await say('Make it a button');

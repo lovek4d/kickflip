@@ -1,5 +1,7 @@
 # A busy-host refusal is not an unfinished lander exit
 
+Superseded by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): a busy host refuses no start, so no run is marked for one.
+
 A lander launched just before the host turned busy reached `builder start`, was refused ("Work is held: the host is busy (...)") and exited. landStep counted any exit after a relaunch as a fault, so two such refusals read "Lander exited twice without landing" with nothing wrong.
 
 A lander or rebase run whose start was refused that way is read as `limited` is for a usage-limit exit: it spends no relaunch, so landStep reads `held` while the hold stands and `launch` once it clears.

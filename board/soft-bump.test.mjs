@@ -5,14 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { at as homeAt, board, onHome, read, site, write } from './board-fixture.mjs';
-import { boardHold } from './board-hold.mjs';
 import { buildBoard, launchesDue, pullOf } from './domain.mjs';
 import { queuedAsks } from './land-queue.mjs';
 import { rankOn, settleRanks } from './owner-marks.mjs';
 import { RANK, rankOf } from './page-enums.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
-import { holdOn, usageGate } from '../shared/usage-gate.mjs';
 
 const at = (m) => `2026-12-30T10:${String(m).padStart(2, '0')}:00.000Z`;
 const ready = (id, m, more = {}) => ({ id, title: `feat: ${id}`, phase: 'ready', created: at(m), ready_at: at(m), ...more });
@@ -69,13 +67,6 @@ test('the pull takes a soft-bumped task after the bumped ones and ahead of one r
   const unstarted = built([p, a, b, { id: 'C1', title: 'feat: C1', phase: 'discussing', created: at(4) }], [bump('A1')]);
   assert.deepEqual(softOf(unstarted), { B1: ['A1'], C1: ['A1'] });
   assert.deepEqual(pullOf(unstarted).queue, ['w/P1']);
-});
-
-test('a busy host holds a soft-bumped task', () => {
-  const gate = usageGate(/** @type {any} */ ({ now: Date.parse(at(59)), machine: { state: 'busy', since: at(50) } }));
-  const launchHolds = { claude: { build: holdOn(gate, 'claude', true), other: holdOn(gate, 'claude') } };
-  const items = built([ready('A1', 2, { deps: ['C1'] }), ready('C1', 4)], [bump('A1')], { launchHolds });
-  assert.equal(boardHold(items, { launchHolds }, launchesDue(items)), 'busy');
 });
 
 test("the orchestrator's waits put a soft-bumped task's after the bumped ones' and before the rest", () => {

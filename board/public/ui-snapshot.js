@@ -431,7 +431,7 @@
   const untilTap = (it, { until, on }) => blockedAs(it, { ownerBlock: it.ownerBlock ?? null, condition: on ? until.trim() : cleared(it.condition, until) });
   // Nothing works on a closed task or waits on anyone (domain.mjs), so it draws no status line, footer word or action.
   const CLOSED = { action: null, next: null, footer: [], ownerBlock: null, blocked: false, bumpable: false, bumpedAt: null, forcedAt: null, forceLine: null, holdable: false, finishable: false, ready: false, staging: false, stalled: null, plannerQueued: false,
-    waits: [], working: false, busyHold: null, planning: null, landLine: null, verifying: null, rebaseFailed: null, builder: null, refusal: null, landStopped: null, release: null, beside: [], queuePlace: null };
+    waits: [], working: false, planning: null, landLine: null, verifying: null, rebaseFailed: null, builder: null, refusal: null, landStopped: null, release: null, beside: [], queuePlace: null };
   // What each tap of the task's state, by its act, leaves of card it, as the board will have it. What the page can't know, such as what
   // a Done unblocks elsewhere, comes with the board's answer.
   const TAPPED = {

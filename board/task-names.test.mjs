@@ -47,7 +47,6 @@ const CARDS = {
   'who filed a Triaging task': { phase: 'triaging', ask: { by: SAYS } },
   'a stale word': { footer: [{ kind: 'stale', words: SAYS }] },
   'a block and its condition': { footer: [{ kind: 'blocked', lead: 'blocked by ', deps: [{ key: 'w/T-1', ref: '#101', lane: 'progress' }], tail: SAYS }] },
-  'a host hold': { busyHold: { words: SAYS, since: AT } },
   'a brief being written': { planning: { words: SAYS, since: AT, briefing: true } },
   'an agent beside the work': { beside: [{ words: SAYS, since: AT }] },
   'a land under way': { landLine: { tone: 'live', words: SAYS, since: AT } },
@@ -217,7 +216,7 @@ test('a name with no link is watched as a link is: its ring follows the card, an
 });
 
 const LINK = /<a href="#selectedCard=w%2FT-1" title="was T-1">#101<span class="status link-lane progress"><\/span><\/a>/;
-const LIVE = ['a host hold', 'a brief being written', 'an agent beside the work', 'a land under way', 'a held land', 'a land fault', 'a failed rebase', 'a builder', 'a failed builder', 'a refusal', 'a stopped land'];
+const LIVE = ['a brief being written', 'an agent beside the work', 'a land under way', 'a held land', 'a land fault', 'a failed rebase', 'a builder', 'a failed builder', 'a refusal', 'a stopped land'];
 const lines = (html) => [...html.matchAll(/<div class="line3 [^"]*">(.*?)<\/div>/gs)].map((m) => m[1]).join('');
 test("a name in a card's live status line is a link to its task", () => {
   const places = { ...Object.fromEntries(LIVE.map((p) => [p, CARDS[p]])), verifying: { verifying: { words: SAYS, since: AT } }, 'a failed release with no run to link': CARDS['a failed release'] };

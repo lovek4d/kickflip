@@ -9,7 +9,7 @@
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
 // session whether the launch is an agent's session, the only launch a hold keeps: a land's own process uses no model,
 // and its tests wait their own turn ([Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)),
-// and limited whether the usage limit or a busy host stopped the entry's run (held-starts.mjs), which spends no relaunch. skip is what
+// and limited whether the usage limit stopped the entry's run (held-starts.mjs), which spends no relaunch. skip is what
 // landable.mjs skips the card for, as domain.mjs landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
 // {step: 'blocked', blocked: block-words.mjs blockSaid}, {step: 'asking'} (a question on it is open), {step: 'running'} (a
 // land of it runs) or {step: 'done-asked'} (held since an ask for Done, done-ask.mjs).

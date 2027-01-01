@@ -5,8 +5,10 @@
 // out, or Linux memory stalls of HOLD_STALL%. A busy host stays busy until load is under RELEASE_LOAD× its cores,
 // pressure is off critical, a swap hold has read under RELEASE_SWAPPING for SWAP_READINGS readings and stalls are under
 // RELEASE_STALL, so it doesn't flap. While memory holds it busy the reason labels it with the process holding the most
-// memory. The hub's tick reads the host and keeps ~/.claude/kickflip/machine-state.json; every other reader reads that
-// file through the one gate (usage-gate.mjs readUsageGate), which holds new builds and landers while it reads busy.
+// memory. The hub's tick reads the host and keeps ~/.claude/kickflip/machine-state.json, which every other reader goes
+// by: heavy work waits while it reads busy (../board/host-eases.mjs), and nothing else does
+// ([A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)).
+// HOLD_LOAD is where landings ran clearly slow in this Mac's logs, and a landing by itself reads under 1×.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,8 +16,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { audit, hubAudit } from './audit.mjs';
 
-const HOLD_LOAD = 4;
-const RELEASE_LOAD = 3;
+const HOLD_LOAD = 2;
+const RELEASE_LOAD = 1.5;
 // MB a minute swapped out (macOS vm_stat Swapouts, Linux /proc/vmstat pswpout).
 const HOLD_SWAPPING = 200;
 const RELEASE_SWAPPING = 50;
@@ -228,9 +230,9 @@ export async function checkMachine({ home = os.homedir(), reading: read = readMa
       : cause === 'swapping' ? `swapping has been ${HOLD_SWAPPING} MB a minute or more for a minute, now ${current.swapping} MB a minute`
         : cause === 'memory stalls' ? `memory stalls are ${current.stall}%, at least ${HOLD_STALL}%`
           : `${load} is at least ${HOLD_LOAD}× its ${current.cores} cores`;
-    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${label}, so no new build or lander starts.`, inputs }, { now });
+    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${label}, so heavy work waits.`, inputs }, { now });
   } else if (changed) {
-    audit(hubAudit(home), { call: 'machine-eased', result: state, reason: `${memoryWords(current)} and ${load} is under ${RELEASE_LOAD}× its ${current.cores} cores, so new work starts again.`, inputs }, { now });
+    audit(hubAudit(home), { call: 'machine-eased', result: state, reason: `${memoryWords(current)} and ${load} is under ${RELEASE_LOAD}× its ${current.cores} cores, so heavy work starts again.`, inputs }, { now });
   } else if (due) {
     audit(hubAudit(home), { call: 'machine-reading', result: state, reason: `${memoryWords(current)} and ${load} on ${current.cores} cores.`, inputs }, { now });
   }

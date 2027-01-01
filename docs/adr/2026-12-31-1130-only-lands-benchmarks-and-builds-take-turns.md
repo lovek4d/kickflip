@@ -4,6 +4,9 @@ Status: accepted (lovek4d/kickflip#2250, owner 12/30: "wondering if full test su
 should strictly be for landing tasks. lock should also strictly be for benchmarks and preview builds", and, asked when a
 repo's full test script should run: "Only when a task lands")
 
+Amended by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): a benchmark holds
+the turn for 10 minutes at most, and a busy host holds no builder.
+
 Amends:
 
 - [One heavy job runs at a time on the host](2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md): which jobs

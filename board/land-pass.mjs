@@ -88,7 +88,7 @@ export async function launchLanders(site, items, stopped, io, pass) {
     const was = last && storedOf(last);
     // A land that comes to need a session starts its count over: the process that ended was no try of that session.
     const entry = last && (last.alive || Boolean(last.session) === Boolean(c.session)) ? last : undefined;
-    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gateFor(gate, cards.get(c.key).forcedAt), c.kind ?? 'claude', true) });
+    const step = landStep({ land: c.land, verified: c.verified, entry, alive: last?.alive, limited: last?.limited, skip: landSkipOf(cards.get(c.key), c.skip), session: Boolean(c.session), held: launchHeldWords(gateFor(gate, cards.get(c.key).forcedAt), c.kind ?? 'claude') });
     const inputs = { verified: c.verified, before: was ?? null };
     const at = new Date().toISOString();
     if (step.step === 'held') pass.held = true;

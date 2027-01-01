@@ -10,4 +10,4 @@ The owner (hub #328): "more parallel implementers should be stopped if resources
 - **Display**, word only, no numbers: the sidebar's Hub row reads busy · Mac is busy, every board row reads busy in place of its status word, the board header reads busy in place of the age (orange, its title saying why), and Health has a Machine row reading busy · <reason> or normal.
 - **Readings**: the hub's audit log gets `machine-busy` and `machine-eased` on each change and a `machine-reading` every 10 minutes, each with the reading, so the thresholds can be checked against what this Mac reads (it read pressure warn and load 15 on 10 cores at grill time).
 
-Superseded in part by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): every other agent starts.
+Superseded in part by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): every other agent starts. And by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): every agent starts, and the line is 2× and 1.5× the cores.

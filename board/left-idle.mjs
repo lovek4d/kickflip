@@ -22,7 +22,7 @@ export function wroteLast(lines, replies) {
 // resume, or a run still open, but not a build that is paused, stopped or gone silent.
 function agentsWork(it) {
   const resting = it.builder && !it.builder.planner && (it.builder.held || it.builder.stopped || it.builder.stale);
-  return it.briefs.length > 0 || it.plannerQueued || it.agents.some((a) => (a.rerun ? !it.busyHold : a.started && !a.done && (beside(a) || !resting)));
+  return it.briefs.length > 0 || it.plannerQueued || it.agents.some((a) => a.rerun || (a.started && !a.done && (beside(a) || !resting)));
 }
 // Whether built Todo card it owes nobody anything: no wait on the orchestrator, nothing asked of the owner (action: a
 // Start or Done, a question, a script, a reply), no question being written (questioned), no block, and no agent running

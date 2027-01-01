@@ -15,7 +15,8 @@ import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { readEvents } from '../board/files.mjs';
 import { gitAsync } from '../board/git.mjs';
-import { chromeLostWords, onCheckout, repoRun, stoppedTests, testTurn, untilHostEases } from '../board/test-runs.mjs';
+import { untilHostEases } from '../board/host-eases.mjs';
+import { chromeLostWords, onCheckout, repoRun, stoppedTests, testTurn } from '../board/test-runs.mjs';
 import { withinLimit } from '../board/test-watch.mjs';
 import { isFailedRead, sureRead } from '../shared/sure-read.mjs';
 
@@ -92,7 +93,7 @@ export function suiteRunner(log) {
 // once the others have run.
 // → {night, runs}, or null when nothing was due
 /** @param {{now?: Date, settings: any, manifest: any, runTests?: any, eases?: any, signal?: AbortSignal}} opts */
-export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, signal = new AbortController().signal, eases = () => untilHostEases({ say: () => {}, signal }) }) {
+export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = nightlyRun, signal = new AbortController().signal, eases = () => untilHostEases({ job: { card: 'the nightly suite', kind: 'check' }, say: () => {}, signal }) }) {
   if (!sureRead('the nightly suite waits for its next check', () => overnightOn('suite'))) return null;
   const state = readState(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);

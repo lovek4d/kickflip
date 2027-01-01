@@ -1,5 +1,7 @@
 # A builder guard refuses git push and broad kills in builder sessions
 
+Amended by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): while the host is busy it refuses every launched agent's heavy commands too.
+
 The Claude Code Insights report (T-149) found a broad `pkill` that could hit other cards' runs, and a builder that pushed a draft PR despite "never push" (#678).
 
 - **A PreToolUse hook on Bash refuses them.** `hooks-plugin/hooks/builder-guard.mjs`, registered in the plugin's `hooks.json`, denies `git push` (with any `-C`/`-c` options before it), `pkill`, `killall` and a `kill` of a process group (`kill 0`, `kill -- -PGID`, `kill -SIG -PGID`). The reason says what to do instead: commit and finish with `builder done`, or stop one process by its pid.

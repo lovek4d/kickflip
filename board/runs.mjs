@@ -80,12 +80,12 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { checkNextDeps } from './blockers.mjs';
 import { firstIn } from './forced.mjs';
 import { gateOn } from './owner-marks.mjs';
-import { builderPick, gateFor, heldFor, launchHeldWords, pauseReason, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, gateFor, heldFor, launchHeldWords, pauseReason, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { spoken } from '../shared/refs.mjs';
 import { agentModel, readClaudeModel } from '../shared/hub-settings.mjs';
 import { ADAPTERS, lastResult, logsDir, NO_RESULT, providerOf, resumes, runFailure, runLimit } from '../shared/run-log.mjs';
-import { heldStarts, refuseHeld, stoppedByHold } from './held-starts.mjs';
+import { holdError, stoppedByLimit } from './held-starts.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -112,7 +112,7 @@ const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 // One for a card (key) writes its held line, once until the hold ends (appendHold); a briefed run's own line says it
 // (thread.mjs withBriefs).
 export async function heldNow(site, pass, { key, kind, builds, run, skill, forced }) {
-  const words = launchHeldWords(gateFor(readUsageGate(), forced), kind, builds);
+  const words = launchHeldWords(gateFor(readUsageGate(), forced), kind);
   if (!words) return false;
   pass.held = true;
   if (key && (skill || builds || run === 'planner-resume')) await appendHold(site, key, 'held', { words: `Launch paused: ${words}` });
@@ -138,7 +138,7 @@ export async function launchState(site, { home = os.homedir(), hold = [], grace 
     stuckBefore: new Date(now - grace).toISOString(),
     hold,
     cap: boardCap({ home, site, gate }),
-    ...Object.fromEntries([['pausing', gate], ['pausingForced', gateFor(gate, true)]].map(([name, g]) => [name, Object.fromEntries(Object.keys(ADAPTERS).map((k) => [k, pausesRunning(g, k)]))])),
+    ...Object.fromEntries([['pausing', gate], ['pausingForced', gateFor(gate, true)]].map(([name, g]) => [name, Object.fromEntries(Object.keys(ADAPTERS).map((k) => [k, heldFor(g, k)]))])),
     now,
   };
 }
@@ -159,18 +159,16 @@ async function liveSpawn(site, key) {
 // [One launch attempt decides what a start that didn't launch leaves](../docs/adr/2026-12-23-1636-one-launch-attempt-decides-what-a-start-that-didnt-launch-leaves.md)
 // A build's launch (run, attemptLaunch's, its open answering {key, kind, model, worktree}), Claude or Codex, tracked in
 // headless-builders.json: with its process, or while it is still due with pid null, for revive to launch. One that
-// fails puts the card back in Todo with the reason (abandonLaunch). A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
+// fails puts the card back in Todo with the reason (abandonLaunch).
 /** @param {string} site @param {Omit<import('./launch-attempt.mjs').Launch, 'launch' | 'failed'>} run @param {any} io @param {any} pass */
 function launchBuild(site, run, io, pass) {
   const { key } = run;
   const track = ({ kind, model }, { pid, log }) => trackLaunch(site, key, { kind, model, relaunched: false, pid, log });
   return attemptLaunch(site, {
-    builds: true,
     launch: (started, claim) => launchRun(site, started, { launch: io.launch, claim }),
     up: (launched, started) => track(started, launched),
     due: async (why, started) => {
       if (!started) return;
-      if (why === 'held' && readUsageGate().machine.state === 'busy') await appendHold(site, key, 'host-busy');
       await track(started, (why === 'claimed' && await liveSpawn(site, key)) || { pid: null, log: undefined });
     },
     failed: (e) => abandonLaunch(site, key, `the launch failed: ${e.message}`),
@@ -320,7 +318,6 @@ export async function closeGone(site, io) {
 // exited-twice line and handedBack, so its card reads stopped (alive). One stopped or due to resume takes none.
 async function launchRebases(site, items, due, stopped, io, pass) {
   const sent = await readJSON(fileOf(site, REBASES), {});
-  const held = await heldStarts(site);
   const gate = readUsageGate();
   for (const [key, run] of Object.entries(sent)) {
     if (!Number.isInteger(run.pid) || run.handedBack || stopped.has(key) || pidAlive(run.pid)) continue;
@@ -330,8 +327,8 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     const { record: open, stopped: stoppedNow, resumes: later } = await buildNow(site, key);
     if (open?.label !== REBASE_LABEL || stoppedNow || later) continue;
     const save = (entry) => saveRun(site, REBASES, key, run, entry);
-    const limited = stoppedByHold(held, key, run);
-    const step = runStep({ kind: 'rebase', limited, relaunched: run.relaunched, held: launchHeldWords(gateFor(gate, items.find((i) => i.key === key).forcedAt), open.kind ?? 'claude', true) });
+    const limited = stoppedByLimit(run);
+    const step = runStep({ kind: 'rebase', limited, relaunched: run.relaunched, held: launchHeldWords(gateFor(gate, items.find((i) => i.key === key).forcedAt), open.kind ?? 'claude') });
     const inputs = { conflict: run.conflict, before: run };
     if (step.step === 'fault') {
       io.log({ call: 'rebase-run', key, result: 'handed back', reason: 'Its rebase run was relaunched and exited again with its record open.', inputs });
@@ -344,7 +341,6 @@ async function launchRebases(site, items, due, stopped, io, pass) {
       const relaunched = ({ pid, log = undefined }) => save({ conflict: run.conflict, of: run.of, past: run.past, at: new Date().toISOString(), pid, log, relaunched: step.relaunched });
       await attemptLaunch(site, {
         key,
-        builds: true,
         entry: { call: 'rebase-run', reason: 'Its rebase run exited with its record open, the first time.', inputs },
         open: () => ({ key, kind: open.kind ?? 'claude', model: open.model }),
         launch: (card) => landByBuilder(site, card, { fresh: true, launch: io.launch }),
@@ -365,7 +361,6 @@ async function launchRebases(site, items, due, stopped, io, pass) {
     const handled = () => saveRun(site, REBASES, d.key, before, run);
     await attemptLaunch(site, {
       key: d.key,
-      builds: true,
       claimed: true,
       entry: { call: 'rebase-run', reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: before ?? null } },
       open: () => startRebase(site, d.key, d),
@@ -429,7 +424,6 @@ function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brie
     agent,
     entry,
     kind,
-    builds: true,
     claimed: true,
     retries: { of: record.started, after: RETRY_MS },
     open: take,
@@ -502,8 +496,8 @@ export async function tick(site, built, io, due) {
   await launchLanders(site, built, stopped, io, pass);
   let paused = false;
   const of = (run) => due.filter((d) => d.run === run && (d.forced || !paused));
-  // Each launch of run that is one of which, in turn, until one is held.
-  const each = (run, launch, which = (_d) => true) => async () => { for (const d of of(run).filter(which)) { if (io.stopping?.() || await heldNow(site, pass, d)) return; await launch(d); } };
+  // Each launch of run, in turn, until one is held.
+  const each = (run, launch) => async () => { for (const d of of(run)) { if (io.stopping?.() || await heldNow(site, pass, d)) return; await launch(d); } };
   const unlaunched = (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchUnlaunched(site, d, io, pass)); };
   const passes = [
     each('planner-resume', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => resumePlanner(site, d.key, d.name, io, pass)); }),
@@ -514,13 +508,11 @@ export async function tick(site, built, io, due) {
     each('resume', (d) => resumeBuild(site, d.key, io, pass)),
     each('rerun', (d) => rerunBuild(site, d.key, io, pass)),
     each('helper', (d) => { io.stale(); return leaveDue(d.key, io, pass, () => launchHelper(site, d.key, d.name, io, pass)); }),
-    // A helper a busy host holds keeps no planner back.
-    each('unlaunched', unlaunched, (d) => !d.builds),
-    each('unlaunched', unlaunched, (d) => d.builds),
+    each('unlaunched', unlaunched),
   ];
   for (const run of passes) {
     if (io.stopping?.()) break;
-    paused = await heldNow(site, pass, { kind: 'claude', builds: false });
+    paused = await heldNow(site, pass, { kind: 'claude' });
     if (paused && !built.some((i) => i.forcedAt)) break;
     await run();
   }
@@ -606,9 +598,8 @@ async function reviveHeadless(site, built, io) {
       let now = null;
       await attemptLaunch(site, {
         key,
-        builds: true,
         entry: { call: 'relaunch', inputs: was,
-          reason: was.pid === null ? 'A pause or busy host stopped its launch, now over, or its claim was refused.' : 'Its builder exited with its record open, for the first time.' },
+          reason: was.pid === null ? 'A pause stopped its launch, now over, or its claim was refused.' : 'Its builder exited with its record open, for the first time.' },
         retries: { of: (await readRecord(await builderFile(site, key)))?.started },
         open: () => card,
         launch: () => launchRun(site, card, { launch: io.launch }),
@@ -627,7 +618,7 @@ async function reviveHeadless(site, built, io) {
       io.stale();
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
-    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), look: (key, entry) => trackedRun(site, key, entry), held: (kind, key) => heldFor(gateFor(readUsageGate(), items.find((i) => i.key === key)?.forcedAt), kind, true), stopped, paused,
+    await reviveBuilders(tracked, open, { launch: relaunch, handBack, now, save: (key, was, entry) => saveRun(site, TRACKED, key, was, entry), look: (key, entry) => trackedRun(site, key, entry), held: (kind, key) => heldFor(gateFor(readUsageGate(), items.find((i) => i.key === key)?.forcedAt), kind), stopped, paused,
       atLimit, first: firstIn(items) });
   } finally {
     reviving.delete(site);
@@ -654,7 +645,7 @@ const STUCK_GRACE_MS = 120000;
 async function restartStuckBuilds(site, built, io, { home, grace }) {
   const items = await built();
   const gate = readUsageGate();
-  for (const { key } of launchesDue(items, await launchState(site, { home, grace })).filter((l) => l.run === 'restart' && !heldFor(gateFor(gate, l.forced), l.kind, true))) {
+  for (const { key } of launchesDue(items, await launchState(site, { home, grace })).filter((l) => l.run === 'restart' && !heldFor(gateFor(gate, l.forced), l.kind))) {
     await launchBuild(site, {
       key,
       entry: { call: 'restart', reason: 'It was In Progress with nothing building it.' },
@@ -807,8 +798,8 @@ async function startInTurn(site, key, { label, dir, agent, kind, model, eta, wor
   const k = pick ? pick.kind : asked;
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
   const gate = await gateOn(dir ? null : site, key);
-  // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
-  if (!(takeUp && !dispatch) && heldFor(gate, k, builds({ kind: k }))) await refuseHeld(site, gate, k);
+  // A start that takes up a dispatched record isn't held: the dispatch was the gate.
+  if (!(takeUp && !dispatch) && heldFor(gate, k)) throw holdError(gate, k);
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
   const takes = ADAPTERS[k]?.model;
@@ -927,13 +918,13 @@ export async function startBuild(site, key, worktree, { pull = false, stopping =
 }
 
 // What a build's start waits out rather than being refused for, read before startBuilder makes every check: a block (one
-// made since the pull read the card, or one an Unblock left), or a pause or busy host.
+// made since the pull read the card, or one an Unblock left), or a pause.
 // → {why, hold: 'blocked' for a block}, or null
 async function startWaits(site, key) {
   const blocked = blockWordsOf(await shownCard(site, key));
   if (blocked) return { why: `it is blocked ${blocked}`, hold: 'blocked' };
   const gate = await gateOn(site, key);
-  return heldFor(gate, 'claude', true) ? { why: pauseReason(gate) } : null;
+  return heldFor(gate, 'claude') ? { why: pauseReason(gate) } : null;
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md

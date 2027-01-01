@@ -12,7 +12,7 @@ import { ORCHESTRATOR, asActor, stampEnv } from './actor.mjs';
 import { passNews, takeNews } from './builder-news.mjs';
 import { kickflipDir, ticketName, writeTicket } from './land-queue.mjs';
 import { RANK } from './page-enums.mjs';
-import { lineLines, moveEntry, reportLines, startEntry, stopHolder } from './turn.mjs';
+import { lineLines, moveEntry, reportLines, runInTurn, startEntry, stopHolder } from './turn.mjs';
 import { holdingTurn, runningNow, waitingNow } from './turn-line.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
@@ -147,6 +147,38 @@ test('a command and a benchmark wait for a busy host in their turn; one run with
     run.child.kill('SIGTERM');
     assert.equal((await run.done).out, '');
   }
+});
+
+// [A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+test("a benchmark of many runs takes a turn for each, so the owner's tap goes between two, and its first failed run is its last", async (t) => {
+  onHome(t);
+  const [up, go] = ['run-1', 'go'].map((name) => path.join(home, name));
+  const run = turn(t, ['--quiet', '--runs', '3', '--', `echo run $KICKFLIP_BENCHMARK_RUN; if [ $KICKFLIP_BENCHMARK_RUN = 1 ]; then ${shWrites(up, 'up')}; ${shAwaits(go)}; else exit 4; fi`]);
+  await written(up, run.done);
+  const over = gate();
+  const began = gate();
+  const waits = gate();
+  const tap = holdingTurn('T-9', async () => { began.resolve(); await over.promise; }, { kind: 'build', check: true, tap: true, onWait: () => waits.resolve() });
+  await waits.promise;
+  writeWhole(go, '');
+  await began.promise;
+  // Its first run had the line to itself, so only the second says it waits.
+  await run.says('waiting: ');
+  over.resolve();
+  await tap;
+  const { code, out, err } = await run.done;
+  assert.deepEqual([code, out], [4, 'run 1\nrun 2\n']);
+  assert.match(err, /^run 1 of 3: ran alone, /m);
+  assert.match(err, /^run 2 of 3: the command exited 4$/m);
+  for (const flags of [['--runs', '2'], ['--quiet', '--runs', '0']]) assert.equal((await turn(t, [...flags, '--', 'true']).done).code, 2);
+});
+
+test('a benchmark still running at its limit is stopped, and told to split into runs', async (t) => {
+  onHome(t);
+  const up = path.join(home, 'limited');
+  const cutoff = () => written(up);
+  await assert.rejects(runInTurn(null, [`${shWrites(up, 'up')}; sleep 600`], { quiet: true, dir: home }, { cutoff }), /^Error: stopped after 10m 0s, the longest a benchmark holds the turn: .* --runs <n>/);
+  assert.deepEqual(await runningNow(), []);
 });
 
 test('a benchmark says it ran alone, with its times, or names what ran beside it', async (t) => {
@@ -393,9 +425,20 @@ test('the report counts each kind, its waits, what ran beside the line, and how 
   ran('command', 15, 21, 30);
   // One that left the line before its turn waited too, but not once anything held it.
   ran('build', 32, null, 35);
+  const machine = (call, result, m) => audit(hubAudit(), { call, result, reason: '' }, { now: new Date(minute(m)) });
+  // Busy since before the day reported on, then once more, still on.
+  machine('machine-busy', 'busy', 60 - 25 * 60);
+  machine('machine-reading', 'busy', 60 - 24 * 60 + 5);
+  machine('machine-eased', 'normal', 60 - 24 * 60 + 10);
+  machine('machine-reading', 'normal', 40);
+  machine('machine-busy', 'busy', 55);
+  for (const [kind, m] of [['test', 2], ['test', 4], ['build', 1]]) audit(hubAudit(), { call: 'busy-wait', result: 'started', reason: '', inputs: { kind, from: minute(50), ended: minute(50 + Number(m)) } }, { now: new Date(minute(55)) });
   assert.deepEqual(await reportLines(1, now), [
     'command: 2 ran · waited 4m 30s median, 6m 0s longest · 1 beside the line',
     'land: 2 ran · waited 3m 30s median, 7m 0s longest · 0 beside the line',
     'the host sat 6m 0s with work waiting and nothing holding the turn',
+    'the host was busy 15m 0s, in 2 spells',
+    'held by the busy host, build: 1 · waited 1m 0s median, 1m 0s longest',
+    'held by the busy host, test: 2 · waited 3m 0s median, 4m 0s longest',
   ]);
 });

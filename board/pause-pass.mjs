@@ -6,12 +6,12 @@
 import { confirmedDrops, pauseWork } from './domain.mjs';
 import { dropPause, launchedBuilds, markPaused, requestPause } from './runs.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
-import { gateFor, pauseReasonFor, pausedWords, pausesRunning } from '../shared/usage-gate.mjs';
+import { gateFor, heldFor, pauseReasonFor, pausedWords } from '../shared/usage-gate.mjs';
 
 // io is the server's {log, stale, reread: () => the items built again}. → whether a pause stands or is on its way, which
 // keeps the server's minute check on this pass
 export async function pausePass(site, items, gate, { log, stale, reread }) {
-  const opts = { usageHeld: (kind, forced) => pausesRunning(gateFor(gate, forced), kind) };
+  const opts = { usageHeld: (kind, forced) => heldFor(gateFor(gate, forced), kind) };
   const work = pauseWork(items, opts);
   // docs/adr/2026-11-10-1400-the-auto-pass-re-reads-a-pause-before-dropping-it.md
   if (work.drop.length) { stale(); work.drop = confirmedDrops(work.drop, await reread(), opts); }

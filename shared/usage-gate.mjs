@@ -32,8 +32,8 @@ export const pauseUntilWords = (end) => (end === FOREVER ? 'until the owner resu
 
 // hubPause is Pause hub's stored end (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md):
 // while ahead, it pauses Claude and Codex work alike, over the usage pause and Keep going, with manual 'hub', else null.
-// machine is the Mac's state (machine-gate.mjs readMachineState), which the gate carries as it is: a busy Mac holds
-// new builds and landers (holdsWork, heldFor) and leaves state, the usage pause's, alone.
+// machine is the Mac's state (machine-gate.mjs readMachineState), which the gate carries as it is for those
+// that show it: a busy Mac holds heavy work (board/host-eases.mjs), no agent, and leaves state, the usage pause's, alone.
 // near (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md): under the line, a live Claude
 // window in the near band under it (usage.mjs nearFrom), {window, used, resets_at, from, going}, else null; going while a Keep going near
 // the line (keepGoing.near) covers the window. tasksInProgressCap reads it.
@@ -185,17 +185,10 @@ function claudePick(setting, card) {
   return card.size === 'small' ? { model: 'sonnet', reason: 'Claude model is Auto and the task is small.' } : { model: 'opus', reason: "Claude model is Auto and the task isn't small." };
 }
 
-// A pause is worded before a busy Mac.
+// The words of a paused gate's pause.
 export const pauseReason = (gate) => (gate.manual
   ? `Work is paused: the owner paused the hub ${pauseUntilWords(gate.resets_at)}. Pause hub in Hub settings resumes it.`
-  : gate.state === 'paused' ? ADAPTERS.claude.pauseWords(gate) : busyReason(gate));
-// docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: the refusal of a launch it holds.
-const busyReason = (gate) => `Work is paused: the host is busy (${gate.machine.reason}). It starts again when the host eases.`;
-// The kind of the hold pauseReasonFor words, for a gate that holds an agent of kind: manual (Pause hub),
-// usage (its adapter's usage line) or busy (the host).
-export const holdKindOf = (gate, kind) => (gate.manual ? 'manual' : adapterOf(kind).paused(gate) ? 'usage' : 'busy');
-// Whether gate holds a new build: a pause (usage or manual) or a busy Mac.
-export const holdsWork = (gate) => gate.state === 'paused' || gate.machine.state === 'busy';
+  : ADAPTERS.claude.pauseWords(gate));
 // The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub`.
 export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manual ? 'manual hub' : `${gate.window} ${gate.used}%`}`;
 
@@ -208,46 +201,30 @@ export const gateFor = (gate, forced) => (!forced ? gate : {
   codex: { ...gate.codex, past: gate.codex.past && gate.codex.used >= 100 },
 });
 // What a forced task whose agent is of kind runs past now, and when the limit that still holds it resets.
-// → {past: 'pause' (Pause hub) | 'usage' | 'busy' | null, until: ISO or null}
+// → {past: 'pause' (Pause hub) | 'usage' | null, until: ISO or null}
 export function forceRuns(gate, kind) {
   const { paused, resetsAt } = adapterOf(kind);
-  const past = gate.manual ? 'pause' : paused(gate) ? 'usage' : gate.machine.state === 'busy' ? 'busy' : null;
+  const past = gate.manual ? 'pause' : paused(gate) ? 'usage' : null;
   const held = gateFor(gate, true);
   return { past, until: paused(held) ? resetsAt(held) : null };
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
-// Whether gate holds an agent of kind: while its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own
-// line, any other kind while Claude's work is paused); every kind while the owner paused it by hand. A busy host holds it only
-// when it builds: an agent that writes a task's code, so a build's start, resume, restart or rerun, a helper, or a lander,
-// rebase or fix run, bumped or not
-// ([A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)).
-// pauseReasonFor words the hold.
-export const heldFor = (gate, kind, builds = false) => holdOn(gate, kind, builds) !== null;
-// What holds it: 'busy' for the busy host, first, else 'paused' for a pause, or null.
-export const holdOn = (gate, kind, builds = false) => (builds && gate.machine.state === 'busy' ? 'busy'
-  : pausesRunning(gate, kind) ? 'paused' : null);
-// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-// Whether the busy host alone holds a build of kind: no pause on it would hold it once the host eases.
-export const onlyBusyHolds = (gate, kind) => gate.machine.state === 'busy' && !pausesRunning(gate, kind);
+// docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
+// Whether gate holds an agent of kind: no launch of one goes out, and a running build of it pauses at its next stopping
+// point. Its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own line, any other kind while Claude's
+// work is paused), and Pause hub every kind. A busy host holds no agent, only heavy work
+// ([A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)).
+// pauseReasonFor words the hold, and pausedWords names it on the card.
+export const heldFor = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md,
 // docs/adr/2026-11-16-0300-near-the-usage-line-tasks-in-progress-drop-to-half-the-cap.md
 // The board's Maximum tasks in progress under gate: near the line, half of cap rounded up, until a Keep going near the
 // line covers the window. Cards already In Progress above it keep running; only new pulls wait.
 export const tasksInProgressCap = (gate, cap) => (gate.near && !gate.near.going ? Math.ceil(cap / 2) : cap);
-// What holds the board server's launch of kind, in a card line's room: its pause, a busy host or the usage line.
-// → the words, or null when heldFor doesn't hold it, builds as it reads it.
-export const launchHeldWords = (gate, kind, builds = false) => {
-  const hold = holdOn(gate, kind, builds);
-  return hold && (hold === 'busy' && !gate.manual ? HOST_BUSY : pausedWords(gate));
-};
-// docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// Whether gate pauses a running build of kind at its next stopping point: the pause line on its usage, or
-// Pause hub. A busy Mac holds only new work, and lets running work finish. pausedWords names it on the card.
-export const pausesRunning = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
-export const HOST_BUSY = 'host busy';
 export const HUB_PAUSED = 'hub paused';
 export const pausedWords = (gate) => (gate.manual ? HUB_PAUSED : 'usage limit');
-// The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words, else the busy host.
-export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate)
-  : adapterOf(kind).paused(gate) ? adapterOf(kind).pauseWords(gate) : busyReason(gate));
+// What holds the board server's launch of kind, in a card line's room, or null when heldFor doesn't hold it.
+export const launchHeldWords = (gate, kind) => (heldFor(gate, kind) ? pausedWords(gate) : null);
+// The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words.
+export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate) : adapterOf(kind).pauseWords(gate));

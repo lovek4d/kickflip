@@ -3,9 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn, untilHostEases } from './test-runs.mjs';
+import { affectedRun, checksRun, failingOnBase, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency, testTurn } from './test-runs.mjs';
 import { runningNow } from './turn-line.mjs';
-import { machineFile } from '../shared/machine-gate.mjs';
 import { ended, nodeWrites, until, writeWhole, written } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { baseRepo, madeOnce } from './made-once.mjs';
@@ -692,26 +691,6 @@ test("making a base checkout never holds the process that asked for it, the hub'
   const seen = ['list', 'add'].map((name) => written(`${began}-${name}`).then(() => writeWhole(`${release}-${name}`, '')));
   assert.equal(await onCheckout(repo, 'main', 'to test', async (wt) => fs.existsSync(path.join(wt, '.git'))), true);
   await Promise.all(seen);
-});
-
-// docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
-test('a test run waits while the host reads busy, saying so on its line, and starts once the host eases', async (t) => {
-  const dir = home(t);
-  const keep = (state) => { fs.mkdirSync(path.dirname(machineFile(dir)), { recursive: true }); fs.writeFileSync(machineFile(dir), JSON.stringify(state)); };
-  keep({ state: 'busy', reason: 'memory pressure critical', since: '2026-11-14T10:00:00.000Z' });
-  const steps = [];
-  const report = { start: () => {}, end: () => {}, update: async (words) => { steps.push(`line: ${words}`); } };
-  let reads = 0;
-  // The host reads busy at the first recheck too, and eased at the second.
-  const wait = async () => { steps.push('waited'); if (++reads === 2) keep({ state: 'normal' }); };
-  const say = (l) => steps.push(`said: ${l}`);
-  assert.equal(await untilHostEases({ say, report, wait }), true, 'it had to wait');
-  assert.deepEqual(steps, [`said: ${HOST_BUSY}`, `line: ${HOST_BUSY}`, 'waited', 'waited']);
-  assert.equal(HOST_BUSY, 'waiting: the host is busy');
-  // A host that isn't busy holds nothing, and says nothing.
-  steps.length = 0;
-  assert.equal(await untilHostEases({ say, report, wait }), false);
-  assert.deepEqual(steps, []);
 });
 
 // docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md

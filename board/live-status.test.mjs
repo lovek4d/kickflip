@@ -46,7 +46,6 @@ const LINES = {
   'a lander': [() => cardLine({ landLine: { tone: 'live', words: 'Verifying · full tests', since: SINCE } }), 'Verifying · full tests'],
   'a held land': [() => cardLine({ landLine: { tone: 'quiet', words: 'Landing held: host busy', since: SINCE } }), 'Landing held: host busy'],
   'a failed land': [() => cardLine({ landLine: { tone: 'danger', words: 'Lander failed', since: SINCE } }), 'Lander failed'],
-  'a busy host hold': [() => cardLine({ busyHold: { words: 'Held: host busy', since: SINCE } }), 'Held: host busy'],
   'the orchestrator thinking': [() => cardLine({ waits: [wait], working: true, workingSince: SINCE }), 'thinking…'],
   'the orchestrator at work after its line': [() => cardLine({ working: true, workingSince: SINCE, keptAt: SINCE }), 'thinking…'],
   "the orchestrator's line it goes on from": [() => threadLine({ who: 'claude', keptAt: SINCE }), 'thinking…'],

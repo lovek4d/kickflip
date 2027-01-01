@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { forceRuns, gateFor, usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdOn, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
+import { forceRuns, gateFor, usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, launchHeldWords, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine, pausedWords } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -40,15 +40,15 @@ test('the limit is a live window at 100%, until the last such window resets, wha
 test('nothing holds a task on Force run but its own agent\'s usage at 100%, and every other task is held as before', () => {
   const machine = { state: 'busy', reason: 'load high' };
   const calm = { claude: reading(20, 20) };
-  const all = (g, forced) => ['claude', 'codex'].map((kind) => [holdOn(gateFor(g, forced), kind, true), holdOn(gateFor(g, forced), kind)]);
-  const [free, paused] = [[null, null], ['paused', 'paused']];
+  const all = (g, forced) => ['claude', 'codex'].map((kind) => heldFor(gateFor(g, forced), kind));
+  const [free, paused] = [false, true];
   for (const [what, g, past, held] of /** @type {[string, any, any[], any[]][]} */ ([
     ['Pause hub', gate({ ...calm, hubPause: FOREVER }), ['pause', 'pause'], [paused, paused]],
-    ['a busy Mac', gate({ ...calm, machine }), ['busy', 'busy'], [['busy', null], ['busy', null]]],
     ['the usage pause', gate(), ['usage', null], [paused, free]],
     ["Codex's own", gate({ ...calm, codex: reading(95) }), [null, 'usage'], [free, paused]],
-    ['all three', gate({ hubPause: FOREVER, machine }), ['pause', 'pause'], [['busy', 'paused'], ['busy', 'paused']]],
-    ['none', gate(calm), [null, null], [free, free]],
+    ['both', gate({ hubPause: FOREVER }), ['pause', 'pause'], [paused, paused]],
+    // [A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+    ['a busy Mac', gate({ ...calm, machine }), [null, null], [free, free]],
   ])) {
     assert.deepEqual(all(g, true), [free, free], `${what}: forced`);
     assert.deepEqual(all(g, false), held, `${what}: any other`);
@@ -57,7 +57,7 @@ test('nothing holds a task on Force run but its own agent\'s usage at 100%, and 
   const limit = gate({ claude: reading(40, 100), hubPause: FOREVER, machine });
   assert.deepEqual(all(limit, true), [paused, free], "Claude's limit holds only Claude");
   assert.deepEqual([forceRuns(limit, 'claude').until, forceRuns(limit, 'codex').until], [week, null]);
-  assert.equal(launchHeldWords(gateFor(limit, true), 'claude', true), 'usage limit', 'not the pause it runs past');
+  assert.equal(launchHeldWords(gateFor(limit, true), 'claude'),'usage limit', 'not the pause it runs past');
   assert.match(pauseReasonFor(gateFor(limit, true), 'claude'), /100%/);
   assert.equal(gateFor(gate({ pauseAt: 100, claude: reading(100) }), true).state, 'paused', 'at the limit with the pause line Off');
   assert.equal(gateFor(gate({ claude: reading(100), keepGoing: { window: 'five_hour', until } }), true).state, 'normal', 'past the limit on extra usage');
@@ -184,29 +184,12 @@ test('Pause hub pauses all new work until its end, over the usage pause and Keep
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
-test('a busy host holds a builder agent of every kind, lets every other agent through, and words it after a pause', (t) => {
+test("the gate carries the host's state beside the usage pause, which stays its own", (t) => {
   const busy = { state: 'busy', reason: 'memory pressure critical' };
   const calm = { claude: reading(20, 20) };
   const held = gate({ ...calm, machine: busy });
-  assert.deepEqual([held.state, held.machine], ['normal', busy], 'the usage pause stays its own state');
+  assert.deepEqual([held.state, held.machine], ['normal', busy]);
   assert.deepEqual(gate(calm).machine, { state: 'normal', reason: null });
-  assert.deepEqual(['claude', 'codex'].map((k) => heldFor(held, k, true)), [true, true]);
-  assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k)), [false, false, false], 'only a launch that says it builds is held');
-  assert.equal(heldFor(gate({ machine: busy }), 'claude'), true, 'a usage pause holds every agent');
-  assert.equal(heldFor(gate({ ...calm, machine: busy, hubPause: FOREVER }), 'claude'), true, 'so does Pause hub');
-  assert.deepEqual([holdsWork(held), holdsWork(gate(calm)), holdsWork(gate())], [true, false, true]);
-  assert.equal(heldFor(gate({ machine: busy, keepGoing: { window: 'five_hour', until } }), 'claude', true), true, 'Keep going lifts only the usage pause');
-  // docs/adr/2026-12-26-0700-the-logos-arrows-show-the-state.md: busy is above paused, as on the logo.
-  assert.deepEqual([holdOn(held, 'claude', true), holdOn(gate({ machine: busy }), 'claude', true), holdOn(gate({ machine: busy }), 'claude'), holdOn(gate(), 'claude', true), holdOn(gate(calm), 'claude', true)], ['busy', 'busy', 'paused', 'paused', null]);
-  assert.deepEqual([launchHeldWords(held, 'claude'), launchHeldWords(gate({ machine: busy }), 'claude'), launchHeldWords(held, 'claude', true), launchHeldWords(gate({ machine: busy, hubPause: FOREVER }), 'claude', true)], [null, 'usage limit', 'host busy', 'hub paused']);
-  assert.deepEqual([onlyBusyHolds(held, 'claude'), onlyBusyHolds(gate({ machine: busy }), 'claude'), onlyBusyHolds(gate(calm), 'claude')], [true, false, false]);
-  const words = 'Work is paused: the host is busy (memory pressure critical). It starts again when the host eases.';
-  assert.equal(pauseReason(held), words);
-  assert.equal(pauseReasonFor(held, 'claude'), words);
-  assert.equal(pauseReasonFor(held, 'codex'), words);
-  assert.match(pauseReason(gate({ machine: busy })), /^Work is paused: Claude's 5-hour usage/, 'a pause is worded first');
-  assert.match(pauseReasonFor(gate({ claude: reading(20), codex: reading(20, 92), machine: busy }), 'codex'), /^Codex is paused/);
   const f = fixture(t);
   assert.deepEqual(readUsageGate({ home: f.home, now }).machine, { state: 'normal', reason: null });
   f.write('machine-state.json', { state: 'busy', cause: 'load high',reason: 'load high', since: new Date(now).toISOString(), at: new Date(now).toISOString() });
@@ -427,16 +410,6 @@ test('the gate words its banner: paused, going, near, near with Keep going, manu
   assert.deepEqual(b({ claude: reading(84) }), { kind: 'near', until, text: 'Approaching usage limit, reducing parallel tasks in progress' });
   assert.deepEqual(b({ claude: reading(84), keepGoing: { ...keep, near: true } }), { kind: 'near-going', until, text: 'Approaching usage limit: tasks in progress back to the full cap until {until}' });
   assert.deepEqual(b({ hubPause: 'forever' }), { kind: 'manual', until: 'forever', text: 'Work paused: you paused the hub until you resume.' });
-});
-
-// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-test('only the busy host holds a build when no pause on its kind would hold it too', () => {
-  const machine = { state: 'busy', reason: 'load high' };
-  const read = (more) => ['claude', 'codex'].map((kind) => onlyBusyHolds(gate({ claude: reading(20), codex: reading(20), machine, ...more }), kind));
-  assert.deepEqual(read({}), [true, true]);
-  assert.deepEqual(read({ hubPause: 'forever' }), [false, false]);
-  assert.deepEqual(read({ claude: reading(95) }), [false, true], 'a usage pause on Claude holds its builds past the busy host too');
-  assert.deepEqual(read({ machine: undefined }), [false, false]);
 });
 
 test('limitStop is a run log’s limit stop, unless Keep going covers the window it stopped on', (t) => {

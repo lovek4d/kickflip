@@ -4,6 +4,8 @@ Status: accepted (lovek4d/kickflip#2186, owner 12/26: "Need a way to flag a sing
 
 Amended by [Force run is a group of its own, one step above a bump](2026-12-30-2110-force-run-is-a-group-of-its-own-one-step-above-a-bump.md): a forced task goes ahead of the bumped ones in the host's line of heavy work, its lane and the orchestrator's waits too.
 
+Amended by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): a busy Mac holds only a task's heavy work, which a forced task's passes.
+
 Amends:
 
 - [A bump goes first in every queue](2026-11-19-0242-a-bump-goes-first-in-every-queue.md): a forced task goes ahead of

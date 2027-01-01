@@ -7,7 +7,6 @@ import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
 import { baseRepo, madeOnce } from './made-once.mjs';
-import { readLanders } from './run-files.mjs';
 import { cardName } from './cards.mjs';
 import { handingBack, landingAlone } from './land-marker.mjs';
 import { passNews } from './builder-news.mjs';
@@ -472,33 +471,6 @@ test("a refused land's lander runs on its own record, resuming the builder's ses
   assert.match(launched[1].prompt, /You are the headless lander/);
   assert.equal(lander().session.pid, launched[1].pid, 'a relaunch is a fresh lander on the same record');
   assert.deepEqual(kept(), build);
-});
-
-// docs/adr/2026-12-01-2300-a-busy-host-refusal-is-not-an-unfinished-lander-exit.md
-test("a lander whose start a busy host refused spends no relaunch, whatever its log says, and one that ends later without a refusal does", async (t) => {
-  const { site, data, repo } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress', land: { state: 'verified', since: '2026-11-14T03:54:50.052Z', refused: 'tests failed in a.test.mjs' } }]);
-  const worktree = path.join(home, 'wt');
-  fs.mkdirSync(worktree);
-  fs.writeFileSync(path.join(data, 'agents', 'B1.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'B1', repo } }));
-  const { launched, launch, gone } = launcher(t);
-  const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, { launch });
-  const machine = (state) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state, reason: state === 'busy' ? 'load high' : null }));
-  const lander = async () => (await readLanders(site))['t/B1'];
-  const start = () => runs.startBuilder(site, 't/B1', { label: 'Lander', kind: 'claude' });
-
-  await tick();
-  machine('busy');
-  await assert.rejects(asActor(ORCHESTRATOR, start), { hold: 'busy' });
-  assert.equal(fs.existsSync(path.join(data, 'held-starts.json')), false, "a refusal outside a run is no run's");
-  await assert.rejects(asActor({ role: 'builder', run: { key: 't/B1', agent: 'lander', label: 'Lander' } }, start), { hold: 'busy' });
-  await gone(launched[0].pid);
-  assert.equal((await lander()).limited, true);
-
-  machine('normal');
-  await tick();
-  assert.deepEqual([launched.length, (await lander()).relaunched], [2, 0], 'relaunched with its one relaunch unspent');
-  await gone(launched[1].pid);
-  assert.equal((await lander()).limited, false, 'the refusal was of the run before');
 });
 
 // [One rule says what happens to a run that died](../docs/adr/2026-12-31-1530-one-rule-says-what-happens-to-a-run-that-died.md)

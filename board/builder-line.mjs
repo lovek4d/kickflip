@@ -16,7 +16,6 @@ function waitOf(it, held) {
   if (it.stalled || it.action) return says('waiting for you');
   if (it.refusal) return says('waiting for orchestrator');
   if (held) return { held };
-  if (it.busyHold) return says("starts when this Mac isn't busy");
   return says(`${ordinal(it.queuePlace.n)} in line`);
 }
 

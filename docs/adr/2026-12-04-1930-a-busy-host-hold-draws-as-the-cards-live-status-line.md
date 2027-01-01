@@ -3,6 +3,8 @@
 Status: accepted (owner, 12/04: "actually this (live status line) might be better than the other card that we talked
 about putting this in the footer for. live status is the perfect place for busy wait")
 
+Superseded by [A busy host holds only heavy work](2026-12-31-2350-a-busy-host-holds-only-heavy-work.md): no task's start is held, so no card reads this line.
+
 Amended by [a busy host holds only builder agents and heavy work](2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md): a bumped card is held too, so it reads this line.
 
 Amended by [a paused task's footer says it](2026-12-31-1547-a-paused-tasks-footer-says-it-and-it-draws-no-live-status.md): a paused build reads "paused · host busy" in its footer instead of this line.

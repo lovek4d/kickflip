@@ -70,7 +70,7 @@ import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { besideRuns, buildStale, lastActivity, plannerStale, processGone, tooQuiet } from './silence.mjs';
-import { buildStarts, busyHolds } from './launch-holds.mjs';
+import { buildStarts } from './launch-holds.mjs';
 import { buildSets, buildStep } from './dead-run.mjs';
 import { ownerStopOf, ownerStopWait, stopOf, stoppedWords } from './stop-words.mjs';
 import { boardHold } from './board-hold.mjs';
@@ -355,7 +355,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     doneWait: awaitsDone && !doneTaken ? { step: ownerStep ?? leftNext, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
-    // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
+    // When a ready Todo card was last readied, from which it waits on the pull.
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it), blockedUntilAt: it.blocked_until || it.held ? null : it.block_time ?? null, blockText: it.blocked_until || null, blockTime: it.block_time ?? null, blockDueAt: it.block_due_at, blockedUntilSetAt: it.blocked_until_at, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
@@ -933,8 +933,6 @@ export function buildBoard(snapshot) {
   const full = [];
   const due = launchesDue(items, { ...snapshot.launch, now, full });
   for (const key of full) byKey.get(key).slotWait = true;
-  busyHolds(items, { hostHold: snapshot.hostHold, due });
-  // After busyHolds: a busy host's hold is why a paused build's footer says (paused-build.mjs).
   for (const it of items) if (it.kind === 'work') it.footer = footerOf(it);
   for (const it of items) if (it.forcedAt) it.forceLine = forceLine(it, due, snapshot.forced?.runs);
   const starts = buildStarts(due);
@@ -1116,7 +1114,7 @@ export { needsAnswer };
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
-// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in firstIn's order, the pulls in pullOf's:
+// revive, and the pull) and the logo's state reads (board-hold.mjs), each run's in firstIn's order, the pulls in pullOf's:
 // - planner-resume: a stopped planner's run, {name} (resumesDue).
 // - planner: one a hold queued (queued-planners.json): {queuedKey, agent: its kind}.
 // - brief: an agent due from a written brief (briefsDue), {agent: its kind}.
@@ -1133,7 +1131,7 @@ export { needsAnswer };
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (buildStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
 // - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
-// Each is {run, key, kind: claude | codex, rank, forced, builds: whether a busy host holds it, its agent writing code,
+// Each is {run, key, kind: claude | codex, rank, forced, builds: whether its agent writes a task's code,
 // from: when its wait began or null, failed?: {at, error} of a build's start that failed, ...the run's own fields}. Landers take their own step (landStep). → [launch]
 export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, pausingForced = {}, finishing = [], now = Date.now(), full = [] } = {}) {
   const byKey = new Map(items.map((i) => [i.key, i]));

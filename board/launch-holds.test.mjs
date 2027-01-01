@@ -11,11 +11,7 @@ const iso = (min) => at(min).toISOString();
 const REMIND = REMIND_AFTER / 60000;
 
 const FREE = usageGate({});
-const gate = (more) => usageGate(/** @type {any} */ (more));
-const HOLDS = {
-  "the hub's pause": gate({ hubPause: '2999-01-01T00:00:00.000Z' }),
-  'a busy Mac': gate({ machine: { state: 'busy', since: iso(0) } }),
-};
+const PAUSED = usageGate(/** @type {any} */ ({ hubPause: '2999-01-01T00:00:00.000Z' }));
 
 /** @type {any} */
 const started = { kind: 'claude', label: 'Builder', started: iso(-90) };
@@ -45,11 +41,9 @@ const minutes = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => fr
 const owedOf = (waits) => Object.fromEntries(waits.map((w) => [w.kind, w.owed !== null]));
 
 test('a build sent back and held for an hour wakes nobody, as the hold ends or while the board starts the builds one after another', () => {
-  for (const [name, held] of Object.entries(HOLDS)) {
-    // The last of several held builds, which the board starts minutes after the hold ended.
-    const { woke } = run(minutes(0, 70), (min) => (min < 60 ? { held } : min < 66 ? {} : { main: { ...running, started: iso(66) }, alive: { 'w/A1': true } }));
-    assert.deepEqual(woke, [], name);
-  }
+  // The last of several held builds, which the board starts minutes after the hold ended.
+  const { woke } = run(minutes(0, 70), (min) => (min < 60 ? { held: PAUSED } : min < 66 ? {} : { main: { ...running, started: iso(66) }, alive: { 'w/A1': true } }));
+  assert.deepEqual(woke, []);
 });
 
 test('three builds sent back and held, then started one after another, wake nobody', () => {
@@ -64,7 +58,7 @@ test('three builds sent back and held, then started one after another, wake nobo
       files: [{ slug: 'w', agents: Object.fromEntries(ids.map((id) => [id, { main: up(id) ? { ...running, started: iso(startsAt[id]) } : resumed }])),
         itemFile: { internal: true, repo: 'o/r', items: ids.map((id) => ({ id, title: `feat: ${id}`, lane: 'progress' })) } }],
     });
-    step = waitsStep(step.waits, boardSteps(orchestratorWaits(board), board.items, launchesDue(board.items, { now: base + min * 60000 }), min < 60 ? HOLDS['a busy Mac'] : FREE), at(min));
+    step = waitsStep(step.waits, boardSteps(orchestratorWaits(board), board.items, launchesDue(board.items, { now: base + min * 60000 }), min < 60 ? PAUSED : FREE), at(min));
     woke.push(...[...step.waking, ...step.again].map((w) => [w.key, w.kind, min]));
   }
   assert.deepEqual(woke, []);
@@ -87,7 +81,7 @@ test("a build sent back that no pass starts, with nothing holding it, is the orc
   const { woke, waits } = run(minutes(0, REMIND + 1), () => ({}));
   assert.deepEqual(woke, [['launch', REMIND]]);
   assert.match(waits.find((w) => w.kind === 'launch').next, /hasn't resumed its builder in 10 minutes.*audit w\/A1/);
-  assert.deepEqual(run(minutes(0, 69), (min) => ({ held: min < 60 ? HOLDS['a busy Mac'] : FREE })).woke, [], 'a hold starts the ten minutes over');
+  assert.deepEqual(run(minutes(0, 69), (min) => ({ held: min < 60 ? PAUSED : FREE })).woke, [], 'a hold starts the ten minutes over');
 });
 
 test('a resume that waits on its last run says which one, and how to end both', () => {
@@ -103,7 +97,7 @@ test('a resume that waits on its last run says which one, and how to end both', 
 
 test('a resume marked on a task no launch pass takes it from is owed after 10 minutes, whatever holds', () => {
   const prs = { 'o/r#1': { state: 'OPEN', isDraft: false, checks: { state: 'pass' }, reviews: {}, headRefOid: 'a'.repeat(40), headRefName: 'b' } };
-  const { woke } = run(minutes(0, REMIND), () => ({ held: HOLDS['a busy Mac'], main: { ...resumed, kind: 'install', label: 'install' }, item: { prs: [{ number: 1 }] }, prs }));
+  const { woke } = run(minutes(0, REMIND), () => ({ held: PAUSED, main: { ...resumed, kind: 'install', label: 'install' }, item: { prs: [{ number: 1 }] }, prs }));
   assert.deepEqual(woke, [['launch', REMIND]]);
 });
 
@@ -136,5 +130,5 @@ test("a paused build whose resume failed says so, though it still reads paused",
 test("a task with nothing building it is the board's to restart, and the orchestrator's when nothing holds the restart and it isn't made in 10 minutes", () => {
   const facts = (min) => ({ main: { ...started, done: iso(-60) }, item: { lane_at: iso(-95) }, launch: { stuckBefore: iso(min - 2) } });
   assert.deepEqual(run(minutes(0, REMIND + 1), facts).woke, [['unowned', REMIND]]);
-  assert.deepEqual(run(minutes(0, REMIND + 1), (min) => ({ ...facts(min), held: HOLDS["the hub's pause"] })).woke, []);
+  assert.deepEqual(run(minutes(0, REMIND + 1), (min) => ({ ...facts(min), held: PAUSED })).woke, []);
 });

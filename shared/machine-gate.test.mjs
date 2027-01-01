@@ -52,16 +52,16 @@ test('memory used reads as Activity Monitor counts it on macOS, app memory, wire
   assert.equal(procUsed(null), null);
 });
 
-test('the Mac turns busy at critical pressure or a 1-minute load of 4× its cores, and eases only at warn or lower and under 3×', () => {
-  assert.equal(machineState('normal', reading(39.9)), 'normal');
-  assert.equal(machineState('normal', reading(40)), 'busy');
+test('the Mac turns busy at critical pressure or a 1-minute load of 2× its cores, and eases only at warn or lower and under 1.5×', () => {
+  assert.equal(machineState('normal', reading(19.9)), 'normal');
+  assert.equal(machineState('normal', reading(20)), 'busy');
+  assert.equal(machineState('normal', reading(8, 'warn', 4)), 'busy', 'by the cores it has');
   assert.equal(machineState('normal', reading(1, 'critical')), 'busy');
-  assert.equal(machineState(undefined, reading(40)), 'busy', 'no earlier state reads as normal');
+  assert.equal(machineState(undefined, reading(20)), 'busy', 'no earlier state reads as normal');
   // Once busy, it stays busy until pressure is off critical and load is under the release point.
-  assert.equal(machineState('busy', reading(35)), 'busy');
-  assert.equal(machineState('busy', reading(30)), 'busy');
-  assert.equal(machineState('busy', reading(29.9, 'critical')), 'busy');
-  assert.equal(machineState('busy', reading(29.9, 'warn')), 'normal');
+  assert.equal(machineState('busy', reading(15)), 'busy');
+  assert.equal(machineState('busy', reading(14.9, 'critical')), 'busy');
+  assert.equal(machineState('busy', reading(14.9, 'warn')), 'normal');
   assert.equal(machineState('busy', reading(5, null)), 'normal', 'a Mac whose pressure reads unknown goes by load alone');
 });
 
@@ -185,19 +185,19 @@ test('the hub tick keeps the state file and audits each change and a reading eve
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(3), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'busy', cause: 'load high', reason: 'load high', since: at(2).toISOString() }, 'since stays while it stays busy');
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(13), holder: noHolder });
-  await checkMachine({ home, reading: reading(20, 'warn'), now: at(14), holder: noHolder });
+  await checkMachine({ home, reading: reading(14, 'warn'), now: at(14), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null });
   const file = JSON.parse(fs.readFileSync(machineFile(home), 'utf8'));
-  assert.deepEqual(file.reading, { ...reading(20, 'warn'), swapping: null });
+  assert.deepEqual(file.reading, { ...reading(14, 'warn'), swapping: null });
   assert.equal(file.at, at(14).toISOString());
   const log = readAudit(hubAudit(home), { now: at(15) });
   assert.deepEqual(log.map((e) => [e.at.slice(14, 16), e.call, e.result]), [
     ['00', 'machine-reading', 'normal'], ['02', 'machine-busy', 'busy'], ['13', 'machine-reading', 'busy'], ['14', 'machine-eased', 'normal'],
   ]);
   assert.match(log[1].reason, /memory pressure is critical/);
-  assert.match(log[3].reason, /under 3× its 10 cores/);
+  assert.match(log[3].reason, /under 1\.5× its 10 cores/);
   assert.deepEqual(log[1].inputs, {
-    reading: { ...reading(41.2, 'critical'), swapping: null }, previous: 'normal', hold: 4, release: 3,
+    reading: { ...reading(41.2, 'critical'), swapping: null }, previous: 'normal', hold: 2, release: 1.5,
     swaps: [null, null, null], swapping:{ hold: 200, release: 50, readings: 4 }, stall: { hold: 10, release: 5 },
   });
 });
@@ -208,7 +208,7 @@ test('the hub tick reads the memory holder while swapping holds the host busy, a
   const holders = [];
   const holder = async () => { holders.push(holders.length); return { name: 'Activity Monitor', bytes: (43 + holders.length) * GB }; };
   // Swapped-out bytes since boot, read every 15 seconds: 100 MB is 400 MB a minute.
-  const swappedAt = (mb) => reading(20, 'warn', 10, { swapped: mb * 1024 ** 2 });
+  const swappedAt = (mb) => reading(10, 'warn', 10, { swapped: mb * 1024 ** 2 });
   for (let i = 0; i < 4; i++) await checkMachine({ home, reading: swappedAt(1000 + i * 100), now: at(i * 15), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null }, 'three readings over the line');
   assert.equal(JSON.parse(fs.readFileSync(machineFile(home), 'utf8')).reading.swapping, 400);
@@ -225,7 +225,7 @@ test('the hub tick reads the memory holder while swapping holds the host busy, a
   assert.equal(JSON.parse(fs.readFileSync(machineFile(home), 'utf8')).reading.swapping, null);
   const log = readAudit(hubAudit(home), { now: at(800) });
   const busy = log.find((e) => e.call === 'machine-busy');
-  assert.equal(busy.reason, 'The host is busy: swapping has been 200 MB a minute or more for a minute, now 400 MB a minute (largest process: Activity Monitor, 44 GB), so no new build or lander starts.');
+  assert.equal(busy.reason, 'The host is busy: swapping has been 200 MB a minute or more for a minute, now 400 MB a minute (largest process: Activity Monitor, 44 GB), so heavy work waits.');
   assert.deepEqual(busy.inputs.swaps, [400, 400, 400, 400]);
   assert.match(log.find((e) => e.call === 'machine-eased').reason, /40 MB a minute swapped out/);
 });
@@ -291,8 +291,8 @@ test('the hold says which rows hold the host busy: load, memory or both, each re
   assert.deepEqual(await step(0, 5, 'warn'), { busy: null, reason: null });
   assert.deepEqual(await step(1, 41, 'warn'), { busy: 'load', reason: 'load high' });
   assert.deepEqual(await step(2, 35, 'critical'), { busy: 'both', reason: memory }, 'load over its release line still holds beside memory');
-  assert.deepEqual(await step(3, 25, 'critical'), { busy: 'memory', reason: memory }, 'load under 3× its cores no longer holds');
-  assert.deepEqual(await step(4, 35, 'critical'), { busy: 'memory', reason: memory }, 'and holds again only at 4×');
-  assert.deepEqual(await step(5, 40, 'critical'), { busy: 'both', reason: memory });
+  assert.deepEqual(await step(3, 14, 'critical'), { busy: 'memory', reason: memory }, 'load under 1.5× its cores no longer holds');
+  assert.deepEqual(await step(4, 19, 'critical'), { busy: 'memory', reason: memory }, 'and holds again only at 2×');
+  assert.deepEqual(await step(5, 20,'critical'), { busy: 'both', reason: memory });
   assert.deepEqual(await step(6, 2, 'warn'), { busy: null, reason: null });
 });

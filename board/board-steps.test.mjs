@@ -125,11 +125,10 @@ test('a launch the board has due and doesn\'t make wakes once at 10 minutes', ()
   }
 });
 
-test('a launch a hold keeps never wakes, and one the hold lets through does', () => {
+test('a launch a pause keeps never wakes, and a busy host keeps none', () => {
   const busy = usageGate(/** @type {any} */ ({ machine: { state: 'busy', since: iso(0) } }));
-  assert.deepEqual(launches(launch('brief', { builds: false }), { gate: paused }).woke, []);
-  assert.deepEqual(launches(launch('helper'), { gate: busy }).woke, []);
-  assert.deepEqual(launches(launch('brief', { builds: false }), { gate: busy }).woke, [['launch', 10]]);
+  assert.deepEqual(launches(launch('helper'), { gate: paused }).woke, []);
+  assert.deepEqual(launches(launch('helper'), { gate: busy }).woke, [['launch', 10]]);
 });
 
 test('a pull, and a launch on a stalled or Done card, are not this wait\'s', () => {
@@ -142,6 +141,6 @@ test('a resume marked for a land fix is the board\'s until it lasts, and its bui
   const items = [{ key: 'w/A1', ref: 'A1', title: 'One', lane: 'progress', land: { state: 'fixing' }, agents: [{ name: 'main', rerun: { at: iso(0) } }] }];
   const [free] = boardSteps([wait], items, [], open);
   assert.match(free.free, /builder resume w\/A1/);
-  for (const held of [{ blocked: true }, { busyHold: {} }]) assert.equal(boardSteps([wait], [{ ...items[0], ...held }], [], open)[0].free, undefined);
+  assert.equal(boardSteps([wait], [{ ...items[0], blocked: true }], [], open)[0].free, undefined);
   assert.equal(boardSteps([wait], items, [], paused)[0].free, undefined);
 });

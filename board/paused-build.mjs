@@ -3,7 +3,7 @@
 import { blockSaid } from './block-words.mjs';
 import { dueRerun } from './land-records.mjs';
 import { saying } from '../shared/refs.mjs';
-import { HOST_BUSY, HUB_PAUSED } from '../shared/usage-gate.mjs';
+import { HUB_PAUSED } from '../shared/usage-gate.mjs';
 
 // The words of a pause by its why, a Said. Pause hub's says paused itself.
 export const pauseSays = (why) => (why === HUB_PAUSED ? why : saying(why, (words) => `paused · ${words}`));
@@ -27,14 +27,12 @@ export const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked |
 
 // Task it's paused build, {cause, why, since}, or null: one stopped mid-way (its builder's pause) or one not resumed yet
 // (its resumeWait). Once the block that stopped it mid-way has ended, why is what holds a launch of its kind
-// (heldWords), else the full task limit where that keeps it paused (slotWait, domain.mjs pauseWork). Where the busy host
-// alone holds its resume (launch-holds.mjs busyHolds), that is why.
+// (heldWords), else the full task limit where that keeps it paused (slotWait, domain.mjs pauseWork).
 export function pausedBuild(it) {
   const own = it.builder?.pause;
   const unblocked = !it.blocked && ['blocked', 'held'].includes(own?.cause);
   const why = (unblocked && (it.heldWords || (it.slotWait && 'waiting for a slot'))) || own?.words;
-  const pause = own?.paused ? { cause: own.cause, why, since: own.since } : it.resumeWait;
-  return pause ? { ...pause, ...(it.resumeBusy && { why: HOST_BUSY }) } : null;
+  return own?.paused ? { cause: own.cause, why, since: own.since } : it.resumeWait;
 }
 
 // A work card's footer words between its phase and its bars, in the order they draw: the owner's block, what else blocks

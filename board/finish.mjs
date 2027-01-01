@@ -76,7 +76,7 @@ async function buildTests(site, key, { dir, branch, on, tests = beforeLandRun({ 
 }
 
 // The card's place in the host's test line and land queue (land-queue.mjs): its rank, and whether it is blocked; and
-// forced, which a busy host's wait asks (test-runs.mjs untilHostEases).
+// forced, which a busy host's wait asks (host-eases.mjs untilHostEases).
 const askOf = async (site, key) => ({ site, key, forced: () => isForced(site, key), first: await rankOn(site, key), blocked: Boolean(blockWordsOf(await shownCard(site, key))) });
 
 // The file that holds the card, which the test gate watches for a card that no longer wants its build.

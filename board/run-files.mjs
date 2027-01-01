@@ -8,7 +8,7 @@ import { openBuild } from './builder-news.mjs';
 import { readItem } from './done-archive.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { pidAlive } from './headless.mjs';
-import { heldStarts, stoppedByHold } from './held-starts.mjs';
+import { stoppedByLimit } from './held-starts.mjs';
 
 export const fileOf = (site, name) => path.join(site, 'data', name);
 export const TRACKED = 'headless-builders.json';
@@ -64,12 +64,11 @@ export async function trackResumed(site, key, agent, record, { kind, pid, log })
 }
 
 // data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether the
-// usage limit or a busy host stopped its run (limited, held-starts.mjs), as landStep reads them.
+// usage limit stopped its run (limited, held-starts.mjs), as landStep reads them.
 export async function readLanders(site) {
-  const held = await heldStarts(site);
   return Object.fromEntries(Object.entries(await readJSON(fileOf(site, LANDERS), {})).map(([key, entry]) => {
     const alive = Number.isInteger(entry.pid) && pidAlive(entry.pid);
-    return [key, { ...entry, alive, limited: !alive && stoppedByHold(held, key, entry) }];
+    return [key, { ...entry, alive, limited: !alive && stoppedByLimit(entry) }];
   }));
 }
 

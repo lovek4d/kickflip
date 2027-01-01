@@ -42,8 +42,8 @@
 //     quiet <text>            the fixed instruction to keep the terminal quiet (QUIET), then
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
 //                             `usage paused <iso|forever> manual hub` under Pause hub
-//   host busy <reason>        while the host is busy (../shared/machine-gate.mjs)
-//   paused: <text>            after either, the fixed line saying the board starts the paused work itself (HELD)
+//   paused: <text>            after it, the fixed line saying the board starts the paused work itself (HELD)
+//   host busy <reason>        while the host is busy (../shared/machine-gate.mjs), which holds only heavy work
 //   link <name> <detail>: <LINK_FIX>  each hub link that doesn't reach the board (../hub/boards.mjs linksOf), the list its
 //                             Hub links sheet shows (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md), at
 //                             once, while the sheet still reads it settling
@@ -75,7 +75,7 @@ import { replace } from '../board/files.mjs';
 import { ackPing, markDelivered, readDelivered } from '../board/store.mjs';
 import { handOver } from '../board/messages.mjs';
 import { handEvents, handStagingWaits } from '../board/unseen-acts.mjs';
-import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
+import { readUsageGate, heldUsageEvent, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logMark, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
 import { codeOf } from '../shared/code-stamp.mjs';
@@ -121,8 +121,8 @@ const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, par
 
 const UPDATED = "watcher-updated: kickflip's code changed; relaunch the watcher";
 const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
-// What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
-const HELD = 'paused: the board starts the work a pause or a busy host stopped once it lifts, so start no build, lander or helper by hand';
+// What the session does about a pause, and about a hub link that doesn't reach the board.
+const HELD = 'paused: the board starts the work a pause stopped once it lifts, so start no build, lander or helper by hand';
 const LINK_FIX = 'fix it now if it is yours (a missing reviewer link, a stopped watcher), else tell the owner';
 
 const parsed = (line) => { try { return JSON.parse(line); } catch { return null; } };
@@ -358,9 +358,8 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (board) await handOver(s.dir, delivered).then(() => handEvents(s.dir, taps)).catch((e) => log(`delivery stamps not written (${e.message})`));
       if (board) await ackPings(s.dir, pings, log);
       if (board) await tell(route, s.dir, session, waits, log);
-      if (gate.state === 'paused') log(pausedLine(gate));
+      if (gate.state === 'paused') { log(pausedLine(gate)); log(HELD); }
       if (gate.machine.state === 'busy') log(`host busy ${gate.machine.reason}`);
-      if (holdsWork(gate)) log(HELD);
       // A failure here must not keep the cursor below from moving, or the same events would wake the session again.
       if (board) {
         try { for (const line of links(s.dir)) log(`${line}: ${LINK_FIX}`); } catch (e) { log(`link registry could not check the links (${e.message})`); }

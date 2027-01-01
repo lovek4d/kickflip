@@ -36,8 +36,7 @@ test('no wait for a card the pull rightly leaves: no slot free, a triage holds i
   assert.deepEqual(step([todo('w/T1'), running('w/R')]), { seen: {}, waits: [] }, 'every slot held');
   assert.deepEqual(step([todo('w/T1')], { hold: ['w/T1'] }), { seen: {}, waits: [] }, 'an overnight triage holds it');
   assert.deepEqual(step([todo('w/T1')], { gate: { ...gate, manual: 'hub' } }), { seen: {}, waits: [] }, 'Pause hub holds the pull');
-  assert.deepEqual(step([todo('w/T1')], { gate: { ...gate, machine: { state: 'busy' } } }), { seen: {}, waits: [] }, 'a busy host holds the pull');
-  assert.deepEqual(step([todo('w/T1', { bumpedAt: t0.toISOString() })], { gate: { ...gate, machine: { state: 'busy' } } }), { seen: {}, waits: [] }, 'for a bumped card too');
+  assert.deepEqual(step([todo('w/T1', { bumpedAt: t0.toISOString() })], { gate: { ...gate, manual: 'hub' } }), { seen: {}, waits: [] }, 'for a bumped card too');
   assert.deepEqual(step([todo('w/T1', { blocked: true })]), { seen: {}, waits: [] }, 'blocked');
   assert.deepEqual(step([todo('w/T1', { refusal: 'refused' })]), { seen: {}, waits: [] }, 'a standing refusal is the refused wait');
 });

@@ -14,7 +14,7 @@ import { buildName } from '../board/task-build.mjs';
 import { appendStatus, cardName, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
 import { isForced, rankOn } from '../board/owner-marks.mjs';
-import { untilHostEases } from '../board/test-runs.mjs';
+import { untilHostEases } from '../board/host-eases.mjs';
 import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
@@ -297,11 +297,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     update(run.board, run.key, { state: undefined, port: undefined, https: undefined, ...(!run.ready ? { sha: undefined } : {}) });
   }
   // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
-  // A build waits its turn in the host's line, then for a busy host, its entry's waits saying on what, and holds the turn
-  // until its server answers, or an app build ends. metadata's tap: the owner tapped Build. → once it starts or waits;
+  // A build waits its turn in the line, then for a busy host, its entry's waits saying on what, and holds the turn
+  // until its server answers or its app build ends. metadata's tap: the owner tapped Build. → once it starts or waits;
   // one that fails after a wait says so on its card. source: Main's repo (board-repo.mjs boardRepo). handOver: Main's old
-  // run stops once the turn comes. A card's build is named by its entry's id, which a Kill says; again: the hub starts the
-  // card's build again by itself, so it keeps that name.
+  // run stops once the turn comes. A card's build is named by its entry's id, as Kill says; again: the hub starts the
+  // build again by itself, keeping that name.
   /** @param {any} board @param {string} key @param {string} worktree @param {any} [metadata] @param {{preface?: string, asked?: number, source?: any, handOver?: boolean, again?: boolean}} [how] */
   async function launch(board, key, worktree, metadata = {}, { preface = '', asked = Date.now(), source, handOver = false, again = false } = {}) {
     if (!worktree) throw new BuildError('This task has no valid worktree.');
@@ -332,11 +332,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const { signal } = run.left;
       try {
         signal.throwIfAborted();
-        run.turn = await heldTurn(card ? await cardName(board.dir, key) : `/${board.route} main`, {
-          kind: 'build', check: true, tap: Boolean(entry.tap), first: card ? await rankOn(board.dir, key) : 0, asked, site: board.dir, key: card ? key : null, signal, onWait,
-          id: run.entry, ...(!card && !entry.tap && { onYield: () => giveWay(run) }),
-        });
-        await untilHostEases({ say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });
+        const job = { kind: 'build', key: card ? key : null, site: board.dir, card: card ? await cardName(board.dir, key) : `/${board.route} main`, tap: Boolean(entry.tap), first: card ? await rankOn(board.dir, key) : 0 };
+        run.turn = await heldTurn(job.card, { ...job, check: true, asked, signal, onWait, id: run.entry, ...(!card && !job.tap && { onYield: () => giveWay(run) }) });
+        await untilHostEases({ job, say: () => onWait(null, "this Mac is busy, so it starts when it's normal"), forced: () => card && isForced(board.dir, key), signal });
         // Its branch may have moved on.
         if (waited && card) run.sha = await git(worktree, 'rev-parse', 'HEAD');
         const argv = await turnArgv([script, key, worktree]);

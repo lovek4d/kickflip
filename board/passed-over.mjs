@@ -18,7 +18,7 @@ export const PASSED_OVER_AFTER = 10 * 60000;
 export function passedOverStep(seen, items, { cap, hold = [], gate, now }) {
   const { pulls, held, free } = pullOf(items, { cap, hold });
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const due = pulls.filter((key) => !heldFor(gateFor(gate, byKey.get(key).forcedAt), 'claude', true));
+  const due = pulls.filter((key) => !heldFor(gateFor(gate, byKey.get(key).forcedAt), 'claude'));
   const next = Object.fromEntries(due.map((key) => [key, seen[key] || now.toISOString()]));
   const waits = due.filter((key) => now - Date.parse(next[key]) >= PASSED_OVER_AFTER).map((key) => {
     const card = byKey.get(key);

@@ -1,5 +1,4 @@
 import { test } from 'node:test';
-import { holdKindOf } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, needsOrchestrator } from './domain.mjs';
@@ -51,72 +50,14 @@ test("landStep gives a verified card's land one step for every way its lander ca
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { skip: { step: 'blocked', blocked: 'by #12' } }), { step: 'blocked', blocked: 'by #12', relaunched: 1 });
 });
 
-// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-const HELD_NOW = Date.parse('2026-12-04T06:00:00Z');
-const heldBoard = (items, { agents = {}, ...more } = {}) => Object.fromEntries(buildBoard({
-  now: HELD_NOW, owner: {}, events: [], threads: {}, working: {},
-  hostHold: { cause: 'memory', since: '2026-12-04T05:00:00.000Z', kinds: ['claude', 'codex'] },
-  files: [{ slug: 'w', agents, itemFile: { internal: true, items } }], ...more,
-}).items.map((i) => [i.id, i.busyHold ?? null]));
 const readyItem = (id, more) => ({ id, title: `feat: ${id}`, phase: 'ready', ready_at: '2026-12-04T04:00:00.000Z', ...more });
 const progressItem = (id) => ({ id, title: `feat: ${id}`, lane: 'progress' });
 const mainRun = (more) => ({ main: { kind: 'claude', started: '2026-12-04T05:30:00.000Z', ...more } });
-const words = (cause) => `Paused: this Mac is busy (${cause}). Starts when it's normal.`;
 // A tracked build whose launch was held (runs.mjs launchState's tracked entry): pid null, never launched.
 const unlaunched = (kind = 'claude') => ({ kind, pid: null, relaunched: false, alive: false, limited: false });
 
-test('a ready task whose build a busy host keeps from the pull reads the hold, counted from when it began to wait', () => {
-  const held = heldBoard([
-    readyItem('A1'),
-    readyItem('A2', { ready_at: '2026-12-04T05:40:00.000Z' }),
-    readyItem('A3', { phase: 'staging' }),
-    readyItem('A4', { blocked_until: 'the release is out' }),
-    readyItem('A5'),
-  ], { events: [{ id: 'cb', ts: '2026-12-04T05:50:00Z', kind: 'card-bump', data: { key: 'w/A5' } }] });
-  assert.deepEqual(held, {
-    A1: { words: words('memory'), since: '2026-12-04T05:00:00.000Z' },
-    A2: { words: words('memory'), since: '2026-12-04T05:40:00.000Z' },
-    A3: null,
-    A4: null,
-    A5: { words: words('memory'), since: '2026-12-04T05:00:00.000Z' },
-  }, 'the bumped one, A5, too');
-});
-
-test("a busy host's hold names its cause, load, memory or both, and no hold reads nothing", () => {
-  const read = (hostHold) => heldBoard([readyItem('A1')], { hostHold }).A1?.words ?? null;
-  const hold = (cause) => ({ cause, since: '2026-12-04T05:00:00.000Z', kinds: ['claude'] });
-  assert.deepEqual(['load', 'memory', 'both'].map((c) => read(hold(c))), [words('load'), words('memory'), words('load and memory')]);
-  assert.equal(read(null), null);
-});
-
-test('a build In Progress waiting on a launch the busy host holds reads the hold, and a running one does not', () => {
-  const ids = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7'];
-  const held = heldBoard(ids.map(progressItem), {
-    agents: {
-      B1: mainRun(),
-      B2: mainRun(),
-      B3: mainRun({ pause: { cause: 'usage', words: 'usage limit', at: '2026-12-04T05:10:00.000Z', paused: '2026-12-04T05:20:00.000Z' } }),
-      B4: mainRun({ pause: { cause: 'usage', words: 'usage limit', at: '2026-12-04T05:10:00.000Z', paused: '2026-12-04T05:20:00.000Z', until: '2026-12-04T09:00:00.000Z' } }),
-      B5: mainRun({ done: '2026-12-04T05:40:00.000Z', handed_back: '2026-12-04T05:40:00.000Z', rerun: { at: '2026-12-04T05:45:00.000Z', from: 'orchestrator', text: 'Again.' } }),
-      B6: mainRun({ kind: 'codex' }),
-      B7: mainRun({ stopped: { at: '2026-12-04T05:40:00.000Z', run: 'build' } }),
-    },
-    launch: { tracked: { 'w/B1': unlaunched(), 'w/B6': unlaunched('codex'), 'w/B7': unlaunched() } },
-    hostHold: { cause: 'load', since: '2026-12-04T05:00:00.000Z', kinds: ['claude'] },
-  });
-  assert.deepEqual(held, {
-    B1: { words: words('load'), since: '2026-12-04T05:30:00.000Z' },
-    B2: null,
-    B3: { words: words('load'), since: '2026-12-04T05:20:00.000Z' },
-    B4: null,
-    B5: { words: words('load'), since: '2026-12-04T05:45:00.000Z' },
-    B6: null,
-    B7: null,
-  });
-});
-
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
-test('every launch due reads the hold on its card exactly when only the busy host holds it', () => {
+test('one list holds every kind of launch due, each once', () => {
   const at = (m) => `2026-12-04T05:${String(m).padStart(2, '0')}:00.000Z`;
   const red = { state: 'OPEN', isDraft: false, checks: { state: 'fail' }, failing: ['unit'], reviews: {}, headRefOid: 'a'.repeat(40), headRefName: 'F1' };
   const conflicting = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {}, mergeable: 'CONFLICTING', headRefOid: 'b'.repeat(40), headRefName: 'C1' };
@@ -139,30 +80,13 @@ test('every launch due reads the hold on its card exactly when only the busy hos
     tracked: { 'w/L1': unlaunched(), 'w/L2': unlaunched('codex') },
     stuckBefore: at(30),
   };
-  const snapshot = {
-    now: HELD_NOW, owner: {}, events: [{ id: 'cb', ts: at(50), kind: 'card-bump', data: { key: 'w/R2' } }], threads: {}, working: {},
-    hostHold: { cause: 'memory', since: at(0), kinds: ['claude'] }, launch,
+  const now = Date.parse('2026-12-04T06:00:00Z');
+  const built = buildBoard({
+    now, owner: {}, events: [], threads: {}, working: {}, launch,
     files: [{ slug: 'w', agents, itemFile: { internal: true, repo: 'o/r', items } }], prs: { 'o/r#1': red, 'o/r#2': conflicting },
-  };
-  const built = buildBoard(snapshot);
-  const due = launchesDue(built.items, { ...launch, now: HELD_NOW });
-  assert.deepEqual([...new Set(due.map((d) => d.run))].sort(), ['brief', 'fix', 'helper', 'planner', 'pull', 'rebase', 'relaunch', 'rerun', 'restart', 'resume']);
-  const busyOnly = (d) => d.builds &&snapshot.hostHold.kinds.includes(d.kind);
-  const lines = Object.fromEntries(built.items.filter((i) => i.busyHold).map((i) => [i.id, i.busyHold.since]));
-  assert.deepEqual(Object.keys(lines).sort(), [...new Set(due.filter(busyOnly).map((d) => d.key.slice(2)))].sort(), 'a line on every held launch, none on one that goes');
-  assert.deepEqual(Object.keys(lines).sort(), ['C1', 'F1', 'H1', 'L1', 'P1', 'P2', 'R1', 'R2', 'S1'], 'the bumped one, R2, too');
-  assert.deepEqual([lines.R1, lines.P1, lines.P2], [at(0), at(20), at(45)], 'from when its wait began, or the host turned busy if later');
-  // The planners and the Codex launch a Codex pause would still hold read no busy line.
-  assert.deepEqual(due.filter((d) => !busyOnly(d)).map((d) => [d.run, d.key]).sort(), [['brief', 'w/G1'], ['planner', 'w/Q1'], ['relaunch', 'w/L2']]);
-});
-
-test('a red fault on a held card wins over the busy hold', () => {
-  const agents = { B1: mainRun(), B2: mainRun() };
-  const held = heldBoard([progressItem('B1'), progressItem('B2')], {
-    agents, launch: { tracked: { 'w/B1': unlaunched(), 'w/B2': unlaunched() } }, loggedOut: { 'w/B1': true },
-    threads: { 'w/B2': [{ ts: '2026-12-04T05:35:00.000Z', who: 'claude', kind: 'status', phase: 'landing', test: 'end', failed: 2, text: 'landing: tests', run: '2026-12-04T05:30:00.000Z' }] },
   });
-  assert.deepEqual(held, { B1: null, B2: null });
+  const due = launchesDue(built.items, { ...launch, now });
+  assert.deepEqual(due.map((d) => `${d.run} ${d.key}`).sort(), ['brief w/G1', 'fix w/F1', 'helper w/H1', 'planner w/Q1', 'pull w/R1', 'pull w/R2', 'rebase w/C1', 'relaunch w/L1', 'relaunch w/L2', 'rerun w/P2', 'restart w/S1', 'resume w/P1']);
 });
 
 // [Every surface reads the stored land state](../docs/adr/2026-12-20-1900-every-surface-reads-the-stored-land-state.md)
@@ -3323,14 +3247,6 @@ test("a refusal a hold wrote doesn't stand: the card shows none and the pull tak
     assert.deepEqual([held.refusal, pullOf([held]).pullable], [null, ['w/T-1']], hold);
   }
   assert.ok(card('Work is paused: words alone are no hold').refusal);
-});
-
-test("a hold's kind is the pause its words name first: the owner's, the agent's usage, then the busy host", () => {
-  const busy = { state: 'normal', manual: null, codex: { past: false }, machine: { state: 'busy', reason: 'load high' } };
-  assert.equal(holdKindOf(busy, 'claude'), 'busy');
-  assert.equal(holdKindOf({ ...busy, state: 'paused' }, 'claude'), 'usage');
-  assert.equal(holdKindOf({ ...busy, codex: { past: true } }, 'codex'), 'usage');
-  assert.equal(holdKindOf({ ...busy, state: 'paused', manual: 'hub' }, 'claude'), 'manual');
 });
 
 // docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md

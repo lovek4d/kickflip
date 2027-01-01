@@ -393,7 +393,7 @@ import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readText } from '../shared/request-body.mjs';
 import { callHub } from '../shared/hub-call.mjs';
-import { readUsageGate, gateFor, heldFor, tasksInProgressCap, pausesRunning } from '../shared/usage-gate.mjs';
+import { readUsageGate, gateFor, heldFor, tasksInProgressCap } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
@@ -1066,15 +1066,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // top ready cards, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
-  // review to the next pass. None but a land goes out while usage is paused; a busy Mac holds only the agents
-  // that build (shared/usage-gate.mjs heldFor), each launch checking
+  // review to the next pass. None but a land goes out while usage is paused (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A stopped planner resumes first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
   let heldByPause = false;
   // Whether Claude's own limit, which holds even a forced card, held at the last pass.
-  const limitHolds = (gate) => pausesRunning(gateFor(gate, true), 'claude');
+  const limitHolds = (gate) => heldFor(gateFor(gate, true), 'claude');
   let atLimit = false;
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
   // board's data signals: the minute's check runs it.
@@ -1119,7 +1118,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns. Forced ones need no turn. A card
     // with a builder by now isn't started again.
-    const due = launches.filter((d) => d.run === 'pull' && !heldFor(gateFor(gate, d.forced), d.kind, d.builds));
+    const due = launches.filter((d) => d.run === 'pull' && !heldFor(gateFor(gate, d.forced), d.kind));
     const wants = due.filter((d) => !d.forced).map(({ key, rank, from }) => ({ key, first: rank, readied: from }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
     const forced = due.filter((d) => d.forced).map((d) => d.key);
@@ -1338,7 +1337,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // limit starting or ending, which is all that holds a forced card.
     const gate = readUsageGate();
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
-    if (checkAuto.stopped() || launchDue || (heldByPause && !heldFor(gate, 'claude', true)) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude')) || atLimit !== limitHolds(gate)
+    if (checkAuto.stopped() || launchDue || heldByPause !== heldFor(gate, 'claude') || pausesLive || atLimit !== limitHolds(gate)
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
     else track(sureRead("whether the triage went out isn't known", triageDue).then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());

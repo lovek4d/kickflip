@@ -1,30 +1,11 @@
-// docs/adr/2026-12-01-2300-a-busy-host-refusal-is-not-an-unfinished-lander-exit.md
-// data/held-starts.json {<key>: iso}: when a busy host last refused a start made inside a run the board launched on that
-// card (actor.mjs actorNow).
-import path from 'node:path';
-import { editJSON, readJSON } from './files.mjs';
-import { actorNow } from './actor.mjs';
+// What a pause leaves of an agent's start: the refusal of one it holds, and a run it stopped.
 import { BoardError } from './checks.mjs';
-import { holdKindOf, limitStop, pauseReasonFor } from '../shared/usage-gate.mjs';
+import { limitStop, pauseReasonFor } from '../shared/usage-gate.mjs';
 
-const fileOf = (site) => path.join(site, 'data', 'held-starts.json');
-
-// The refusal of a start of kind that gate holds, with the hold's kind, which a Todo card's pull waits out
-// (runs.mjs leaveReady).
-export const holdError = (why, gate, kind) => Object.assign(new BoardError(why), { hold: holdKindOf(gate, kind) });
-
-// Refuses a start of kind that gate holds. A busy host's refusal marks the run this command runs in as held; a start made
-// outside a launched run marks nothing.
-export async function refuseHeld(site, gate, kind) {
-  const refusal = holdError(pauseReasonFor(gate, kind), gate, kind);
-  const key = actorNow().run?.key;
-  if (refusal.hold === 'busy' && site && key) await editJSON(fileOf(site), (held) => { held[key] = new Date().toISOString(); });
-  throw refusal;
-}
-
-export const heldStarts = (site) => readJSON(fileOf(site), {});
+// The refusal of a start of kind that gate holds. hold says so, which a Todo card's pull waits out (runs.mjs
+// leaveReady).
+export const holdError = (gate, kind) => Object.assign(new BoardError(pauseReasonFor(gate, kind)), { hold: 'paused' });
 
 // Whether the lander or rebase run of entry (landers.json, rebases.json), whose process has gone, was stopped by a usage
-// limit Keep going leaves (shared/usage-gate.mjs limitStop) or by a busy host's refusal since its launch (at): nothing
-// failed, so it spends no relaunch.
-export const stoppedByHold = (held, key, entry) => Boolean(entry.limited || limitStop(entry.log) || held[key] > entry.at);
+// limit Keep going leaves (shared/usage-gate.mjs limitStop): nothing failed, so it spends no relaunch.
+export const stoppedByLimit = (entry) => Boolean(entry.limited || limitStop(entry.log));

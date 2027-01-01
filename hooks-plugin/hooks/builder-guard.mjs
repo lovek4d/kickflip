@@ -6,7 +6,10 @@
 // so it isn't blocked. `git add` in every form passes: builders commit in their worktrees
 // (docs/adr/2026-11-14-0720-a-builder-guard-refuses-push-and-broad-kills.md). Every Codex agent the board launches runs
 // it too, as a Codex hook (board/agents.mjs codexGuards,
-// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md).
+// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md). While the host is busy it also refuses
+// a heavy command (heavy-commands.mjs) of any agent the board launched, a reader in the main checkout among them, and
+// names `turn`, which waits for the host
+// ([A busy host holds only heavy work](../../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)).
 //
 // With `orchestrator`, on Bash and the Slack connector's tools, in every session the hub starts or resumes
 // (board/agents.mjs BG_SETTINGS): a PR description edited with gh, and every Slack connector tool that isn't one that
@@ -15,7 +18,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { STAMP } from '../../board/actor.mjs';
+import { readMachineState } from '../../shared/machine-gate.mjs';
 import { gitCall, shellCommands } from '../../shared/shell-commands.mjs';
+import { heavyIn } from './heavy-commands.mjs';
 
 const WORKTREES = path.join(os.homedir(), '.claude', 'kickflip', 'worktrees') + path.sep;
 
@@ -59,9 +65,15 @@ const SLACK_READS = new Set([
 
 const ROLES = {
   builder(input) {
-    if (input.tool_name !== 'Bash' || !(input.cwd + path.sep).startsWith(WORKTREES)) return null;
-    const what = shellCommands(String(input.tool_input?.command)).map(builderRefusal).find(Boolean);
-    if (!what) return null;
+    if (input.tool_name !== 'Bash') return null;
+    const inWorktree = (input.cwd + path.sep).startsWith(WORKTREES);
+    if (!inWorktree && !process.env[STAMP]) return null;
+    const command = String(input.tool_input?.command);
+    const what = inWorktree && shellCommands(command).map(builderRefusal).find(Boolean);
+    if (!what) {
+      const heavy = readMachineState().state === 'busy' && heavyIn(command);
+      return heavy ? `The host is busy, so ${heavy} waits its turn: run it with the board's turn tool, or as \`kickflip board --site <route> turn -- <command>\`, which starts it once the host eases. One test file and a type check run directly.` : null;
+    }
     return what === 'git push'
       ? 'A builder never pushes: the board pushes after land. Commit in your worktree and finish with `builder done`.'
       : `A builder session refuses ${what}. Stop one process by its pid, or the board's own stop commands.`;

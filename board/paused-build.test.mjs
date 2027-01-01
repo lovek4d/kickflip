@@ -20,7 +20,6 @@ const closed = { ...open, done: at(9), handed_back: at(9), verified: { at: at(10
 const midway = (words, cause = 'usage', more = {}) => ({ main: { ...open, pause: { cause, words, at: at(18), paused: at(19), ...more } } });
 const worked = [{ ts: at(5), who: 'claude', kind: 'status', phase: 'building', text: 'Working: writing the test', run: at(4) }];
 const fixing = { land: { state: 'fixing', from: 'land', reason: 'tests failed', since: at(19) } };
-const busy = { hostHold: { cause: 'memory', since: at(1), kinds: ['claude'] }, launch: {} };
 
 const text = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 // Task A1 as its row draws it: its status lines, the footer's words after the time, whether its bars are grey and
@@ -46,7 +45,6 @@ function drawn(item, agents, snapshot = {}, second = {}) {
 const CAUSES = [
   ['the usage limit', 'paused · usage limit', { agents: midway('usage limit') }, { snapshot: { landHeld: { claude: 'usage limit' } } }],
   ['Pause hub', 'hub paused', { agents: midway('hub paused') }, { snapshot: { landHeld: { claude: 'hub paused' } } }],
-  ['a busy host', 'paused · host busy', { agents: midway('usage limit'), snapshot: busy }, { snapshot: { ...busy, landHeld: { claude: 'host busy' } } }],
   ['a task block', 'paused · blocked by A2', { agents: midway('blocked by A2', 'blocked'), item: { deps: ['A2'] } }, { item: { deps: ['A2'] } }],
   ["the owner's block", 'paused · blocked', { agents: midway('blocked', 'held'), item: { held: true } }, { item: { held: true } }],
 ];
@@ -84,21 +82,15 @@ test('a paused task with a red fault keeps its red line, and the pause stays in 
   assert.deepEqual(failed.status.map((s) => s.replace(/ \(\w+\)$/, '')), ['Not merged: tests failed']);
 });
 
-test("a busy host is why a paused build's footer gives while it holds its resume, a red fault or not", () => {
-  const out = drawn({}, midway('usage limit'), { ...busy, loggedOut: { 'w/A1': true } });
-  assert.equal(out.footer, 'paused · host busy (11m)');
-});
-
 test('once its block has ended, a build stopped mid-way that the full task limit keeps paused waits for a slot', () => {
   const stopped = midway('blocked by A2', 'blocked');
   // A2 In Progress holds the board's one slot.
   const full = (cap, snapshot = {}) => drawn({}, stopped, { launch: { cap }, ...snapshot }, { lane: 'progress' });
   const it = full(1);
   assert.deepEqual([it.status, it.footer, it.grey, it.row], [[], 'paused · waiting for a slot (11m)', true, 'paused · waiting for a slot (11m)']);
-  // A usage pause or a busy host holding it as well is why, a slot free or not.
+  // A usage pause holding it as well is why, a slot free or not.
   for (const cap of [1, 2]) {
     assert.equal(full(cap, { landHeld: { claude: 'usage limit' }, launch: { cap, pausing: { claude: true } } }).footer, 'paused · usage limit (11m)');
-    assert.equal(full(cap, { ...busy, landHeld: { claude: 'host busy' }, launch: { cap } }).footer, 'paused · host busy (11m)');
   }
   assert.doesNotMatch(full(2).footer, /waiting/, 'a slot is free');
 });

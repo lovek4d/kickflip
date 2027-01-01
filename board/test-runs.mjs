@@ -1,11 +1,10 @@
 // A worktree's or checkout's test runs: the node test runner or the repo's test script, cut off with all it started at
-// its limit, the rerun of failing files on the base, the host's turns and busy wait, and passTests' verdict, for lands
+// its limit, the rerun of failing files on the base, the host's turns, and passTests' verdict, for lands
 // (land.mjs), hand-backs (finish.mjs), `board.mjs test` (commands.mjs) and the nightly suite (hub/nightly-suite.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, landRefusal } from './checks.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -13,7 +12,6 @@ import { affectedTests, browserTests, checkTests, ownTests } from './affected.mj
 import { releaseVersion } from './commit-message.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 import { hostTmpEnv, isDeadRunDir, makeRunDir } from '../shared/run-dir.mjs';
-import { readMachineState } from '../shared/machine-gate.mjs';
 import { besideTheLine, holdFile, holdingTurn, turnArgv, turnEnv } from './turn-line.mjs';
 import { saying, spoken } from '../shared/refs.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
@@ -406,28 +404,6 @@ export async function onCheckout(repo, ref, why, fn) {
   }
 }
 
-// docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
-// Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
-// the sidebar's Hub row and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
-// wait. Every heavy job waits here before it starts, bumped or not
-// ([A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)),
-// but a task's on Force run (forced(), asked again at each read, so one turned on meanwhile ends the wait).
-// wait(ms) is the pause between reads, which ends as signal aborts: the wait then throws the signal's reason.
-// → whether it had to wait
-export const HOST_BUSY = 'waiting: the host is busy';
-const HOST_RECHECK_MS = 30_000;
-/** @param {{say?: any, report?: any, wait?: any, forced?: () => Promise<boolean>, signal?: AbortSignal}} [opts] */
-export async function untilHostEases({ say = console.log, report, wait = sleep, forced = async () => false, signal } = {}) {
-  const held = async () => readMachineState().state === 'busy' && !await forced();
-  if (!await held()) return false;
-  say(HOST_BUSY);
-  await report?.update(HOST_BUSY, { busy: true, hostBusy: true });
-  do {
-    try { await wait(HOST_RECHECK_MS, undefined, { signal }); } finally { signal?.throwIfAborted(); }
-  } while (await held());
-  return true;
-}
-
 // [Every test run on the host waits in one line](../docs/adr/2026-12-22-0420-every-test-run-on-the-host-waits-in-one-line.md)
 // [One heavy job runs at a time on the host](../docs/adr/2026-12-24-0130-one-heavy-job-runs-at-a-time-on-the-host.md)
 // The one way tests get to run on the host: a land's and the nightly suite's hold its turn (turn-line.mjs holdingTurn,
@@ -449,7 +425,7 @@ export function testTurn(card, fn, { say = console.log, report, onWait, outside 
 export const stoppedTests = ({ after, why, files }) => `tests stopped past their time limit of ${after} in ${files.join(', ') || 'the test runner'} (${why})`;
 
 // Runs the worktree's tests (runTests, else the full suite) at once, the caller having waited for its turn (testTurn)
-// and the host (untilHostEases), refusing on a failure with each failing test, or on a run stopped past its time limit
+// and the host (host-eases.mjs untilHostEases), refusing on a failure with each failing test, or on a run stopped past its time limit
 // with the files still running, and outcome, what the refusal left undone.
 // report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).
 // onBaseRun, when given, runs the failing test files on base (failingOnBase's answer) once the run fails

@@ -842,7 +842,7 @@ test('a verified card whose land is running starts no second land', async (t) =>
 });
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
-test('a lander that exited without landing on a checked card is relaunched once the host eases, and exiting again is a fault', async (t) => {
+test('a lander that exited without landing on a checked card is relaunched once a pause ends, and exiting again is a fault', async (t) => {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -857,29 +857,28 @@ test('a lander that exited without landing on a checked card is relaunched once 
   const worktree = path.join(home, 'wt');
   fs.mkdirSync(worktree);
   const verified = '2026-11-14T03:54:50.052Z';
-  // Verified and handed back; its lander was launched and has gone (builder start refused it on a busy host).
+  // Verified and handed back; its lander was launched and has gone.
   fs.writeFileSync(path.join(data, 'agents', 'H4.json'), JSON.stringify({ started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], handed_back: '2026-11-13T21:00:00.000Z', verified: { at: verified }, worktree: { path: worktree, branch: 'H4', repo: clone } }));
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [{ id: 'H4', title: 'fix: verified', lane: 'progress', land: { state: 'verified', since: verified, refused: 'tests failed in a.test.mjs' } }] }));
   const landersFile = path.join(data, 'landers.json');
   fs.writeFileSync(landersFile, JSON.stringify({ 't/H4': { verified, session: true, pid: 2 ** 22 + 12345 } }));
-  const busy = path.join(kickflip, 'machine-state.json');
-  fs.writeFileSync(busy, JSON.stringify({ state: 'busy', reason: 'load high' }));
+  pauseHub(home, 'forever');
   const landers = () => JSON.parse(fs.readFileSync(landersFile, 'utf8'));
   const card = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.find((c) => c.key === 't/H4');
   const { runs, launch, gone } = launcher(t);
   const board = await startBoard(t, { site, launch });
   await board.settled();
-  assert.equal(runs.length, 0, 'none launches while the host is busy');
+  assert.equal(runs.length, 0, 'none launches while paused');
   assert.deepEqual(landers()['t/H4'], { verified, session: true, pid: 2 ** 22 + 12345 },'and the card stays due');
-  assert.equal((await card()).landLine.words, 'Merge paused: host busy');
+  assert.equal((await card()).landLine.words, 'Merge paused: hub paused');
   const holdLines = () => fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => [m.line, m.text]);
   board.minute();
   await board.settled();
-  assert.deepEqual(holdLines(), [['held', 'Merge paused: host busy']], 'a hold writes one line when it starts, not one per pass');
-  fs.writeFileSync(busy, JSON.stringify({ state: 'normal', reason: null }));
+  assert.deepEqual(holdLines(), [['held', 'Merge paused: hub paused']], 'a hold writes one line when it starts, not one per pass');
+  pauseHub(home);
   await wrote(board);
-  assert.equal(runs.length, 1, 'the host eased: a lander launches');
-  assert.deepEqual(holdLines(), [['held', 'Merge paused: host busy'], ['held-ended', 'Resumed']], 'and one line when it ends');
+  assert.equal(runs.length, 1, 'the pause ended: a lander launches');
+  assert.deepEqual(holdLines(), [['held', 'Merge paused: hub paused'], ['held-ended', 'Resumed']], 'and one line when it ends');
   assert.match(runs[0].prompt, /You are the headless lander/, 'a fresh lander, not the builder resumed again');
   assert.deepEqual([landers()['t/H4'].pid, landers()['t/H4'].relaunched], [runs[0].pid, 1]);
   assert.equal((await card()).land.hold.step, 'running');
@@ -893,8 +892,7 @@ test('a lander that exited without landing on a checked card is relaunched once 
   assert.deepEqual([faulted.land.state, faulted.landLine.words, faulted.waits[0].kind], ['failed', 'Not merged: its merge stopped twice before it finished', 'stale']);
 });
 
-// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
-test("a bumped card's lander waits for a busy host like the one beside it, and launches first once it eases", async (t) => {
+test("a bumped card's lander waits out a pause like the one beside it, and launches first once it ends", async (t) => {
   const home = emptyHome();
   const site = path.join(home, 'site');
   const data = path.join(site, 'data');
@@ -914,14 +912,14 @@ test("a bumped card's lander waits for a busy host like the one beside it, and l
   }
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: ['H5', 'H6'].map((id) => ({ id, title: 'fix: bumped or not', lane: 'progress', land: { state: 'verified', since: verified, refused: 'tests failed in a.test.mjs' } })) }));
   fs.writeFileSync(path.join(data, 'events.jsonl'), `${JSON.stringify({ id: 'cb1', ts: '2026-11-14T04:00:00.000Z', kind: 'card-bump', data: { key: 't/H6' } })}\n`);
-  fs.writeFileSync(path.join(kickflip, 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
+  pauseHub(home, 'forever');
   const card = async (key) => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.find((c) => c.key === key);
   const { runs, launch } = launcher(t);
   const board = await startBoard(t, { site, launch });
   await board.settled();
   assert.equal(runs.length, 0);
-  for (const key of ['t/H5', 't/H6']) assert.equal((await card(key)).landLine.words, 'Merge paused: host busy');
-  fs.writeFileSync(path.join(kickflip, 'machine-state.json'), JSON.stringify({ state: 'normal', reason: null }));
+  for (const key of ['t/H5', 't/H6']) assert.equal((await card(key)).landLine.words, 'Merge paused: hub paused');
+  pauseHub(home);
   await wrote(board);
   assert.deepEqual(runs.map((r) => r.cwd), ['H6', 'H5'].map((id) => path.join(home, `wt-${id}`)));
   assert.equal((await card('t/H6')).land.hold.step, 'running');
@@ -1293,21 +1291,17 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.equal(b.runs.length, 3);
 });
 
-// [A busy host holds only builder agents and heavy work](../docs/adr/2026-12-29-0510-a-busy-host-holds-only-builder-agents-and-heavy-work.md)
-const hostBusy = (home) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
 const bumpedBefore = (data, ...ids) => fs.writeFileSync(path.join(data, 'events.jsonl'), ids.map((id) => `${JSON.stringify({ id: `cb-${id}`, ts: new Date().toISOString(), kind: 'card-bump', data: { key: `t/${id}` } })}\n`).join(''));
 
-test('on a busy host neither the pull nor a Bump tap starts a bumped ready task, whose line says why; once it eases the bumped ones start first', async (t) => {
+test('under a pause neither the pull nor a Bump tap starts a bumped ready task; once it ends the bumped ones start first', async (t) => {
   const b = oneLaunchBoard(t, ['R1', 'R2', 'R3'].map((id) => ({ id, title: `feat: ${id}`, phase: 'ready', size: 'large' })));
   bumpedBefore(b.data, 'R3');
-  hostBusy(b.home);
+  pauseHub(b.home, 'forever');
   const { board, send } = await b.start();
   await send('card-bump', { key: 't/R2' });
   assert.equal(b.runs.length, 0);
   for (const id of ['R1', 'R2', 'R3']) assert.deepEqual([b.item(id).lane, b.item(id).phase], ['todo', 'ready']);
-  const { items } = await fetch(`${board.base}/api/board`).then((r) => r.json());
-  assert.match(items.find((i) => i.id === 'R2').busyHold.words, /^Paused: this Mac is busy/);
-  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
+  pauseHub(b.home);
   board.minute();
   await board.settled();
   assert.deepEqual(b.runs.map((r) => /"key":"t\/(R\d)"/.exec(r.prompt)[1]), ['R2', 'R3', 'R1']);
@@ -1332,10 +1326,8 @@ test("a board copied under another HOME runs inert: its start pulls no ready tas
   assert.ok(!fs.existsSync(path.join(b.data, 'agents', 'R1.json')));
 });
 
-// docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: a hold refuses nothing.
-// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
-test('a launch a busy host holds never launches and reads the hold on its card from the served board, and clears when it launches', async (t) => {
+// [A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+test('on a busy host the pull, a launch left unmade and a stuck build all start', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: ready', phase: 'ready', size: 'large' }, { id: 'P1', title: 'feat: running', lane: 'progress' },
     { id: 'S1', title: 'feat: stuck', lane: 'progress', lane_at: '2026-12-01T00:00:00.000Z' }]);
   const since = '2026-12-04T05:00:00.000Z';
@@ -1344,17 +1336,9 @@ test('a launch a busy host holds never launches and reads the hold on its card f
   fs.writeFileSync(path.join(b.data, 'agents', 'P1.json'), JSON.stringify({ kind: 'claude', started: since }));
   fs.writeFileSync(path.join(b.data, 'headless-builders.json'), JSON.stringify({ 't/P1': { kind: 'claude', pid: null, relaunched: false } }));
   const { board } = await b.start();
-  const holds = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.map((i) => [i.id, i.busyHold?.words ?? null]).sort();
-  const words = "Paused: this Mac is busy (memory). Starts when it's normal.";
-  assert.deepEqual(await holds(), [['P1', words], ['R1', words], ['S1', words]], 'the pull, the held launch and the stuck build');
   board.minute();
   await board.settled();
-  assert.equal(b.runs.length, 0, 'nothing launches while the host is busy');
-  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
-  board.minute();
-  await board.settled();
-  assert.deepEqual(b.runs.map((r) => /builder_start \{"key":"t\/(\w+)/.exec(r.prompt)?.[1] ?? 'resumed').sort(), ['P1', 'R1', 'S1'].sort(), 'each launches once the host eases');
-  assert.deepEqual(await holds(), [['P1', null], ['R1', null], ['S1', null]]);
+  assert.deepEqual(b.runs.map((r) => /builder_start \{"key":"t\/(\w+)/.exec(r.prompt)?.[1] ?? 'resumed').sort(), ['P1', 'R1', 'S1']);
 });
 
 const readyAndUnrefused = (b, id) => assert.deepEqual([b.item(id).lane, b.item(id).phase, b.thread(id).filter((m) => m.line === 'build-refused')], ['todo', 'ready', []], id);
@@ -1379,9 +1363,9 @@ test('the pull refuses a ready task for its title once, whatever its refusal lin
   assert.equal(b.runs.length, 0);
 });
 
-test('a bad title still refuses a ready task on a busy host', async (t) => {
+test('a bad title still refuses a ready task under a pause', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'T1', title: 'Untitled work', phase: 'ready', size: 'large' }]);
-  hostBusy(b.home);
+  pauseHub(b.home, 'forever');
   await b.start();
   assert.equal(b.item('T1').phase, 'ready');
   const last = b.thread('T1').filter((m) => m.kind !== 'audit').at(-1);
@@ -1389,31 +1373,26 @@ test('a bad title still refuses a ready task on a busy host', async (t) => {
   assert.match(last.text, /title/);
 });
 
-// The hold begins between the pass's read of the gate and the second task's start: during the first one's launch.
-for (const [what, begin, lift] of [
-  ['a busy host', (b) => hostBusy(b.home), (b) => fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'))],
-  ['a pause', (b) => pauseHub(b.home, 'forever'), (b) => pauseHub(b.home)],
-]) {
-  test(`a task the pull picks as ${what} begins stays ready with no refusal, and the pull takes it once the hold lifts`, async (t) => {
-    const b = oneLaunchBoard(t, [{ id: 'P1', title: 'feat: first', phase: 'ready', size: 'large' }, { id: 'P2', title: 'feat: second', phase: 'ready', size: 'large' }]);
-    const launch = b.launch;
-    let held = false;
-    b.launch = (...args) => { if (!held) { held = true; begin(b); } return launch(...args); };
-    const { board } = await b.start();
-    assert.equal(b.runs.length, 1);
-    readyAndUnrefused(b, 'P2');
-    const holdLines = () => b.thread('P2').filter((m) => ['held', 'held-ended', 'host-busy'].includes(m.line)).map((m) => m.line);
-    board.minute();
-    await board.settled();
-    assert.deepEqual(holdLines(), ['held']);
-    lift(b);
-    board.minute();
-    await board.settled();
-    assert.equal(b.runs.length, 2);
-    assert.equal(b.item('P2').lane, 'progress');
-    assert.deepEqual(holdLines(), ['held', 'held-ended']);
-  });
-}
+// The pause begins between the pass's read of the gate and the second task's start: during the first one's launch.
+test('a task the pull picks as a pause begins stays ready with no refusal, and the pull takes it once the pause ends', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'P1', title: 'feat: first', phase: 'ready', size: 'large' }, { id: 'P2', title: 'feat: second', phase: 'ready', size: 'large' }]);
+  const launch = b.launch;
+  let held = false;
+  b.launch = (...args) => { if (!held) { held = true; pauseHub(b.home, 'forever'); } return launch(...args); };
+  const { board } = await b.start();
+  assert.equal(b.runs.length, 1);
+  readyAndUnrefused(b, 'P2');
+  const holdLines = () => b.thread('P2').filter((m) => ['held', 'held-ended'].includes(m.line)).map((m) => m.line);
+  board.minute();
+  await board.settled();
+  assert.deepEqual(holdLines(), ['held']);
+  pauseHub(b.home);
+  board.minute();
+  await board.settled();
+  assert.equal(b.runs.length, 2);
+  assert.equal(b.item('P2').lane, 'progress');
+  assert.deepEqual(holdLines(), ['held', 'held-ended']);
+});
 
 // docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md
 test('a pull the board refused, cleared by builder pick before the next pass, is pulled on that pass', async (t) => {
@@ -1508,7 +1487,6 @@ const usageAt = (home, used) => {
 const FORCED = { force_run: '2026-12-29T14:00:00.000Z' };
 for (const [what, hold] of Object.entries({
   'under Pause hub': (b) => pauseHub(b.home, 'forever'),
-  'on a busy host': (b) => hostBusy(b.home),
   'under the usage pause': (b) => usageAt(b.home, 95),
   'with every slot taken': (b) => {
     const file = path.join(b.home, '.claude', 'kickflip', 'settings.json');
@@ -1571,14 +1549,6 @@ test("Force run off under a pause pauses the task's running build, and on again 
   assert.deepEqual(b.thread('R1').filter((m) => ['forced', 'unforced'].includes(m.command)).map((m) => [m.who, m.text]), [['love', 'Force run off']]);
   await send('card-force', { key: 't/R1', on: true });
   assert.equal(b.record('R1').pause, undefined);
-});
-
-test('a build started on Force run on a busy host runs on once it is off', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: forced', phase: 'ready', size: 'large', ...FORCED }]);
-  hostBusy(b.home);
-  const { send } = await b.start();
-  await send('card-force', { key: 't/R1', on: false });
-  assert.deepEqual([b.runs.length, b.record('R1').pause, b.record('R1').done], [1, undefined, undefined]);
 });
 
 test('a grill briefed during a pause waits on the card and launches when the pause lifts', async (t) => {

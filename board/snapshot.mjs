@@ -37,8 +37,7 @@ import { limitedUntil } from '../shared/gh.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { FOREVER } from '../hub/duration.mjs';
-import { forceRuns, gateFor, heldFor, holdOn, launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
-import { readMachineHold } from '../shared/machine-gate.mjs';
+import { forceRuns, gateFor, heldFor, launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
 import { readAgentModel } from '../shared/hub-settings.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
 import { ADAPTERS, adapterOf, logsDir } from '../shared/run-log.mjs';
@@ -53,31 +52,24 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 // What the board reads from outside data/ and the item files' folder, whose writes signal changes: board.json, this
 // board's entry in the hub's manifest (its GitHub repo, git remote and branch) and the Slack bridge's topic items.
 // landHeld {<kind>: words or null}: what holds the server's launches of a lander of each
-// kind, which a verified card's land step reads (land-step.mjs landStep). hostHold: while the host
-// is busy, {cause: load | memory | both, since: when it turned busy, kinds: the kinds of build it alone holds}, else null,
-// which a held card's status line reads (launch-holds.mjs busyHolds). plannersHeld: while a pause holds planners,
+// kind, which a verified card's land step reads (land-step.mjs landStep). hostBusy: whether the host is busy,
+// which the logo's state reads (board-hold.mjs). plannersHeld: while a pause holds planners,
 // {until: when it ends, null for no known end}, else null, which a briefed run's line reads (thread.mjs withBriefs), as it
-// does agentModel, Hub settings' Agents. launchHolds {<kind>: {build, other}}: what holds a launch of each kind
-// now, a builder agent's and any other's apart, each usage-gate.mjs holdOn's, which the logo's state reads (board-hold.mjs).
-// forced: landHeld, launchHolds and plannersHeld as they stand for a task on Force run (usage-gate.mjs gateFor), and
+// does agentModel, Hub settings' Agents. forced: landHeld and plannersHeld as they stand for a task on Force run (usage-gate.mjs gateFor), and
 // runs {<kind>: forceRuns'}, which its line reads (forced.mjs forceLine).
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);
   const gate = readUsageGate();
-  const { busy } = readMachineHold();
-  const kinds = Object.keys(ADAPTERS);
-  const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;
   return { cfg: await boardConfig(here), github: self?.github, local: self?.local, remote: self?.remote, branch: self?.branch,
-    hostHold, agentModel: readAgentModel(), ...holdsOf(gate),
-    forced: { ...holdsOf(gateFor(gate, true)), runs: Object.fromEntries(kinds.map((kind) => [kind, forceRuns(gate, kind)])) } };
+    hostBusy: gate.machine.state === 'busy', agentModel: readAgentModel(), ...holdsOf(gate),
+    forced: { ...holdsOf(gateFor(gate, true)), runs: eachKind((kind) => forceRuns(gate, kind)) } };
 }
-const holdsOf = (gate) => {
-  const each = (hold) => Object.fromEntries(Object.keys(ADAPTERS).map((kind) => [kind, hold(kind)]));
-  return { landHeld: each((kind) => launchHeldWords(gate, kind, true)),
-    launchHolds: each((kind) => ({ build: holdOn(gate, kind, true), other: holdOn(gate, kind) })),
-    plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null };
-};
+const eachKind = (of) => Object.fromEntries(Object.keys(ADAPTERS).map((kind) => [kind, of(kind)]));
+const holdsOf = (gate) => ({
+  landHeld: eachKind((kind) => launchHeldWords(gate, kind)),
+  plannersHeld: heldFor(gate, 'claude') ? { until: !gate.resets_at || gate.resets_at === FOREVER ? null : gate.resets_at } : null,
+});
 
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).
 export async function shownEvents(site) {
@@ -370,8 +362,8 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}),
     // The notes an unsorted task's intake wait compares it with the others by (likeness.mjs); no other card reads them.
     cardNotes: files.some(({ itemFile }) => itemFile.items.some((it) => it.lane === 'todo' && !sortedPhase(it.phase))) ? await cardNotesOf(files) : {},
-    // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
-    hostHold: outside.hostHold, plannersHeld: outside.plannersHeld, launchHolds: outside.launchHolds, forced: outside.forced, agentModel: outside.agentModel, launch: await launchState(here, { home }),
+    // launch: what the launches due read beside the cards (runs.mjs launchState).
+    hostBusy: outside.hostBusy, plannersHeld: outside.plannersHeld, forced: outside.forced, agentModel: outside.agentModel, launch: await launchState(here, { home }),
     queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landSessions,
     threadOf: threadCacheOf(here),
   };

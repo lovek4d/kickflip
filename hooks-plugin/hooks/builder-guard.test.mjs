@@ -5,11 +5,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import { tempDir } from '../../shared/temp-dir.mjs';
 
 const hook = fileURLToPath(new URL('./builder-guard.mjs', import.meta.url));
 const worktree = path.join(os.homedir(), '.claude', 'kickflip', 'worktrees', 'T-323');
-const run = (command, cwd = worktree, extra = {}) => {
-  const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command }, ...extra }), encoding: 'utf8' });
+const run = (command, cwd = worktree, extra = {}, env = {}) => {
+  const r = spawnSync(process.execPath, [hook], { env: { ...process.env, KICKFLIP_ACTOR: '', ...env }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command }, ...extra }), encoding: 'utf8' });
   assert.deepEqual([r.status, r.stderr], [0, '']);
   return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
 };
@@ -41,6 +42,24 @@ test('only a worktree builder is guarded, and only the Bash tool', () => {
   assert.equal(run('git push', undefined, { tool_name: 'Edit' }), null);
   assert.equal(run('git push', worktree, { hook_event_name: 'PostToolUse' }), null);
   assert.equal(run('git push', path.join(worktree, 'hooks-plugin'))?.permissionDecision, 'deny');
+});
+
+// [A busy host holds only heavy work](../../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)
+test("while the host is busy a launched agent's heavy command is refused, in any folder, and told of turn", () => {
+  const home = tempDir('builder-guard-');
+  const machine = path.join(home, '.claude', 'kickflip', 'machine-state.json');
+  fs.mkdirSync(path.dirname(machine), { recursive: true });
+  const host = (state) => fs.writeFileSync(machine, JSON.stringify({ state, reason: 'load high' }));
+  const main = path.join(home, 'dev', 'shop');
+  const reader = { HOME: home, KICKFLIP_ACTOR: JSON.stringify({ role: 'reading', run: { key: 'w/A1', agent: 'scan', label: 'Scan' } }) };
+  host('busy');
+  assert.match(run('npm test', main, {}, reader)?.permissionDecisionReason, /^The host is busy, so a run of more than one test file waits its turn: .* turn -- <command>/);
+  assert.equal(run('npm test', path.join(home, '.claude', 'kickflip', 'worktrees', 'T-1'), {}, { HOME: home })?.permissionDecision, 'deny', 'a session in a worktree');
+  assert.equal(run('node --test a.test.mjs', main, {}, reader), null);
+  assert.equal(run('git push', main, {}, reader), null, 'a push is refused in a worktree alone');
+  assert.equal(run('npm test', main, {}, { HOME: home }), null, "an orchestrator's or the owner's session");
+  host('normal');
+  assert.equal(run('npm test', main, {}, reader), null);
 });
 
 // docs/adr/2026-12-25-1605-the-board-refuses-an-orchestrators-description-edits-and-slack-posts.md
