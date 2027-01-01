@@ -2,7 +2,33 @@
 
 An orchestrator console for Claude Code: a board per project, where Claude orchestrates your work and builders build it in worktrees.
 
+Kickflip is made for Claude Code. Codex can build tasks too, but that is experimental and off by default.
+
 Each project gets a board. You hand it tasks; its Claude session plans them with you, asks the questions only you can answer, starts builders that work in their own worktrees, reviews what they build, and lands it. The board tracks the waits, the reviews, the releases and the Slack threads, so you see what needs you and nothing else. One hub on your machine, a Mac or a Linux box, lists every board in a sidebar and sends a push notification for each task whose bell you turn on.
+
+## Before you install
+
+**Agents work on their own.** Each board's session, and every agent it starts, runs in Claude Code's auto mode as your user, with your GitHub sign-in. Nobody approves each command; Claude Code's own check judges it. A builder skips that check in its own worktree to read and edit files, run git and type-check. A hook refuses its `git push` and git aimed elsewhere, but that is a guard, not a sandbox: see [SECURITY.md](SECURITY.md).
+
+**Kickflip changes Claude Code for every session**, not only its own. `kickflip init`:
+
+- adds a Stop hook to `~/.claude/settings.json`, sets a status line if you have none, and turns on auto-compact
+- links its skills and hooks into `~/.claude/skills`; the hooks add the Codex setting to each prompt, and refuse new subagents while work is paused
+- installs any missing of four skills from [mattpocock/skills](https://github.com/mattpocock/skills), at whatever version is current
+- starts the hub as a login service, which keeps a Mac awake while it is on AC power (Keep awake, on the Hub, turns that off)
+- asks whether Claude Code may run `kickflip board` commands without asking
+
+`kickflip init --dry-run` prints the links, settings changes and skills without making them. Adding a board marks its folder as trusted in Claude Code, so the repo's own Claude settings and hooks apply there without asking you.
+
+**What it spends** is your Claude plan's usage. By default:
+
+- up to 5 tasks are in progress at once across all boards, and 3 once 80% of a limit is used
+- board sessions run on Opus; builders on Opus, or Sonnet for a small task; planning and reading agents on Sonnet unless their brief asks for Opus
+- GitHub issues assigned to you become tasks, which the board's session sorts
+- overnight, the session merges overlapping questions when two or more tasks wait on you, and the hub runs every board's tests
+- new work pauses at 90% of the 5-hour or weekly limit; running steps finish, and the board's session still answers you
+
+A build waits for your Start and a merge for your Merge. On the Hub, turn each down in Capacity (tasks at once), Usage (Pause work at), Board defaults (models, thinking levels, issues) and Overnight work, or stop new work with Pause hub.
 
 ## Install
 
@@ -12,11 +38,16 @@ On a Mac, with [Homebrew](https://brew.sh):
 brew install node git gh
 brew install --cask claude-code
 
+claude auth login
+gh auth login
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+
 npm i -g @lovek4d/kickflip
 kickflip init
 ```
 
-Kickflip needs Node 22 or newer. On Linux, install the same tools with your package manager. Run `gh auth login` on the host.
+Kickflip needs Node 22 or newer. On Linux, install the same tools with your package manager, except Node where its package is older, as Debian 12's and Ubuntu 24.04's are: get it from [nodejs.org](https://nodejs.org/en/download). Claude Code installs with `npm i -g @anthropic-ai/claude-code`.
 
 [fzf](https://github.com/junegunn/fzf) is optional (`brew install fzf`): with it, a command that needs a name and got none, such as `kickflip attach`, lets you pick one from a list.
 
@@ -28,6 +59,8 @@ The hub opens only on a signed-in device. Run `kickflip link` in a terminal, ope
 
 - **From the app:** open the hub, tap New, and pick a GitHub repo, another host's git link, or a folder on this Mac, whose repo the board works in from a worktree of its own (it offers to make a folder a git repo first).
 - **From a folder:** in a git repo's folder, run `kickflip join`. It asks for a board name and starts the board's Claude Code session in the background.
+
+A board made from a folder, either way, merges into that folder's repo and opens no pull request by default.
 
 ## The loop
 
