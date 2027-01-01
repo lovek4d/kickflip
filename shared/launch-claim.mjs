@@ -3,6 +3,7 @@
 // (an old server and its restart, or two passes) launch it once: the claim is a file made with an exclusive create, and
 // only the process whose create succeeds spawns.
 // [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
+// [Each launch claim has an id of its own](../docs/adr/2027-01-01-1549-each-launch-claim-has-an-id-of-its-own.md)
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeBoot, processStarts, startedAs } from '../hub/live.mjs';
@@ -16,8 +17,9 @@ function create(file, record) {
   try { fs.linkSync(temp, file); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { fs.rmSync(temp, { force: true }); }
 }
 
-// The claim at file, {owner, pid?, agent?, at}, or null. at is when its process was claimed or launched; one written
-// without it has its file's date.
+// The claim at file, {id?, owner, pid?, agent?, at}, or null. id is the claim's own, kept as its pid is noted; owner and
+// at can match between two claims, as one process can claim twice in a millisecond. at is when its process was claimed or
+// launched; one written without it has its file's date.
 export function readClaim(file) {
   try {
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -38,9 +40,10 @@ export async function claimLaunch(dir, name, { starts = processStarts } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, encodeURIComponent(name));
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (create(file, { owner: process.pid, at: new Date().toISOString() })) {
+    const id = crypto.randomUUID();
+    if (create(file, { id, owner: process.pid, at: new Date().toISOString() })) {
       return {
-        settle: (pid, agent = false) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ owner: process.pid, pid, agent, at: new Date().toISOString() })); fs.renameSync(temp, file); },
+        settle: (pid, agent = false) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ id, owner: process.pid, pid, agent, at: new Date().toISOString() })); fs.renameSync(temp, file); },
         release: () => release(dir, name),
       };
     }
@@ -51,7 +54,8 @@ export async function claimLaunch(dir, name, { starts = processStarts } = {}) {
     // A claim made in the moment since it was read is another process's: it goes back.
     const moved = readClaim(aside);
     fs.rmSync(aside, { force: true });
-    if (moved && (moved.owner !== record?.owner || moved.at !== record?.at)) { create(file, moved); return null; }
+    // A claim written without an id is told apart by owner and at alone.
+    if (moved && (moved.id !== record?.id || moved.owner !== record?.owner || moved.at !== record?.at)) { create(file, moved); return null; }
   }
   return null;
 }

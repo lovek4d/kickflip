@@ -24,7 +24,9 @@ test('two claims on one name in a row give one winner, and a release lets the ne
   assert.ok(await claimLaunch(d, 'w/A1~main'), 'released, it is claimed again');
 });
 
-test('a claim holds while the process it launched lives, and a dead one is taken over once', async () => {
+test('a claim holds while the process it launched lives, and a dead one is taken over once', async (t) => {
+  // The clock is held still, so the dead claim and the one that replaces it have the same claimer and time.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const d = dir();
   const { procs, starts } = table([111, 0]);
   (await claimLaunch(d, 'w/A1~main', { starts })).settle(111);
