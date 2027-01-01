@@ -372,8 +372,8 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-12-26-0300-the-card-a-sheet-was-opened-from-stays-in-place-behind-it.md
-  // As the first modal sheet opens from a tap in a card, that card is the source, noted with its top on
-  // screen (tapped's own top, when a reload or a switch of boards brings the sheets back).
+  // As the first modal sheet opens from a tap in a card, or after a link lands on one (land), that card is the source,
+  // noted with its top on screen (tapped's own top, when a reload or a switch of boards brings the sheets back).
   B.on(B.root, 'click', (ev) => {
     if (ev.target.closest?.('dialog')) return;
     const key = ev.target.closest?.('details.item')?.dataset.key;
@@ -384,12 +384,16 @@ BoardView.part((B) => {
     // A sheet can close itself in the middle of a repaint, whose own hold comes after, so the card goes back once that
     // is done.
     if (!modal) { if (source) queueMicrotask(returnToSource); return; }
+    takeSource();
+  }));
+  // Notes the tapped card as the source, unless one is noted already or the owner has scrolled or pressed since the tap.
+  function takeSource() {
     if (source || tapped?.moves !== moves) return;
     const { key, top } = tapped;
     const find = findCard(key);
     const card = find();
     if (card) source = { key, places: top === undefined ? [...threadIn(key, find), ...placesIn(card, true)] : [{ key, find, top, inSight: true }] };
-  }));
+  }
   // Another sheet opened by now keeps the source.
   function returnToSource() {
     if (covered || !source) return;
@@ -472,6 +476,10 @@ BoardView.part((B) => {
   function land(el, find = findCard(el.dataset.key)) {
     alignTop(el);
     ended.boardScroll();
+    // A card landed on counts as tapped, for the sheet the link opens next, and is at once the source of one already open.
+    const { key } = el.dataset;
+    tapped = key ? { key, moves } : null;
+    if (covered) takeSource();
     pinned = { find, top: topOf(el), rise: moves };
     take();
   }

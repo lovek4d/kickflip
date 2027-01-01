@@ -12,7 +12,7 @@ Behind a sheet the board held the topmost card on screen, not the one the sheet 
 
 ## Decision
 
-- **The source.** As the first modal sheet opens from a tap in a card, `app-core.js` notes the card and its top on screen. A scroll or a press between the tap and the sheet voids the tap. A sheet opened from anywhere else has no source.
+- **The source.** As the first modal sheet opens from a tap in a card, `app-core.js` notes the card and its top on screen. A scroll or a press between the tap and the sheet voids the tap. A sheet opened from anywhere else has no source, but for [the task a link lands on](2026-12-31-2203-the-task-a-link-lands-on-is-the-one-its-sheet-goes-back-to.md).
 - **Behind the sheets it is the anchor,** after a field being typed in on the board and before every other. Presses and scrolls inside a sheet, which drop a pin, leave it.
 - **As the last modal sheet closes** the card goes back to the top it was noted at and is pinned there until the owner scrolls or presses. That also undoes a scroll of the page behind the sheet, such as an iPhone's keyboard makes. It waits one microtask, since a build's sheet can close itself in the middle of a repaint, whose own hold comes after.
 - **A source that changed lane is followed** wherever it is drawn, Done included, unlike the topmost card. It arrives folded, as any moved card does; one read so far down that the folded card would lie above the screen goes to the screen's top. In a shut lane, or gone from the board, the page stays where it was, and no lane is opened.

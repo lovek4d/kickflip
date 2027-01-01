@@ -21,8 +21,13 @@ function scenario() {
   const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], blockedBy: [], manualSteps: [], othersAt: [], hasNotes: true, bumpable: true,
     try: kept.building.includes(id) ? { script: true, changes: true, state: 'running', since: '2026-10-30T09:00:00.000Z', sha: 'a1b2c3d4' } : undefined });
   let made = Date.now();
+  // t20 and t35 have a question each.
+  const ASKED = ['t20', 't35'];
+  const owner = ASKED.map((id) => ({ id: `q-${id}`, topic: `item:w/${id}`, source: 'Grill', question: 'Which way?', context: 'Two ways', answers: [], state: 'open',
+    options: [{ id: 'A', label: 'Yes', detail: 'Do it', recommended: true }, { id: 'B', label: 'No', detail: 'Leave it' }] }));
+  const ownerTopics = ASKED.map((id) => ({ id: `item:w/${id}`, title: `Task ${id}`, state: 'open', questions: [`q-${id}`], open: 1, answered: 0, resolved: 0 }));
   const board = () => ({ title: 'A', version: 1, generatedAt: new Date(made++).toISOString(), items: Object.entries(kept.lanes).map(([id, lane]) => card(id, lane)),
-    files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
+    files: [], needs: [], answers: [], owner, ownerTopics, doneArchived: 0 });
   const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   win.fetch = async (url) => {
     const u = new URL(String(url), location.href);
@@ -62,6 +67,9 @@ function scenario() {
     ready: () => drawn(() => el('t39') && view.B.state.landed, 'loaded'),
     top: (id) => Math.round(el(id).getBoundingClientRect().top),
     lane: laneOf,
+    // What the shell asks of the board for a link or a push: card id's questions, or its notes.
+    async questionsLink(id) { view.B.focusQuestion(`q-${id}`); await settle(); },
+    async notesLink(id) { view.B.focusNotes(`w/${id}`); await settle(); },
     isOpen: (id) => el(id).open,
     sheets: () => win.BoardUI.openSheets().map((s) => s.id),
     // Resolves once count dialogs are open, one still sliding shut among them.
@@ -245,6 +253,41 @@ test('on a phone the card is back only as the last sheet closes, and as a sheet 
   await ev(`T.buildEnds('t18')`);
   await ev('T.closed()');
   near(await ev(`T.top('t20')`), AT, 'the build sheet closed itself');
+}));
+
+test('on a phone the task a link lands on is the one its sheet goes back to', { skip: !chromeInstalled }, () => onBoard(390, async ({ ev, tap }) => {
+  // Enough In Review above for the page to have room to follow.
+  await ev(`T.move(${JSON.stringify(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`t${i}`, 'review'])))})`);
+  const inView = async (id, what) => {
+    const top = await ev(`T.top('${id}')`);
+    assert.ok(top >= 0 && top <= 40, `${what}: ${id} is ${top}px down the screen`);
+  };
+  // A touch in the sheet ends the landing's own hold, then the task moves lane behind it.
+  const behind = async (id, close, lane) => {
+    await tap('dialog[open] h2');
+    await ev('T.scrollBy(900)');
+    await ev(`T.move({ ${id}: '${lane}' })`);
+    await tap(close);
+    await ev('T.closed()');
+  };
+  await ev(`T.questionsLink('t20')`);
+  await behind('t20', '#questionsSheet button[aria-label="Close"]', 'review');
+  await inView('t20', 'its questions');
+
+  await ev(`T.notesLink('t30')`);
+  await behind('t30', CLOSE, 'review');
+  await inView('t30', 'its notes');
+
+  // A link to another task's questions, with a sheet already open: that task is the one to come back to.
+  await ev(`T.place('t12', ${AT})`);
+  await tap(notes('t12'));
+  await ev(`T.questionsLink('t35')`);
+  assert.equal((await ev('T.sheets()')).length, 2);
+  await ev('T.scrollBy(900)');
+  await tap('#questionsSheet button[aria-label="Close"]');
+  await ev('T.dialogs(1)');
+  await behind('t35', CLOSE, 'review');
+  await inView('t35', 'the task linked to from a sheet');
 }));
 
 test('on a phone a link in the sheet lands its task, and the owner’s own scroll after a close is theirs', { skip: !chromeInstalled }, () => onBoard(390, async ({ ev, tap }) => {
