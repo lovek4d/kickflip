@@ -1267,7 +1267,8 @@ test('a watcher that just exited on an event still counts as listening, until it
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), JSON.stringify({ sites: { t: { dir: site, port: 1, cmd, owner: { session: 's1' } } } }));
   fs.writeFileSync(path.join(site, 'data', 'checked.json'), JSON.stringify({ at: new Date().toISOString(), every: 30 }));
   const watcher = await watching('s1');
-  await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/A1', text: 'Wake' }) });
+  const sent = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/A1', text: 'Wake' }) });
+  assert.equal(sent.status, 200, await sent.text());
   assert.equal(await watcher.run(), 0);
   assert.equal(watcher.lines.filter((line) => /^new reply on \S+: inbox read t\/A1$/.test(line)).length, 1);
   await heard(path.join(site, 'data', 'watcher.json'), path.join(site, 'data', 'delivered.json'));

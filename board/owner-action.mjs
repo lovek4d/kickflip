@@ -31,6 +31,10 @@ export function actionOf(it, questionById, autoMerge) {
   if (it.lane === 'done') return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: OWNER_WORDS.script } : respondOf(it);
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: OWNER_WORDS.script };
+  // [A stranger's new issue waits for your tap](../docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md)
+  if (it.outsiderWait) {
+    return { kind: ACTION_KIND.implement, url: thread, label: `${OWNER_WORDS.start} · opened by ${it.outsiderWait.by}, from outside the repo` };
+  }
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: OWNER_WORDS.merge } : null;
   if (it.ownerWait === 'implement' && it.lane === 'todo' && !it.heldBy && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: thread, label: OWNER_WORDS.start };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md

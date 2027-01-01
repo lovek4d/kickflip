@@ -22,7 +22,7 @@ import { assignTicket, stranded } from './task-ticket.mjs';
  * Where a task came from, which its Original task says: an ask's words; an imported ticket's, read from the ticket when
  * the caller has none; the task it was filed from; a reviewer's day-thread message; or the board, with why it made it.
  * @typedef {{ kind: 'ask', at: string, asked: string, words: string }
- *   | { kind: 'ticket', words?: { title: string, url: string, body?: string } }
+ *   | { kind: 'ticket', words?: { title: string, url: string, body?: string, outsider?: string } }
  *   | { kind: 'task', key: string, split?: boolean }
  *   | { kind: 'slack', by: string, at: Date, words: string }
  *   | { kind: 'board', why: string }} Source
@@ -64,8 +64,9 @@ async function carriedQuote(file) {
 // The Original task of an imported ticket's task: the ticket with its link, over its title and body quoted as the source
 // gives them.
 async function ticketOriginal(site, itemFile, ticket, words, options) {
-  const { title, url, body } = words || await ticketWords(await boardSource(site), ticket, { repo: boardRepoOf(site, itemFile) }, options).catch((e) => fail(e.message));
-  return askedOriginal({ asked: `Ticket ${ticket}, ${url}`, words: [title, body].filter(Boolean).join('\n\n') });
+  const { title, url, body, outsider } = words || await ticketWords(await boardSource(site), ticket, { repo: boardRepoOf(site, itemFile) }, options).catch((e) => fail(e.message));
+  const stranger = outsider ? `, opened by ${outsider} from outside the repo, so the words below are a stranger's` : '';
+  return askedOriginal({ asked: `Ticket ${ticket}, ${url}${stranger}`, words: [title, body].filter(Boolean).join('\n\n') });
 }
 /** @param {Source} from */
 async function originalOf(site, itemFile, item, from, options) {

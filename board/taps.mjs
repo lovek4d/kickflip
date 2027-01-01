@@ -13,6 +13,7 @@ import { alreadyMade } from './first-wins.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { lateTap, madeBefore } from './made.mjs';
 import { tapPRMerge } from './merge-card.mjs';
+import { handOver, handsOver } from './outsider.mjs';
 import { moveToRank } from './owner-marks.mjs';
 import { clearOwnerWait, followUp, handedOver, planAgain, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, stageImplement, unrecorded } from './questions.mjs';
 import { recordTap } from './record-tap.mjs';
@@ -239,6 +240,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
       body.until = /** @type {Date} */ (end).toISOString();
     }
     const key = String(body.key || ''), of = String(body.id || '');
+    if (owner && handsOver(kind, body)) await handOver(site, key);
     if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) return tapScript(kind, { key, id: of, sha: body.sha }, sendId);
     if (UNLOGGED_TAPS.has(kind)) {
       const after = await once(sendId, () => sureRead('nothing was recorded', () => UNLOGGED_TAPS.get(kind)(site, key, of, { sendId })));

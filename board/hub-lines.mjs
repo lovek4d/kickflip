@@ -177,7 +177,7 @@ export const HUB_LINES = {
   'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Commented on ${ticket} on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: the first line of a task the hub's
   // poll filed from an open issue (tickets/issue-pull.mjs).
-  'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub' }) => `Pulled in from ${from} issue ${ticket}`, longest: { ticket: TICKET, from: 'Linear' } },
+  'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub', by }) => `Pulled in from ${from} issue ${ticket}${by ? `, by ${by} from outside the repo` : ''}`, longest: { ticket: TICKET, from: 'Linear', by: 'a-login-of-39' } },
   'ticket-closed': { tone: 'green', mark: DONE, text: ({ ticket, source, state, notPlanned }) => (state ? say(`Closed ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Closed ${ticket}${notPlanned ? ' as not planned' : ''} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', notPlanned: true } },
   // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
   'ticket-reopened': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state }) => (state ? say(`Reopened ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Reopened ${ticket} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },

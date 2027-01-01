@@ -59,5 +59,5 @@ export const REPLACES = (key) => `Fold ${key} into an unstarted one of the same 
 // The open tasks among a built board's items most like it, for its triage or once it is filed: the ones to fold it with.
 export function relatedCandidates(items, it, notes) {
   const tasks = items.filter((o) => o.kind === 'work');
-  return nearest(likenessOf(tasks, notes), it, tasks.filter((o) => o.lane !== 'done' && !o.unsorted), { least: LEAST_LISTED, most: LISTED });
+  return nearest(likenessOf(tasks, notes), it, tasks.filter((o) => o.lane !== 'done' && !o.unsorted && !o.outsiderWait), { least: LEAST_LISTED, most: LISTED });
 }

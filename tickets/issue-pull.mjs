@@ -5,7 +5,7 @@
 // ISSUES_LISTED per repo. A board on Linear pulls the open issues of its Linear project the same way, read by the same
 // poll through Hub's Linear key (linear.mjs openIssues), filed as a backlog task keyed by the issue's identifier
 // (docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md).
-import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs';
+import { authorName, fetchPRs, fromOutside, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs';
 import { appendEvent, listBoards } from '../hub/boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream } from '../board/cards.mjs';
 import { namedTickets } from '../board/named-tickets.mjs';
@@ -129,7 +129,14 @@ async function openIssues(board, listed, login, readLinear = linearReader(board)
   if (repo) {
     const found = listed[repo];
     const me = ownerOf(board, login);
-    return found ? { issues: found.nodes.map((i) => githubIssue(i, me)), more: found.total > ISSUES_LISTED } : null;
+    // [A stranger's new issue waits for your tap](../docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md):
+    // the author an outsider's issue is held for, null for one from inside: the owner's own accounts, a member or a
+    // collaborator, and any issue assigned to the owner.
+    const mine = new Set([me, board.githubLogin, login].filter(Boolean).map((l) => l.toLowerCase()));
+    const outsiderOf = (node, { assignee }) => (assignee === 'mine' || !fromOutside(node.authorAssociation) || mine.has(node.author?.login?.toLowerCase())
+      ? null : authorName(node.author?.login ?? 'a deleted account'));
+    const issues = () => found.nodes.map((node) => { const issue = githubIssue(node, me); return { ...issue, outsider: outsiderOf(node, issue) }; });
+    return found ? { issues: issues(), more: found.total > ISSUES_LISTED } : null;
   }
   const read = await readLinear();
   return read && { issues: read.issues.map((i) => linearIssue(i, read.linear.saved.viewer?.id)), more: read.more };
@@ -156,7 +163,9 @@ export async function pullIssues(board, listed, login, failed, readLinear = line
   if (!open) return [];
   const pick = (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
     const opened = [issue.author && `by ${issue.author}`, issue.createdAt && `on ${issue.createdAt.slice(0, 10)}`].filter(Boolean).join(' ');
-    return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, place: issue.place, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
+    const { outsider } = issue;
+    return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, place: issue.place, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}`,
+      ...(outsider && { outsider, marks: { outsider_wait: { by: outsider, url: issue.url } } }) };
   });
   // It throws when a task file can't be read: this board's pull files nothing, and the next poll tries again.
   let pulled;
@@ -166,8 +175,9 @@ export async function pullIssues(board, listed, login, failed, readLinear = line
   for (const { key, entry } of filed) {
     try {
       if (entry.place) await placeTask(board.dir, key, entry.ticket, entry.place);
-      await appendStatus(board.dir, key, 'issue-pulled', { ticket: ticketRef(entry.ticket, issueRepo(board)) ?? entry.ticket, ...(source === 'linear' ? { from: 'Linear' } : {}) });
-      await appendEvent(board, 'issue-pulled', { key, ticket: entry.ticket, title: entry.title, url: entry.url, ...(source === 'linear' ? { source } : {}) });
+      await appendStatus(board.dir, key, 'issue-pulled', { ticket: ticketRef(entry.ticket, issueRepo(board)) ?? entry.ticket, ...(source === 'linear' ? { from: 'Linear' } : {}), ...(entry.outsider && { by: entry.outsider }) });
+      // An outsider's wakes no one: handing it over sends the event (board/outsider.mjs).
+      if (!entry.outsider) await appendEvent(board, 'issue-pulled', { key, ticket: entry.ticket, title: entry.title, url: entry.url, ...(source === 'linear' ? { source } : {}) });
     } catch (e) { failed.push(`${board.route}: could not tell the orchestrator of ${key} (${e.message})`); }
   }
   return filed.map((f) => f.key);

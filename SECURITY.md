@@ -25,7 +25,7 @@ kickflip is a single-owner tool. It runs on the owner's Mac and serves the owner
 
 On a public repo anyone can comment. An agent is woken by a comment or review only when GitHub counts its author as the repo's owner, a member of its organization or a collaborator, when it comes from the account the board reads GitHub with, or from Codex's review bot on a task's pull request. Anyone else's, and anyone's GitHub gives no association for, still shows on the task marked as from outside the repo, or in the feed of a session following the repo, and wakes no one. Its words are still read by an agent that is working on the task, so they are words from a stranger. [Only a repo's owner, members and collaborators wake an agent from GitHub](docs/adr/2027-01-01-1445-only-a-repos-own-people-wake-an-agent-from-github.md) has the rule.
 
-A new issue from a stranger on a board that pulls in open issues still becomes a task.
+A new issue from a stranger on a board that pulls in open issues still becomes a task, marked from outside the repo, that wakes no one and waits for the owner: no agent is handed it until the owner writes on it or starts it, and it is left out of the overnight work and of the like tasks other agents are shown. Its title is a stranger's words, and an agent reading the whole board can still see it. [A stranger's new issue waits for your tap](docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md) has the rule.
 
 **What stays outside the model**
 

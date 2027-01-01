@@ -68,6 +68,7 @@ import { plannersOf } from './task-planners.mjs';
 import { intakeStep } from './intake-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { relatedCandidates } from './likeness.mjs';
+import { liveTags, tagsLine } from './live-tags.mjs';
 import { waitKind } from './wait-kinds.mjs';
 import { blockKeeps, cardWait } from './wait-owed.mjs';
 import { besideRuns, buildStale, lastActivity, plannerStale, processGone, tooQuiet } from './silence.mjs';
@@ -362,6 +363,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // When a ready Todo card was readied; it waits on the pull since.
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it), blockedUntilAt: it.blocked_until || it.held ? null : it.block_time ?? null, blockText: it.blocked_until || null, blockTime: it.block_time ?? null, blockDueAt: it.block_due_at, blockedUntilSetAt: it.blocked_until_at, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
+    outsiderWait: lane === 'todo' ? it.outsider_wait : undefined,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, readying: Boolean(it.readying), mergeAnyway: mergeAnywayOf(thread, views), refusal, refusedAt, refusedWhy: refusal && newest.detail, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, goAhead: it.go_ahead, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -1009,7 +1011,7 @@ export function buildBoard(snapshot) {
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     const startFailed = starts.failed.get(it.key);
     const hands = { startDue: starts.due.has(it.key), workingSince: pickupSince.get(it.key) };
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.blockCheckAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, startFailed, hands })
+    const waits = !it.stalled && !it.outsiderWait && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (startFailed || it.stale || it.landLine || it.waitFacts.unblockedAt || it.waitFacts.blockCheckAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || prStateWaits(it, it.waitFacts).length || it.waitFacts.scriptAt || it.waitFacts.runs.length || it.waitFacts.ownerStop || it.visualRequests.length || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, startFailed, hands })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -1228,31 +1230,7 @@ function unsorted(items, e, key) {
   if (!it) return false;
   return e.kind === 'ask' ? Boolean(it.ask) : it.unfiled;
 }
-// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
-// The tags carried by cards, archived ones (names, any case) left out, most carried first: [{name, cards}], each tag's
-// cards the open ones first, then the Done ones newest closed first, and its name as the first of them spells it.
-export function liveTags(cards, archived = []) {
-  const gone = new Set(archived.map((t) => t.toLowerCase()));
-  const tags = new Map();
-  const closed = (c) => (closedLane(c) ? 1 : 0);
-  for (const c of [...cards].sort((a, b) => closed(a) - closed(b) || String(b.closedAt ?? '').localeCompare(String(a.closedAt ?? '')))) {
-    for (const name of c.tags || []) {
-      const low = name.toLowerCase();
-      if (gone.has(low)) continue;
-      if (!tags.has(low)) tags.set(low, { name, cards: [] });
-      tags.get(low).cards.push(c);
-    }
-  }
-  return [...tags.values()].sort((a, b) => b.cards.length - a.cards.length);
-}
-const TAG_EXAMPLES = 3;
-// What a New task's triage is told of the board's tags, from the other sorted cards that carry them; nothing on a board with none.
-function tagsLine(items, it, archived) {
-  const tags = liveTags(items.filter((o) => o.kind === 'work' && o.key !== it.key && !o.unsorted), archived);
-  if (!tags.length) return '';
-  const listed = tags.map((t) => `"${t.name}" (on ${t.cards.slice(0, TAG_EXAMPLES).map((c) => `"${c.title}"`).join(', ')})`);
-  return ` Tags (add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none): ${listed.join('; ')}.`;
-}
+export { liveTags };
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, an ask's picked up when the orchestrator read it (message-state.mjs pickedUpAt).
 function intakeWaits(items, events, { delivered, messages }, moved, { archivedTags, cardNotes }) {
@@ -1298,7 +1276,7 @@ function waitFirst(it, wait) {
 // Done cards leave the board by archivedOf, never by a triage
 // (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md).
 export function todoOf(items) {
-  return items.filter((i) => i.lane === 'todo').map((i) => JSON.stringify([i.key, i.title, i.deps || []])).sort().join('\n');
+  return items.filter((i) => i.lane === 'todo' && !i.outsiderWait).map((i) => JSON.stringify([i.key, i.title, i.deps || []])).sort().join('\n');
 }
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md

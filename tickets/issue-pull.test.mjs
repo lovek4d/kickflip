@@ -16,6 +16,11 @@ writeUser(home, { login: 'owner' });
 const { checkGitHub } = await import('../hub/github.mjs');
 const { issuesToPull, githubIssue, linearIssue, issueBacklog, defaultBacklog } = await import('./issue-pull.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
+const { builtBoard } = await import('../board/snapshot.mjs');
+const { orchestratorWaits, todoOf } = await import('../board/domain.mjs');
+const { relatedCandidates } = await import('../board/likeness.mjs');
+const { triageList } = await import('../board/triage-list.mjs');
+const { handOver } = await import('../board/outsider.mjs');
 const { setBoardDefault } = await import('../shared/hub-settings.mjs');
 after(() => { process.env.PATH = priorPath; });
 
@@ -292,4 +297,34 @@ test('a Linear issue closed or canceled upstream closes its unstarted task Done,
   const before = issueCalls(linear);
   await make('lin-gone-none', {}, [{ id: 'T-1', title: 'feat: done', ticket: 'ENG-64', lane: 'done' }]).poll();
   assert.equal(issueCalls(linear), before, 'a board with no open task on a Linear issue asks Linear for no issues');
+});
+
+// [A stranger's new issue waits for your tap](../docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md)
+test("a stranger's issue is a task that waits on the owner, with no event or wait; the owner's, a collaborator's and an assigned one wake", async () => {
+  const from = (number, login, association, assignees = []) => ({ ...issue(number, { assignees, title: `Crash on start ${number}` }), author: { login }, author_association: association });
+  writeIssues(home, 'o/r', [from(74, 'mallory', 'NONE', ['owner']), from(73, 'bo', 'COLLABORATOR'), from(72, 'owner', 'NONE'), from(71, 'mallory', 'NONE')]);
+  const board = fileBoard('pull-outsider', { pull_issues: 'all' }, []);
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(board.events().map((e) => e.data.ticket), ['#72', '#73', '#74']);
+  assert.deepEqual(eventLog(board.dir).filter((e) => e.data?.key === 'pull-outsider/GH-71'), [], 'no event of any kind');
+  const waiting = board.items().find((i) => i.id === 'GH-71');
+  assert.deepEqual(waiting.outsider_wait, { by: 'mallory', url: 'https://github.com/o/r/issues/71' });
+  assert.deepEqual(board.items().filter((i) => i.outsider_wait).map((i) => i.id), ['GH-71']);
+  assert.deepEqual(board.thread('pull-outsider/GH-71').map((l) => l.text), ['Pulled in from GitHub issue o/r#71, by mallory from outside the repo']);
+  assert.match(fs.readFileSync(path.join(board.dir, 'data', waiting.plan), 'utf8'), /## Original task\nTicket #71, https:\/\/github\.com\/o\/r\/issues\/71, opened by mallory from outside the repo, so the words below are a stranger's:\n\n> Crash on start 71\n/);
+
+  const built = await builtBoard(board.dir);
+  const card = built.items.find((i) => i.key === 'pull-outsider/GH-71');
+  assert.deepEqual([card.lane, card.waitsOn, card.action.kind, card.next], ['todo', 'owner', 'implement', 'Start · opened by mallory, from outside the repo']);
+  assert.deepEqual(orchestratorWaits(built).filter((w) => w.key === card.key), []);
+  const other = built.items.find((i) => i !== card);
+  assert.ok(relatedCandidates(built.items, card, {}).length, 'the others are like it');
+  assert.ok(!relatedCandidates(built.items, other, {}).includes(card));
+  assert.ok(!todoOf(built.items).includes(card.key));
+  assert.ok(!(await triageList(board.dir)).join('\n').includes('GH-71'));
+
+  assert.equal(await handOver(board.dir, card.key), true);
+  assert.equal(board.items().find((i) => i.id === 'GH-71').outsider_wait, undefined);
+  assert.deepEqual(board.events().at(-1).data, { key: card.key, ticket: '#71', title: 'Crash on start 71', url: 'https://github.com/o/r/issues/71' });
+  assert.equal(await handOver(board.dir, card.key), false, 'handed over once');
 });

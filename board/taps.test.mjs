@@ -7,10 +7,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { eventLog } from '../shared/test-helpers.mjs';
+import { eventLog, unreadable } from '../shared/test-helpers.mjs';
 import { SCRIPT_EVENTS, TAP_KINDS } from './domain.mjs';
 import { appendEvents, readJSON } from './files.mjs';
 import { alreadyMade } from './first-wins.mjs';
+import { handOver } from './outsider.mjs';
 import { taking } from './made.mjs';
 import { LINES, TAPS, describeTap } from './requests.mjs';
 import { TAKE_BACK } from './sends.mjs';
@@ -245,4 +246,31 @@ test('the page draws every kind on its card, on its way, being taken back and re
     else if (flip) assert.ok(Object.values(drawn.trying)[0].words, kind);
     else if (act && !how.back) assert.deepEqual([...drawn.sending], [act], kind);
   }
+});
+
+// [A stranger's new issue waits for your tap](../docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md)
+test("the owner's message or request on a task from outside the repo hands it to the orchestrator; a Done does not", async () => {
+  const item = { ticket: '#9', outsider_wait: { by: 'mallory', url: 'https://github.com/o/r/issues/9' } };
+  const pulled = (s) => s.events().filter((e) => e.kind === 'issue-pulled').map((e) => e.data.ticket);
+  /** @type {[string, Record<string, string>][]} */
+  const sends = [['item-message', { text: 'Worth a look' }], ['item-message', { intent: 'build' }], ['grill-more', {}]];
+  for (const [kind, body] of sends) {
+    const s = shop({ item });
+    await s.take(kind, body);
+    assert.equal((await s.card()).outsider_wait, undefined, kind);
+    assert.deepEqual(pulled(s), ['#9'], kind);
+  }
+  const s = shop({ item });
+  await s.take('card-done', { sendId: 'd1' });
+  assert.deepEqual((await s.card()).outsider_wait, item.outsider_wait);
+  assert.deepEqual(pulled(s), []);
+});
+
+test('a message for a key with no stored task is recorded, and a task file that cannot be read stops the hand-over', async () => {
+  const s = shop();
+  for (const key of ['shop/gone', 'nowhere/B1']) {
+    const { id } = await s.take('item-message', { key, text: 'Still here?' });
+    assert.deepEqual(s.events().filter((e) => e.id === id).map((e) => e.data.key), [key]);
+  }
+  await unreadable(path.join(s.site, 'data', 'items.json'), () => assert.rejects(handOver(s.site, KEY), /items\.json can't be read/));
 });

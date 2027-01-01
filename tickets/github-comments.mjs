@@ -12,6 +12,7 @@ import { appendEvent, eachBoard } from '../hub/boards.mjs';
 import { authorName, fromOutside, postToPR, signed } from '../hub/pr-report.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { appendMessage } from '../board/cards.mjs';
+import { handOver } from '../board/outsider.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { githubIssueOutbox, githubIssuesHeard, markGithubIssuePosted, markGithubIssuesHeard } from '../board/github-issue-store.mjs';
 import { issueRepo, openIssueTasks } from './issue-pull.mjs';
@@ -45,7 +46,10 @@ async function boardHearing(board, now) {
       const me = board.githubLogin || login;
       const mine = Boolean(e.login) && e.login === me;
       if (!e.login || /\[bot\]$/.test(e.login)) { await appendMessage(board.dir, task.key, { text: e.body, who: 'GitHub', via: 'github', bot: true, link: e.url }); return; }
-      if (!mine && fromOutside(e.association)) { await appendMessage(board.dir, task.key, { text: e.body, who: authorName(e.login), via: 'github', outsider: true, link: e.url }); return; }
+      // While a task from outside waits (board/outsider.mjs), only the owner's comment wakes anyone, and it hands it over.
+      const outsider = !mine && fromOutside(e.association);
+      if (!mine && (outsider || task.item.outsider_wait)) { await appendMessage(board.dir, task.key, { text: e.body, who: authorName(e.login), via: 'github', ...(outsider && { outsider }), link: e.url }); return; }
+      if (mine && await handOver(board.dir, task.key)) delete task.item.outsider_wait;
       const theirs = mine && namesKickflip(e.body) ? null : e.login;
       await appendEvent(board, 'item-message', { key: task.key, text: e.body, sendId: `github:${e.id}`, github: { ...(theirs ? { by: theirs } : {}), link: e.url, issue: e.ref, association: e.association } });
       if (mine) await clearRecommends(board.dir, task.key, { source: 'github', at: e.at, repo: e.ref.split('#')[0], pr: e.number, thread: null });

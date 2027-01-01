@@ -280,7 +280,7 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
   }
   for (const [, alias, owner, name] of args[3].matchAll(/(issues\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ issues\\(/g)) {
     const nodes = read(path.join(dir, 'issues', owner + '__' + name + '.json'), []);
-    data[alias] = { issues: { totalCount: nodes.length, nodes: nodes.slice(0, 100) } };
+    data[alias] = { issues: { totalCount: nodes.length, nodes: nodes.slice(0, 100).map((i) => ({ ...i, authorAssociation: association(i) })) } };
   }
   // A feed alias pages its fixture by first, from the cursor after names (the index of the page's first issue), each
   // issue with its last 50 comments, and an older alias an issue's 50 comments before the cursor (a comment's index).

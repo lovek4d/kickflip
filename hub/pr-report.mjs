@@ -306,7 +306,7 @@ export async function openIssueNumbers(repo) {
   const pages = await gh(['api', '--paginate', '--slurp', `repos/${repo}/issues?state=open&per_page=100`]);
   return new Set(pages.flat().filter((issue) => !issue.pull_request).map((issue) => `#${issue.number}`));
 }
-const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number title url createdAt author { login } assignees(first: 10) { nodes { login } } } }`;
+const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number title url createdAt author { login } authorAssociation assignees(first: 10) { nodes { login } } } }`;
 
 // [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md): a repo whose
 // issues someone listens to (tickets/github-comments.mjs) lists its issues updated since the oldest listener's mark,

@@ -30,7 +30,7 @@ export async function triageList(site, now = new Date()) {
   const files = await liveFiles(site);
   const stored = files.flatMap(({ slug, itemFile }) => itemFile.items.map((it) => ({ key: `${slug}/${it.id}`, title: it.title, it, closedAt: lastClosedAt(it) })));
   const nights = new Set(stored.filter(({ it }) => it.triage).map(({ key }) => key));
-  const open = cards.filter((c) => c.lane !== 'done' && !nights.has(c.key));
+  const open = cards.filter((c) => c.lane !== 'done' && !nights.has(c.key) && !c.outsiderWait);
   const todo = open.filter((c) => c.lane === 'todo').sort((a, b) => String(a.created).localeCompare(String(b.created)));
   if (!todo.length) return ['Todo is empty'];
   // A task from before created was stored has no age, and nothing is known to have landed since it.

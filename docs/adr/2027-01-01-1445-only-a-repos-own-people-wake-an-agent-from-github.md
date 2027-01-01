@@ -18,4 +18,4 @@ GitHub's documentation doesn't say what an organization member whose membership 
 
 ## Not covered
 
-A new issue from anyone still becomes a task on a board that pulls in open issues, and the orchestrator sorts it. An outsider's approval still counts toward the "approved" reaction on a pull request's Slack link where GitHub asks for no review.
+A new issue from an outsider is covered by [A stranger's new issue waits for your tap](2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md). An outsider's approval still counts toward the "approved" reaction on a pull request's Slack link where GitHub asks for no review.

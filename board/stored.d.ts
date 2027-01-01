@@ -249,6 +249,8 @@ export interface Item {
   /** set with a Done's or Reopen's owed move, until a failed try of it has its thread line */
   ticket_unsaid?: boolean;
   ticket_pulled?: unknown;
+  /** filed from an outsider's issue and waiting for the owner's tap (board/outsider.mjs) */
+  outsider_wait?: { by: string; url: string };
   /** the task's place and its Linear ticket's, backlog or todo, as the hub's Linear poll last left them (tickets/ticket-phase.mjs) */
   ticket_placed?: { ticket: string; here: string; there: string };
   from_ask?: string;

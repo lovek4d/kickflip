@@ -1379,13 +1379,13 @@ export const addItem = (site, key, details, options) => ticketWrite(site, () => 
 
 // The hub's issue pull (tickets/issue-pull.mjs): under the tickets lock, so an issue the board is creating at ready is named
 // by its task before it is read, files each entry pick(named) returns, [{id, ticket, title, url, notes}], as a backlog
-// task <id> in item file slug, its ticket linked. → {filed: [{key, entry}], failed: [message]}
+// task <id> of item file slug, ticket linked. → {filed: [{key, entry}], failed: [message]}
 export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
   const filed = [], failed = [];
   for (const entry of pick(await namedTickets(site))) {
     try {
-      const source = { kind: 'ticket', words: { title: entry.title, url: entry.url } };
-      const { key } = await fileItem(site, `${slug}/${entry.id}`, { ticket: entry.ticket, title: entry.title, phase: 'discussing', pulled: true, notes: entry.notes, source });
+      const source = { kind: 'ticket', words: entry };
+      const { key } = await fileItem(site, `${slug}/${entry.id}`, { ticket: entry.ticket, title: entry.title, phase: 'discussing', pulled: entry.marks ?? true, notes: entry.notes, source });
       filed.push({ key, entry });
     } catch (e) { failed.push(`could not file issue ${entry.ticket} (${e.message})`); }
   }
@@ -1436,7 +1436,7 @@ export async function blockLines(site, added, blocked, deps, options, ts) {
 // orchestrator's item add on a board, which must name where the task came from (task-origin.mjs) and link the tasks it
 // names. from, the task's source (createItem's Source), is on a board its --from-ask, --from-event, ticket or Parent,
 // unless source gives another.
-async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, look, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false, source: given, fromEvent, noTicket }, options) {
+async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, look, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled, dry = false, source: given, fromEvent, noTicket }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // The one staging an agent files (stagesSplits).
@@ -1506,7 +1506,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   if (dry) return { file: source.file, key: undefined, lines: [] };
   if (ask) item.from_ask = ask;
   if (reported) item.from_event = fromEvent;
-  if (pulled) item.ticket_pulled = true;
+  if (pulled) Object.assign(item, { ticket_pulled: true }, pulled);
   // docs/adr/2026-12-21-0100-a-filed-task-waits-in-backlog-until-the-owner-writes-on-it.md
   const opened = phase === undefined && !ask && Boolean(site);
   if (phase !== undefined || opened) moveTodo(item, phase ?? 'discussing', { at: now, by: phase === 'staging' ? 'split' : undefined });

@@ -394,3 +394,23 @@ test("the GitHub check's one query hears a followed issue's title, assignee and 
   await unsubscribe('s-gmoves', { repo: 'o/web' });
   await unsubscribe('s-gissue', { ticket: 'o/r#4' });
 });
+
+// [A stranger's new issue waits for your tap](../docs/adr/2027-01-01-1540-a-strangers-new-issue-waits-for-your-tap.md)
+test("a task from outside the repo takes a collaborator's comment without waking anyone, and the owner's hands it over", async () => {
+  const b = world();
+  const file = path.join(b.dir, 'data/items.json');
+  const items = JSON.parse(fs.readFileSync(file, 'utf8'));
+  items.items[0].outsider_wait = { by: 'mallory', url: 'https://github.com/o/r/issues/3' };
+  write(file, items);
+  await b.poll();
+  b.say('o/r', 3, 'Seen it too.', 'bo', undefined, undefined, 'MEMBER');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(b.woken(), []);
+  assert.deepEqual(b.thread().filter((m) => m.via === 'github').map((m) => [m.who, m.outsider]), [['bo', undefined]]);
+  assert.ok(b.item().outsider_wait);
+  b.say('o/r', 3, 'Take a look.', 'owner');
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(b.item().outsider_wait, undefined);
+  assert.deepEqual(b.woken().map((e) => e.data.text), ['Take a look.']);
+  assert.deepEqual(eventLog(b.dir).filter((e) => e.kind === 'issue-pulled').map((e) => e.data.ticket), ['#3']);
+});
