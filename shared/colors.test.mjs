@@ -62,8 +62,54 @@ test('no state colour is written as a hex in board/public or hub: each is named 
   assert.deepEqual(found, []);
 });
 
-test("an orange tile's glyph takes the orange buttons' dark label in dark mode, where white is too faint on it", () => {
-  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-  assert.match(read('../board/public/ui-hub.js'), /color === 'var\(--color-notice\)' \? ' notice' : ''/);
-  assert.match(read('../board/public/hub.css'), /prefers-color-scheme: dark\) \{ \.hub-view main \.icon\.solid\.notice \{ color:#1c1407; \} \}/);
+// WCAG's contrast ratio of two [r, g, b] colours, and one of them part-way to another, as color-mix in srgb draws it.
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const luminance = (colour) => colour.map((v) => v / 255)
+  .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+const mix = (a, share, b) => a.map((v, i) => v * share + b[i] * (1 - share));
+
+// docs/adr/2027-01-01-1410-light-mode-takes-the-ios-colors.md
+test('every state colour and every label on a fill of one reads on what it is drawn on, in both themes', () => {
+  const hex = (theme, name) => rgb(new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(theme)[1]);
+  const selected = (theme) => mix(hex(theme === dark ? dark : light, 'text'),
+    Number(/--selected: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(theme)[1]) / 100, hex(theme, 'panel'));
+  const short = [];
+  const needs = (least, what, a, b) => { if (contrast(a, b) < least) short.push(`${what} ${contrast(a, b).toFixed(2)}, under ${least}`); };
+  for (const [mode, theme] of [['light', light], ['dark', dark]]) {
+    const label = hex(theme, 'on-accent');
+    for (const name of ['accent', 'ok', 'warn', 'bad', 'purple']) {
+      // Light orange is the one exception: 3.1 on a card and under 3 on the page ground and in the bubble.
+      if (mode === 'light' && name === 'warn') continue;
+      for (const ground of ['panel', 'bg', 'accent-soft']) needs(4.5, `${mode} ${name} on ${ground}`, hex(theme, name), hex(theme, ground));
+    }
+    for (const name of ['accent', 'ok', 'bad']) needs(4.5, `${mode} label on ${name}`, label, hex(theme, name));
+    // Orange buttons carry a dark label of their own (board/public/base.css).
+    needs(4.5, `${mode} label on warn`, rgb('#1c1407'), hex(theme, 'warn'));
+    // A solid tile's glyph is a mark, which needs 3 to 1.
+    for (const name of ['accent', 'ok', 'warn', 'bad', 'muted']) needs(3, `${mode} glyph on ${name}`, label, hex(theme, name));
+  }
+  // On the sidebar's selected card a state's words take the step its theme names, else the colour itself.
+  for (const [mode, theme] of [['light', light], ['dark', dark]]) {
+    const step = new RegExp(`@media \\(prefers-color-scheme: ${mode}\\) \\{\\s*\\.sidebar [^{]*\\{([^}]*)\\}`).exec(css)[1];
+    for (const [state, name] of [['info', 'accent'], ['danger', 'bad'], ['success', 'ok'], ['merged', 'purple']]) {
+      const own = new RegExp(`--color-${state}: (#[0-9a-f]{6})`).exec(step);
+      needs(4.5, `${mode} ${state} on the selected grey`, own ? rgb(own[1]) : hex(theme, name), selected(theme));
+    }
+  }
+  assert.deepEqual(short, []);
+});
+
+test('no style writes white on a fill of a state colour, which dark mode draws too light for it: the label is --on-accent', () => {
+  const folder = new URL('../board/public/', import.meta.url);
+  const found = readdirSync(folder).filter((name) => name.endsWith('.css'))
+    .flatMap((name) => (readFileSync(new URL(name, folder), 'utf8').match(/[^{}\n]+\{[^{}]*\}/g) ?? [])
+      .filter((rule) => /background(-color)?:\s*var\(--(color-[a-z]+|accent|ok|warn|bad|purple|c)\)/.test(rule)
+        && /[{;\s]color:\s*(#fff(fff)?\b|white\b)/.test(rule))
+      .map((rule) => `${name} ${rule.split('{')[0].trim()}`));
+  assert.deepEqual(found, []);
 });

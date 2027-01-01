@@ -1,10 +1,11 @@
 /* The one colour set, and the one set of corner radii, for the hub and every board (docs/adr/2026-10-29-1639-one-colour-constants-file-shared-by-the-hub-and-every-board.md).
    board/server.mjs serves it as colors.css and hub/hub.mjs as /_hub/colors.css, linked before each page's own CSS.
    --accent is the one human blue: new messages, links, buttons, focus rings, the owner's bubble (--accent-soft) and
-   planner lines; --on-accent is the label on an accent fill (docs/adr/2026-11-03-1627-one-human-blue.md). */
+   planner lines; --on-accent is the label on a fill of a state colour, white in light and near-black in dark
+   (docs/adr/2026-11-03-1627-one-human-blue.md). */
 :root {
   --bg: #f2f2f7; --panel: #ffffff; --line: #b3b3b7; --text: #1b1b1f; --muted: #6b6b76;
-  --accent: #2b6cb0; --accent-soft: #e5edfa; --on-accent: #ffffff; --ok: #1f9d55; --warn: #d97757; --bad: #c8214f; --purple: #8250df;
+  --accent: #0067ee; --accent-soft: #ecf4fe; --on-accent: #ffffff; --ok: #106d23; --warn: #d97757; --bad: #c1000e; --purple: #8250df;
   --chip: #e8e8ef; --band: #e9e9f0; --claude: #f4eadf;
   --color-quiet: var(--muted); --color-info: var(--accent); --color-notice: var(--warn); --color-danger: var(--bad); --color-success: var(--ok);
   --color-merged: var(--purple);
@@ -26,18 +27,18 @@
      (docs/adr/2026-12-21-0155-borders-are-a-step-firmer-in-both-themes.md).
      The semantic colours and their priority read the same on the panel. */
   :root { --bg: #000000; --panel: #0b0b0d; --line: #2a2a30; --text: #f2f2f5; --muted: #85858f;
-    --accent: #6fa8e8; --accent-soft: #0e1117; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #f0ad54; --bad: #ff5c8a; --purple: #ab7df8;
+    --accent: #52a8ec; --accent-soft: #0c1520; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #f0ad54; --bad: #ff453a; --purple: #ab7df8;
     --chip: #101012; --band: #0e0e10; --claude: #13100d;
     --selected: color-mix(in srgb, var(--text) 17%, var(--panel)); --hub-fill: rgb(21 21 24); color-scheme: dark; }
 }
-/* On the sidebar's selected card, or the Hub's selected panel, whose fill is --selected, the words take a darker step in
-   light and a lighter one in dark, so each status reads at 4.5:1 or better on that grey. */
+/* On the sidebar's selected card, or the Hub's selected panel, whose fill is --selected, a status whose colour reads
+   under 4.5:1 on that grey takes a darker step of it in light and a lighter one in dark. */
 @media (prefers-color-scheme: light) {
-  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #235a94;
-    --color-notice: color-mix(in srgb, var(--warn) 62%, #3a1400); --color-danger: #b51a45; --color-success: #14703b; }
+  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #0057c9;
+    --color-notice: color-mix(in srgb, var(--warn) 62%, #3a1400); --color-merged: #7a48d6; }
 }
 @media (prefers-color-scheme: dark) {
-  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6f98; }
+  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6b61; --color-merged: #b084f9; }
 }
 
 /* Scrollbars follow the theme: thin, a clear track so no band shows between the panes, a thumb mixed from --muted into --bg.

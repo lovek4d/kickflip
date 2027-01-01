@@ -269,7 +269,9 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 /* The site tiles hub/icons.mjs siteIcon draws, and the hub's solid tiles. */
 .sidebar .icon { flex: none; width: 24px; height: 24px; border-radius: var(--radius-s); display: grid; place-items: center; color: var(--c);
   background: color-mix(in srgb, var(--c) 18%, transparent); font-weight: 700; font-size: var(--size-icon); line-height: 1; }
-.sidebar .icon.solid { color: #fff; background: var(--c); }
+.sidebar .icon.solid { color: var(--on-accent); background: var(--c); }
+/* The Hub tile's slate says no state and is dark enough for a white glyph in both themes. */
+.sidebar .sb-hub .icon.solid { color: #fff; }
 @media (prefers-color-scheme: dark) { .sidebar .icon:not(.solid) { color: color-mix(in srgb, var(--c) 70%, #fff); } }
 .sidebar .icon svg { display: block; width: 16px; height: 16px; }
 

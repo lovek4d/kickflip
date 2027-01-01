@@ -80,7 +80,7 @@
 .pfile .pbar span { display: block; height: 100%; border-radius: 2px; background: var(--color-info); transition: width .2s; }
 .pfile:is(.error, .retry) { border-color: var(--color-danger); }
 .pfile.retry .perr { animation: send-pulse 1.4s ease-in-out infinite; }
-.pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: var(--size-small); text-align: center; padding: 1px 2px; }
+.pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: var(--on-accent); font-size: var(--size-small); text-align: center; padding: 1px 2px; }
 .pfile:has(.pname) .perr { position: static; }
 .pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-round);
   background: rgba(0,0,0,.6); color: #fff; font-size: var(--size-small); line-height: 22px; }
@@ -101,7 +101,7 @@
 .files .file-thumb:is(.error, .retry) { border-color: var(--color-danger); }
 .files .file-link:is(.error, .retry) { box-shadow: inset 0 0 0 1px var(--color-danger); }
 .files .retry .perr { animation: send-pulse 1.4s ease-in-out infinite; }
-.files .file-thumb .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: var(--size-small); text-align: center; padding: 1px 2px; }
+.files .file-thumb .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: var(--on-accent); font-size: var(--size-small); text-align: center; padding: 1px 2px; }
 .files .file-link .perr { margin-left: 8px; color: var(--color-danger);font-weight: 600; }
 .files .file-thumb .unattach { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-round);
   background: rgba(0,0,0,.6); color: #fff; font-size: var(--size-status); line-height: 24px; }
