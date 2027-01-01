@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { advance, buildNow, buildScriptError, calls, clock, commit, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, visit, worktree, write } from './try-fixture.mjs';
+import { advance, buildNow, buildScriptError, calls, clock, commit, copy, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, visit, worktree, write } from './try-fixture.mjs';
 
-test('an app run uses only the fixed script and arguments, worktree cwd and build env, writes a private replacement log, and leaves builders and threads alone', async () => {
+test('an app run uses only the fixed script and arguments, its copy as cwd and build env, writes a private replacement log, and leaves builders and threads alone', async () => {
   setScript(`require('node:fs').writeFileSync('called.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), board: process.env.KICKFLIP_BOARD, host: process.env.HOST, base: process.env.KICKFLIP_BASE })); console.log('stdout'); console.error('stderr');`);
   const record = fs.readFileSync(path.join(site, 'data/agents/A1.json'), 'utf8');
   await start();
@@ -17,7 +17,7 @@ test('an app run uses only the fixed script and arguments, worktree cwd and buil
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.equal(state().kind, 'app');
   assert.equal(state().cards['w/A1'].sha, git(worktree, 'rev-parse', 'HEAD'));
-  assert.deepEqual(read(path.join(worktree, 'called.json')), { args: ['w/A1', worktree], cwd: worktree, board: 'orch', host: '127.0.0.1' });
+  assert.deepEqual(read(path.join(copy(), 'called.json')), { args: ['w/A1', copy()], cwd: copy(), board: 'orch', host: '127.0.0.1' });
   assert.equal(fs.readFileSync(path.join(site, 'data/agents/A1.json'), 'utf8'), record);
   assert.deepEqual(thread(), []);
   const log = path.join(site, 'data/try/w__A1.log');
@@ -490,7 +490,7 @@ test('a board’s build target runs .kickflip/build-<target> for its cards and m
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.deepEqual(read(path.join(worktree, 'ran.json')), { target: 'web', args: ['w/A1', worktree], board: 'orch', host: '127.0.0.1' });
+  assert.deepEqual(read(path.join(copy(), 'ran.json')), { target: 'web', args: ['w/A1', copy()], board: 'orch', host: '127.0.0.1' });
   config({ build_target: 'ios' });
   await tick();
   await manager.settled();
@@ -511,7 +511,7 @@ test('a board’s build target runs .kickflip/build-<target> for its cards and m
 });
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
-test('a board whose site holds its own build-<target> runs it for cards and main, in each worktree, and a save rebuilds main', async () => {
+test('a board whose site holds its own build-<target> runs it for cards and main, in each one’s checkout, and a save rebuilds main', async () => {
   const { writeScript } = await import('../board/build-script.mjs');
   const record = (name) => `#!${process.execPath}\nrequire('node:fs').writeFileSync('ran.json', JSON.stringify({ script: ${JSON.stringify(name)}, cwd: process.cwd(), args: process.argv.slice(2) }));\n`;
   setScript(record('repo'), repo);
@@ -533,7 +533,7 @@ test('a board whose site holds its own build-<target> runs it for cards and main
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.deepEqual(read(path.join(worktree, 'ran.json')), { script: 'kickflip v1', cwd: fs.realpathSync(worktree), args: ['w/A1', worktree] });
+  assert.deepEqual(read(path.join(copy(), 'ran.json')), { script: 'kickflip v1', cwd: copy(), args: ['w/A1', copy()] });
   const file = await writeScript(site, 'build-web', record('kickflip v2'));
   fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
   await tick();
@@ -577,6 +577,7 @@ test('builds waiting on each other when the hub restarts run after it, and one t
   for (const id of ['A2', 'A3']) write(path.join(site, `data/agents/${id}.json`), { worktree: { path: worktree, repo } });
   const lock = path.join(home, 'xcode.lock');
   const built = path.join(home, 'built');
+  const hold = path.join(site, 'hold');
   const keys = ['w/A1', 'w/A2', 'w/A3'];
   const building = await signals();
   setScript(`const fs = require('node:fs');
@@ -584,7 +585,7 @@ const take = () => {
   try { fs.mkdirSync(${JSON.stringify(lock)}); } catch { return setTimeout(take, 20); }
   fs.appendFileSync(${JSON.stringify(built)}, process.argv[2] + '\\n');
   ${signal(building, 'building')}
-  setInterval(() => { if (!fs.existsSync('hold')) { fs.rmdirSync(${JSON.stringify(lock)}); process.exit(0); } }, 20);
+  setInterval(() => { if (!fs.existsSync(${JSON.stringify(hold)})) { fs.rmdirSync(${JSON.stringify(lock)}); process.exit(0); } }, 20);
 };
 take();`);
   const restart = async () => {
@@ -593,25 +594,26 @@ take();`);
     setManager(tryManager({ now: () => clock, log() {} }));
     await manager.initialize(manifest);
   };
-  write(path.join(worktree, 'hold'), '');
+  write(hold, '');
   for (const key of keys) assert.deepEqual(await start({ key }), { status: 'started' });
   await building.next();
   await restart();
   assert.ok(keys.every((key) => state().cards[key].state === 'running'));
-  fs.unlinkSync(path.join(worktree, 'hold'));
+  fs.unlinkSync(hold);
   fs.rmSync(built);
   await tick();
   await manager.settled();
   assert.ok(keys.every((key) => state().cards[key].state === 'ready'));
   assert.deepEqual(fs.readFileSync(built, 'utf8').trim().split('\n').sort(), keys);
   assert.deepEqual(thread(), []);
-  write(path.join(worktree, 'hold'), '');
+  write(hold, '');
   await start();
   await restart();
-  fs.chmodSync(script(), 0o600);
+  // The board builds another target now, which the task's commit has no script for.
+  config({ build_target: 'web' });
   await tick();
   assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.match(thread()[0].detail, /^Build script must be executable/);
+  assert.match(thread()[0].detail, /^Build script build-web must be an existing regular file/);
 });
 
 test("a web script serves root paths and upgrades through the relay to the owner alone, and keeps its port across a new commit and Retry", async () => {
@@ -670,6 +672,7 @@ test("a web script serves root paths and upgrades through the relay to the owner
   config({ share: ['friend@github', { login: 'friend@github', level: 'full' }] });
   assert.deepEqual([(await fetch(relayOf(8500) + '/nested', { headers: friend })).status, (await fetch(relayOf(8500) + '/api', { method: 'POST', headers: friend, body: 'x' })).status], [403, 403]);
   config();
+  write(path.join(worktree, 'more'), 'more');
   commit(worktree, 'new head');
   for (let n = 0; n < 2; n++) {
     await start();
@@ -686,7 +689,8 @@ test('a stopping hub leaves its try ports mapped, each tick serves a gone or cha
   const relays = fakeRelays(t);
   const logs = [];
   setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => logs.push(line) }));
-  setScript("require('node:fs').appendFileSync('runs', 'run\\n'); console.log('port 32123'); setInterval(() => {}, 1000);");
+  const runs = path.join(site, 'runs');
+  setScript(`require('node:fs').appendFileSync(${JSON.stringify(runs)}, 'run\\n'); console.log('port 32123'); setInterval(() => {}, 1000);`);
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
@@ -722,7 +726,7 @@ test('a stopping hub leaves its try ports mapped, each tick serves a gone or cha
   await tick();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.equal(fs.readFileSync(path.join(worktree, 'runs'), 'utf8'), 'run\nrun\n');
+  assert.equal(fs.readFileSync(runs, 'utf8'), 'run\nrun\n');
 });
 
 test('with the tailnet off a serve answers on its try port on this host and the tailnet isn’t asked, and turning it on maps that port at the next tick', async () => {

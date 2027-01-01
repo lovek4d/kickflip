@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clock, commit, git, manager, repo, setManager, setScript, site, start, state, tick, tryManager, worktree, write } from './try-fixture.mjs';
+import { clock, commit, git, manager, repo, setManager, setScript, site, start, state, tick, tryManager, write } from './try-fixture.mjs';
 import { readOutput } from '../board/build-output.mjs';
 
 test("a main build that exits 1 silently leaves its reason in its log, in hub.log and on main's try.json entry", async () => {
@@ -49,13 +49,15 @@ test('an app build that prints no port runs past the hour a serve gets for its p
   write(path.join(site, 'data/try.json'), { kind: 'app', cards: {}, main: null });
   // The script builds until the test removes hold, then exits 0 with no port: an app build that succeeded, unless a
   // deadline failed it first.
-  write(path.join(worktree, 'hold'), '');
-  setScript("setInterval(() => { if (!require('node:fs').existsSync('hold')) process.exit(0); }, 20);");
+  const hold = path.join(site, 'hold');
+  write(hold, '');
+  setScript(`setInterval(() => { if (!require('node:fs').existsSync(${JSON.stringify(hold)})) process.exit(0); }, 20);`);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   await start();
   t.mock.timers.tick(2 * 60 * 60_000);
   t.mock.timers.reset();
-  fs.unlinkSync(path.join(worktree, 'hold'));
+  assert.equal(state().cards['w/A1'].state, 'running');
+  fs.unlinkSync(hold);
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
 });

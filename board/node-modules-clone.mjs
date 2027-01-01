@@ -24,16 +24,17 @@ const remove = (at) => fs.promises.rm(at, { recursive: true, force: true });
 
 // What dir needs copied, after clearing what stands in the way: the board's old link to the checkout's node_modules, and
 // what a copy cut off by a kill left. Null when dir isn't a git checkout, already has node_modules (its own folder, or a
-// link to anywhere else), or the checkout whose .git it shares has none. The copy is excluded in the repo's info/exclude,
-// which every worktree shares, so a repo whose .gitignore names no node_modules doesn't count it as a change.
-async function plan(dir) {
+// link to anywhere else), or the checkout it copies from, from or else the one whose .git it shares, has none. The copy is
+// excluded in the repo's info/exclude, which every worktree shares, so a repo whose .gitignore names no node_modules
+// doesn't count it as a change.
+async function plan(dir, from) {
   if (!fs.existsSync(path.join(dir, '.git'))) return null;
   const target = path.join(dir, 'node_modules');
   const there = () => fs.lstatSync(target, { throwIfNoEntry: false });
   const own = there();
   if (own && !own.isSymbolicLink()) return null;
   const [common, exclude] = (await execFileAsync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-path', 'info/exclude'], { encoding: 'utf8' })).stdout.trim().split('\n');
-  const modules = path.join(path.dirname(common), 'node_modules');
+  const modules = path.join(from ?? path.dirname(common), 'node_modules');
   // Looked at again, with no wait before the unlink: another copy into dir may have replaced the link meanwhile.
   const link = there();
   if (link) {
@@ -54,9 +55,10 @@ async function plan(dir) {
 }
 
 // Gives dir its copy without holding the event loop, since tens of thousands of files take seconds. Of two copies into
-// dir at once, the first to finish stands and the other goes.
-export async function cloneNodeModules(dir) {
-  const copy = await plan(dir);
+// dir at once, the first to finish stands and the other goes. from: another checkout of the repo to copy them from.
+/** @param {string} dir @param {{from?: string}} [options] */
+export async function cloneNodeModules(dir, { from } = {}) {
+  const copy = await plan(dir, from);
   if (!copy) return;
   try {
     const copying = execFileAsync(CP[0], copy.args, { maxBuffer: 16 * 1024 * 1024 });

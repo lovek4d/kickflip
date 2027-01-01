@@ -291,16 +291,16 @@ test('a delete removes the closed entry, the site folder, the builder worktrees 
   assert.deepEqual([exists(dir), exists(tree), exists(clone)], [false, false, false]);
 });
 
-test('a delete removes the worktrees Main built in, so their repo lists none, and names one that won’t go', async () => {
+test('a delete removes the checkouts Main and the tasks built in, so their repo lists none, and names one that won’t go', async () => {
   fs.rmSync(web('worktrees'), { recursive: true, force: true });
   const repo = gitRepo(path.join(home, 'main builds'));
   const { dir } = await closedWithWork(repo);
-  const trees = ['', '-a', '-b'].map((side) => web('try', `shop-main${side}`));
+  const trees = [...['', '-a', '-b'].map((side) => web('try', `shop-main${side}`)), web('try', 'shop-tasks', 'w__S1')];
   for (const tree of trees) gitOut(repo, 'worktree', 'add', '--quiet', '--detach', tree, 'main');
   // git removes no locked worktree on --force.
   gitOut(repo, 'worktree', 'lock', trees[2]);
   const { kept } = await deleteClosedBoard('shop');
-  assert.deepEqual(trees.map(exists), [false, false, true]);
+  assert.deepEqual(trees.map(exists), [false, false, true, false]);
   assert.deepEqual(kept.map((k) => k.at), [short(trees[2])]);
   // git's whole reason, each of its lines.
   assert.match(kept[0].why, /locked working tree[\s\S]*\n[\s\S]*unlock/);

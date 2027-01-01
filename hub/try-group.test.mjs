@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { clock, kill, listing, manager, manifest, prober, setManager, setScript, signal, signals, site, start, state, thread, tryManager, worktree, write } from './try-fixture.mjs';
+import { clock, copy, kill, listing, manager, manifest, prober, setManager, setScript, signal, signals, site, start, state, thread, tryManager, worktree, write } from './try-fixture.mjs';
 import { pidAlive } from '../shared/process-tree.mjs';
 
 // Script text that starts what Xcode's compiler is to a build: a process in a group of its own, which signals up its pid.
@@ -23,7 +23,7 @@ test('a run’s process group is recorded in try.json while it runs and forgotte
   setScript(`console.log('port ' + 1); setInterval(() => {}, 1000);`);
   await start();
   await asked(1);
-  assert.deepEqual(state().groups[0], { pgid: state().groups[0].pgid, key: 'w/A1', worktree, port: 1 });
+  assert.deepEqual(state().groups[0], { pgid: state().groups[0].pgid, key: 'w/A1', worktree: copy(), port: 1 });
   await manager.stop();
   assert.equal(state().groups, undefined);
 });

@@ -77,6 +77,8 @@ test('a rename moves a running board to its new route, stopping its session for 
   git(repo, 'worktree', 'add', '--quiet', '-b', 'b1', tree);
   const mainTree = (route) => path.join(web, 'try', `${route}-main-a`);
   git(repo, 'worktree', 'add', '--quiet', '--detach', mainTree('shop'));
+  const copy = (route) => path.join(web, 'try', `${route}-tasks`, 'cards__T-1');
+  git(repo, 'worktree', 'add', '--quiet', '--detach', copy('shop'));
   // A rename keeps the board's base worktree, by its folder and branch.
   const base = { path: path.join(web, 'bases', 'shop'), branch: 'kickflip/base/shop', copy: repo };
   git(repo, 'worktree', 'add', '--quiet', '-b', base.branch, base.path);
@@ -128,6 +130,7 @@ test('a rename moves a running board to its new route, stopping its session for 
   assert.equal(git(moved, 'rev-parse', '--abbrev-ref', 'HEAD'), 'b1');
   assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${moved}\n`));
   assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${mainTree('store')}\n`), 'Main’s build worktree moved with it');
+  assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${copy('store')}\n`), 'a task’s copy moved with it');
   assert.equal(fs.existsSync(mainTree('shop')), false);
   assert.equal(read(path.join(site('store'), 'data', 'agents', 'T-1.json')).worktree.path, moved);
   assert.deepEqual(read(path.join(site('other'), 'data', 'cards.json')).items[0].deps, ['store:cards/T-1', 'w/x']);

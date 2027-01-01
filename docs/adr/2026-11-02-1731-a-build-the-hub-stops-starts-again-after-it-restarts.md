@@ -1,5 +1,7 @@
 # A build the hub stops starts again after it restarts
 
+Amended by [a task's build runs in a clean copy of its commit](2027-01-01-1433-a-tasks-build-runs-in-a-clean-copy-of-its-commit.md): it starts again on the commit it was building.
+
 On ios-orchestrator, `board.mjs build` for five cards a few seconds apart printed `started` for each, but two never built: their logs stayed empty, `data/try.json` kept no state for them and no thread line said why (hub/INT-263). The repo's build script waits on a shared Xcode lock without writing to its log, so the two were still waiting when the hub restarted to load new code. Shutdown stopped them the way an owner's stop does, clearing their state and sha, and nothing asked for them again. This supersedes in part [a board's build script serves or builds each card and main](2026-11-01-1846-a-boards-build-script-serves-or-builds-each-card-and-main.md), whose shutdown stopped every run and whose startup forgot a card build that was still going.
 
 - **Shutdown keeps a running build's state.** `stop` in `hub/try.mjs` still ends every run's process group and posts no thread line. A ready run is cleared as before; a run still going keeps `running` in `data/try.json`. A hub that crashes leaves the same record.

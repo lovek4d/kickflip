@@ -29,6 +29,7 @@ export const calls = () => tailnet.calls().filter((call) => call !== 'node');
 export const relayOf = (port) => calls().filter((call) => call.startsWith(`serve ${port} `)).at(-1)?.split(' ').at(-1);
 export const { createTryManager } = await import('./try.mjs');
 export const { installWorktree } = await import('./try-worktree.mjs');
+const { taskCopiesDir, taskCopy } = await import('./try-copies.mjs');
 export const { fetchTryBranches: fetchTimed } = await import('./fetch-branches.mjs');
 // The manager and the poll run each command as they would, without its time limit, so a slow host only slows a test.
 export const execFileAsync = promisify(execFile);
@@ -110,11 +111,15 @@ export const setManager = (next) => { manager = next; };
 export const advance = (ms) => { clock += ms; };
 export const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' }).trim();
 export const script = () => path.join(worktree, '.kickflip', 'build');
+// In a task's worktree it is committed too, as a task's build runs what is committed.
 export const setScript = (body, dir = worktree) => {
   const file = path.join(dir, '.kickflip', 'build');
   write(file, `#!${process.execPath}\n${body}\n`);
   fs.chmodSync(file, 0o700);
+  if (dir !== repo) commit(dir, 'build script', '.kickflip');
 };
+// The copy the task's build runs in.
+export const copy = (key = 'w/A1') => taskCopy('orch', key);
 export const state = () => read(path.join(site, 'data', 'try.json'));
 export const thread = () => { try { return fs.readFileSync(path.join(site, 'data', 'threads', 'w__A1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse); } catch { return []; } };
 export const start = (input = {}) => manager.start({ route: 'orch', key: 'w/A1', ...input }, { manifest });
@@ -125,7 +130,8 @@ export const buildNow = (key = 'w/A1') => buildName(state().cards[key], read(pat
 export const kill = (key = 'w/A1', build = buildNow(key)) => manager.kill({ route: 'orch', key, build }, { manifest });
 export const until = (fn) => waitUntil(fn, 'timed out waiting for try state');
 export const config = (extra = {}) => write(path.join(site, 'board.json'), { items: 'data/items.json', slug: 'w', ...extra });
-export function commit(dir, name = 'change') { git(dir, 'add', '.'); git(dir, 'commit', '--quiet', '-m', name); return git(dir, 'rev-parse', 'HEAD'); }
+// Commits what changed in dir, files named, if anything did. → its newest commit
+export function commit(dir, name = 'change', files = '.') { git(dir, 'add', files); if (git(dir, 'diff', '--cached', '--name-only')) git(dir, 'commit', '--quiet', '-m', name); return git(dir, 'rev-parse', 'HEAD'); }
 
 export function fakeRelays(t) {
   const relays = [];
@@ -171,5 +177,6 @@ afterEach(async () => {
     const dir = path.join(home, '.claude/kickflip/try', name);
     if (fs.existsSync(dir)) git(repo, 'worktree', 'remove', '--force', dir);
   }
+  fs.rmSync(taskCopiesDir('orch'), { recursive: true, force: true });
 });
 

@@ -3,6 +3,8 @@ status: superseded in part by 2026-11-01-2254-a-try-build-serves-on-its-own-tail
 ---
 # A board's build script serves or builds each card and main
 
+Amended by [a task's build runs in a clean copy of its commit](2027-01-01-1433-a-tasks-build-runs-in-a-clean-copy-of-its-commit.md): a task's script runs in the task's copy, never in its builder's worktree.
+
 [A try build serves on its own Tailscale port](2026-11-01-2254-a-try-build-serves-on-its-own-tailscale-port.md) supersedes the serving path and `KICKFLIP_BASE`. [A build the hub stops starts again after it restarts](2026-11-02-1731-a-build-the-hub-stops-starts-again-after-it-restarts.md) supersedes what shutdown and startup do with a build still going. [A Todo card that nothing blocks has Build](2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md) puts a Todo card's Build after Serve or Build, last in the workflow row. [Only the owner or Auto-build starts a card run](2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md) hides Serve or Build while Auto-build is on or the branch has no changes, and has `board.mjs build` quote the owner's ask. [Board Settings picks which build script a board runs](2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md) lets a board run `.kickflip/build-<target>` instead of the one fixed script.
 
 The owner settled the build-script, script-home, auto-build, serve-limits and try-url questions and confirmed the main bar and card badge in try-builds-confirm A. Every work card and the board's main can have a version to try. One reviewed file in the repo tells the hub how to make it; the owner uses Serve or Build on a card and Auto-build cards in Board Settings.

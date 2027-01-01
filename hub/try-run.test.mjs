@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { advance, buildNow, calls, clock, commit, fakeRelays,git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
+import { advance, buildNow, calls, clock, commit, copy, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
 
 test('the hub build route enforces loopback and fixed inputs', async (t) => {
   setScript("require('node:http').createServer((req, res) => res.end('ok')).listen(0, '127.0.0.1', function () { console.log('port ' + this.address().port); });");
@@ -140,7 +140,7 @@ test('a failed tailnet serve fails the run with its error and removes the port, 
   // A served card whose server is stopped outside the hub serves again on its port, with no thread line.
   const servedAgain = manager.next('w/A1', 'ready');
   const build = buildNow();
-  process.kill(Number(fs.readFileSync(path.join(worktree, 'server.pid'), 'utf8')), 'SIGTERM');
+  process.kill(Number(fs.readFileSync(path.join(copy(), 'server.pid'), 'utf8')), 'SIGTERM');
   await servedAgain;
   await manager.settled();
   assert.equal(buildNow(), build, 'it is the same build, so a Kill tapped on it still ends it');

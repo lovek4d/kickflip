@@ -6,6 +6,9 @@ processor then, as a whole. Not make a new rule")
 Amends [a card's serve stays up while its worktree does](2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md):
 a served build's server can now stop while its worktree is there. Its link stays.
 
+Amended by [a task's build runs in a clean copy of its commit](2027-01-01-1433-a-tasks-build-runs-in-a-clean-copy-of-its-commit.md):
+a visit starts a task's preview again on the commit it showed.
+
 ## Context
 
 A build with a server of its own runs until its task ends, and nothing limits how many are up. The owner, 12/31: "if

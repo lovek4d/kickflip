@@ -13,6 +13,7 @@ import { removeClosedWorktree } from '../board/worktree.mjs';
 import { isClone } from './repos.mjs';
 import { repoScriptsDir, scriptsUsed } from './repo-scripts.mjs';
 import { mainWorktrees } from './try-main.mjs';
+import { taskCopiesDir, taskCopiesOf } from './try-copies.mjs';
 import { copyOf, localSettings, makeBase, removeBase, saveAside, savedUnder, uncommittedIn, unpushedOn } from './base-worktree.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -183,20 +184,21 @@ async function boardWork(entry) {
   return { trees: [...trees.values()], branches: [...branches.values()] };
 }
 
-// Removes the worktrees Main built route's base branch in, through git, so their repo lists them no more. → what stayed
-// (stayedAt), why being git's whole error
-async function removeMainWorktrees(route) {
+// Removes the checkouts Main and the tasks of the board at route built in, through git, so their repo lists them no more.
+// → what stayed (stayedAt), why being git's whole error
+async function removeBuildCheckouts(route) {
   const kept = [];
-  for (const tree of mainWorktrees(route).filter((dir) => fs.existsSync(dir))) {
+  for (const tree of [...mainWorktrees(route).filter((dir) => fs.existsSync(dir)), ...taskCopiesOf(route)]) {
     const removed = await gitApart(tree, 'worktree', 'remove', '--force', tree);
     if (!removed.ok) kept.push(stayedAt(tree, removed.whole));
   }
+  if (!taskCopiesOf(route).length) await fs.promises.rm(taskCopiesDir(route), { recursive: true, force: true });
   return kept;
 }
 
 // docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md
 // Deletes the closed board at route for good: its builder worktrees and their local branches,
-// its base worktree (base-worktree.mjs), its Main builds' worktrees, its site folder, its shared clone under the clone home when no
+// its base worktree (base-worktree.mjs), the checkouts its builds ran in, its site folder, its shared clone under the clone home when no
 // other open, closed or starting board records it, the scripts kickflip holds for its repo when no other such board is on
 // that repo (repo-scripts.mjs), and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree or the base worktree holds uncommitted work, or a builder branch holds commits on neither base nor a
@@ -206,7 +208,7 @@ async function removeMainWorktrees(route) {
 // The hub stops a closed board's builds and server on its next pass, so either may still be running. Past the refusals,
 // whileTriesStopped(dir, fn) runs fn, which removes what the builds write into, with them ended, Main included, and none
 // started (try.mjs whileStopped); and whileStopped(route, fn) runs fn, which removes the folder, once that server is gone
-// (hub.mjs). → {route, worktreesRemoved, cloneRemoved, kept: the Main worktrees that wouldn't go (stayedAt)}
+// (hub.mjs). → {route, worktreesRemoved, cloneRemoved, kept: the builds' checkouts that wouldn't go (stayedAt)}
 /** @param {string} route @param {{whileTriesStopped?: (dir: string, fn: () => Promise<any>) => Promise<any>, whileStopped?: (route: string, fn: () => any) => Promise<any>}} [options] */
 export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir, fn) => fn(), whileStopped = async (_route, fn) => fn() } = {}) {
   checkRoute(route);
@@ -246,7 +248,7 @@ export async function deleteClosedBoard(route, { whileTriesStopped = async (_dir
       }
       for (const b of branches) await run(b.repo, 'branch', '--quiet', '-D', b.branch);
       // While the repos they are worktrees of are all there: the clone goes last.
-      const stayed = await removeMainWorktrees(route);
+      const stayed = await removeBuildCheckouts(route);
       if (own) await removeBase(own);
       await whileStopped(route, () => fs.promises.rm(dir, { recursive: true, force: true }));
       return stayed;

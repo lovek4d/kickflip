@@ -13,6 +13,7 @@ import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
 import { worktreesDir } from '../board/worktree.mjs';
 import { mainWorktrees } from './try-main.mjs';
+import { taskCopiesDir } from './try-copies.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 const webDir = () => path.join(os.homedir(), '.claude', 'kickflip');
@@ -56,10 +57,11 @@ function become(value, next) {
   Object.assign(value, next);
 }
 
-// The folders a rename moves, [[from, to]]: the site's, its builders' worktrees, and the worktrees of Main's tries.
+// The folders a rename moves, [[from, to]]: the site's, its builders' worktrees, and the checkouts its tasks and Main build in.
 const foldersOf = (route, to) => [
   [path.join(sitesDir(), route), path.join(sitesDir(), to)],
   [path.join(worktreesDir(), route), path.join(worktreesDir(), to)],
+  [taskCopiesDir(route), taskCopiesDir(to)],
   ...mainWorktrees(route).map((from, i) => [from, mainWorktrees(to)[i]]),
 ].filter(([from]) => fs.existsSync(from));
 
@@ -173,7 +175,7 @@ async function follow(route, to, title, moves) {
   const [[was, dir], ...trees] = moves;
   if (title) await attempt('its board.json title', () => setTitle(dir, title));
   for (const [, dest] of trees) {
-    for (const tree of dest === path.join(worktreesDir(), to) ? names(dest).map((name) => path.join(dest, name)) : [dest]) {
+    for (const tree of [path.join(worktreesDir(), to), taskCopiesDir(to)].includes(dest) ? names(dest).map((name) => path.join(dest, name)) : [dest]) {
       if (!fs.existsSync(path.join(tree, '.git'))) continue;
       await attempt(tree, async () => {
         const r = await gitAsync(tree, 'worktree', 'repair');

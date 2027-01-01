@@ -189,7 +189,7 @@
 // Every 15 seconds try.mjs refreshes card heads and rebuilds main; polls fetch non-hub branches and
 // record each fetch in repo-fetch.json for the board's repo-fetch link. A poll that records a card merged fetches that
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
-// Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
+// Builds run in ~/.claude/kickflip/try (try-copies.mjs); board data/try.json and data/try/*.log record runs.
 // State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json,
 // deaf-state.json, link-faults.json, main-ci.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
