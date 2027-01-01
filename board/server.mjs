@@ -1229,9 +1229,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
-  // Each card drawn outside its stored lane or phase moves there (domain.mjs movesOf), as the server starts and changes.
+  // Each card drawn outside its stored lane or phase moves there (domain.mjs movesOf), at each start and change.
   const settleLanes = pass('Lane settle', async () => {
-    dataVersion += await returnUnbuiltTasks(here, (await wholeBoard()).items);
+    if (await returnUnbuiltTasks(here, (await wholeBoard()).items)) dataVersion++;
     const moves = movesOf(await wholeBoard());
     for (const m of moves) await moveCard(here, m.key, m.to, m.why, m.phase, m.from);
     if (moves.length) dataVersion++;
