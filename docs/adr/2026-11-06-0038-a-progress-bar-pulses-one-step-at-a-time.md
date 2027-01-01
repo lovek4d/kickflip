@@ -1,5 +1,7 @@
 # A progress bar pulses one step at a time, from one component every bar shares
 
+Amended by [A pulse ends from the opacity it has](2027-01-01-1531-a-pulse-ends-from-the-opacity-it-has.md): how a pulse ends, and where the one clock lives.
+
 The owner (#330, 11/05), verbatim: "Only one of the dots in the progress bar should be able to pulse at a time. Dry so all use cases get matched behavior. Simplify the api for that component"
 
 The owner saw steps 2 and 4 of a card pulse together. In the code, a strip drew at most one `now` bar, but a building card's bar and its status-line dot each pulsed on their own beat, and the card's bar restarted its beat on every lanes redraw. Only the sidebar lined its bars up with the clock, with its own loop.

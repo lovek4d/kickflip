@@ -188,8 +188,8 @@
     return `<${tag} class="chip tone-${tone}${cls && ` ${cls}`}"${extra}>${html}</${tag}>`;
   }
   // A composer's files before sending (attach.js): {id, name, type, preview, status: uploading|done|error, progress (0–1),
-  // error, final, tries}. One that failed goes again by itself, reading retrying until it is up, and a tap tries it now;
-  // a final one ("Over 20 MB", or lost in a reload) says why, since no try can change it.
+  // error, final, tries}. One that failed reads retrying and goes again by itself or at a tap; a final one ("Over 20 MB",
+  // or lost in a reload) says why.
   const uploadBar = (p) => (p.status === 'uploading' ? `<span class="pbar" role="progressbar" aria-label="Uploading ${esc(p.name)}" aria-valuenow="${Math.round((p.progress || 0) * 100)}"><span style="width:${Math.max(4, Math.round((p.progress || 0) * 100))}%"></span></span>` : '');
   const unattach = (p) => `<button type="button" class="unattach" data-unattach="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">✕</button>`;
   const retries = (p) => Boolean(p.tries) && p.status !== 'done' && !p.final;
@@ -215,17 +215,16 @@
   // for an answer set's boxes), each box's tiles inside the [data-uploads] wrapper attach.js's X reads.
   const sentFiles = (files, uploads) => (uploads ? [].concat(uploads).map((u) => `<div data-uploads="${esc(u.box)}">${uploadTiles(u.list)}</div>`).join('') : attachments(files));
 
-  // Replacing innerHTML would close every <details> inside, collapsing what the reader had open, and replace the field
-  // being typed in, dropping its text, cursor and focus, and on iOS the keyboard. So setHTML patches el in place: a
-  // node stays when the new markup has one of its tag at its place, and an element with a key (keyOf) stays wherever
-  // under el it was, so a card that moves lanes keeps its open thread. An unkeyed element with data- attributes
-  // (controlOf) stays only for a new child of the same parent with its tag and its data- attributes, so a tap that
-  // repaints its own container never turns the tapped button into another control for the listeners still to run
+  // Replacing innerHTML would close every <details> inside and drop the field being typed in, with its keyboard. So
+  // setHTML patches el in place: a node stays when the new markup has one of its tag at its place, and an element with a
+  // key (keyOf) stays wherever under el it was, so a card that moves lanes keeps its open thread. An unkeyed element
+  // with data- attributes (controlOf) stays only for a new child of the same parent with its tag and its data-
+  // attributes, so a tap that repaints its own container never turns the tapped button into another control
   // (docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md); a script that marks an element setHTML
-  // draws therefore uses a class, never a data- attribute. A textarea keeps what was typed in it, and an
-  // element matching opts.keep stays as it is, for markup another part paints. The focused field keeps its focus when
-  // its card moves (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open
-  // (openFolds). A lane ([data-lane]) stays out: its markup says whether it is open.
+  // draws therefore uses a class, never a data- attribute. A textarea keeps what was typed in it, and an element matching
+  // opts.keep stays as it is, for markup another part paints. The focused field keeps its focus when its card moves
+  // (focusSafe). setHTML skips an unchanged rebuild, and reopens each <details> the reader left open (openFolds). A lane
+  // ([data-lane]) stays out: its markup says whether it is open.
   const lastHtml = new WeakMap();
 
   // docs/adr/2026-12-30-2155-a-fold-opens-and-closes-in-one-step.md
@@ -312,7 +311,8 @@
     return data.length && !keyOf(n) ? JSON.stringify([n.tagName, ...data.sort().map((name) => [name, n.getAttribute(name)])]) : null;
   }
   // → {same, gone, controls}: same maps each new child that is a control (controlOf) to the old child that is the same
-  // one, in order; gone is the old controls with no such new child; controls is every control among both.
+  // one, in order; gone is the old controls with no such new child; controls is every control among both. A line with a
+  // pulse is matched so too, by when it started, and leaves where its kind has fewer now, for ui-pulses.js to fade out.
   function matchControls(parent, next, { pins, pinned }) {
     const olds = new Map();
     const same = new Map();
@@ -331,7 +331,17 @@
       const old = !pins.has(n) && olds.get(id)?.shift();
       if (old) same.set(n, old);
     }
-    return { same, gone: new Set([...olds.values()].flat()), controls };
+    const gone = new Set([...olds.values()].flat());
+    const kind = (c) => c.getAttribute('class')?.split(' ')[0];
+    const since = (c) => c.querySelector('[data-since]')?.dataset.since;
+    for (const c of parent.children) {
+      if (!c.querySelector('.it-pulse')) continue;
+      const [was, now] = [[parent, pinned], [next, pins]].map(([p, taken]) => [...p.children].filter((o) => !controls.has(o) && !gone.has(o) && !taken.has(o) && !keyOf(o) && kind(o) === kind(c)));
+      if (!was.includes(c)) continue;
+      const n = now.find((o) => since(o) === since(c));
+      if (n) { same.set(n, c); controls.add(n).add(c); } else if (was.length > now.length) gone.add(c);
+    }
+    return { same, gone, controls };
   }
   function patchChildren(parent, next, ctx) {
     const { keyed, pins, pinned } = ctx;
@@ -375,6 +385,9 @@
   }
   function setHTML(el, html, { keep = null } = {}) {
     if (lastHtml.get(el) === html) return false;
+    // An icon still fading out (ui-pulses.js) is lifted out of the patching, then put back.
+    const fading = [...el.querySelectorAll('.fading')].reverse().map((n) => ({ n, parent: n.parentNode, next: n.nextSibling }));
+    for (const { n } of fading) n.remove();
     if (!el.firstChild) el.innerHTML = html;
     else {
       const t = document.createElement('template');
@@ -383,6 +396,7 @@
       const pins = focusSafe(el, t.content, keyed);
       patchChildren(el, t.content, { keyed, keep, pins, pinned: new Set(pins.values()) });
     }
+    for (const { n, parent, next } of fading) if (el.contains(parent)) parent.insertBefore(n, next?.parentNode === parent ? next : null);
     lastHtml.set(el, html);
     if (openFolds.size) for (const d of el.querySelectorAll('details:not([open]):not([data-lane])')) if (openFolds.has(foldKey(d))) d.open = true;
     // After the folds, since an open section moves its message's cut.
@@ -429,13 +443,11 @@
 
   // A tap that saves something waits for the server (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md,
   // docs/adr/2026-11-03-1915-every-pending-control-waits-in-one-style.md): waitOn(control, promise, {group, quiet}) disables
-  // control until promise settles and marks it tap-waiting and aria-busy. page.css button[aria-busy="true"] keeps a
-  // button's colours and width and shows a spinner in its text colour in place of its content. A toggle, select or
-  // field keeps its face, with a spinner beside it: after its caption in a .tk-field, else just before it. group: the
-  // other choices of the same setting, disabled (tap-blocked) with no spinner meanwhile. quiet: a card tap, whose thread
-  // line carries the spinner, so control is only disabled (tap-blocked), as SENDING draws it.
-  // A repaint meanwhile (setHTML) patches each back to its markup, so setHTML marks it again, found by its id and data
-  // attributes when the repaint replaced it. Settling restores the disabled and aria-busy its latest markup had. → promise
+  // control until promise settles and marks it tap-waiting and aria-busy, which page.css draws: a button with a spinner
+  // in place of its content, any other control with one beside it. group: the other choices of the same setting,
+  // disabled (tap-blocked) with no spinner. quiet: a card tap, whose thread line carries the spinner, so control is only
+  // disabled (tap-blocked), as SENDING draws it. setHTML marks each again after a repaint, found by its id and data
+  // attributes where it was replaced. Settling restores the disabled and aria-busy its latest markup had. → promise
   // Work that outlives its request (a restart, an update, a merge) draws its button with BUSY in its markup until the
   // state the page draws from says the work is done.
   const BUSY = ' disabled aria-busy="true"';

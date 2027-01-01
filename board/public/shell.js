@@ -296,6 +296,7 @@ window.AppShell = (function () {
       open() {
         tries = 0;
         if (stream.unheard) {
+          ui.pulsesReturn();
           changed(current.route);
           if (othersTurn) ui.loadCopy.sync();
         }

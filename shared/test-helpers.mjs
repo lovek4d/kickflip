@@ -555,6 +555,31 @@ export async function setScreen(tab, { width, height, scale = 1, touch = false }
 }
 
 /**
+ * Opens url in a tab and waits for that page's own load event: a tab's blank page sends one too, and so does the error
+ * page of a navigation that failed, which throws here with Chrome's reason.
+ * @param {{cdp: (method: string, params?: object) => Promise<any>, on: (listener: (m: any) => void) => () => void}} tab
+ * @param {string} url
+ */
+export async function goTo(tab, url) {
+  const loaded = new Set();
+  let heard = () => {};
+  const off = tab.on(({ method, params }) => {
+    if (method !== 'Page.lifecycleEvent' || params.name !== 'load') return;
+    loaded.add(params.loaderId);
+    heard();
+  });
+  await tab.cdp('Page.enable');
+  await tab.cdp('Page.setLifecycleEventsEnabled', { enabled: true });
+  const { loaderId, errorText } = await tab.cdp('Page.navigate', { url });
+  assert.ok(!errorText, `Chrome could not open ${url}: ${errorText}`);
+  await /** @type {Promise<void>} */ (new Promise((resolve) => {
+    heard = () => { if (loaded.has(loaderId)) resolve(); };
+    heard();
+  }));
+  off();
+}
+
+/**
  * Empties what a file's tabs, which share one Chrome's storage, have saved at origin: the boards' copies, and what the
  * test before changed. Call it before the tab opens its page.
  * @param {{cdp: (method: string, params?: object) => Promise<any>}} tab @param {string} origin

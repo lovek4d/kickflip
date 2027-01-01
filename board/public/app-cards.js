@@ -3,7 +3,7 @@
 // app-core.js, app-threads.js and app-chip-undo.js.
 BoardView.part((B) => {
   const { $, store, state, markSeen, seen, toast, links } = B;
-  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon, changes } = BoardUI;
+  const { esc, ago, unreadCount, workLines, BUILD_PHASES, phaseStrip, phaseMotion, heldUntilWords, holdPicker, linkText, refWords, mergeButton, buildButton, prName, BUTTON, LINK_ARROW, takesReviewers, reviewerRow, reviewerHits, linkRow, blocksRow, blocksHits, SENDING, doneTone, tapBusy, laneIcon, changes, pulseLeft } = BoardUI;
 
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -377,7 +377,9 @@ BoardView.part((B) => {
         [...strip.bars.querySelectorAll('i')].forEach((bar, k) => play(bar, GROW, { duration: 140, delay: 60 + k * PHASE_STEP }));
         sweep(strip.bars, 0, reached, 60 + BUILD_PHASES.length * PHASE_STEP + 140);
       } else if (strip && kind === 'fill') {
-        sweep(strip.bars, phases.get(key), reached, 0);
+        // Once the step before is full, so one moves at a time.
+        const last = strip.bars.children[phases.get(key) - 1];
+        sweep(strip.bars, phases.get(key), reached, last ? pulseLeft(last) : 0);
       }
     }
     phases.clear();

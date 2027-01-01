@@ -1780,24 +1780,6 @@ test("one progress bar draws every bar: count steps, done of them filled, the on
   }
 });
 
-// docs/adr/2026-11-06-0038-a-progress-bar-pulses-one-step-at-a-time.md
-test("every pulse beats on one clock: a pulse animation starting anywhere on the page is set to the document timeline's origin, so the bar's running step and its card's status dot blink together and a redraw never restarts the beat", () => {
-  const anim = (animationName) => ({ animationName, startTime: 812 });
-  for (const name of ['pulse', 'pulse-fill', 'sb-pulse', 'send-pulse']) {
-    const own = anim(name);
-    const other = anim('spin');
-    ui.onePulse({ animationName: name, target: { getAnimations: () => [own, other] } });
-    assert.deepEqual([own.startTime, other.startTime], [0, 812], name);
-  }
-  const ping = anim('spin');
-  ui.onePulse({ animationName: 'spin', target: { getAnimations: () => [ping] } });
-  assert.equal(ping.startTime, 812, 'other animations keep their own start');
-  const heard = [];
-  const ctx = vm.createContext({ Date: PageDate, document: { addEventListener: (type, fn) => heard.push([type, fn]) } });
-  vm.runInContext(fs.readFileSync(new URL('./public/ui-progress-bar.js', import.meta.url), 'utf8'), ctx);
-  assert.deepEqual(heard.map(([type, fn]) => [type, fn === ctx.BoardUI.onePulse]), [['animationstart', true]]);
-});
-
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md
 test('every In Progress card shows its three phase bars: empty before a phase, filled to the phase reached, all filled in review or reopened, dimmed while it waits on something other than a builder', () => {
   const laneSince = '2020-01-01T10:00:00.000Z';

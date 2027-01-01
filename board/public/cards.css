@@ -235,7 +235,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .phase-bars i.fill { background: linear-gradient(to right, var(--bar-fill) var(--p), var(--line) var(--p)); }
 /* The pulse dims the bar's own fill, so it pulses in its lane's colour. */
 @keyframes pulse-fill { 0%, 100% { background-color: var(--bar-fill); } 50% { background-color: color-mix(in srgb, var(--bar-fill) 35%, transparent); } }
-/* Every pulse beats on one clock (ui-progress-bar.js onePulse), so a card's running bar and its status dot blink together. */
+/* Every pulse beats on one clock (ui-pulses.js onePulse), so a card's running bar and its status dot blink together. */
 @media (prefers-reduced-motion: no-preference) { .phase-bars i.now { animation: pulse-fill 1.4s ease-in-out infinite; } }
 /* A builder run's status line, dot included, takes its card's lane colour: grey in Todo, the phase-bar orange in
    In Progress, blue in In Review; a Todo card's planner dashes are its grey, the running one pulsing

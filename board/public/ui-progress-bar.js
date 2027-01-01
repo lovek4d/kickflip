@@ -14,13 +14,6 @@
       : i === done && percent !== undefined ? `<i class="fill" style="--p:${percent}%"></i>` : '<i class=""></i>');
     return `<span class="phase-bars${dim ? ' dim' : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${Array.from({ length: count }, (_, i) => step(i)).join('')}</span>`;
   }
-  // Every pulse on the page beats on one clock: each one that starts is set to the document timeline's origin, so a
-  // card's running step and its status dot blink together, and a redraw that draws a new copy never restarts the beat.
-  const PULSES = new Set(['pulse', 'pulse-fill', 'sb-pulse', 'send-pulse']);
-  function onePulse(ev) {
-    if (!PULSES.has(ev.animationName)) return;
-    for (const a of ev.target.getAnimations()) if (a.animationName === ev.animationName) a.startTime = 0;
-  }
   // docs/adr/2026-12-17-1910-every-live-status-ends-with-its-duration.md
   // How long a live status has been going: "(3m)", "(1h 5m)", "(2h)", "(1d 2h)", and nothing under a minute (or for a
   // host clock ahead of this device's) or with no start. Only withCount calls it
@@ -118,7 +111,5 @@
       el.replaceChildren(...nodes.slice(0, nodes.findLastIndex((n) => n.nodeType === 1) + 1), withCount(el.dataset.word, el.dataset.since, now));
     }
   };
-  Object.assign(globalThis.BoardUI ||= {}, { progressBar, onePulse, liveFor, withCount, counted, grayPulse, wakingUp, startsWords, sendState, dismissSend, pairUp, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
-  // hub/hub.mjs runs this with no document, only to render the sidebar.
-  globalThis.document?.addEventListener('animationstart', onePulse);
+  Object.assign(globalThis.BoardUI ||= {}, { progressBar, liveFor, withCount, counted, grayPulse, wakingUp, startsWords, sendState, dismissSend, pairUp, tapMark, triesNow, markClass, markAttrs, markRole, attrsHtml, outgoingWord, recount });
 })();

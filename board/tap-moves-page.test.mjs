@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openTab } from '../shared/chrome.mjs';
-import { chromeInstalled, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
+import { chromeInstalled, goTo, setScreen, sharedChrome } from '../shared/test-helpers.mjs';
 import { appPage, servePages } from './app-page.mjs';
 
 const chrome = sharedChrome();
@@ -76,7 +76,8 @@ function scenario() {
   const desk = () => innerWidth >= 900;
   const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
   const frame = () => new Promise((r) => requestAnimationFrame(r));
-  const settle = async () => { await frame(); await frame(); };
+  // Two frames, and no mark that went still fading out (ui-pulses.js).
+  const settle = async () => { await frame(); await frame(); while (root.querySelector('.fading')) await frame(); };
   const drawn = async (ok, what) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error(`never ${what}`); await settle(); };
   const centre = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
   const marks = (id) => /** @type {HTMLElement[]} */ ([...el(id).querySelectorAll(':scope > summary .trying')]);
@@ -250,10 +251,7 @@ async function onBoard({ width = 390, height = 844, calm = false }, steps) {
     const size = (w, h) => setScreen(tab, { width: w, height: h });
     await setScreen(tab, { width, height, touch: true });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
-    await tab.cdp('Page.enable');
-    const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
-    await tab.cdp('Page.navigate', { url: `${pages.origin}/board-a/` });
-    await loaded;
+    await goTo(tab, `${pages.origin}/board-a/`);
     await ev('T.ready()');
     const tapAt = async (expression) => {
       const { x, y } = await ev(expression);

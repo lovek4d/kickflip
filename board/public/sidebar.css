@@ -342,7 +342,7 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 @keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @keyframes it-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
-  /* On the icon itself, not its ::before, so ui-progress-bar.js onePulse finds the animation on the event's target. */
+  /* On the icon itself, not its ::before, so ui-pulses.js onePulse finds the animation on the event's target. */
   .it-pulse { animation: sb-pulse 1.4s ease-in-out infinite; }
   .it-spinner::before { animation: it-spin .8s linear infinite; }
 }

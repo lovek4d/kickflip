@@ -4,7 +4,7 @@
 // to the word; the colour is only the colour, the icon's and the word's. It needs nothing else, since hub/hub.mjs renders the shell's first sidebar with it in a vm context. sidebar.css draws it.
 (function () {
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // Each shape's SVG paths; a dot, a pulse (a dot that beats on every pulse's one clock, ui-progress-bar.js onePulse) and a
+  // Each shape's SVG paths; a dot, a pulse (a dot that beats on every pulse's one clock, ui-pulses.js onePulse) and a
   // spinner (a turning arc, drawn here for every spinner before words) are CSS alone.
   const PATHS = {
     dot: '',
