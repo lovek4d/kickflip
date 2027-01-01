@@ -374,7 +374,7 @@
     const notice = (title, words) => `<a class="sb-turnon" href="/_hub/#devices">${tile('bell', 'var(--accent)')}<span class="sb-text"><span class="sb-title">${title}</span><span class="sb-sub">${words}</span></span></a>`;
     const turnOn = device === 'off' ? notice('Turn on notifications', 'Off on this device')
       : device === 'install' ? notice('Add Claude to your Home Screen', 'Notifications come only to the Home Screen app') : '';
-    // The Hub card says a word only when something is wrong, beside its link: a down site, notifications that can't reach
+    // The Hub's row says a word only when something is wrong, beside its link: a down site, notifications that can't reach
     // the owner, which need them now (AGENTS.md), then the rest of hostStates. A busy or paused host shows here alone, never on a
     // board's card (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md). The word opens Host
     // load (loadSheet; sidebar.js), and the notifications' one Devices.

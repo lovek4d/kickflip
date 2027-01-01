@@ -9,6 +9,7 @@
   --color-quiet: var(--muted); --color-info: var(--accent); --color-notice: var(--warn); --color-danger: var(--bad); --color-success: var(--ok);
   --color-merged: var(--purple);
   --selected: color-mix(in srgb, var(--text) 10%, var(--panel));
+  --hub-fill: #ffffff;
   color-scheme: light;
 }
 /* Every corner is one of these (docs/adr/2026-12-26-0920-every-corner-takes-a-named-radius-step.md; radius.test.mjs).
@@ -27,16 +28,16 @@
   :root { --bg: #000000; --panel: #0b0b0d; --line: #2a2a30; --text: #f2f2f5; --muted: #85858f;
     --accent: #6fa8e8; --accent-soft: #0e1117; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #f0ad54; --bad: #ff5c8a; --purple: #ab7df8;
     --chip: #101012; --band: #0e0e10; --claude: #13100d;
-    --selected: color-mix(in srgb, var(--text) 17%, var(--panel)); color-scheme: dark; }
+    --selected: color-mix(in srgb, var(--text) 17%, var(--panel)); --hub-fill: rgb(21 21 24); color-scheme: dark; }
 }
-/* On the sidebar's selected card, whose fill is --selected, the words take a darker step in light and a lighter one in
-   dark, so each status reads at 4.5:1 or better on that grey. */
+/* On the sidebar's selected card, or the Hub's selected row, whose fill is --selected, the words take a darker step in
+   light and a lighter one in dark, so each status reads at 4.5:1 or better on that grey. */
 @media (prefers-color-scheme: light) {
-  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #235a94;
+  .sidebar :is(.sb-row.on, .sb-hubline:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #235a94;
     --color-notice: color-mix(in srgb, var(--warn) 62%, #3a1400); --color-danger: #b51a45; --color-success: #14703b; }
 }
 @media (prefers-color-scheme: dark) {
-  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6f98; }
+  .sidebar :is(.sb-row.on, .sb-hubline:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6f98; }
 }
 
 /* Scrollbars follow the theme: thin, a clear track so no band shows between the panes, a thumb mixed from --muted into --bg.

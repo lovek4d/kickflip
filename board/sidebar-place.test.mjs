@@ -12,17 +12,20 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
+const colors = fileURLToPath(new URL('../shared/colors.css', import.meta.url));
 const SCRIPTS = ['ui-progress-bar.js', 'ui-icon-text.js', 'ui.js', 'ui-page-header.js', 'ui-sidebar.js', 'popup.js', 'col-resize.js', 'sidebar.js'];
 const FEW = 2;
 const MANY = 25;
 
 const FIXTURE = (boards) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><link rel="stylesheet" href="${pub}page.css"></head>
+<link rel="stylesheet" href="${colors}"><link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><link rel="stylesheet" href="${pub}page.css"></head>
 <body class="has-sidebar">
 <header class="top"><span class="brand"><a class="hub" href="#" style="display:inline-block;width:32px;height:32px">K</a></span></header>
 <aside id="sidebar" class="sidebar"></aside>
 <div id="sidebarScrim" class="sidebar-scrim"></div>
-<script>localStorage.clear();</script>
+<script>localStorage.clear();
+// A classic scrollbar's width, as app.html's head script measures it.
+{ const p = document.body.appendChild(document.createElement('div')); p.style.cssText = 'position:absolute;top:-99px;width:100px;height:50px;overflow:scroll'; document.documentElement.style.setProperty('--scrollbar-w', (p.offsetWidth - p.clientWidth) + 'px'); p.remove(); }</script>
 ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 <script>
 window.reloads = 0;
@@ -36,12 +39,12 @@ window.box = (s) => { const r = document.querySelector(s).getBoundingClientRect(
 window.ready = true;
 </script></body></html>`;
 
-async function withPage({ width = 390, height = 700, boards = MANY }, run) {
+async function withPage({ width = 390, height = 700, boards = MANY, touch = width < 900 }, run) {
   const file = path.join(tempDir('sidebar-place-'), 'page.html');
   fs.writeFileSync(file, FIXTURE(boards));
   const tab = await openTab(chrome.port);
   try {
-    await setScreen(tab, { width, height, touch: width < 900 });
+    await setScreen(tab, { width, height, touch });
     await tab.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await tab.cdp('Page.enable');
     const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(undefined); } }); });
@@ -131,6 +134,44 @@ test('a phone on its side scrolls the whole sidebar as one', skip, async () => {
     assert.equal((await top()).top, before.top - 60);
   });
 });
+
+// [The Hub at the sidebar's top is a filled panel](../docs/adr/2026-12-31-2007-the-hub-at-the-sidebars-top-is-a-filled-panel.md)
+/** @type {[string, number, number][]} */
+const SCREENS = [['a phone', 390, 700], ['a desktop', 1280, 700], ['a phone on its side', 700, 200]];
+for (const [name, width, height] of SCREENS) {
+  test(`on ${name} the top is a panel edge to edge, its Hub lined up with the boards and selected as one is`, skip, async () => {
+    // No touch: an emulated phone keeps a scrollbar's gutter while it measures the bar as nothing.
+    await withPage({ width, height, touch: false }, async ({ ev, settle }) => {
+      if (width < 900) await ev('side.toggle()');
+      await ev('side.setHere("_hub")');
+      await settle();
+      const [side, top] = [await ev("box('.sidebar')"), await ev("box('.sb-top')")];
+      assert.equal(top.left, side.left);
+      // All of the sidebar inside its border, less a classic scrollbar where the top scrolls with the list.
+      assert.equal(top.width, await ev("document.querySelector('.sb-body').clientWidth"));
+      assert.ok(side.width - (await ev("box('.sb-body')")).width <= 1);
+      const across = async (s) => { const b = await ev(`box('${s}')`); return [b.left, b.width]; };
+      assert.deepEqual(await across('.sb-hubline'), await across('.sb-boards a.sb-row'));
+      assert.equal((await ev("box('.sb-hub .icon')")).left, (await ev("box('.sb-boards .icon')")).left);
+      const paint = (s, prop = 'backgroundColor') => ev(`getComputedStyle(document.querySelector('${s}')).${prop}`);
+      const fill = await paint('.sb-top');
+      assert.notEqual(fill, await paint('.sidebar'), 'a shade of its own');
+      const selected = await paint('.sb-hubline');
+      assert.equal(await paint('.sb-hub'), 'rgba(0, 0, 0, 0)', 'no card around the Hub and usage');
+      assert.equal(await paint('.sb-hub .sb-row'), 'rgba(0, 0, 0, 0)');
+      // Under a phone's clock the panel goes on; on a desktop the header is part of it.
+      if (width < 900) assert.ok((await paint('.sidebar', 'boxShadow')).startsWith(fill));
+      else {
+        assert.equal(await paint('.sidebar > .top'), fill);
+        assert.equal(await paint('.sidebar > .top', 'borderBottomColor'), 'rgba(0, 0, 0, 0)');
+      }
+      await ev('side.setHere("b1")');
+      await settle();
+      assert.equal(await paint('.sb-boards a.sb-row.on'), selected, 'the grey of a selected board');
+      assert.equal(await paint('.sb-hubline'), 'rgba(0, 0, 0, 0)');
+    });
+  });
+}
 
 for (const width of [390, 1280]) {
   test(`at ${width}px the update strip is at the head of the top, moves no card as it comes or goes, and takes no space with no update`, skip, async () => {
