@@ -657,19 +657,21 @@ test("a Start message stages a Todo card where it is, its words left out of the 
       assert.equal(item(id).phase, phase);
       assert.ok(board.items.find((i) => i.id === id).waits.some((w) => w?.kind === 'reply'), id);
     }
-    // A request drops the staged or ready mark and owes its brief. A visual owes none and talks nothing over: the card is
-    // back in its conversation, which reads backlog while the owner wrote nothing on it.
+    // A confirmed request cancels the Start and owes its brief; a visual owes none and talks nothing over: the card is back
+    // in its conversation, which reads backlog while the owner wrote nothing on it. One not confirmed changes nothing.
+    assert.match((await post({ kind: 'grill-more', key: 't/IMPR2' })).error, /^IMPR2 is ready to build, and Grill cancels its Start, so nothing changed\. Tap Grill again to confirm\.$/);
+    assert.equal(item('IMPR2').phase, 'ready');
     for (const from of ['staging', 'ready']) for (const [kind, phase, brief] of [['grill-more', 'discussing', 'grill'], ['prototype-request', 'discussing', 'prototype'], ['visual-request', 'backlog', null]]) {
       const id = `${from}-${kind}`;
-      const { id: event } = await post({ kind, key: `t/${id}` });
+      const { id: event } = await post({ kind, key: `t/${id}`, confirmed: true });
       assert.deepEqual([item(id).phase, item(id).staged_at, item(id).ready_at, item(id).briefs?.map((b) => [b.kind, b.tap]), item(id).visual_requests?.map((r) => r.id)],
         [phase, undefined, undefined, ...(brief ? [[[brief, true]], undefined] : [undefined, [event]])], id);
     }
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-test("a Start tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
+// [Only a cancel ends a task's Start](../docs/adr/2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md)
+test("a Start tap on a card with a running grill, prototype or visual is refused until it is confirmed, then stops it and stages the card, its questions open still", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const kinds = { IWG: 'grill', IWP: 'prototype', IWV: 'visual' };
   await putWave(JSON.stringify({ items: Object.keys(kinds).map((id) => ({ id, title: id, phase: 'discussing' })) }));
@@ -682,20 +684,22 @@ test("a Start tap on a card with a running grill, prototype or visual stops it a
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true });
     children[id] = child;
     await new Promise((resolve) => child.once('spawn', resolve));
-    fs.writeFileSync(path.join(site, 'data', 'agents', `${id}.json`), JSON.stringify({ kind: kinds[id], started: new Date().toISOString(), session: { pid: child.pid, at: new Date().toISOString() } }));
+    fs.writeFileSync(path.join(site, 'data', 'agents', `${id}.json`), JSON.stringify({ kind: kinds[id], started: new Date().toISOString(), brief: { kind: kinds[id], at: new Date().toISOString(), brief: { heading: 'Brief', text: 'Which?', at: new Date().toISOString() } }, session: { pid: child.pid, at: new Date().toISOString() } }));
   }
   try {
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'iwq', topic: 'item:t/IWP', question: 'Which?', url: 'prototype-iw.html?q=iwq', options: [{ id: 'A', label: 'One' }] }] }));
     for (const id of Object.keys(kinds)) {
-      const sent = await post({ kind: 'item-message', key: `t/${id}`, text: '', intent: 'build' });
+      const start = { kind: 'item-message', key: `t/${id}`, text: '', intent: 'build' };
+      assert.match((await post(start)).error, new RegExp(`^${id} has an agent on it \\([\\w ]+\\), which a Start stops, so nothing changed\\. Tap Start again to confirm\\.$`));
+      assert.deepEqual([item(id).phase, gone(children[id].pid)], ['discussing', false], id);
+      const sent = await post({ ...start, confirmed: true });
       assert.deepEqual([sent.board.items.find((i) => i.id === id).staging, item(id).phase], [true, 'staging'], id);
       const record = JSON.parse(fs.readFileSync(path.join(site, 'data', 'agents', `${id}.json`), 'utf8'));
-      assert.deepEqual([Boolean(record.done), record.note], [true, 'Stopped by your Start tap'], id);
+      assert.deepEqual([Boolean(record.done), record.stopped.by], [true, 'owner'], id);
       if (children[id].exitCode === null && children[id].signalCode === null) await new Promise((resolve) => children[id].once('exit', resolve));
       assert.equal(gone(children[id].pid), true, `${id}'s planner process stopped`);
     }
-    const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
-    assert.equal(owner.items[0].resolved, 'Skipped: you tapped Start');
+    assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items[0].resolved, undefined);
   } finally {
     for (const child of Object.values(children)) try { process.kill(-child.pid, 'SIGKILL'); } catch {}
     fs.writeFileSync(ownerFile, '{"items":[]}');
@@ -731,7 +735,7 @@ test("a send that comes again with the same send id records once, whatever its k
   await putWave(JSON.stringify({ items: [{ id: 'SID2', title: 'Tapped' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const log = (kind) => eventLog(site).filter((e) => e.kind === kind && e.data.key === 't/SID2');
-  for (const body of [{ kind: 'item-message', key: 't/SID2', text: 'Use the blue', intent: 'build', sendId: 'm-1' }, { kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: '1h', sendId: 'h-1' }]) {
+  for (const body of [{ kind: 'item-message', key: 't/SID2', text: 'Use the blue', intent: 'build', sendId: 'm-1' }, { kind: 'prototype-request', key: 't/SID2', confirmed: true, sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: '1h', sendId: 'h-1' }]) {
     const first = await post(body);
     const again = await post(body);
     assert.ok(first.id, body.kind);

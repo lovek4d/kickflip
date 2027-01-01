@@ -155,7 +155,7 @@ test("Auto merge merges no PR of a task that had no Start: it asks for the owner
   assert.deepEqual([mergeOwed(card, true), mergeOwed({ ...card, goAhead: STARTED.go_ahead }, true)], [true, false]);
 });
 
-test("Cancel, or a return to the conversation, takes the go-ahead off; the owner's Start after it gives one again", async (t) => {
+test("Cancel, or the orchestrator's own, takes the go-ahead off; the owner's Start after it gives one again", async (t) => {
   onHome(t);
   for (const phase of ['staging', 'ready']) {
     cards({ phase, ...STARTED });
@@ -167,8 +167,9 @@ test("Cancel, or a return to the conversation, takes the go-ahead off; the owner
     await stageImplement(orch(), 'w/A1', { text: '' }, 'tap');
     assert.deepEqual([itemOf().phase, itemOf().go_ahead.by, itemOf().start_cancelled], ['staging', 'tap', undefined]);
     // Refused once while the orchestrator hasn't seen that Start (refuse-unseen.mjs), then its own call.
-    assert.match((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).err, /the owner tapped Start/);
-    assert.equal((await onOrch('item', 'set', 'w/A1', '--phase', 'discussing')).code, 0);
+    const back = () => onOrch('item', 'set', 'w/A1', '--phase', 'discussing', '--text', 'A2 covers it');
+    assert.match((await back()).err, /the owner tapped Start/);
+    assert.equal((await back()).code, 0);
     assert.equal(itemOf().go_ahead, undefined);
   }
 });

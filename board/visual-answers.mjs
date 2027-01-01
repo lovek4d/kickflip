@@ -3,25 +3,19 @@
 // visual_requests on a page's or image's thread line and on each image of a reply; a picture with none came unasked.
 import { VISUAL } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
-import { STAGED_PHASES } from './briefs-due.mjs';
 import { VISUAL_PAGE } from './checks.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { handsBack } from './hand-back.mjs';
 import { builderFile, readRecord } from './runs.mjs';
-import { moveTodo } from './todo-phase.mjs';
 import { requestVisual } from './visual-requests.mjs';
 
 /** @typedef {import('./stored.d.ts').VisualRequest} VisualRequest */
 /** @typedef {{kind?: string, who?: string, via?: string, files?: unknown[], link?: string}} Shown */
 
-// The owner's Visual tap, event id, on an open card: a staged or ready one goes back to its conversation
-// (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md).
+// The owner's Visual tap, event id, on an open card.
 /** @param {string} site @param {string} key @param {string} id @param {Omit<VisualRequest, 'id' | 'at'>} ask */
-export const askVisual = (site, key, id, ask) => editItem(site, key, (item) => {
-  if (STAGED_PHASES.includes(item.phase)) moveTodo(item, 'discussing');
-  requestVisual(item, { id, at: new Date().toISOString(), ...ask });
-});
+export const askVisual = (site, key, id, ask) => editItem(site, key, (item) => requestVisual(item, { id, at: new Date().toISOString(), ...ask }));
 
 // Whether what is written is a page, or a message of the board's own agents with an image or a link to a page. One
 // brought in from elsewhere (via) shows nothing.

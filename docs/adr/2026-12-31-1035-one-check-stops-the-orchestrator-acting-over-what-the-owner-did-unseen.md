@@ -1,5 +1,7 @@
 # One check stops the orchestrator acting over what the owner did unseen
 
+Amended by [only a cancel ends a task's Start](2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md): an unseen Start alone refuses no question, which keeps it.
+
 lovek4d/kickflip#2246. Takes the place of the refusals in [Sorting an ask refuses an edit the orchestrator hasn't read](2026-11-12-1300-sorting-an-ask-refuses-an-edit-the-orchestrator-hasnt-read.md), [The orchestrator hears a message at once, the current task's first](2026-12-22-1800-the-orchestrator-hears-a-message-at-once-the-current-tasks-first.md) ("An answer doesn't cross an unread message") and [A Start the orchestrator hasn't seen holds its task staged](2026-12-30-2122-a-start-the-orchestrator-hasnt-seen-holds-its-task-staged.md).
 
 ## Context

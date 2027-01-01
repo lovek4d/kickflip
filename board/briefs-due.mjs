@@ -2,7 +2,7 @@
 import { BRIEF_KINDS, HELPER, READER, beside, builds, inQueue, kindNow, plans, runsBeside } from './agent-kinds.mjs';
 import { TRIAGING } from './ask-from.mjs';
 
-// The Todo phases where the card is staged or ready to build: no planner starts there, and the owner's tap for one takes the card out (questions.mjs planAgain).
+// The Todo phases where the card is staged or ready to build: no planner starts there, and the owner's tap for one cancels the Start first (start-asks.mjs).
 export const STAGED_PHASES = ['staging', 'ready'];
 const UNBRIEFED = [TRIAGING, ...STAGED_PHASES];
 

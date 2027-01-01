@@ -12,7 +12,7 @@ export const relatePart = (key) => `relate ${key}`;
 
 // What of item's state a tap sets: whether it is Done, whether it has its Start, and its block. Its phases and its moves
 // between open lanes are none: the board makes those as work goes on, often in answer to the owner's last tap, and the
-// next one, made offline with it, still counts (domain.mjs tapPlan refuses one the task has moved past, saying why). Nor
+// next one, made offline with it, still counts (tap-plan.mjs tapPlan refuses one the task has moved past, saying why). Nor
 // is when its block's words are looked at next. The end of a block whose time came records nothing either (edit-item.mjs
 // tidyItem).
 const stateOf = (item) => JSON.stringify([item.lane === 'done', Boolean(item.go_ahead), Boolean(item.held),

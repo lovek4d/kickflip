@@ -8,9 +8,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, undrawnPrototype, RESOLVED_AS, ownerQuestion, refOf, stateOf } from './domain.mjs';
 import { PICK_URL, roundOf } from './prototype-rounds.mjs';
-import { STAGED_PHASES } from './briefs-due.mjs';
 import { askAgain } from './ask-again.mjs';
-import { plans, READER, runsBeside } from './agent-kinds.mjs';
+import { READER, runsBeside } from './agent-kinds.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, keeper, readEvents, readJSON, replace } from './files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
@@ -24,8 +23,8 @@ import { planPath } from './notes-path.mjs';
 import { moveTodo, owe, talkOver } from './todo-phase.mjs';
 import { askEnded, askOwner } from './owner-ask.mjs';
 import { actorNow } from './actor.mjs';
-import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
-import { editItem, editOwner, editRecord } from './edit-item.mjs';
+import { passNews, checkAskQuestion } from './runs.mjs';
+import { editItem, editOwner } from './edit-item.mjs';
 import { readItem } from './done-archive.mjs';
 import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
@@ -459,38 +458,16 @@ async function stage(site, key, by, sent) {
 // A thread message's text then attached files, as one notes body, or ''.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
-// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-// A Start ends what plans the card: its planners, stopped ones too, owed briefs and unresolved questions, any that wait
-// on a prototype too. A skill stays.
-// → the closed planners' {pid, at}, for the board server to stop.
-async function endPlanners(site, key) {
-  const { source, item } = await loadToChange(site, key);
-  const now = new Date().toISOString();
-  const stopped = [];
-  const toEnd = (record) => record?.started && (!record.done || record.pause) && plans(record) && !record.brief?.skill;
-  for (const file of await builderFiles(source.dir, item.id)) {
-    if (!toEnd(await readJSON(file, null))) continue;
-    await editRecord(file, (record) => {
-      if (!toEnd(record)) return;
-      Object.assign(record, { done: record.done ?? now, note: 'Stopped by your Start tap' });
-      delete record.pause;
-      stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
-    });
-  }
-  await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && q.state !== 'resolved').map((q) => q.id), 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
-  await editItem(site, key, (card) => { if (card.briefs) card.briefs = card.briefs.filter((b) => b.skill); });
-  return stopped;
-}
-
-// A Start by (go-ahead.mjs CAUSES) on a Todo card, before its event: it ends the card's planners (endPlanners) and stages
-// it, blocked or not (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md). → those planners.
-export async function stageImplement(site, key, message, by) {
+// A Start by (go-ahead.mjs CAUSES) on a Todo card no agent is on (stop.mjs stopPlanners), before its event: it skips the
+// card's questions, unless it keeps them, and stages it, blocked or not
+// (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md).
+/** @param {string} site @param {string} key @param {any} message @param {string} by @param {{keepsQuestions?: boolean}} [how] */
+export async function stageImplement(site, key, message, by, { keepsQuestions = false } = {}) {
   await clearOwnerWait(site, key);
-  const stopped = await endPlanners(site, key);
+  if (!keepsQuestions) await resolveAsked(site, (asked) => asked.filter((q) => q.topic === `item:${key}` && q.state !== 'resolved').map((q) => q.id), 'Skipped: you tapped Start', { resolved_as: RESOLVED_AS.implement });
   const words = messageWords(message);
   // A bare tap's staging line is the tap's own; under a message it names that send.
   await stage(site, key, by, { [words ? 'saidWith' : 'sendId']: message.sendId });
-  return stopped;
 }
 // docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md
 // Ends the ask for the owner's Start or Done on the task at key, or on the one ask:<event id> became, when it has one
@@ -521,17 +498,15 @@ export function refuseImplementOwed(key, item) {
   const had = hadImplement(item);
   if (had) fail(`${key} is already ${had}, so it owes no Start: write in its thread without --implement`);
 }
-// The readied line's words: "Marked as ready · " and the orchestrator's check whole, one line at any length.
-const READIED_LEAD = `${COMMANDS.readied} · `;
-export function readiedText(said) {
-  const words = said.trim();
-  if (words.includes('\n')) fail(`--text is the status line "${READIED_LEAD}<text>", one line; rewrite it as one`);
-  return READIED_LEAD + words;
+// A command line with what the orchestrator said whole, one line at any length: "Marked as ready · <its check>".
+export function lineSaying(command, said) {
+  const lead = `${COMMANDS[command]} · `, words = said.trim();
+  if (words.includes('\n')) fail(`--text is the status line "${lead}<text>", one line; rewrite it as one`);
+  return lead + words;
 }
-// The owner's request of an agent of kind on an open card: the card owes the orchestrator's brief for it, and a grill or
-// prototype on a Todo card in conversation, staged or ready has it talked over. A reader only takes a staged or ready
-// card back to its conversation
-// (docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md). event is the request's, by its id.
+// The owner's request of an agent of kind on an open card, neither staged nor ready (start-asks.mjs askedFirst): the card
+// owes the orchestrator's brief for it, and a grill or prototype on a Todo card has it talked over. event is the
+// request's, by its id.
 /** @param {string} site @param {string} key @param {string} kind @param {any} [ask] @param {string} [event] */
 export async function planAgain(site, key, kind, ask = {}, event) {
   const card = await shownCard(site, key);
@@ -539,8 +514,7 @@ export async function planAgain(site, key, kind, ask = {}, event) {
   const talksOver = kind !== READER && !runsBeside(kind, card);
   const at = new Date().toISOString();
   await editItem(site, key, (item) => {
-    if (talksOver && [...CONVERSATION, ...STAGED_PHASES].includes(item.phase)) talkOver(item, at);
-    else if (card.lane === 'todo' && STAGED_PHASES.includes(item.phase)) moveTodo(item, 'discussing');
+    if (talksOver && CONVERSATION.includes(item.phase)) talkOver(item, at);
     owe(item, kind, ask, at, { event, ...(ask.question ? { question: ask.question } : {}) });
   });
 }

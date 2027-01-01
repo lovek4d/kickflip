@@ -19,6 +19,7 @@ import { fail, cardTitle, text } from './checks.mjs';
 import { changeDeps } from './blockers.mjs';
 import { changeBlock, conditionWords, dropBlock, setHold, waitsOnDeps } from './blocks.mjs';
 import { causeOf, closedByOwner, storeClose } from './close-cause.mjs';
+import { cancelStart } from './go-ahead.mjs';
 import { moveTodo } from './todo-phase.mjs';
 import { changedFrom } from './undo-done.mjs';
 import { cardQuestions, hasOpenQuestion, setNext, closeQuestions, undrawnOn, clip } from './questions.mjs';
@@ -52,7 +53,7 @@ function refuseMovedOn(key, item, read, { phase, start, nothingLanded, mergeRead
   if (now === was) return;
   if (phase === 'ready' && !STAGED.includes(now)) fail(`${key} reads ${now || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
   const talking = [was, now].every((p) => CONVERSATION.includes(p));
-  if ((phase !== undefined && phase !== 'ready' && !talking) || (start && STAGED.includes(was) && !STAGED.includes(now))) {
+  if ((phase !== undefined && phase !== 'ready' && !talking) || (start && STAGED.includes(was))) {
     fail(`${key} reads ${now || 'new'} now, not ${was || 'new'}: the owner's tap or another change came in while this ran, so it stays as it is`);
   }
 }
@@ -208,15 +209,18 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   let left = false;
   /** @type {any[]} */
   const offBriefs = [];
-  const staged = STAGED.includes(item.phase);
+  // [Only a cancel ends a task's Start](../docs/adr/2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md)
+  const cancels = phase === 'discussing' && STAGED.includes(item.phase);
+  if (cancels && said === undefined) fail(`${key} has its Start, which this cancels: pass --text "<why>", which its thread says`);
+  if (said !== undefined && fromAsk === undefined && !done && !cancels && phase !== 'ready') fail('--text goes with --from-ask, --phase ready on a staging task, or --phase discussing on a staged or ready one');
+  if (cancels) cancelStart(item);
   if (phase !== undefined) {
     left = moveTodo(item, phase, { dropAsked: !triaged, dropped: offBriefs });
     if (triaged) item.triaged = { at: new Date().toISOString(), phase: item.phase };
   }
-  // The thread line this phase change leaves, if any: a Start taken off is never taken off in silence. Its staged line
-  // and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
-  const phaseLine = phase === 'staging' ? { command: 'staged', ts: item.staged_at }
-    : staged && !STAGED.includes(item.phase) ? { command: 'discussing' } : null;
+  // The thread line this phase change leaves, if any: a Start is never cancelled in silence. Its staged line and the wait
+  // share one moment, as stage writes them (domain.mjs markWaitStarts).
+  const phaseLine = phase === 'staging' ? { command: 'staged', ts: item.staged_at } : cancels ? { command: 'cancelled' } : null;
   // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md: a Next never asks for the phase the card is in.
   if (item.phase === 'ready' && ASKS_READY.test(item.next ?? '')) fail(`${key} would read ready with Next "${item.next}", which asks for the phase it is already in; pass --next with what happens next, or --clear-next`);
   if (built) item.install = built;
@@ -271,7 +275,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
     await endDropped(site, key, offBriefs, 'phase-set');
     return resolve();
   };
-  return { item, records, wasFinished, depsBefore, changed, lifted, resolve: settle, handover, judged, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target };
+  return { item, records, wasFinished, depsBefore, changed, lifted, resolve: settle, handover, judged, cancels, readied, left, moveLine, moveRefs, phaseLine, pulledMoved, target };
 }
 
 // The card's Related to: list, or none.

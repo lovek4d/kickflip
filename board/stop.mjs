@@ -20,7 +20,9 @@ import { ownerMessage } from './owner-words.mjs';
 import { RANK } from './page-enums.mjs';
 import { endStart, markStopped, openRecords, startingRecord, stopLanding } from './start-turn.mjs';
 import { boardLaunched } from './card-agents.mjs';
-import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, rowOf } from './agent-kinds.mjs';
+import { builds, buildsCard, HELPER, kindOf, LANDER_AGENT, ownsBuild, plans, rowOf } from './agent-kinds.mjs';
+import { endDropped } from './dropped-requests.mjs';
+import { editItem } from './edit-item.mjs';
 import { dropAsked, giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
@@ -166,6 +168,28 @@ async function stopStarted(site, key, ref, started, options) {
     if (landUnderWay(item)) return stopLand(site, key, options);
   }
   fail(`${ref} has no agent running from then: it has just ended`);
+}
+
+// [Only a cancel ends a task's Start](../docs/adr/2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md)
+// The owner's stop of every agent planning the card, for their Start: its briefs and Visual requests go first, so nothing
+// launches from them meanwhile, then each of its planners' runs stops, a skill's and a paused one's too. One that ended by
+// itself meanwhile is no fault.
+/** @param {string} site @param {string} key @param {{ps?: any, grace?: number}} [runner] */
+export async function stopPlanners(site, key, runner = {}) {
+  const ref = await cardName(site, key);
+  const planning = async () => (await runsOf(site, key)).runs.filter(({ record }) => plans(record));
+  if (!await startsBy(runner)((await planning()).map(({ record }) => record.session?.pid).filter(Boolean))) fail(NO_PS);
+  const dropped = await editItem(site, key, (item) => {
+    const briefs = item.briefs ?? [];
+    delete item.briefs;
+    delete item.visual_requests;
+    return briefs;
+  });
+  await endDropped(site, key, dropped, 'owner-stop');
+  await Promise.all((await planning()).map((run) => stopRun(site, key, ref, run, { by: BY_OWNER, ...runner }).catch(async (e) => {
+    const { record } = (await runsOf(site, key)).all.find(({ name }) => name === run.name);
+    if (!record.done || record.stopped) throw e;
+  })));
 }
 
 // Stops a run that isn't the card's build, a planner's or a helper's. Its record closes first, marked stopped, so the pass

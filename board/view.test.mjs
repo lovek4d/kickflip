@@ -7581,6 +7581,101 @@ test("a card's Done asks in the page's own confirm card, never the browser's, an
   b.view.unmount();
 });
 
+// [Only a cancel ends a task's Start](../docs/adr/2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md)
+// The open confirm's words: its title, message, list and buttons, the red one marked.
+const confirmCard = (b) => {
+  const card = b.doc.body.querySelector('dialog.confirm-modal');
+  const texts = (selector) => [...card.querySelectorAll(selector)].map((el) => el.textContent);
+  return [...texts('.confirm-title'), ...texts('.confirm-message'), texts('.confirm-list li'), [...card.querySelectorAll('button')].map((el) => `${el.getAttribute('class') === 'filled-danger' ? 'red ' : ''}${el.textContent}`)];
+};
+const answerCard = async (b, selector) => { const card = b.doc.body.querySelector('dialog.confirm-modal'); b.page.fire(card, 'click', { target: card.querySelector(selector) }); await b.settle(); };
+
+test('a Start with agents on its task asks what it stops, follows them as each ends, and sends the box only once it is confirmed', async () => {
+  const ago = (m) => new Date(NOW - m * 60_000).toISOString();
+  const agents = [{ name: 'Prototype',state: 'working', since: ago(12) }, { name: 'Reader', state: 'waiting', since: ago(1) }, { name: 'Visual', state: 'briefing', since: ago(1) }];
+  const on = (planners) => boardOf([workCard('T1', { planners, action: { kind: 'implement', label: 'Start' } })]);
+  const b = boardOnDom({ open: ['w/T1'], board: on(agents), threads: { 'w/T1': [] }, realDialogs: true });
+  await b.settle();
+  const form = () => b.root.querySelector('form[data-reply="w/T1"]');
+  const start = async () => { b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-intent="build"]') }); await b.settle(); };
+  form().querySelector('textarea').value = 'Keep it small';
+  await start();
+  const first = ['Start T1?', 'No agent runs on a started task. What they wrote so far stays in the notes.', ['Prototype · working 12m', 'Reader · waiting to start', 'Visual · being briefed'], ['Cancel', 'red Stop agents and start']];
+  assert.deepEqual(confirmCard(b), first);
+  await answerCard(b, '[data-confirm-no]');
+  assert.deepEqual([sentNoIds(b), form().querySelector('textarea').value], [[], 'Keep it small']);
+  await start();
+  await b.change({ board: on([agents[1]]) });
+  assert.deepEqual(confirmCard(b), ['Start T1?', 'No agent runs on a started task.', ['Reader · waiting to start'], ['Cancel', 'red Stop agent and start']]);
+  await b.change({ board: on([]) });
+  assert.deepEqual(confirmCard(b), ['Start T1?', 'Its agents have finished, so nothing stops.', [], ['Cancel', 'Start']]);
+  assert.deepEqual(sentNoIds(b), [], 'it never starts by itself');
+  await answerCard(b, '[data-confirm-yes]');
+  assert.deepEqual(sentNoIds(b), [['item-message', { key: 'w/T1', text: 'Keep it small', intent: 'build', confirmed: true }]]);
+  b.view.unmount();
+});
+
+test("a request on a staged or ready task asks to cancel its Start, and a Reply never asks; the card's own Start asks once", async () => {
+  const cards = [workCard('S1', { staging: true }), workCard('R1', { ready: true }), workCard('T1', { planners: [{ name: '/tidy', state: 'waiting', since: '2026-12-31T10:00:00.000Z' }], action: { kind: 'implement', label: 'Start' } })];
+  const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: { 'w/S1': [], 'w/R1': [], 'w/T1': [] }, realDialogs: true });
+  await b.settle();
+  const press = async (key, flag) => { b.page.fire(b.root, 'click', { target: b.root.querySelector(`form[data-reply="${key}"] .request-row button[data-${flag === 'prototype' ? 'proto' : flag}]`) }); await b.settle(); };
+  const rows = [
+    ['w/R1', 'grill', 'Grill R1?', 'grill'],
+    ['w/R1', 'prototype', 'Prototype R1?', 'prototype'],
+    ['w/R1', 'visual', 'Ask for a visual on R1?', 'draw visual'],
+    ['w/S1', 'grill', 'Grill S1?', 'grill'],
+  ];
+  for (const [key, flag, title, does] of rows) {
+    await press(key, flag);
+    const id = key.slice(2);
+    assert.deepEqual(confirmCard(b), [title, `${id} is ${id === 'S1' ? 'staged' : 'ready to build'}. This cancels its Start and takes it back to discussing.`, [], ['Keep Start', `Cancel Start and ${does}`]]);
+    await answerCard(b, '[data-confirm-no]');
+  }
+  assert.deepEqual(sentNoIds(b), []);
+  await press('w/R1', 'grill');
+  await answerCard(b, '[data-confirm-yes]');
+  assert.deepEqual(sentNoIds(b), [['grill-more', { key: 'w/R1', confirmed: true }]]);
+  const form = b.root.querySelector('form[data-reply="w/S1"]');
+  form.querySelector('textarea').value = 'Also the weekend';
+  b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
+  await b.settle();
+  assert.equal(sentNoIds(b).at(-1)[0], 'item-message');
+  const own = b.root.querySelector('details.item[data-key="w/T1"] [data-confirm="implement"]');
+  b.page.fire(b.root, 'click', { target: own });
+  await b.settle();
+  assert.deepEqual(confirmCard(b), ['Start T1?', 'No agent runs on a started task.', ['/tidy · waiting to start'], ['Cancel', 'red Stop agent and start']]);
+  await answerCard(b, '[data-confirm-yes]');
+  assert.equal(b.doc.body.querySelector('dialog.confirm-modal'), null);
+  assert.deepEqual(sentNoIds(b).at(-1), ['item-message', { key: 'w/T1', text: '', intent: 'build', confirmed: true }]);
+  b.view.unmount();
+});
+
+test("a New task's Start and a question's Grill ask the same, and a question keeps its pick when the owner backs out", async () => {
+  const asked = newAsk('a1', '2026-10-30T09:00:00.000Z');
+  Object.assign(asked, { planners: [{ name: 'Grill', state: 'briefing', since: '2026-10-30T09:00:00.000Z' }] });
+  asked.ask.start = false;
+  const b = boardOnDom({ board: boardOf([asked]), threads: {}, confirm: true });
+  await b.settle();
+  b.page.fire(b.root, 'click', { target: askStartOf(stripRow(b, 'a1')) });
+  await b.settle();
+  assert.deepEqual([b.confirms.length, b.confirmLabels[0].ok], [1, 'Stop agent and start']);
+  assert.deepEqual(sentNoIds(b), [['item-message', { key: 'ask:a1', intent: 'build', confirmed: true }]]);
+  b.view.unmount();
+
+  const questions = [{ id: 'q1', topic: 'item:w/R1', source: '', question: 'Q?', context: '', options: [{ id: 'A', label: 'Yes' }], answers: [], state: 'open' }];
+  const v = questionsOnDom({ topics: [{ id: 'item:w/R1', title: 'R1: One' }], questions, at: 'q1', items: [workCard('R1', { staging: true })] });
+  await v.settle();
+  v.answer('q1');
+  const grill = async () => { v.page.fire(v.sheet(), 'click', { target: v.sheet().querySelector('section.q[data-q="q1"] [data-grill]') }); await v.settle(); };
+  await grill();
+  assert.deepEqual([v.confirmLabels[0].cancel, v.sent, v.page.win.BoardUI.getDraft('q1').choice], ['Keep Start', [], 'A']);
+  v.answers.confirm = true;
+  await grill();
+  assert.deepEqual(v.sent.map(([kind, { confirmed, choice }]) => [kind, confirmed, choice]), [['grill-more', true, 'A']]);
+  v.unmount();
+});
+
 // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md: the bump sits in the card's "…" menu.
 test("every bumpable card, closed or open, carries the \"…\" at its top right and no bump in its button rows; its menu's Bump sends card-bump with no confirm, and a bumped card's up arrow or its menu's Unbump sends card-unbump without opening the card", async () => {
   const cards = [

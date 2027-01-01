@@ -1,7 +1,7 @@
 // [One module moves a Todo task between its phases](../docs/adr/2026-12-23-0158-one-module-moves-a-todo-task-between-its-phases.md)
 // The phase of a task in Todo, and what a task carries for being in it: when it was staged or readied, the briefs it
 // owes, its marks as newly filed and the owner's mark. A task is staged or ready only with its go-ahead (go-ahead.mjs),
-// which any other phase takes off; whether it may move there otherwise is its caller's to check. A move between lanes is
+// which a cancel alone takes off; whether it may move there otherwise is its caller's to check. A move between lanes is
 // cards.mjs placeIn's, and the owner's words move backlog to discussing in lane-of.mjs talk. Which agent a task is with
 // is no phase: its briefs, its agents' records and its questions say (planner-turn.mjs).
 import { BRIEF_KINDS, READER, VISUAL, kindNow, plannerWord } from './agent-kinds.mjs';
@@ -9,7 +9,7 @@ import { fail } from './checks.mjs';
 import { askOwner } from './done-ask.mjs';
 import { requestVisual, takeRequests } from './visual-requests.mjs';
 import { sortedPhase } from './ask-from.mjs';
-import { letStart, refuseNoStart } from './go-ahead.mjs';
+import { cancelStart, letStart, refuseNoStart } from './go-ahead.mjs';
 import { conversation, talk } from './lane-of.mjs';
 import { noteAct } from './unseen-acts.mjs';
 
@@ -48,7 +48,6 @@ export function moveTodo(item, to, { at = new Date().toISOString(), dropAsked = 
   if (by) letStart(item, by, at);
   if (by === 'tap') noteAct(item, 'start', at);
   if (row.time) refuseNoStart(item.id ?? 'the new task', item);
-  else delete item.go_ahead;
   const entered = item.phase !== phase;
   const left = sortedPhase(phase) && leaveNew(item, at);
   item.phase = phase;
@@ -65,9 +64,9 @@ export function moveTodo(item, to, { at = new Date().toISOString(), dropAsked = 
   return left;
 }
 
-// Takes item, a Todo task, back to be talked over, at `at`: a grill or prototype was asked for, or a question put on it
-// while it was staged or ready. It reads discussing from then on, one in Backlog too, the ask for the owner's tap ends, and
-// so does the investigation its triage owes (reader-waits.mjs), which the grill, prototype or question now is.
+// Has item, a Todo task, talked over, at `at`: a grill or prototype was asked for. It reads discussing from then on, one in
+// Backlog too, the ask for the owner's tap ends, and so does the investigation its triage owes (reader-waits.mjs), which
+// the grill or prototype now is.
 /** @param {any} item @param {string} [at] */
 export function talkOver(item, at = new Date().toISOString()) {
   delete item.waits_on_owner;
@@ -76,13 +75,16 @@ export function talkOver(item, at = new Date().toISOString()) {
   if (item.phase !== 'discussing') moveTodo(item, 'discussing', { at });
 }
 
-// item, whose work other tasks now do (split.mjs, replace.mjs), waits on the owner's Done. One in Todo leaves staging or
-// ready, so nothing builds it. → the briefs entries it took off
+// item, whose work other tasks now do (split.mjs, replace.mjs), waits on the owner's Done. One in Todo has its Start
+// cancelled, so nothing builds it. → the briefs entries it took off
 export function offerDone(item) {
   /** @type {any[]} */
   const dropped = [];
   if (item.lane && item.lane !== 'todo') askOwner(item, 'close');
-  else moveTodo(item, 'discussing', { dropAsked: true, dropped, waitsOn: 'close' });
+  else {
+    cancelStart(item);
+    moveTodo(item, 'discussing', { dropAsked: true, dropped, waitsOn: 'close' });
+  }
   return dropped;
 }
 

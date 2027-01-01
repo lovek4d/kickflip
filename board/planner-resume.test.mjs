@@ -16,7 +16,7 @@ import { skillEntry } from './skills.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { stopAgent } from './stop.mjs';
 import { resumableRuns } from './resumable-runs.mjs';
-import { addPrototype, addQuestions, stageImplement, writeBrief } from './store.mjs';
+import { addPrototype, addQuestions, writeBrief } from './store.mjs';
 import { addVisual, postReport } from './thread-posts.mjs';
 import { visualWait } from './visual-requests.mjs';
 import { CONTEXT_CAP, setAgentModel, setResumeUpTo, setThinking } from '../shared/hub-settings.mjs';
@@ -258,7 +258,7 @@ test('agent stop ends a paused planner, whose request goes back to the orchestra
 test('a Start on the task ends its stopped planner for good', async (t) => {
   const b = await started(t, KINDS.grill.item);
   await b.send('card-hold', { hold: true });
-  await stageImplement(b.site, 't/P1', {}, 'tap');
+  await b.send('item-message', { text: '', intent: 'build', confirmed: true });
   assert.equal(b.only().pause, undefined);
   await b.send('card-hold', { hold: false });
   assert.ok(b.runs.every((r) => r.resume === undefined));

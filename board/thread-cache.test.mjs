@@ -165,7 +165,7 @@ test("a wait line's thread is computed again once its process ends", async () =>
 
 test('a cached thread is never written into: a wait that clears drops its mark from the next build', () => {
   const staged = { ts: at(3), who: 'claude', command: 'staged', text: 'Marked as staged' };
-  const s = (item) => ({ ...base(), threads: { 'w/A1': [staged] }, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ ...card('A1'), ...item }] } }] });
+  const s = (item) => ({ ...base(), owner: { items: [] }, threads: { 'w/A1': [staged] }, files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ ...card('A1'), ...item }] } }] });
   const build = counted();
   const foot = (built) => built.threadViews['w/A1'].filter((m) => m.command).map((m) => m.state ?? null);
   assert.deepEqual(foot(build(s({ phase: 'staging', staged_at: staged.ts })).built), ['waiting']);

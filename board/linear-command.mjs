@@ -36,6 +36,7 @@ function refusalOf(card, command) {
   const had = command === 'start' ? HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane] : card.lane === 'done' && HAD_IMPLEMENT.done;
   if (had) return `${card.ref} is already ${had}, so nothing changed.`;
   if (card.scriptWaiting) return `${card.ref} has a script waiting for your Run or Decline on the board, so nothing changed.`;
+  if (command === 'start' && card.planners?.length) return `${card.ref} has ${card.planners.map((p) => p.name).join(', ')} on it, which a Start stops, so nothing changed. Start it on the board.`;
   if (!asking(card)) return null;
   const one = card.questions.open === 1;
   return `${card.ref} has ${one ? 'an open question' : `${card.questions.open} open questions`}, so nothing changed. Answer ${one ? 'it' : 'them'}, then send the command again.`;

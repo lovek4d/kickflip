@@ -66,8 +66,10 @@ BoardView.part((B) => {
     const b = ev.target.closest('button[data-ask-start]');
     if (!b) return;
     ev.preventDefault();
-    if (!(await B.confirm('Start this task? Claude takes it from here and stages it for the orchestrator\'s review.')) || !B.alive()) return;
-    B.enqueue(undefined, { kind: 'item-message', intent: 'build', fields: { key: `ask:${b.dataset.askStart}` } });
+    const id = b.dataset.askStart;
+    const asked = await B.askFirst(B.state.board.items.find((i) => i.isNew && i.ask.eventId === id), { start: true });
+    if (!asked || !(asked.confirmed || await B.confirm('Start this task? Claude takes it from here and stages it for the orchestrator\'s review.')) || !B.alive()) return;
+    B.enqueue(undefined, { kind: 'item-message', intent: 'build', fields: { key: `ask:${id}`, ...asked } });
   });
   Object.assign(B, { renderNew });
 });

@@ -99,6 +99,7 @@ export const THREAD_COMMANDS = {
     },
     writes: (site, [id]) => [id],
     names: askedOn,
+    keepsStart: (f) => f.questions !== undefined,
     acts: (site, [id]) => (id.includes('/') ? [id] : []),
     said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : `${id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`}${await bellSaid(site, id, f)}`),
     run: async (site, [id], f) => {
@@ -161,6 +162,7 @@ export const THREAD_COMMANDS = {
       ref: REF,
     },
     passes: (f) => !ownWords(f),
+    keepsStart: (f) => f.questions !== undefined,
     writes: (site, [key], f) => (ownWords(f) ? [key] : []),
     names: askedOn,
     acts: (site, [key], f) => (ownWords(f) ? [key] : []),

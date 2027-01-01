@@ -536,8 +536,9 @@
   // with the focus on the primary button and gives it back to what had it on close. → true for the primary button or
   // Enter off Cancel; false for Cancel, Escape, a tap on the dim area, the signal aborting or a newer ask. A signal
   // already aborted answers false without drawing it. Its keys go no further than the card, so a sheet or drawer
-  // beneath never hears the Escape that closes it.
-  function showCard(message, { signal, ok = 'OK', cancel = 'Cancel', notice = false, title = '', after = '', danger = false } = {}) {
+  // beneath never hears the Escape that closes it. live gets what draws the message, after and button again while it's open.
+  /** @param {string} message @param {any} [opts] */
+  function showCard(message, { signal, ok = 'OK', cancel = 'Cancel', notice = false, title = '', after = '', danger = false, live } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
     asking?.(false);
     const { esc } = BoardUI;
@@ -581,9 +582,19 @@
       el.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
       document.body.appendChild(el);
       BoardUI.showApart(el);
+      live?.((now) => {
+        const [words, actions, yes] = ['.confirm-message', '.confirm-actions', '[data-confirm-yes]'].map((s) => el.querySelector(s));
+        words.textContent = now.message;
+        while (words.nextElementSibling !== actions) words.nextElementSibling.remove();
+        const made = document.createElement('div');
+        made.innerHTML = now.after;
+        for (const part of [...made.children]) actions.before(part);
+        yes.textContent = now.ok;
+        yes.setAttribute('class', now.danger ? 'filled-danger' : 'primary');
+      });
     });
   }
-  // confirm(message, {signal, ok, cancel, title, after, danger}) → true or false; notice(message) → resolves once dismissed.
+  // confirm(message, {signal, ok, cancel, title, after, danger, live}) → true or false; notice(message) → resolves once dismissed.
   const confirm = (message, opts) => showCard(message, opts);
   const notice = (message) => showCard(message, { notice: true }).then(() => {});
   // Press and hold (docs/adr/2026-12-02-0436-one-press-and-hold-module.md), for an action a tap must not set off: the

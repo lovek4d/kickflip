@@ -59,6 +59,7 @@ export const QUESTION_COMMANDS = {
     ].join(' '),
     flags: { file: path('the JSON file: one question or an array of them', { required: true, value: '<json>' }), ref: REF },
     writes: (site, _, f) => itemTopics(readJSONInput(f.file)),
+    keepsStart: () => true,
     acts: (site, _, f) => itemTopics(readJSONInput(f.file)),
     said: async (site, _, f, { asked }) => {
       const topics = [...new Set(asked.map((q) => q.topic))];

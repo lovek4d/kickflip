@@ -4,6 +4,7 @@
 import { hasPR } from '../shared/card-prs.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { editItem } from './edit-item.mjs';
+import { cancelStart } from './go-ahead.mjs';
 import { talk } from './lane-of.mjs';
 import { actorNow } from './actor.mjs';
 import { movesCard } from './agent-kinds.mjs';
@@ -25,7 +26,7 @@ const recordsOf = (source, key) => sureRead("whether anything was built for it i
 async function backToTodo(site, key, why) {
   await editItem(site, key, (item) => {
     item.reopened_unbuilt = true;
-    delete item.go_ahead;
+    cancelStart(item);
     talk(item);
   });
   return moveCard(site, key, 'todo', why, 'discussing');

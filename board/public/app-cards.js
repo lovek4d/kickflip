@@ -685,16 +685,17 @@ BoardView.part((B) => {
     // The confirm takes the focus, and the box would draw another device's words behind it.
     const release = fromBox ? B.drafts.keepShown('item:' + key) : null;
     try {
-      if (!['cancel', 'ready'].includes(act) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key))))) return;
+      const asked = await B.askFirst(it, { start: act === 'implement' });
+      if (!asked || !(['cancel', 'ready'].includes(act) || asked.confirmed) && !(await B.confirm(refWords(CONFIRM[act](it, it.ref), links(key))))) return;
       // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
       // An Unblock takes off the owner's block, else clears the condition, as its chip's × does.
       const unblock = it.ownerBlock ? { kind: 'card-hold', fields: { hold: false } } : { kind: 'card-block', fields: { until: '', on: false } };
-      const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, ready: { kind: 'card-ready' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
+      const tap = { resume: unblock, finish: { kind: 'card-done' }, implement: { intent: 'build', ...(asked.confirmed && { fields: asked }) }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, ready: { kind: 'card-ready' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
       if (fromBox) await B.tapFromBox(key, tap); else B.enqueue(key, tap);
     } finally { release?.(); }
   }
 
   function cardOf(key) { return drawnItems().find((i) => i.key === key); }
 
-  Object.assign(B, { captureStrips, moveStrips, detail, card, drawThread, cardClosed, confirmTap, keepCardMenu, paintMain });
+  Object.assign(B, { captureStrips, moveStrips, detail, card, cardOf, drawThread, cardClosed, confirmTap, keepCardMenu, paintMain });
 });

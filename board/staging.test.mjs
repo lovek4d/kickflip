@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { home, at, site, write, read, lines, board, question, addEvents } from './board-fixture.mjs';
+import { orchestratorWaits } from './domain.mjs';
+import { builtBoard } from './snapshot.mjs';
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
 const item = (id = 'A1') => read(at('waves', 'w', 'wave.json')).items.find((i) => i.id === id);
@@ -51,7 +53,7 @@ test("staging to ready needs the orchestrator's judgment as --text, which goes i
   assert.match(fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8'), /\n## Ready \(orchestrator, \d\d\/\d\d \d\d:\d\d\)\nNo open task overlaps it; A2 lands first and touches other files\.\n$/);
   assert.deepEqual(await set('--text', 'Again.'), { code: 1, out: '', err: 'w/A1 reads ready, not staging, so there is no judgment for --text to record\n' });
   assert.equal((await set()).code, 0);
-  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask or --phase ready on a staging task/);
+  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask, --phase ready on a staging task, or --phase discussing on a staged or ready one/);
 });
 
 // The readied line is "Marked as ready · <--text>", a status line: one line, whole at any length.
@@ -119,23 +121,37 @@ test("a staged or ready card takes a round's brief once it is discussing again, 
   for (const [phase, kind] of [['staging', 'grill'], ['ready', 'prototype']]) {
     setState({ phase, staged_at: phase === 'staging' ? '2026-11-06T10:00:00.000Z' : undefined, briefs: undefined });
     assert.notEqual((await brief(kind)).code, 0, `refused while ${phase}`);
-    assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing')).code, 0);
+    const back = (...why) => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', ...why);
+    assert.match((await back()).err, /has its Start, which this cancels: pass --text "<why>"/);
+    assert.equal((await back('--text', 'Its phones are open.')).code, 0);
     assert.deepEqual([item().staged_at, item().briefs], [undefined, undefined]);
     assert.equal((await brief(kind)).code, 0);
     assert.deepEqual([item().phase, item().briefs.map((b) => [b.kind, b.brief.text])], ['discussing', [[kind, 'Which phones?']]]);
   }
 });
 
-// docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md
-test('a question added on a staged or ready card moves it to discussing, where it waits on the answer', async () => {
-  for (const [n, from] of [[1, 'staging'], [2, 'ready']]) {
-    setState({ phase: from, staged_at: from === 'staging' ? '2026-11-06T10:00:00.000Z' : undefined });
-    write(path.join(home, 'q.json'), question(`q${n}`, { topic: 'item:w/A1' }));
-    const r = await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'));
-    assert.equal(r.code, 0, r.err);
-    assert.deepEqual([item().phase, item().staged_at, item().briefs], ['discussing', undefined, undefined]);
-    // A Start is never taken off in silence: the questions-added line, then the one saying the task is in discussing.
-    assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.line ?? m.command).slice(-2), ['questions-added', 'discussing']);
+// [Only a cancel ends a task's Start](../docs/adr/2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md)
+test('a question added on a ready card stages it with its Start kept, where its check waits for the last answer, and it goes ready with no second Start', async () => {
+  process.env.HOME = home;
+  write(at('waves', 'w', 'a1.md'), '# A1\n');
+  const start = { by: 'tap', at: '2026-11-06T10:00:00.000Z' };
+  const waits = async () => orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1' && w.kind === 'staging');
+  const cli = async (...args) => { const r = await board(...args, '--site', 'orch'); assert.equal(r.code, 0, `${args.join(' ')}: ${r.err}`); };
+  setState({ plan: 'a1.md', phase: 'ready', staged_at: undefined, go_ahead: start, briefs: undefined, size: 'small' });
+  const marks = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.line ?? m.command);
+  for (const id of ['hold1', 'hold2']) {
+    write(path.join(home, 'q.json'), question(id, { topic: 'item:w/A1' }));
+    await cli('question', 'add', '--file', path.join(home, 'q.json'));
   }
+  assert.deepEqual([item().phase, item().go_ahead], ['staging', start]);
+  assert.deepEqual(marks().slice(-3), ['questions-added', 'staged', 'questions-added'], 'it is staged once');
+  await cli('question', 'resolve', 'hold1', '--note', 'Settled.');
+  assert.deepEqual(await waits(), [], 'one is still open');
+  await cli('question', 'resolve', 'hold2', '--note', 'Settled.');
+  const [wait] = await waits();
+  assert.equal(wait.since, item().staged_at);
+  assert.ok(wait.owed > wait.since, 'owed from the last answer');
+  await cli('item', 'set', 'w/A1', '--phase', 'ready', '--text', 'Both are answered.');
+  assert.deepEqual([item().phase, item().go_ahead], ['ready', start]);
 });
 

@@ -154,7 +154,8 @@ test('first wins: a Start the task has had is done, with its words kept, and one
   assert.deepEqual(s.events(), []);
   assert.deepEqual(await s.take('item-message', { intent: 'build', sendId: 'b2', version: 'todo/discussing', text: 'Keep it small' }), { id: null, already: 'done' });
   assert.deepEqual(s.events().map((e) => e.data.text), ['Keep it small']);
-  await s.take('card-cancel', { sendId: 'a2' });
+  // A question staged the ready task this Cancel was drawn on, and its Start is still there to end.
+  await s.take('card-cancel', { sendId: 'a2', version: 'todo/ready' });
   assert.notEqual((await s.card()).phase, 'staging');
   assert.deepEqual(await s.take('card-cancel', { sendId: 'b3' }), { id: null, already: 'done' });
   await s.take('item-message', { intent: 'build', sendId: 'b4' });

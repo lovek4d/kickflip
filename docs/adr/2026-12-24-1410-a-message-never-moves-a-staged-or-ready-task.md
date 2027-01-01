@@ -1,5 +1,7 @@
 # A message never moves a staged or ready task
 
+Superseded in part by [only a cancel ends a task's Start](2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md): a request cancels the Start only once the owner confirms it, and a question stages a ready task with its Start kept.
+
 lovek4d/kickflip#2007. A message on a ready task sent it back to staging, so the orchestrator judged it a second time and it could not start meanwhile. The owner (12/24): "Stop going back to staging from new messages, orchestrator can update the builder if needed. Only the cancel button should mechanically move it."
 
 A first plan kept a ready task ready through a request or a question too, and held its start until that was settled. The owner: "Holding start is complexity, let’s just drop the staged/ready mark if one of those is tapped."

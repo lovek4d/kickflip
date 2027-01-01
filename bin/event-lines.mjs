@@ -84,7 +84,7 @@ export const EVENT_KINDS = {
   // The owner's words and answers.
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
   'item-message': { wakes: true, opens: ['reply', 'slack'], line: (e, c) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Start asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
-    : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase discussing and brief a grill or prototype` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
+    : e.data?.intent === 'build' ? `Start asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase discussing --text "<why>", which cancels its Start, and brief a grill or prototype` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`) },
   'owner-answer': { wakes: true, opens: ['answer'], came: (e) => `answer received to question ${e.data?.id}`, line: (e) => `answer received to question ${e.data?.id}: act on it on its task` },
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: c is the New or Triaging card the board

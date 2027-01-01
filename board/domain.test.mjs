@@ -1949,7 +1949,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, request: true, lead: 'Judge the staged task against the whole board' });
-  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready\. Where something goes wrong and why isn't confirmed, send a reader first: /);
+  assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase discussing --text "<why>", which cancels its Start, and then a brief \(item_brief\): a grill's or prototype's for another round, or a reader's for a task with no code to change \(research, benchmarks, audits\), which never goes ready\. A question alone needs no cancel: add it, and the task waits staged for the answer\. Where something goes wrong and why isn't confirmed, send a reader first: /);
   assert.ok(stagingNext.includes('that no open, unstarted task is the same feature (merge them with item replace)'), 'the check merges one feature into one task');
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
@@ -3297,7 +3297,9 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
   const rows = [
     // [card, kind, body, the refusal's words or null]
     [tapCard({ lane: 'progress', version: 'progress/new', storedPhase: null }), 'card-done', { version: 'todo/ready' }, '#1 is already in progress, so nothing changed.'],
-    [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'card-cancel', { version: 'todo/staging' }, '#1 is already ready, so nothing changed.'],
+    // Its Cancel ends the Start of a card that is started still, staged again by a question or ready since.
+    [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'card-cancel', { version: 'todo/ready' }, null],
+    [tapCard({ lane: 'progress', storedPhase: null, version: 'progress/new' }), 'card-cancel', { version: 'todo/ready' }, '#1 is already in progress, so nothing changed.'],
     [tapCard({ ref: null, version: 'todo/discussing' }), 'card-hold', { key: 'w/A1', version: 'todo/new', hold: true }, 'w/A1 is discussing now, so nothing changed.'],
     [tapCard({ storedPhase: null, version: 'todo/new' }), 'card-merge', { version: 'review/new' }, '#1 is new now, so nothing changed.'],
     [tapCard({ lane: 'done', storedPhase: null, version: 'done/closed' }), 'item-message', { intent: 'build', version: 'todo/prototyping' }, '#1 is already done, so nothing changed.'],

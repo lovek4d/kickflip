@@ -11,7 +11,6 @@ import { board, boardWith, home, lines, onHome, read, site, write } from './boar
 import { closeCard } from './close.mjs';
 import { orchestratorWaits, threadOf } from './domain.mjs';
 import { startBeside } from './planner-runs.mjs';
-import { stageImplement } from './questions.mjs';
 import { builtBoard } from './snapshot.mjs';
 import { stopAgent } from './stop.mjs';
 import { askVisual } from './visual-answers.mjs';
@@ -147,11 +146,8 @@ test("a request about how the product should look is a prototype's: its brief ta
   assert.deepEqual(thread().map((l) => l.command).filter(Boolean), [], "the owner's message marks where its run began");
 });
 
-test("a staged task asked for a visual is back in its conversation; the owner's Start keeps an open request and Done ends it", async (t) => {
-  await asked(t, { lane: 'todo', phase: 'staging', staged_at: TS });
-  assert.deepEqual([a1().phase, a1().staged_at], ['backlog', undefined]);
-  await stageImplement(audit(), KEY, {}, 'tap');
-  assert.deepEqual([a1().phase, open()], ['staging', ['e1']]);
+test('Done ends an open request', async (t) => {
+  await asked(t);
   await closeCard(audit(), KEY, 'tap', { text: 'Done.' });
   assert.deepEqual([a1().lane, open()], ['done', []]);
 });

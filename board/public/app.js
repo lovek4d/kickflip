@@ -323,6 +323,7 @@ window.BoardView = (function () {
         B.renderNew(d);
         B.refreshNotes();
         B.refreshQuestions();
+        B.refreshStartAsk();
         B.refreshPrototypes();
       }, { moved: byTap });
       lift();

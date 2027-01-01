@@ -61,7 +61,7 @@ import { storedTickets, settingsOf, markDescription, refuseSecondProposal, board
 import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
 import { askStillApplies, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 export { pickUp } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, readiedText, resolveAnswered } from './questions.mjs';
+import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, lineSaying, resolveAnswered } from './questions.mjs';
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
 import { closeCard } from './close.mjs';
@@ -695,7 +695,6 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (ownerStep) text(ownerStep, '--owner-step');
   if (risk !== undefined && !RISKS.includes(risk)) fail(`--risk takes low, medium or high, not "${risk}"`);
   const spec = check === undefined || check === '' ? check : checkSpec(check);
-  if (said !== undefined && fromAsk === undefined && !done && phase !== 'ready') fail('--text goes with --from-ask or --phase ready on a staging task');
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');
   if (next !== undefined && clearNext) fail('pass --next or --clear-next, not both');
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
@@ -739,7 +738,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const facts = { read, shown, dir: source.dir, repo, parent: toParent, blockers, cards: blockers || blockedUntil !== undefined || look !== undefined ? await builtCards(site) : null, splitParent, related: replacing, relating, unrelating, tickets, made: undefined, shared: false };
   // On a copy first, so what is refused is refused before a ticket is made, and the checks below read the task as it will be.
   const draft = structuredClone(read);
-  const { judged } = await applyChange(site, key, draft, changes, facts);
+  const { judged, cancels } = await applyChange(site, key, draft, changes, facts);
   if (next !== undefined) await checkNextDeps(site, key, draft, draft.next);
   // The cards this call writes a line on: each it links or unlinks, and those postHeldLinks writes to.
   const relatedBefore = [...linked?.related || []];
@@ -753,8 +752,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     ...(inIntake(read) && phase !== undefined ? (await linksOf(site, key)).related : []),
   ], replyOn);
   const lastLine = done ? closingLine(site, key, merged, said, repo, closing) : null;
-  // The orchestrator's check is the readied line's words; --from-ask's --text is its own message.
-  const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
+  // The orchestrator's check, or why it cancels a Start, is its line's words; --from-ask's --text is its own message.
+  const words = judged || cancels ? { text: lineSaying(judged ? 'readied' : 'cancelled', fillRefs(said, refs)) } : {};
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
   const madeAtReady = phase === 'ready' && !read.ticket && !draft.no_ticket && ticket === undefined && !newTicket && Boolean(site && tickets);
   if (madeAtReady) changes.newTicket = true;
@@ -785,10 +784,10 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (moveLine) await appendThreadLine(site, key, { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
-  if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
+  if (readied) await appendCommand(site, key, { command: 'readied', ...words });
   if (readied && item.owner_step) await appendStatus(site, key, 'owner-step-waits', { step: item.owner_step });
   if (stepOff && !done) await appendStatus(site, key, 'owner-step-dropped');
-  if (phaseLine) await appendCommand(site, key, phaseLine);
+  if (phaseLine) await appendCommand(site, key, { ...phaseLine, ...words });
   if (blocked) {
     const pausing = site && !isLanding(item) && await requestPause(site, key, { cause: 'blocked', words: saying(blocked, (by) => `blocked ${by}`) });
     await appendStatus(site, key, pausing ? 'blocked-pausing' : 'blocked-stays', { blocked });
@@ -1045,7 +1044,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
     // The line's moment, just before the wait's.
     const ts = new Date().toISOString();
     const phase = await editItem(site, key, (now) => {
-      if (now.lane !== 'todo' || !['staging', 'ready'].includes(now.phase)) return null;
+      if (leftTodo(now) || !['staging', 'ready'].includes(now.phase)) return null;
       moveTodo(now, 'discussing', { waitsOn: 'implement' });
       cancelStart(now, ts);
       return now.phase;

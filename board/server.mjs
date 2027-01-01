@@ -123,10 +123,10 @@
 //                                card match one recorded in the last 30 seconds. A sendId taken back → 409 {error}.
 //                                A tap older than the last change of what it sets → {already: 'changed', board}
 //                                take-back {send, key?, tap?} → {taken: never|removed|late, why?, board} (sends.mjs)
-//                                Start with no text or files on a Todo or ready card writes no line of its own
-//                                and stages the card, with no event (runs.mjs implementAsIs). One with text
-//                                or files on a Todo card stages it, its open questions skipped
-//                                (questions.mjs stageImplement), and appends the message. Any other message moves no card
+//                                Start with no text or files on a Todo card writes no line of its own and stages it,
+//                                with no event; one with any appends the message too (questions.mjs stageImplement).
+//                                Any other message moves no card. A tap that asks first carries confirmed
+//                                (start-asks.mjs)
 //                                An owner-answer with a note and no pick resolves its question (questions.mjs
 //                                resolveNoteAnswers), a prototype's like any other.
 //                                owner-answers {answers: [owner-answer data]} is the questions sheet's Send, one answer

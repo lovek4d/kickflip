@@ -2,9 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { onHome, read, site, wave, write } from './board-fixture.mjs';
 import { PHASES } from './domain.mjs';
-import { planAgain } from './questions.mjs';
 import { moveTodo, TODO_PHASES } from './todo-phase.mjs';
 
 const WAS = '2026-12-20T10:00:00.000Z';
@@ -25,12 +23,12 @@ test('the table has a row for every Todo phase but New, which a task has by havi
   assert.deepEqual(Object.keys(TODO_PHASES), [...PHASES.todo].filter((phase) => phase !== 'new'));
 });
 
-// What a task carries once it is in each phase, whichever phase it came from.
+// What a task carries once it is in each phase, whichever phase it came from, beside its Start, which no move ends.
 const CARRIES = {
   backlog: { briefs: [OWNERS, WRITTEN] },
   discussing: { briefs: [OWNERS, WRITTEN] },
-  staging: { staged_at: AT, go_ahead: START },
-  ready: { ready_at: AT, go_ahead: START },
+  staging: { staged_at: AT },
+  ready: { ready_at: AT },
 };
 for (const to of SORTED) {
   test(`a task moved to ${to} carries only what ${to} has, from every other phase`, () => {
@@ -38,7 +36,7 @@ for (const to of SORTED) {
       const item = full(from, to === 'discussing' ? { talked_at: WAS } : {});
       const { briefs, talked_at } = item;
       moved(item, to);
-      assert.deepEqual(JSON.parse(JSON.stringify(item)), { id: 'T1', lane: 'todo', phase: to, briefs, ...(talked_at ? { talked_at } : {}), ...CARRIES[to] }, `from ${from ?? 'new'}`);
+      assert.deepEqual(JSON.parse(JSON.stringify(item)), { id: 'T1', lane: 'todo', phase: to, go_ahead: START, briefs, ...(talked_at ? { talked_at } : {}), ...CARRIES[to] }, `from ${from ?? 'new'}`);
     }
   });
 }
@@ -84,15 +82,6 @@ test('a phase the table lacks throws and leaves the task as it was', () => {
     assert.throws(() => moveTodo(item, to), new RegExp(`T1 can't move to "${to}"`));
     assert.deepEqual(item, full('ready'));
   }
-});
-
-test("the owner's request leaves nothing of the ready or staged step on the stored task", async (t) => {
-  onHome(t);
-  const file = site('audit', 'data', 'items.json');
-  const stored = () => read(file).items[0];
-  write(file, { ...wave(), items: [{ id: 'T1', title: 'feat: one', lane: 'todo', phase: 'ready', ready_at: WAS, staged_at: WAS }] });
-  await planAgain(site('audit'), 'audit/T1', 'grill', { text: 'Which phones?' });
-  assert.deepEqual([stored().phase, stored().ready_at, stored().staged_at, stored().briefs.map((b) => [b.kind, b.tap])], ['discussing', undefined, undefined, [['grill', true]]]);
 });
 
 // cards.mjs writes a phase with its lane (placeIn's setPhase) and files a held ask, domain.mjs sets the drawn card's, and a

@@ -189,7 +189,6 @@ test('each change to a build record keeps a judgment call recorded meanwhile', a
   assert.equal((await withCall(recorded({ done: TS, hold_stopped: true }), () => takeHoldStopped(orch(), 'w/A1'))).hold_stopped, undefined);
   assert.ok((await withCall(recorded({ done: TS, finished: { at: TS, text: 'Done.' } }), () => restampReady(orch(), 'w/A1', 'Done.'))).finished.at > LATER);
   assert.ok((await withCall(recorded({ kind: 'grill' }), () => abandonPlanner(orch(), 'w/A1', ['planner-failed', { kind: 'grill', error: 'x' }]))).done);
-  assert.ok((await withCall(recorded({ kind: 'grill' }), () => stageImplement(orch(), 'w/A1', {}, 'tap'))).done);
   const brief = { kind: 'reader', at: TS, brief: { heading: 'H', text: 'T', at: TS } };
   fs.rmSync(recordFile());
   assert.equal((await withCall(recorded({ kind: 'reader', beside: true, brief }, 'reader-1'), () => closeBuilders(agents, 'A1', false, { held: true }))).pause.cause, 'held');

@@ -125,7 +125,7 @@ test("item triage on a Quick build ask refuses any phase but staging, and lands 
   for (const phase of ['discussing', 'grilling', 'prototyping', 'ready']) {
     const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--phase', phase, '--site', 'audit');
     assert.equal(r.code, 1, phase);
-    assert.equal(r.err, `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase discussing with a thread line saying why, then a grill's or prototype's brief\n`, phase);
+    assert.equal(r.err, `${key} came with the owner's Start, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase discussing --text "<why>", then a grill's or prototype's brief\n`, phase);
   }
   assert.deepEqual([item('T-1').phase, thread('T-1')], [undefined, []], 'a refusal writes nothing');
   const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--relate', 'A1', '--site', 'audit');
@@ -218,7 +218,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Start, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key>\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. On a board whose repo isn't kickflip's own, [^.]* takes --no-ticket\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
-  assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase discussing with a thread line saying why, then a grill's or prototype's brief \(item_brief\)\. Where something goes wrong and why isn't confirmed, send a reader first: [^.]*\.$/);
+  assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase discussing --text "<why>", then a grill's or prototype's brief \(item_brief\)\. Where something goes wrong and why isn't confirmed, send a reader first: [^.]*\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing --summary/);
 });
 

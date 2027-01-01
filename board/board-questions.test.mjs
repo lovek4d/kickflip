@@ -137,6 +137,7 @@ test('prototype rm refuses while an open question links the prototype', async ()
 // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
 test("question resolve ends a prototype round nobody answered, on a card that stays discussing", async () => {
   await recordPrototype();
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', '--text', 'Its shape is open.')).code, 0);
   const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
   assert.equal((await add(question('r1', { topic: 'item:w/A1', url: 'prototype-site.html?q=r1' }))).code, 0);
   write(path.join(home, 'brief.md'), 'Draw it.');
@@ -189,8 +190,10 @@ test('question resolve --close or --implement resolves the question, writes the 
   assert.equal((await board('question', 'resolve', 'qc', '--site', 'orch', '--note', 'Close it.', '--close')).code, 0);
   assert.deepEqual(resolved(), ['Close it.']);
   assert.equal(itemOf().waits_on_owner.on, 'close');
-  // The fixture's card is ready, so the question took it back to discussing, with its line.
-  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Marked as discussing', 'Close it.']);
+  // The fixture's card is ready, so the question staged it, with its line.
+  assert.deepEqual(threadOf().map((l) => l.text), ['1 question added', 'Marked as staged', 'Close it.']);
+  // Only a card with no Start owes one.
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', '--text', 'Its scope is open.')).code, 0);
   await add('qi');
   assert.equal((await board('question', 'resolve', 'qi', '--site', 'orch', '--note', 'Build it.', '--implement')).code, 0);
   assert.equal(itemOf().waits_on_owner.on, 'implement');

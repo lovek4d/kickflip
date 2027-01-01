@@ -122,7 +122,7 @@ test('item set --phase sets ready or discussing, with --from-ask too, and refuse
   stage();
   assert.deepEqual(await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready'), { code: 1, out: '', err: 'w/A1 has an open question q1; it is ready once the owner has answered it\n' });
   assert.equal(state(), 'staging');
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing')).code, 0);
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', '--text', 'The scope is open again.')).code, 0);
   assert.equal((await board('question', 'resolve', 'q1', '--site', 'orch', '--note', 'Settled')).code, 0);
   write(at('waves', 'w', 'a1.md'), '# A1\n');
   stage();

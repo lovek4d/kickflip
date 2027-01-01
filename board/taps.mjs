@@ -5,11 +5,10 @@
 import { originOf } from './ask-from.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { dropAskCard, fileAsk } from './asks.mjs';
-import { appendCommand, readScriptOffer, setHidden, tapMerge } from './cards.mjs';
+import { appendCommand, readScriptOffer, recordOwnerTap, setHidden, tapMerge } from './cards.mjs';
 import { BoardError } from './checks.mjs';
 import { SCRIPT_EVENTS, TAP_KINDS, itemRefs } from './domain.mjs';
 import { eventId, readEvents, readJSON } from './files.mjs';
-import { stopAgents } from './headless.mjs';
 import { alreadyMade } from './first-wins.mjs';
 import { implementOnRecord } from './implement-on-record.mjs';
 import { lateTap, madeBefore } from './made.mjs';
@@ -18,12 +17,14 @@ import { moveToRank } from './owner-marks.mjs';
 import { clearOwnerWait, followUp, handedOver, planAgain, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, stageImplement, unrecorded } from './questions.mjs';
 import { recordTap } from './record-tap.mjs';
 import { describeTap, refusedRequest } from './requests.mjs';
-import { clearStall, implementAsIs } from './runs.mjs';
+import { clearStall } from './runs.mjs';
 import { scriptSha } from './scripts.mjs';
 import { sendHolds } from './send-hold.mjs';
 import { TAKE_BACK, UNSURE, recordedSend, takeBack, takenBack } from './sends.mjs';
 import { tickReviewers } from './settings.mjs';
 import { oweSkill, refuseSkill } from './skills.mjs';
+import { askedFirst } from './start-asks.mjs';
+import { stopPlanners } from './stop.mjs';
 import { say, sayLate, tapPlanSaying } from './tap-say.mjs';
 import { UNLOGGED_TAPS } from './unlogged-taps.mjs';
 import { askVisual } from './visual-answers.mjs';
@@ -55,7 +56,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
   const questions = async () => (await readJSON(path.join(site, 'data', 'owner.json'), { items: [] })).items || [];
 
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
-  // Runs a tap's effects (domain.mjs tapPlan). → the tap's event id, or null.
+  // Runs a tap's effects (tap-plan.mjs tapPlan, start-asks.mjs askedFirst). → the tap's event id, or null.
   async function apply(effects, kind, body, sendId, ref) {
     const key = String(body.key || '');
     let id = null;
@@ -65,8 +66,9 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
       else if (effect.do === 'clearStall') await clearStall(site, key);
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(site, key);
       else if (effect.do === 'startAsk') await startAsk(site, key);
-      else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(site, await implementAsIs(site, key, sendId));
-      else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(site, await stageImplement(site, key, body, 'tap'));
+      else if (effect.do === 'stopPlanners') await stopPlanners(site, effect.key);
+      else if (effect.do === 'cancelStart') { if (!(await recordOwnerTap(site, 'card-cancel', { key }))) refuse(409, effect.late); }
+      else if (effect.do === 'stage') await stageImplement(site, key, effect.as === 'asIs' ? { sendId } : body, 'tap', effect);
       else if (effect.do === 'record') {
         const { stopping } = await recordTap(site, key, ref || key, kind, body, effect);
         // A resume waits for that.
@@ -101,7 +103,10 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     if (why) refuse(409, why);
     if (card && describeTap(kind, body).rule === 'first wins' && alreadyMade(card, kind, body)) return null;
     const plan = tapPlanSaying(card, kind, body, itemRefs(items));
-    return Array.isArray(plan) ? { plan, ref: card?.ref } : refuse(plan.refuse.status, plan.refuse.words);
+    if (!Array.isArray(plan)) return refuse(plan.refuse.status, plan.refuse.words);
+    // A New ask's card, which its Start names by the ask.
+    const first = askedFirst(card ?? items.find((i) => i.isNew && body.key === `ask:${i.ask.eventId}`), plan, kind, body);
+    return Array.isArray(first) ? { plan: [...first, ...plan], ref: card?.ref } : refuse(first.refuse.status, first.refuse.words);
   }
 
   // Owner answers [{id, ...}] → their event ids, appended in one write. A prototype question's answer is one like any
@@ -225,6 +230,7 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     if (describeTap(kind).live) { const copied = await copy(); if (copied) refuse(409, copied); }
     const tap = TAP_KINDS.has(kind) ? await planned(kind, body, refusal) : null;
     delete body.version;
+    delete body.confirmed;
     if (TAP_KINDS.has(kind) && !tap) return nothing('done');
     if (kind === 'card-hold' && body.hold) {
       const end = durationEnd(now(), body.for);

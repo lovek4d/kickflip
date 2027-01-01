@@ -32,7 +32,7 @@ test('item add and item set take --phase, store it as phase, and refuse --state 
     assert.match(r.err, /^--state is now --phase/);
   }
   readied('audit/B2');
-  assert.equal((await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'discussing')).code, 0);
+  assert.equal((await board('item', 'set', 'audit/B2', '--site', 'audit', '--phase', 'discussing', '--text', 'Not yet.')).code, 0);
   assert.equal(auditItem('B2').phase, 'backlog');
 });
 

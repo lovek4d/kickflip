@@ -4,6 +4,8 @@ Amends [A message never moves a staged or ready task](2026-12-24-1410-a-message-
 
 Amended by [one check stops the orchestrator acting over what the owner did unseen](2026-12-31-1035-one-check-stops-the-orchestrator-acting-over-what-the-owner-did-unseen.md): an unseen Start is one of the task's `owner_acts`, not `start_unread`, and refuses every command that changes the task.
 
+Superseded in part by [only a cancel ends a task's Start](2026-12-31-2215-only-a-cancel-ends-a-tasks-start.md): a question is no longer refused for an unseen Start, which it keeps, and the orchestrator's move out of staging writes "Cancelled Start" with why.
+
 lovek4d/kickflip#2196. The owner tapped Start while the orchestrator was reading a task's code, and its next `item set --phase discussing`, decided before the tap, took the task out of staging six seconds later, with no line. Only the owner could put it back.
 
 ## Decision

@@ -96,7 +96,7 @@ import { BoardError, fail, optional, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { appendHold, appendRecord, appendStatus, appendThreadLine, cardName, commitRefs, depKey, loadToChange, openKeys, parseKey, placeIn, readOwner, readThreadLog, setItem, shownCard, threadFile } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext, stageImplement } from './questions.mjs';
+import { cardQuestions, clearNext, clearOwnerWait, hasOpenQuestion, resolveAnswered, setNext } from './questions.mjs';
 import { refuseUnready } from './ready-gate.mjs';
 import { excuseChecks, withFix } from './ci-fix.mjs';
 import { unreadNews } from './run-notes.mjs';
@@ -925,13 +925,6 @@ async function startWaits(site, key) {
   if (blocked) return { why: `it is blocked ${blocked}`, hold: 'blocked' };
   const gate = await gateOn(site, key);
   return heldFor(gate, 'claude') ? { why: pauseReason(gate) } : null;
-}
-
-// docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
-// A bare Start, in the board server with no event, stages the card as one with text does (stageImplement).
-// "Marked as staged" is the thread's whole answer to the tap (docs/adr/2026-11-12-1100-an-implement-tap-reads-only-marked-as-staging.md).
-export async function implementAsIs(site, key, sendId) {
-  return stageImplement(site, key, { sendId }, 'tap');
 }
 
 // What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news

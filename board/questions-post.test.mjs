@@ -47,5 +47,6 @@ test('question settle closes an open question the board already answers, into th
   const notes = fs.readFileSync(at('waves', 'w', read(at('waves', 'w', 'wave.json')).items[0].plan), 'utf8');
   assert.match(notes, /## Answers \(orchestrator, \d\d\/\d\d \d\d:\d\d\)\n- q1 \(.*\): settled by the orchestrator, answered in T-9\. "The board already keeps one list\."/);
   assert.equal(thread().at(-1).line, 'question-resolved');
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', '--text', 'Its scope is open.')).code, 0);
   assert.match((await settle('q1', '--note', 'Again.')).err, /isn't staged, so its question q1 stays answered as it is/);
 });

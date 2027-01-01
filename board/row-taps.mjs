@@ -1,5 +1,5 @@
 // The owner's taps that only write a card's item file, or the board's archived tags, with their line and no event, so no
-// session wakes (domain.mjs tapPlan): each kind's words for one that changes nothing, from the card's ref, the tap's body
+// session wakes (tap-plan.mjs tapPlan): each kind's words for one that changes nothing, from the card's ref, the tap's body
 // and refOfKey, the current ref of another task by its key.
 export const ROW_TAPS = {
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag {key, tag, on}), a Done card's too.

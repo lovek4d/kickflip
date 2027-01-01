@@ -15,7 +15,6 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { add, groupBy } from '../shared/group.mjs';
 import { ticketBadge } from '../tickets/tickets.mjs';
 import { prLinks, reviewersOn, reviewTime } from './review.mjs';
-import { ROW_TAPS, conditionTap } from './row-taps.mjs';
 import { checkDueAt, checkWait, conditionWords } from './blocks.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
@@ -31,7 +30,7 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { blockSaid } from './block-words.mjs';
 import { newBoardAsks } from './board-asks.mjs';
 import { saying, spoken, withRefs } from '../shared/refs.mjs';
-import { describeTap, sendsAway, whenWritten } from './requests.mjs';
+import { sendsAway, whenWritten } from './requests.mjs';
 import { briefNext } from './brief-next.mjs';
 import { endedRuns, investigateNext, investigationOwed, runWait } from './reader-waits.mjs';
 import { visualWait } from './visual-requests.mjs';
@@ -64,6 +63,8 @@ import { doneAsked } from './done-ask.mjs';
 import { placeInQueue, pullableCard, pullQueue, pullsOf } from './pull-queue.mjs';
 import { addBuilderLines } from './builder-line.mjs';
 import { STAGING_STEP } from './staging-next.mjs';
+import { atOf } from './tap-plan.mjs';
+import { plannersOf } from './task-planners.mjs';
 import { INTAKE_NEXT } from './intake-next.mjs';
 import { orchestratorWaits } from './wait-order.mjs';
 import { REPLACES, namedList, relatedCandidates } from './likeness.mjs';
@@ -80,7 +81,7 @@ import { WORDS, endsOn, markKept, ownerWordOf, pendingState, pickedUpAt } from '
 import { ACTION_KIND, ASKING, BUILDER_KIND, BUTTON, PHASES, PR_STATE, countsUnread, laneOrder,needsAction, rankOf, resolvedByOf, softBumpsOf } from './page-enums.mjs';
 import { RESOLVED_AS, ownerQuestion } from './question-state.mjs';
 import { closeBound, onTopic, owesReply, repliedAt, runWaits, stateEntries, threadsOf } from './thread.mjs';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, REQUEST_BRIEFS, SCRIPT_EVENTS, SKILL_RUN, keyRef, refOf, requestAsk } from './thread-words.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, BUILDER_ASK, LANDER, MOVE, SCRIPT_EVENTS, keyRef, refOf } from './thread-words.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -866,6 +867,8 @@ export function buildBoard(snapshot) {
     const open = t.questions.map((id) => questionById.get(id)).filter((q) => q?.state === 'open');
     it.questions = { topic: t.id, state: t.state, open: t.open, answered: t.answered, replied: t.replied, resolved: t.resolved, first,
       askedAt: open.map((q) => q.asked_at).filter(Boolean).sort(), fromAsks: open.length > 0 && open.every((q) => q.ask), words: reviewWords(open) };
+    // When the last of them was answered, or closed with no answer, from which a staged card's check is owed.
+    if (it.waitFacts) it.waitFacts.settledAt = t.questions.map((id) => questionById.get(id)).map((q) => q?.answers.at(-1)?.ts ?? q?.resolved_at).filter(Boolean).map(String).sort().pop();
   }
   // A card waits on each dep until it reaches Done, which a reopened dep still counts as, and a Done card waits on nothing (docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md).
   // It also waits on its own block's words, until the orchestrator clears them, or its time (blocks.mjs). blocked: either
@@ -936,6 +939,7 @@ export function buildBoard(snapshot) {
     it.ready = unstarted && it.phase === 'ready' && !it.blocked && !it.action;
     // docs/adr/2026-11-07-0700-staging-then-ready.md
     it.staging = unstarted && it.phase === 'staging';
+    if (unstarted) it.planners = plannersOf(it);
   }
   linkCards(items, byKey, storedLinks, cards);
   for (const [key, softBumps] of softBumpsOf(items)) byKey.get(key).softBumps = softBumps;
@@ -1327,8 +1331,6 @@ function phaseOf(it) {
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';
 }
-// What a card is at: its planner's word while it is with one (heldBy), else its stored phase.
-const atOf = (it) => (it.heldBy ? plannerWord(it.heldBy) : it.storedPhase || 'new');
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // The moves the board server's settle pass makes after a build (cards.mjs moveCard): each work card whose built lane
@@ -1352,105 +1354,6 @@ function moveWhy(i, to) {
   if (to === 'todo') return i.blocked ? 'it is blocked' : 'nothing builds it';
   if (to === 'progress') return i.waitsOn === 'checking' ? 'its build handed back for a check' : i.builder ? 'a build started' : 'Claude acts next';
   return spoken(i.next || 'it waits on review');
-}
-
-// Where a card is that has had its Start, in words: its phase in Todo, else its lane.
-export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
-// The taps tapPlan plans.
-export const TAP_KINDS = new Set(['card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge', 'item-message', SKILL_RUN, 'card-bump', 'card-unbump', 'card-block', ...Object.keys(ROW_TAPS), ...Object.keys(REQUEST_BRIEFS)]);
-
-// docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
-// What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
-// for none): {refuse: {status, words}}, which changes nothing, or the effects to run in order (taps.mjs apply):
-//   {do: 'event'}                    the tap's event is recorded here; without one, none is
-//   {do: 'clearStall'}, {do: 'clearOwnerWait'}
-//   {do: 'startAsk'}                 the New ask's Start is stored, for its triage to stage
-//   {do: 'stage', as}                staged as is (a bare Start) or as a Start
-//   {do: 'record', nothing, stops}   the tap written to the item file (cards.mjs recordOwnerTap), or refused with nothing;
-//                                    stops: the agents the write closed are stopped
-//   {do: 'resume'}                   the run a Block stopped starts again
-//   {do: 'merge', held}              a held Merge starts its land; any other writes its line, then merges the PR
-//   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
-//   {do: 'show', ask}                the card's Visual request waits on the orchestrator (visual-answers.mjs askVisual)
-//   {do: 'skill', ask}               the card owes the run of ask's skill (skills.mjs oweSkill)
-//   {do: 'settle'}                   the request's question resolves, noted with it (questions.mjs settleRequested)
-//   {do: 'moveLand'}                 the card's queued lands move to its rank now
-//   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
-// cards: a Map of each card's key to {ref}, for the other task a tap names (keyRef).
-export function tapPlan(card, kind, body, cards = new Map()) {
-  const key = String(body.key || '');
-  const ref = card?.ref || key;
-  const bare = !String(body.text || '').trim() && !(Array.isArray(body.files) && body.files.length);
-  // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: a tap drawn from a
-  // version of the card it has moved from changes nothing. A Start drawn before the card moved stands while the card
-  // has still had none, as when a prototype pick moved it on a moment before the tap
-  // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md); one it has had already
-  // never gets here (first-wins.mjs).
-  const tap = describeTap(kind, body);
-  const implement = kind === 'item-message' && body.intent === 'build';
-  if (card && (tap.versioned || (implement && card.lane === 'done')) && body.version !== undefined && String(body.version) !== card.version) {
-    const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
-    return { refuse: { status: 409, words: `${ref} is ${had ? `already ${had}` : `${atOf(card)} now`}, so nothing changed.` } };
-  }
-  const event = { do: 'event' };
-  const line = { do: 'line', command: tap.line };
-  if (kind === 'item-message') {
-    if (card?.kind !== 'work') return implement && key.startsWith('ask:') ? [{ do: 'startAsk' }, event] : [event];
-    // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md: a message on a card the
-    // orchestrator stalled clears the stall, and reaches the orchestrator as any message does.
-    // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md: the message waits on the
-    // orchestrator, which relays what belongs in a running build (builder resume --quote); the builder hears nothing.
-    // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a message clears the Start or close mark.
-    const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && { do: 'clearOwnerWait' }].filter(Boolean);
-    // A bare Start stages the card with no event.
-    if (bare && (card.ready || card.lane === 'todo')) return [...before, { do: 'stage', as: 'asIs' }];
-    // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md,
-    // docs/adr/2026-11-07-0700-staging-then-ready.md: the message's thread line is written before the lines its tap
-    // causes ("Marked as staging").
-    // docs/adr/2026-12-24-1410-a-message-never-moves-a-staged-or-ready-task.md: only a Start stages.
-    return [...before, event, ...(card.lane === 'todo' && implement ? [{ do: 'stage', as: 'implement' }] : [])];
-  }
-  // A Block, Unblock, Done, Reopen or Cancel is written to the card's item file before its event, and one with nothing to
-  // write is refused with why, recording nothing (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
-  // A Block stops the card's agents, a landing build's included; a Done lets a landing finish; a held build runs on to
-  // its stopping point (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md).
-  const inDone = `${ref} is already in Done, so its item file stays as it is.`;
-  if (kind === 'card-hold') {
-    return body.hold ? [{ do: 'record', nothing: inDone, stops: true }, event]
-      : [{ do: 'record', nothing: inDone, stops: false }, { do: 'resume' }, event];
-  }
-  if (kind === 'card-done') return [{ do: 'record', nothing: inDone, stops: !card?.landing }, { do: 'clearOwnerWait' }, event];
-  // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
-  if (kind === 'card-reopen') return [{ do: 'record', nothing: `${ref} isn’t in Done, so there is nothing to reopen.`, stops: false }, event];
-  if (kind === 'card-cancel') return [{ do: 'record', nothing: `${ref} isn’t staged or ready, so there is no Start to cancel.`, stops: false }, event];
-  // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
-  // a Merge records no event, so no session wakes.
-  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, line] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
-  // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
-  if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand' }, line];
-  if (ROW_TAPS[kind]) return [{ do: 'record', nothing: ROW_TAPS[kind](ref, body, (other) => keyRef(other, cards)), stops: false }];
-  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
-  // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the
-  // owner's line and no event.
-  if (kind === 'card-block') {
-    if (body.until !== undefined) return [{ do: 'record', nothing: conditionTap(ref, body, card?.condition), stops: false }];
-    const dep = String(body.dep || '').trim();
-    const named = card?.blockers?.find((b) => b.key === dep)?.ref ?? (outside(dep) ? dep : keyRef(dep, cards));
-    return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
-  }
-  // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
-  // brief, or for a visual its answer (visual-requests.mjs), and ends a Start or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
-  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
-  // old question with no task, is refused rather than dropped.
-  if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
-  // docs/adr/2026-12-20-2253-a-planner-past-todo-runs-beside-the-build.md: nothing launches on a Done card, so a request
-  // there is refused rather than left as a line nothing follows.
-  if (card && closedLane(card)) return { refuse: { status: 409, words: `${ref} is Done, so nothing can run on it. Reopen it to ask for one; nothing changed.` } };
-  if (kind === SKILL_RUN) return [event, { do: 'skill', ask: { skill: body.skill, text: body.text, files: body.files } }];
-  const ask = requestAsk(body);
-  if (kind !== 'visual-request') return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }];
-  // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
-  return [event, { do: 'clearOwnerWait' }, { do: 'show', ask }, ...(body.question ? [{ do: 'settle' }] : [])];
 }
 
 // The push tag tied to a card's thread: ask-<event id> for ask:<event id>, item-<file>/<id> for a work item.
@@ -1531,7 +1434,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
     ownerStopWait(facts.ownerStop, facts.wroteAt),
     checkWait(it, facts),
     facts.ask && { kind: 'ask', since: facts.ask.at, next: askNext(it.key, facts.ask) },
-    it.staging && { kind: 'staging', since: it.stagedAt, ...STAGING_STEP },
+    it.staging && !it.questions?.open && { kind: 'staging', since: it.stagedAt, ...(facts.settledAt > it.stagedAt && { owed: facts.settledAt }), ...STAGING_STEP },
     // Open until a later try starts it (launch-holds.mjs buildStarts).
     startFailed && { kind: 'resuming', since: startFailed.at, next: `The board couldn't start its builder: ${startFailed.error}. It tries again by itself: fix what stopped it, or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', from: 'board', since: answeredAt, next: "Act on the owner's answer" },
@@ -1613,6 +1516,7 @@ export function eventWaits(events) {
   });
 }
 
+export { HAD_IMPLEMENT, TAP_KINDS, tapPlan } from './tap-plan.mjs';
 export { boardAskWaits, boardAsksOf } from './board-asks.mjs';
 export { rebasesDue };
 export { orchestratorWaits };

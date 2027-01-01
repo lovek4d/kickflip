@@ -91,7 +91,7 @@ test("a grill or prototype asked for or briefed on a Backlog task moves it to Di
 
 test('item set --phase discussing never puts a task the owner has said nothing on in Discussing', async () => {
   put({ id: 'B1', phase: 'staging', go_ahead: { by: 'tap', at: AT } }, { id: 'B2', phase: 'staging', go_ahead: { by: 'tap', at: AT }, talked_at: AT });
-  for (const id of ['B1', 'B2']) await run('item', 'set', `audit/${id}`, '--phase', 'discussing');
+  for (const id of ['B1', 'B2']) await run('item', 'set', `audit/${id}`, '--phase', 'discussing', '--text', 'Not yet.');
   assert.deepEqual([item('B1').phase, item('B2').phase], ['backlog', 'discussing']);
 });
 

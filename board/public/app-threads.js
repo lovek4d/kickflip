@@ -171,7 +171,7 @@ BoardView.part((B) => {
       : { ts: m.ts, who: 'love', kind: 'item-message', text: typed(m), files: m.files, ...(m.uploads ? { uploads: uploadsOf(m) } : {}), ...(status ? { status } : {}), ...where };
   };
   // [A send waiting behind a failed one reads retrying](../../docs/adr/2026-12-30-2325-a-send-behind-a-failed-one-reads-retrying.md)
-  // The line the board writes under the message of a tap with words (domain.mjs tapPlan): a text box tap's own
+  // The line the board writes under the message of a tap with words (tap-plan.mjs): a text box tap's own
   // (board/tap-say.mjs), and a Start's on a Todo card.
   const actionOf = (m) => (tapOf(m).box || (m.intent === 'build' && state.board?.items.find((i) => i.key === m.key)?.lane === 'todo') ? lineWords(m) : null);
   // Tap m's lines in its thread: one, or its message and its action's line as a pair while the board has neither.
@@ -654,8 +654,11 @@ BoardView.part((B) => {
       const intent = flag || skill ? null : button.dataset.intent || null;
       if (!flag && !skill && !text && !attached && intent !== 'build') return;
       const key = f.dataset.reply;
+      const asked = await B.askFirst(B.cardOf(key), { start: intent === 'build', flag, skill: skill?.skill });
+      if (!asked) return;
+      const fields = { ...(skill && { skill: skill.skill }), ...asked };
       await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
-        async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : skill ? { kind: 'skill-run', fields: { skill: skill.skill } } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+        async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : skill ? { kind: 'skill-run' } : {}), ...(Object.keys(fields).length && { fields }), text,...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
     } finally { release(); }
   }
   // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md

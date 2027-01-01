@@ -38,6 +38,8 @@
  *   arguments (Arg task), acts nor writes name, such as those a file asks on, for refuse-unseen.mjs to check
  * @property {(flags: any) => boolean} [passes] whether it changes nothing the owner's news could bear on, such as a link,
  *   so it runs while there is some unseen; one that only reads (read) always does
+ * @property {(flags: any) => boolean} [keepsStart] whether it only asks the owner something, which leaves a Start they gave
+ *   as it is, so it runs while that Start is unseen
  * @property {boolean} [needsSite] it is refused without --site
  * @property {boolean} [noStore] it reads no card, so it runs without loading the store
  * @property {boolean} [refusesCopy] it builds, lands or calls the hub, which a board copied under another HOME refuses

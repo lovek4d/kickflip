@@ -43,14 +43,14 @@ const FLAGS = {
   phase: value("a Todo task's phase: ready, discussing (which reads backlog until the owner writes on it); never staging", {
     value: 'ready|discussing',
     said: (f) => f.phase,
-    more: 'It is what the task does next. Refused on a task in another lane, whose phase the board sets (an answered one leaves In Review for Todo); a New task is refused until item triage sorts it. discussing is a conversation in its thread. Staging is the board\'s, set by the owner\'s Start; their message moves no staged or ready task, while their Grill, Prototype or Visual, or a question you add, takes it out, its Start owed again. ready is also refused on a Quick build ask\'s task, which item triage stages; it resolves the task\'s answered questions. No phase says which agent a task is with: for a grill, prototype or reader write its brief (item_brief), a staging or ready task going to discussing first. A ready task whose block ended waits on your re-check: ready again with --text "<what you re-checked>", which goes into its notes, releases it to the pull.',
+    more: 'It is what the task does next. Refused on a task in another lane, whose phase the board sets (an answered one leaves In Review for Todo); a New task is refused until item triage sorts it. discussing is a conversation in its thread. Staging is the board\'s, set by the owner\'s Start; only a cancel ends it: their Cancel or confirmed request for an agent, or discussing with --text "<why>", which the thread says. A question you add stages a ready task again, its Start kept, and it waits there for the answer. ready is also refused on a Quick build ask\'s task, which item triage stages; it resolves the task\'s answered questions. No phase says which agent a task is with: for a grill, prototype or reader write its brief (item_brief), a staging or ready task going to discussing first. A ready task whose block ended waits on your re-check: ready again with --text "<what you re-checked>", which goes into its notes, releases it to the pull.',
   }),
   title: words('renames the task', { said: () => 'renamed' }),
   done: on('mark it Done while the Close switch is on: takes text, and nothing else but ref', {
     said: () => 'done',
     more: "The text is its closing line, then come a line naming the Close switch and a record on the task (audit <key>). Only the orchestrator, while the Close switch is on (Board settings' Overrides, else Hub settings' Autonomous). Refused on a task already Done, one the owner reopened, one with an open question, one waiting on the owner's step or a release, and while an agent runs on it.",
   }),
-  text: words(`with done, its closing line; with phase ready on a re-check, what you re-checked, ${LINE_WORDS}; with from-ask, the item's first line`),
+  text: words(`with done, its closing line; with phase ready on a re-check, what you re-checked, ${LINE_WORDS}; with phase discussing on a staged or ready task, why you cancel its Start; with from-ask, the item's first line`),
   ref: REF,
   next: words('its Next, a few words starting with a verb; "" clears it. On a landed task, what is left: it waits In Review on it', {
     said: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),

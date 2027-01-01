@@ -11,7 +11,7 @@ import { at, boardTurn, boardWith, boardsManifest, home, itemOf, onHome, onOrch,
 import { declared } from './commands.mjs';
 import { MIGRATIONS } from './migrations.mjs';
 import { bumpCard } from './owner-marks.mjs';
-import { planAgain, recordOwnerTap, stageImplement } from './store.mjs';
+import { recordOwnerTap, stageImplement } from './store.mjs';
 import { recordEvents } from './talked.mjs';
 import { handStagingWaits } from './unseen-acts.mjs';
 
@@ -32,7 +32,7 @@ const start = () => stageImplement(orch(), 'w/A1', {}, 'tap');
 const stored = () => read(waveFile()).items.map(({ owner_acts, ...item }) => item);
 const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? threadOf() : []);
 const acts = (id = 'A1') => (itemOf(id).owner_acts ?? []).map((a) => a.did);
-const move = () => onOrch('item', 'set', 'w/A1', '--phase', 'discussing');
+const move = () => onOrch('item', 'set', 'w/A1', '--phase', 'discussing', '--text', 'Another task covers it.');
 const tag = () => onOrch('item', 'set', 'w/A1', '--tag', 'ui');
 const UNSEEN = /has news you hadn't seen, so nothing was changed/;
 const stagingWait = (since = itemOf().staged_at) => ({ key: 'w/A1', ref: 'A1', title: 'feat: one', kind: 'staging', since, picked: null, next: 'Judge it' });
@@ -201,7 +201,7 @@ test('the staging wait hands over the Start it opened with, by the waits command
   assert.deepEqual(acts(), ['start'], "nor does an agent's read");
   assert.match((await onOrch('waits', 'w/A1')).out, /^waits staging A1 w\/A1 /);
   assert.equal((await move()).code, 0);
-  assert.equal(thread().at(-1).command, 'discussing', 'a Start is never taken off in silence');
+  assert.equal(thread().at(-1).text, 'Cancelled Start · Another task covers it.');
 
   await start();
   listWaits(stagingWait());
@@ -232,14 +232,21 @@ test('a message the refusal prints is read, and its task taken up, as inbox read
   assert.equal(read(site('orch', 'data', 'topic.json')).key, 'w/A1');
 });
 
-test('a task Auto start staged holds nothing unseen, and the owner\'s own Grill moves one whose Start is', async (t) => {
+test('a question runs while only a Start is unseen, which it keeps, and is refused beside the words that came with one', async (t) => {
+  conversing(t);
+  const file = path.join(home, 'q.json');
+  const add = (id) => { write(file, { id, topic: 'item:w/A1', question: 'Blue?', options: [{ id: 'a', label: 'Blue' }, { id: 'b', label: 'Red' }] }); return onOrch('question', 'add', '--file', file); };
+  await start();
+  assert.equal((await add('q2')).code, 0);
+  assert.deepEqual([itemOf().phase, Boolean(itemOf().go_ahead), acts()], ['staging', true, ['start']]);
+  await event('item-message', { key: 'w/A1', text: 'Make it blue' });
+  assert.match((await add('q3')).err, /Make it blue/);
+});
+
+test('a task Auto start staged holds nothing unseen', async (t) => {
   conversing(t);
   await stageImplement(orch(), 'w/A1', {}, 'switch');
   assert.deepEqual(acts(), []);
-  await planAgain(orch(), 'w/A1', 'grill');
-  await start();
-  await planAgain(orch(), 'w/A1', 'grill');
-  assert.deepEqual([itemOf().phase, itemOf().go_ahead], ['discussing', undefined]);
 });
 
 test('a Start a board stored as unread becomes an unseen act', async (t) => {

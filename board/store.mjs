@@ -16,7 +16,7 @@ export { restoreBrief, writeBrief } from './written-briefs.mjs';
 export { refuseUnseen } from './refuse-unseen.mjs';
 export { landerAgent } from './builder-news.mjs';
 export { builderNotes } from './run-notes.mjs';
-export { noteLoggedOut, testReport, cardOfWorktree, startBuilder, startBuild, implementAsIs, requestPause, markPaused, passNews, takeNews, refuseNews, takeRerun, resumePaused, dropPause, abandonLaunch, abandonPlanner, recordSession, openRuns, markStopped, stopHeldMerge, markStalled, clearStall, startHelper, isHelper, isPlanner, cutOffBuilds, pickBuilder, recordedWorktree, recordedSession, builderProgress, landingLine, askOrchestrator, answerBuilder, listAsks, verifyCalls, briefFacts, relaunchLander, hasOpenRecord, refuseDetached, verifiedFinish, takeHoldStopped, closeRecord, openBoardBuilders } from './runs.mjs';
+export { noteLoggedOut, testReport, cardOfWorktree, startBuilder, startBuild, requestPause, markPaused, passNews, takeNews, refuseNews, takeRerun, resumePaused, dropPause, abandonLaunch, abandonPlanner, recordSession, openRuns, markStopped, stopHeldMerge, markStalled, clearStall, startHelper, isHelper, isPlanner, cutOffBuilds, pickBuilder, recordedWorktree, recordedSession, builderProgress, landingLine, askOrchestrator, answerBuilder, listAsks, verifyCalls, briefFacts, relaunchLander, hasOpenRecord, refuseDetached, verifiedFinish, takeHoldStopped, closeRecord, openBoardBuilders } from './runs.mjs';
 export { bumpCard, forceItem, isForced } from './owner-marks.mjs';
 export { startPlanner, stopPlanner, closeGonePlanners } from './planner-runs.mjs';
 export { auditLog } from './audit-log.mjs';

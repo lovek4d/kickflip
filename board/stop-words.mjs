@@ -25,7 +25,7 @@ export const landStopped = (by, reason = 'its merge was stopped') => (by === BY_
 // The newest of the owner's stops that still stand, of what the orchestrator would else carry on with: {at, run, build},
 // build whether one of them is of the card's build or land. From its card's item file entry, agents and stored thread
 // lines, the one at refusedAt saying why the Todo card's build didn't start. A planner's stop stands until another
-// run starts, and a build's until a build starts or its land moves on. A helper's is its spawner's to read, and a skill was
+// run or the owner's Start, and a build's until a build starts or its land moves on. A helper's is its spawner's to read, and a skill was
 // the owner's own.
 /** @param {any} item @param {any[]} agents @param {any[]} lines @param {string | null} refusedAt @returns {{at: string, run: string, build: boolean} | null} */
 export function ownerStopOf(item, agents, lines, refusedAt) {
@@ -35,7 +35,7 @@ export function ownerStopOf(item, agents, lines, refusedAt) {
     ...agents.filter((a) => stopOf(a)?.by === BY_OWNER && a.kind !== HELPER && !a.skill).map((a) => ({ at: a.stopped.at, run: a.stopped.run, build: buildsCard(a) })),
     ...(land?.stopped_by === BY_OWNER ? [{ at: land.since, run: 'land', build: true }] : []),
     ...lines.filter((m) => m.ts === refusedAt && m.stopped_by === BY_OWNER).map((m) => ({ at: m.ts, run: 'build', build: true })),
-  ].filter((stop) => !agents.some((a) => a.kind !== HELPER && (buildsCard(a) || !stop.build) && since(a.started, stop))
+  ].filter((stop) => !(!stop.build && since(item.go_ahead?.at, stop)) && !agents.some((a) => a.kind !== HELPER && (buildsCard(a) || !stop.build) && since(a.started, stop))
     && !(stop.build && land && !land.stopped_by && since(land.since, stop)));
   const newest = stops.sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1);
   return newest ? { ...newest, build: stops.some((stop) => stop.build) } : null;
