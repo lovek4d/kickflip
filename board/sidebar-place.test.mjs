@@ -156,11 +156,12 @@ for (const [name, width, height] of SCREENS) {
       const paint = (s, prop = 'backgroundColor') => ev(`getComputedStyle(document.querySelector('${s}')).${prop}`);
       const fill = await paint('.sb-top');
       assert.notEqual(fill, await paint('.sidebar'), 'a shade of its own');
-      const selected = await paint('.sb-hubline');
-      assert.equal(await paint('.sb-hub'), 'rgba(0, 0, 0, 0)', 'no card around the Hub and usage');
-      assert.equal(await paint('.sb-hub .sb-row'), 'rgba(0, 0, 0, 0)');
+      assert.deepEqual(await across('.sb-hub'), await across('.sb-top'), 'the Hub and usage fill the panel');
+      const selected = await paint('.sb-hub');
+      assert.notEqual(selected, 'rgba(0, 0, 0, 0)');
+      for (const piece of ['.sb-hubline', '.sb-hub .sb-row']) assert.equal(await paint(piece), 'rgba(0, 0, 0, 0)', 'no pill within it');
       // Under a phone's clock the panel goes on; on a desktop the header is part of it.
-      if (width < 900) assert.ok((await paint('.sidebar', 'boxShadow')).startsWith(fill));
+      if (width < 900) assert.ok((await paint('.sidebar', 'boxShadow')).startsWith(selected));
       else {
         assert.equal(await paint('.sidebar > .top'), fill);
         assert.equal(await paint('.sidebar > .top', 'borderBottomColor'), 'rgba(0, 0, 0, 0)');
@@ -168,7 +169,39 @@ for (const [name, width, height] of SCREENS) {
       await ev('side.setHere("b1")');
       await settle();
       assert.equal(await paint('.sb-boards a.sb-row.on'), selected, 'the grey of a selected board');
-      assert.equal(await paint('.sb-hubline'), 'rgba(0, 0, 0, 0)');
+      assert.equal(await paint('.sb-hub'), 'rgba(0, 0, 0, 0)');
+      if (width < 900) assert.ok((await paint('.sidebar', 'boxShadow')).startsWith(fill));
+    });
+  });
+}
+
+// What a tap on the middle or a corner of a piece lands on.
+const HITS = `window.hits = (s) => { const r = document.querySelector(s).getBoundingClientRect();
+  return [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 2, r.top + 2], [r.right - 3, r.top + 2], [r.left + 2, r.bottom - 2], [r.right - 3, r.bottom - 2]]
+    .map(([x, y]) => document.elementFromPoint(x, y)?.closest('a, button')).map((e) => e?.getAttribute('href') ?? e?.className ?? null); }`;
+
+// [A tap anywhere on the Hub's panel opens the Hub page](../docs/adr/2027-01-01-0459-a-tap-anywhere-on-the-hubs-panel-opens-the-hub-page.md)
+for (const [name, width, height] of SCREENS) {
+  test(`on ${name} a tap anywhere on the Hub's panel opens the Hub, and its word, the strip and the notice keep their own`, skip, async () => {
+    await withPage({ width, height, touch: false }, async ({ ev, settle }) => {
+      if (width < 900) await ev('side.toggle()');
+      await settle();
+      await ev(HITS);
+      await ev("document.querySelector('.sb-body').scrollTop = 0");
+      const all = (to) => Array(5).fill(to);
+      for (const piece of ['.sb-hub', '.sb-usage']) assert.deepEqual(await ev(`hits('${piece}')`), all('/_hub/'), piece);
+      // Its middle alone: its round corners are the panel's.
+      assert.equal((await ev("hits('.sb-load')"))[0], 'sb-load');
+      assert.ok((await ev("box('.sb-load')")).height >= 44);
+      await ev("side.setUpdate('ready')");
+      await ev("document.querySelector('.sb-hub').insertAdjacentHTML('beforebegin', '<a class=\"sb-turnon\" href=\"/_hub/#devices\">Turn on notifications</a>')");
+      await settle();
+      // The sidebar keeps the list's place as they come, which on its side scrolls them out of view.
+      await ev("document.querySelector('.sb-body').scrollTop = 0");
+      assert.deepEqual(await ev("hits('.sb-update-row')"), all('sb-row sb-update-row'));
+      assert.equal((await ev("hits('.sb-turnon')"))[0], '/_hub/#devices');
+      await ev("document.querySelector('.sb-hub').scrollIntoView({ block: 'center' })");
+      assert.equal((await ev("hits('.sb-hub')"))[0], '/_hub/');
     });
   });
 }

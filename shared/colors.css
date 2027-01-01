@@ -30,14 +30,14 @@
     --chip: #101012; --band: #0e0e10; --claude: #13100d;
     --selected: color-mix(in srgb, var(--text) 17%, var(--panel)); --hub-fill: rgb(21 21 24); color-scheme: dark; }
 }
-/* On the sidebar's selected card, or the Hub's selected row, whose fill is --selected, the words take a darker step in
+/* On the sidebar's selected card, or the Hub's selected panel, whose fill is --selected, the words take a darker step in
    light and a lighter one in dark, so each status reads at 4.5:1 or better on that grey. */
 @media (prefers-color-scheme: light) {
-  .sidebar :is(.sb-row.on, .sb-hubline:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #235a94;
+  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #55555f; --color-quiet: var(--muted); --color-info: #235a94;
     --color-notice: color-mix(in srgb, var(--warn) 62%, #3a1400); --color-danger: #b51a45; --color-success: #14703b; }
 }
 @media (prefers-color-scheme: dark) {
-  .sidebar :is(.sb-row.on, .sb-hubline:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6f98; }
+  .sidebar :is(.sb-row.on, .sb-hub:has(.on)) { --muted: #a3a3ad; --color-quiet: var(--muted); --color-danger: #ff6f98; }
 }
 
 /* Scrollbars follow the theme: thin, a clear track so no band shows between the panes, a thumb mixed from --muted into --bg.

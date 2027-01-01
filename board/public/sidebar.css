@@ -13,6 +13,8 @@
 .sidebar-scrim.on { background: rgba(0,0,0,.4); pointer-events: auto; touch-action: none; }
 @media (max-width: 899px) {
   .sidebar.open { position: absolute; top: var(--page-y, 0px); bottom: auto; height: 100dvh; box-shadow: 0 -100px 0 var(--hub-fill); }
+  /* The selected Hub's fill goes on under the clock while no update strip or notice is above it. */
+  .sidebar.open:has(.sb-update:empty + .sb-hub .on) { box-shadow: 0 -100px 0 var(--selected); }
   html:has(.sidebar.open) { --drawer-dim: .4; }
 }
 /* Below 900px the open drawer holds the page still, as a sheet does (sheets.css): a drag on the cover or on a short list must not scroll the board. */
@@ -39,22 +41,21 @@
 .sidebar .sb-scroll > section:first-child { margin-top: auto; }
 .sidebar .sb-pages .sb-label { margin-top: 0; }
 .sidebar .sb-boards .sb-label { margin-top: 16px; }
-/* A card (ui-sidebar.js card): its icon at the left, its title over its one status, its Action needed at the top right.
-   The Hub's row and word (.sb-hubline) are outlined and filled as one, in a card's shape. */
+/* A card (ui-sidebar.js card): its icon at the left, its title over its one status, its Action needed at the top right. */
 .sidebar .sb-row { position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 7px 12px; font: inherit; line-height: 1.35; text-align: left; color: var(--text); text-decoration: none; }
 .sidebar .sb-row { border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
-.sidebar .sb-hubline { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -1px 5px; border: 1px solid transparent; border-radius: var(--radius-l); }
+.sidebar .sb-hubline { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -1px 5px; border: 1px solid transparent; }
 .sidebar :is(a, button).sb-row { cursor: pointer; }
-@media (hover: hover) { .sidebar :is(a.sb-row, button.sb-row, .sb-hubline):hover { border-color: var(--muted); text-decoration: none; } }
+@media (hover: hover) { .sidebar :is(a, button).sb-row:hover { border-color: var(--muted); text-decoration: none; } }
 .sidebar :is(a, button).sb-row:active { background: color-mix(in srgb, var(--text) 10%, var(--panel)); }
 /* The selected one is filled grey, with no border of its own; colors.css has the colours its words take on that grey. */
-.sidebar :is(.sb-row.on, .sb-hubline:has(.on)) { background: var(--selected); border-color: transparent; }
+.sidebar .sb-row.on { background: var(--selected); border-color: transparent; }
 .sidebar .sb-row.on .sb-title { font-weight: 700; }
 .sidebar .sb-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar .sb-needs { flex: none; align-self: flex-start; box-sizing: border-box; min-width: 18px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--color-danger); color: var(--on-accent); font-size: var(--size-small); font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 /* The top, which stays while the list scrolls: the update strip, the notice, then the Hub and usage, on a panel of their
-   own shade from edge to edge. It is a plain box in the drawer, never fixed or sticky (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md). */
-.sidebar .sb-top { --top-pad: 8px; --end-pad: var(--right-pad); flex: none; display: flex; flex-direction: column; gap: 6px; padding: var(--top-pad) var(--end-pad) 2px max(8px, env(safe-area-inset-left)); background: var(--hub-fill); border-bottom: 1px solid var(--line); }
+   own shade from edge to edge. The top has no padding: each piece keeps its own, so the Hub's panel reaches the edges. It is a plain box in the drawer, never fixed or sticky (docs/adr/2026-12-25-1652-nothing-we-open-puts-a-fixed-box-at-the-top-edge-of-a-phone.md). */
+.sidebar .sb-top { --top-pad: 8px; --end-pad: var(--right-pad); flex: none; display: flex; flex-direction: column; background: var(--hub-fill); border-bottom: 1px solid var(--line); }
 /* The rail's header is at the top, so it is part of the panel. */
 @media (min-width: 900px) {
   .sidebar > .top { background: var(--hub-fill); border-bottom-color: transparent; }
@@ -64,15 +65,27 @@
 .sidebar .sb-body.sb-short { overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .sidebar .sb-short .sb-top { --end-pad: calc(var(--right-pad) - var(--scrollbar-w, 0px)); }
 .sidebar .sb-short .sb-scroll { flex: none; overflow: visible; }
-/* The Hub and usage keep a card's 1px at their sides, so the Hub's icon stands over the boards'. */
-.sidebar .sb-hub { border: 1px solid transparent; }
-.sidebar .sb-hub .sb-row { flex: 1 0 auto; width: auto; min-height: 44px; padding: 6px 12px; border: 0; background: none; }
+/* The Hub and usage are the panel, and the Hub's one link: the row's ::after lies over all of it, clipped by it, and the
+   word lies over that. Hover, press, focus and selected are the panel's, and the row takes none of its own. Its sides are
+   the top's and a card's 1px, so the Hub's icon stands over the boards'
+   (docs/adr/2027-01-01-0459-a-tap-anywhere-on-the-hubs-panel-opens-the-hub-page.md). */
+.sidebar .sb-hub { position: relative; overflow: hidden; padding: calc(var(--top-pad) + 1px) calc(var(--end-pad) + 1px) 3px calc(max(8px, env(safe-area-inset-left)) + 1px); }
+.sidebar .sb-update:not(:empty) + .sb-hub { padding-top: min(9px, calc(var(--top-pad) + 1px)); }
+.sidebar .sb-turnon + .sb-hub { padding-top: 7px; }
+.sidebar .sb-hub a.sb-row { flex: 1 0 auto; width: auto; min-height: 44px; padding: 6px 12px; border: 0; outline: 0; background: none; }
+.sidebar .sb-hub a.sb-row::after { content: ''; position: absolute; inset: -100vh -100vw; z-index: 1; }
+@media (hover: hover) { .sidebar .sb-hub:has(a.sb-row:hover) { box-shadow: inset 0 0 0 1px var(--muted); } }
+.sidebar .sb-hub:has(a.sb-row:active) { background: color-mix(in srgb, var(--text) 10%, var(--hub-fill)); }
+.sidebar .sb-hub:has(.on) { background: var(--selected); }
+.sidebar .sb-hub:has(.on):has(a.sb-row:active) { background: color-mix(in srgb, var(--text) 6%, var(--selected)); }
+.sidebar .sb-hub:has(a.sb-row:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sidebar .sb-turnon { margin: var(--top-pad) var(--end-pad) 0 max(8px, env(safe-area-inset-left)); }
+.sidebar .sb-update:not(:empty) + .sb-turnon { margin-top: 8px; }
 .sidebar .sb-turnon { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border-radius: var(--radius-l); color: var(--text); text-decoration: none;
   background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); }
 /* The update strip: tinted, edge to edge, at the head of the top, its tint reaching up under a phone's clock. With no
-   update it stays in the page for a screen reader, and takes no space, the top's gap after it included. */
-.sidebar .sb-update:empty { margin-bottom: -6px; }
-.sidebar .sb-update:not(:empty) { margin: calc(-1 * var(--top-pad)) calc(-1 * var(--end-pad)) min(2px, calc(var(--top-pad) - 6px))calc(-1 * max(8px, env(safe-area-inset-left))); padding: calc(var(--top-pad) - 8px) 0 0 env(safe-area-inset-left);
+   update it stays in the page for a screen reader, and takes no space. */
+.sidebar .sb-update:not(:empty) { padding: calc(var(--top-pad) - 8px) 0 0 env(safe-area-inset-left);
   background: color-mix(in srgb, var(--accent) 13%, var(--panel)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
 .sidebar .sb-update-row { width: 100%; min-height: 44px; gap: 9px; margin: 0; padding: 5px 10px 5px 14px; border: 0; border-radius: var(--radius-none); text-align: left; font: inherit; color: var(--text); background: none; cursor: pointer; }
 .sidebar .sb-update-row:disabled { opacity: 1; cursor: default; }
@@ -129,11 +142,12 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 /* The Hub's word, beside its link, opens host load (ui-sidebar.js loadSheet), a sheet like a failed start's, or Devices. Its
    tap area is the line's height, and healthy, the quiet one, is in regular weight. Words too long to stand beside "Hub" on
    a narrow rail take a line of their own below it. */
-.sidebar .sb-load { flex: none; display: inline-flex; align-self: stretch; align-items: center; justify-content: flex-end; gap: 6px; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0 0 0 auto; padding: 0 12px; border: 0; background: none; font: inherit; font-size: var(--size-status); color: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: calc(var(--radius-l) - 1px); }
+.sidebar .sb-load { flex: none; display: inline-flex; align-self: stretch; align-items: center; justify-content: flex-end; gap: 6px; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0 0 0 auto; padding: 0 12px; border: 0; background: none; font: inherit; font-size: var(--size-status); color: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: var(--radius-m); position: relative; z-index: 2; }
 .sidebar .sb-load .it-green .it-w { font-weight: 400; }
 .sidebar .sb-opens { color: var(--muted); font-size: var(--size-body); line-height: 1; }
-@media (hover: hover) { .sidebar .sb-load:hover .it-w { text-decoration: underline; } }
-.sidebar .sb-load:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .sidebar .sb-load:hover { box-shadow: inset 0 0 0 1px var(--muted); text-decoration: none; } }
+.sidebar .sb-load:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.sidebar .sb-load:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #loadSheet .ls-note { margin: 4px 0 8px; color: var(--muted); font-size: var(--size-body); }
 /* The host's states, a line each, under the title. */
 #loadSheet .ls-status { margin: 0 0 8px; font-size: var(--size-status); overflow-wrap: anywhere; }

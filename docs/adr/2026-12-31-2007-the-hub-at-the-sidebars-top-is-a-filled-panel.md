@@ -2,6 +2,8 @@
 
 Status: accepted (owner, 12/31, lovek4d/kickflip#2302). Amends [the hub stays at the sidebar's top](2026-12-31-1843-the-hub-stays-at-the-sidebars-top.md) on how the top looks and how the selected Hub shows.
 
+Amended by [a tap anywhere on the Hub's panel opens the Hub page](2027-01-01-0459-a-tap-anywhere-on-the-hubs-panel-opens-the-hub-page.md): the whole panel is the link and takes the selected fill.
+
 In a card of its own, the Hub read as one more board. The owner picked the filled panel over a plain top and over the card.
 
 - **The top is a panel**, edge to edge with square corners, in a shade of its own (`--hub-fill` in `shared/colors.css`), with a line under it. From 900px the sidebar's header is part of it. On a phone it goes on up under the clock, the drawer's shadow included.
