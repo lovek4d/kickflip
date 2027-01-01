@@ -28,9 +28,15 @@ const HOST_SETTINGS = ['tailnet', 'tailscale'];
 const BUNDLE = 'kickflip-board';
 const HUB_BUNDLE = 'kickflip-hub';
 const HUB_SITES = `${HUB_BUNDLE}/sites/`;
-// A watcher's cursor, the next one's start mark (../hub/boards.mjs markStart) and the pid record belong to this host's
-// sessions (./wait-events.mjs).
-const SESSION_FILE = /^(\.watch-cursor-.*\.json|\.watch-start\.json|watcher\.json)$/;
+// What in a board's data/ belongs to this host: a watcher's cursor, the next one's start mark (../hub/boards.mjs
+// markStart) and the pid record of its sessions (./wait-events.mjs), and the files that only name its processes, the
+// launch claims and the agents still to stop (../board/headless.mjs). An export leaves them, and an import drops any it
+// is given.
+const HOST_FILE = /^(\.watch-cursor-.*\.json|\.watch-start\.json|watcher\.json|launches|unstopped-agents\.json)$/;
+const dropHostFiles = (board) => {
+  const data = path.join(board, 'data');
+  for (const name of fs.existsSync(data) ? fs.readdirSync(data).filter((n) => HOST_FILE.test(n)) : []) fs.rmSync(path.join(data, name), { recursive: true, force: true });
+};
 // What a hub export takes of each board's folder; the rest of it is this host's.
 const BOARD_PARTS = ['board.json', 'data', 'drafts', 'public'];
 // A lock's directory and a write in flight (../hub/locks.mjs, ../hub/boards.mjs saveJSON) are never a board's state.
@@ -143,7 +149,7 @@ export async function exportBoard(route, { out }, io) {
     const data = path.join(dir, 'data');
     const site = path.join(root, 'site');
     // The filter runs before a file is looked at, so a lock let go mid-copy, such as a hub export's, doesn't fail it.
-    fs.cpSync(dir, site, { recursive: true, filter: (src) => !NOT_STATE.test(src) && !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    fs.cpSync(dir, site, { recursive: true, filter: (src) => !NOT_STATE.test(src) && !(path.dirname(src) === data && HOST_FILE.test(path.basename(src))) });
     // From the board's own files, as a copy's times are cut to the millisecond. One deleted since the copy has none.
     fs.writeFileSync(path.join(root, FILE_TIMES), fileTimes(filesIn(site).flatMap(({ name }) => {
       const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
@@ -196,7 +202,7 @@ async function refuseOutsideItems(route, dir, io) {
 }
 
 // A board folder's files a hub export takes: BOARD_PARTS, regular files only (a link may point anywhere on this
-// host), with no lock, write in flight or watcher record, and with lean none of LEAN_OUT in data/. → [{name, data,
+// host), with no lock, write in flight or HOST_FILE in data/, and with lean none of LEAN_OUT there. → [{name, data,
 // at: when it was last written, in ms}]
 function boardFiles(dir, route, lean) {
   const files = [];
@@ -205,7 +211,7 @@ function boardFiles(dir, route, lean) {
     const stat = fs.lstatSync(full, { throwIfNoEntry: false });
     if (!stat || NOT_STATE.test(rel)) return;
     const name = path.basename(rel);
-    if (path.dirname(rel) === 'data' && (SESSION_FILE.test(name) || (lean && LEAN_OUT.test(name)))) return;
+    if (path.dirname(rel) === 'data' && (HOST_FILE.test(name) ||(lean && LEAN_OUT.test(name)))) return;
     if (stat.isDirectory()) for (const child of fs.readdirSync(full).sort()) walk(path.join(rel, child));
     else if (stat.isFile()) files.push({ name: `${HUB_SITES}${route}/${rel.split(path.sep).join('/')}`, at: stat.mtimeMs, data: path.dirname(rel) === 'data' && AUDIT_DAY.test(name) ? withoutScripts(fs.readFileSync(full, 'utf8')) : fs.readFileSync(full) });
   };
@@ -295,6 +301,7 @@ async function importBoard(file, io) {
     const times = path.join(stage, BUNDLE, FILE_TIMES);
     if (fs.existsSync(times)) setFileTimes(path.join(stage, BUNDLE, 'site'), JSON.parse(fs.readFileSync(times, 'utf8')).times);
     await refuseOlder(route, path.join(stage, BUNDLE, 'site'), io);
+    dropHostFiles(path.join(stage, BUNDLE, 'site'));
     const site = await io.withLock(async () => {
       const m = io.readManifest();
       refuseTaken(m, route, dir, io);
@@ -331,7 +338,10 @@ async function importHub(file, io) {
     }
     // An older kickflip's export has none.
     setFileTimes(stage, json(FILE_TIMES)?.times);
-    for (const route of Object.keys(sites)) await refuseOlder(route, path.join(stage, route), io);
+    for (const route of Object.keys(sites)) {
+      await refuseOlder(route, path.join(stage, route), io);
+      dropHostFiles(path.join(stage, route));
+    }
     const placed = await io.withLock(async () => {
       const m = io.readManifest();
       for (const route of Object.keys(sites)) refuseTaken(m, route, path.join(HOME, 'sites', route), io);

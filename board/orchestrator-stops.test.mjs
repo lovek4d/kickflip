@@ -12,7 +12,7 @@ import { eventLog, fakePs, until } from '../shared/test-helpers.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard } from './domain.mjs';
-import { stoppedWords } from './stop-words.mjs';
+import { BY_OWNER, stoppedWords } from './stop-words.mjs';
 import { briefsDue } from './briefs-due.mjs';
 import { stallCard, stopAgent, stopLand } from './stop.mjs';
 import { asksOf, owe, withAsks } from './todo-phase.mjs';
@@ -325,6 +325,22 @@ for (const [what, stop] of /** @type {[string, (runner: any) => Promise<any>][]}
     });
   }
 }
+
+test("a claim whose pid a later program has is signalled by no stop, and neither is one ps can't answer for", async (t) => {
+  onHome(t);
+  const run = await fakeRun(t);
+  setA1({ lane: 'progress' });
+  const claim = (agent, at) => write(site('orch', 'data', 'launches', encodeURIComponent('w/A1~lander')), { owner: run.root, pid: run.root, agent, at });
+  const earlier = new Date(Date.now() - 60_000).toISOString();
+  claim(true, earlier);
+  await assert.rejects(stopAgent(site('orch'), 'w/A1', { ps }), /builder isn't running/);
+  claim(true, now());
+  await assert.rejects(stopAgent(site('orch'), 'w/A1', { ps: () => null }), /ps gave no answer, so nothing was stopped/);
+  setA1({ land: { state: 'checking', since: now() } });
+  claim(false, earlier);
+  const { lines: said } = await stopLand(site('orch'), 'w/A1', { by: BY_OWNER, ps });
+  assert.deepEqual([alive(run.root), said.filter((l) => /^stopped \d/.test(l))], [true, []]);
+});
 
 test("item stall and land stop on the pass's land change nothing when ps gives no answer", async (t) => {
   onHome(t);

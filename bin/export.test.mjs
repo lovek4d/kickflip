@@ -77,6 +77,8 @@ function fixtureHub(home) {
     write(path.join(dir, 'data', '.watch-cursor-s-1.json'), { n: 1 });
     write(path.join(dir, 'data', '.watch-start.json'), { n: 1 });
     write(path.join(dir, 'data', 'watcher.json'), { pid: 1 });
+    write(path.join(dir, 'data', 'launches', 'w%2FT-1~main'), { owner: 1, pid: 1 });
+    write(path.join(dir, 'data', 'unstopped-agents.json'), { agents: [{ pid: 1, at: '2026-12-01T00:00:00Z' }] });
     write(path.join(dir, 'data', 'items.json.lock', 'pid'), '1');
     write(path.join(dir, 'data', 'items.json.abc.tmp'), '{');
     write(path.join(dir, 'usage-tap.mjs'), '//');
@@ -471,4 +473,29 @@ test('an export from before 0.34.0, of a board or a hub, is refused with what to
   json(await cli(home, ['import', hubZip('now.zip', { hubbed: RETIRED.board })]));
   json(await cli(home, ['import', boardTgz('alone', RETIRED.board)]));
   for (const route of ['hubbed', 'alone']) assert.equal(read(kf(home, 'sites', route, 'board.json')).prs, true, route);
+});
+
+// docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md
+test("no export carries the files naming this host's processes, and an import drops them from one an older kickflip wrote", async () => {
+  const home = path.join(root, 'claims-mac');
+  const boards = fixtureHub(home);
+  const file = path.join(root, 'claims.tgz');
+  // A board export refuses while a builder is open.
+  fs.rmSync(path.join(boards.alpha, 'data', 'agents'), { recursive: true });
+  json(await cli(home, ['export', 'alpha', '--out', file]));
+  assert.doesNotMatch(execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }), /data\/(launches|unstopped-agents\.json)/);
+  assert.ok(fs.existsSync(path.join(boards.alpha, 'data', 'launches', 'w%2FT-1~main')), 'this host keeps its own');
+
+  const stage = fs.mkdtempSync(path.join(root, 'older-claims-'));
+  const staged = path.join(stage, 'kickflip-board', 'site');
+  write(path.join(stage, 'kickflip-board', 'export.json'), { kickflip_export: 1, route: 'gamma', entry: {} });
+  write(path.join(staged, 'data', 'items.json'), { items: [] });
+  write(path.join(staged, 'data', 'launches', 'w%2FT-1~main'), { owner: 1, pid: 1 });
+  write(path.join(staged, 'data', 'unstopped-agents.json'), { agents: [] });
+  const older = path.join(root, 'older-claims.tgz');
+  execFileSync('tar', ['-czf', older, '-C', stage, 'kickflip-board'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  const other = path.join(root, 'claims-new-mac');
+  fs.mkdirSync(other);
+  json(await cli(other, ['import', older]));
+  assert.deepEqual(Object.keys(tree(kf(other, 'sites', 'gamma'))), ['data/items.json']);
 });

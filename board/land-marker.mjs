@@ -4,13 +4,15 @@
 // lands: the land pass's land run, the Merge tap, and a typed land of a card the pass can't land.
 import fs from 'node:fs';
 import path from 'node:path';
+import { beforeBoot } from '../hub/live.mjs';
 import { withHold } from '../shared/hold.mjs';
 import { BoardError } from './checks.mjs';
 import { alive, clearStoppedAsks, kickflipDir, living, untilGone } from './land-queue.mjs';
 
 const markerOf = (card) => path.join(kickflipDir(), 'landing', encodeURIComponent(card));
 const readMarker = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const live = (held) => Number.isInteger(held?.pid) && alive(held.pid);
+// [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
+const live = (held) => Number.isInteger(held?.pid) && !beforeBoot(held.at) && alive(held.pid);
 
 // fn run under card's marker. A land asked for a card already landing refuses, naming the land that runs; a Merge tap's
 // (merge) joins it instead (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md): it waits for that land to

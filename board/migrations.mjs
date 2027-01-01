@@ -10,6 +10,7 @@ import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest 
 import { timeNamed } from '../hub/duration.mjs';
 import { ICON_COLORS } from '../hub/icons.mjs';
 import { editJSON, itemSources } from './files.mjs';
+import { readClaim } from '../shared/launch-claim.mjs';
 import { BoardError } from './checks.mjs';
 import { fillTaskReviewers } from './card-reviewers.mjs';
 import { storeCloses } from './close-migration.mjs';
@@ -45,9 +46,31 @@ export const MIGRATIONS = [
   { id: 'prototype-replaces', scope: 'board', run: ({ site }) => storeReplaces(site) },
   { id: 'task-reviewers', scope: 'board', run: ({ site }) => fillTaskReviewers(site) },
   { id: 'prototype-styles', scope: 'board', run: ({ site }) => keepPrototypeStyles(site) },
+  { id: 'moved-claims', scope: 'board', run: ({ site }) => dropMovedClaims(site) },
   // Last, since it builds the board, which reads what the others store.
   { id: 'reply-times', scope: 'board', run: ({ site }) => storeReplyTimes(site) },
 ];
+
+// [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
+// A launch claim with no time of its own may have come from another host with the board's folder, naming a process
+// there. It stays only while its pid's process is one launched as it was written (headless.mjs launchedAgents), by its
+// file's date. → a line counting those that went
+async function dropMovedClaims(site) {
+  const dir = path.join(site, 'data', 'launches');
+  const names = await fs.readdir(dir).catch((e) => { if (e.code === 'ENOENT') return []; throw e; });
+  const untimed = [];
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const claim = readClaim(file);
+    if (claim && !JSON.parse(await fs.readFile(file, 'utf8')).at) untimed.push({ file, pid: claim.pid, at: claim.at });
+  }
+  const { launchedAgents } = await import('./headless.mjs');
+  const live = await launchedAgents(untimed);
+  if (!live) throw new BoardError('ps gave no answer, so which launch claims name a running agent is unknown');
+  const gone = untimed.filter((claim) => !live.includes(claim));
+  for (const { file } of gone) await fs.rm(file, { force: true });
+  return gone.length ? [`launches: dropped ${gone.length} claims that name no agent of this host`] : [];
+}
 
 // [A blocked-until date with a space, or alone, is a time](../docs/adr/2026-12-30-1615-a-blocked-until-date-with-a-space-or-alone-is-a-time.md)
 // A stored blocked_until that is nothing but a date, such as "2027-01-08 17:00", stood as words, so its block never

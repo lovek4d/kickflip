@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import path from 'node:path';
+import { ps } from '../hub/live.mjs';
 import { at, itemOf, onHome, read, scratchRepo, site, threadOf, write } from './board-fixture.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { launchState, tick } from './runs.mjs';
@@ -85,12 +86,25 @@ async function runsWithNoWait(t) {
   assert.deepEqual(await waits(), []);
 }
 
-// The check's own process, as the land pass starts it, holding the card's lander claim.
+// The check's own process, as the land pass starts it, holding the card's lander claim as no agent's.
 async function checkRuns(t) {
   const pid = await process_(t);
-  write(path.join(orch(), 'data', 'launches', encodeURIComponent(`${KEY}~lander`)), { owner: pid, pid, agent: true });
+  write(path.join(orch(), 'data', 'launches', encodeURIComponent(`${KEY}~lander`)), { owner: pid, pid, agent: false });
   return pid;
 }
+
+test('a check that passes while a stop reads its claim leaves what holds the claim running', async (t) => {
+  await handedBack(t, checking);
+  const check = await checkRuns(t);
+  const passed = (argv) => {
+    const wave = read(at('waves', 'w', 'wave.json'));
+    wave.items[0].land = { state: 'verified', since: TS };
+    write(at('waves', 'w', 'wave.json'), wave);
+    return ps(argv);
+  };
+  await assert.rejects(stopBuild(orch(), KEY, { ps: passed, grace: Infinity }), /builder isn't running/);
+  assert.equal(alive(check), true);
+});
 
 test('a stop while a resume waits on a handed-back build being checked fails no land, and the next resume leaves no wait', async (t) => {
   const pid = await handedBack(t, checking);

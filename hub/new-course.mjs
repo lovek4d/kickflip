@@ -146,7 +146,7 @@ export async function resumeCourse(route, { manifest = readManifest(), run, live
     return { route, started: true, session: r.session };
   }
   const first = `/teach continue the course "${title}"\n\n${nextLesson(title)}`;
-  const claim = claimLaunch(path.join(os.homedir(), '.claude', 'kickflip', 'launches'), `course~${route}`);
+  const claim = await claimLaunch(path.join(os.homedir(), '.claude', 'kickflip', 'launches'), `course~${route}`);
   if (!claim) return { route, started: false };
   try {
     const r = await startSession(route, { manifest, repo: site.dir, first, run, live, pause });

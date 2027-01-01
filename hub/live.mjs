@@ -117,6 +117,19 @@ export async function processStarts(pids, { ps: ask = ps } = {}) {
   return alive.every((pid) => starts.has(pid) || !running(pid)) ? starts : null;
 }
 
+// Whether at, a time as Date reads it, came before this host started, so no process noted then still runs.
+export const beforeBoot = (at) => Date.parse(at) < Date.now() - os.uptime() * 1000;
+
+// [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
+// Whether pid's process is still the one that had that id at at, such as a landing marker's or a launch claim's: a pid
+// since reused started after. → null when ps gave no answer
+/** @param {{pid?: number | null, at?: string}} noted @param {Starts} [starts] @returns {Promise<boolean | null>} */
+export async function startedAs({ pid, at }, starts = processStarts) {
+  if (beforeBoot(at)) return false;
+  const found = await starts([pid]);
+  return found && found.get(pid) <= Date.parse(at) + 2000;
+}
+
 /** @param {any} record @param {Starts} [starts] */
 export async function verifiedProcess(record, starts = processStarts) {
   if (!Number.isInteger(record?.pid) || record.pid <= 0 || !record.sessionId || typeof record.procStart !== 'string') return false;

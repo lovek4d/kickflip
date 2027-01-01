@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchAgent } from './agents.mjs';
-import { processStarts } from '../hub/live.mjs';
+import { processStarts, startedAs } from '../hub/live.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readHubRules } from '../hub/rules.mjs';
 import { baseRef, builderRepo } from './worktree.mjs';
@@ -123,14 +123,30 @@ export const releaseLaunched = (site, key, agent = 'main') => releaseClaim(claim
 export const launchLives = (site, key, agent = 'main') => claimed(claimsDir(site), claimName(key, agent));
 // The pid of the card's agent the board launched, while it runs, or null: none yet while its launch is under way.
 export const launchedPid = (site, key, agent = 'main') => claimOf(claimsDir(site), claimName(key, agent))?.pid ?? null;
-// The pid of the session of a lander the board launched, once a launch of it under way has spawned, or null with none: a
-// land's own process holds the same claim. A launch spawns within moments of its claim, so this waits only that long.
-export async function landerSession(site, key, { wait = 2000 } = {}) {
+// [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
+// Whether the card's agent's claim still holds it: its launch is under way, or the process it launched is still that one
+// (hub/live.mjs startedAs), as it may be when ps gives no answer.
+export async function launchHolds(site, key, agent = 'main', { starts = processStarts } = {}) {
+  const claim = claimOf(claimsDir(site), claimName(key, agent));
+  return Boolean(claim) && (!claim.pid || await startedAs(claim, starts) !== false);
+}
+// The pid a stop may signal for the card's agent: the claim's, while its process is still the one the board launched. →
+// null when it names none, undefined when ps gave no answer
+export async function signalPid(site, key, agent, { starts = processStarts } = {}) {
+  const claim = claimOf(claimsDir(site), claimName(key, agent));
+  if (!claim?.pid) return null;
+  const ours = await startedAs(claim, starts);
+  if (ours === null) return undefined;
+  return ours ? claim.pid : null;
+}
+// signalPid of the session of a lander the board launched, once a launch of it under way has spawned: null too for a
+// land's own process, which holds the same claim, unless own, as a build's check runs in one. A launch spawns within
+// moments of its claim, so this waits only that long.
+export async function landerSession(site, key, { wait = 2000, own = false, starts = processStarts } = {}) {
   const claim = () => claimOf(claimsDir(site), claimName(key, LANDER_AGENT));
   const deadline = Date.now() + wait;
   while (claim()?.pid === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
-  const held = claim();
-  return held?.agent ? held.pid : null;
+  return own || claim()?.agent ? signalPid(site, key, LANDER_AGENT, { starts }) : null;
 }
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
@@ -139,7 +155,7 @@ export async function landerSession(site, key, { wait = 2000 } = {}) {
 // the claim is refused. → step's answer, or null when another process holds the claim; a step that launched nothing
 // (null or ENDED) or throws frees it, unless the process it spawned lives.
 export async function underClaim(site, key, agent, step) {
-  const claim = claimLaunch(claimsDir(site), claimName(key, agent));
+  const claim = await claimLaunch(claimsDir(site), claimName(key, agent));
   if (!claim) return null;
   let launched = null;
   let spawned = null;

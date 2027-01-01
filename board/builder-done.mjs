@@ -6,7 +6,8 @@ import * as store from './store.mjs';
 import * as runs from './runs.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { editJSON, readJSON } from './files.mjs';
-import { launchLives, pidAlive } from './headless.mjs';
+import { launchHolds } from './headless.mjs';
+import { startedAs } from '../hub/live.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
 import { beside, ownsBuild } from './agent-kinds.mjs';
@@ -98,7 +99,7 @@ async function finishesCard(site, key, { agent = 'main' }) {
     if (!r?.started || r.done || r.kind === 'install' || beside(r)) continue;
     const name = path.basename(other, '.json').slice(String(id).length + 1) || 'main';
     const pid = r.session?.pid;
-    if (ownsBuild(name) && (pidAlive(pid) || launchLives(site, key, name))) {
+    if (ownsBuild(name) && ((pid && await startedAs(r.session) !== false) || await launchHolds(site, key, name))) {
       fail(`builder done would finish ${key} while its ${r.label ?? 'Builder'} (agent ${name}${Number.isInteger(pid) ? `, pid ${pid}` : ''}) still runs on it; one run holds a card at a time, so stop with builder done ${key} --next "<what happens next>" and leave the card to that run`);
     }
     fail(`builder done would finish ${key} while agent ${name} is still open; run builder done ${key} --agent ${name} first`);

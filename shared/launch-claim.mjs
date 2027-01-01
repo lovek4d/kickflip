@@ -2,8 +2,10 @@
 // The one claim every launch of a run or session takes before it spawns, so two processes that both decide to launch it
 // (an old server and its restart, or two passes) launch it once: the claim is a file made with an exclusive create, and
 // only the process whose create succeeds spawns.
+// [A claim names a program, not just a number](../docs/adr/2026-12-31-2300-a-claim-names-a-program-not-just-a-number.md)
 import fs from 'node:fs';
 import path from 'node:path';
+import { beforeBoot, processStarts, startedAs } from '../hub/live.mjs';
 
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -14,49 +16,62 @@ function create(file, record) {
   try { fs.linkSync(temp, file); return true; } catch (e) { if (e.code === 'EEXIST') return false; throw e; } finally { fs.rmSync(temp, { force: true }); }
 }
 
-const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+// The claim at file, {owner, pid?, agent?, at}, or null. at is when its process was claimed or launched; one written
+// without it has its file's date.
+export function readClaim(file) {
+  try {
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return { ...record, at: record.at ?? fs.statSync(file).mtime.toISOString() };
+  } catch { return null; }
+}
 
-// A claim is held while the process it launched lives, or, before its pid is known, while its claimer lives.
-const held = (record, alive) => alive(record.pid ?? record.owner);
+// The process a claim names: the one it launched, or, before its pid is known, its claimer.
+const named = (record) => ({ pid: record.pid ?? record.owner, at: record.at });
 
 // Claims name in dir, creating it. → {settle(pid, agent), release()} when this process won the claim, null when another
-// holds it; agent is whether pid is an agent's session, as a land's own process isn't. A claim whose process is gone is
-// stale: it is moved aside by a rename, which only one process wins, and claimed again through the same exclusive
-// create. alive(pid) is whether a process lives.
-export function claimLaunch(dir, name, { alive = pidAlive } = {}) {
+// holds it; agent is whether pid is an agent's session, as a land's own process isn't. A claim is held while the process
+// it names is the one that had that pid then (hub/live.mjs startedAs), or ps gives no answer. Any other is stale: it is
+// moved aside by a rename, which only one process wins, and claimed again through the same exclusive create. starts is
+// processStarts.
+/** @param {string} dir @param {string} name @param {{starts?: import('../hub/live.mjs').Starts}} [options] */
+export async function claimLaunch(dir, name, { starts = processStarts } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, encodeURIComponent(name));
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (create(file, { owner: process.pid })) {
+    if (create(file, { owner: process.pid, at: new Date().toISOString() })) {
       return {
-        settle: (pid, agent = false) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ owner: process.pid, pid, agent })); fs.renameSync(temp, file); },
+        settle: (pid, agent = false) => { const temp = `${file}.${process.pid}`; fs.writeFileSync(temp, JSON.stringify({ owner: process.pid, pid, agent, at: new Date().toISOString() })); fs.renameSync(temp, file); },
         release: () => release(dir, name),
       };
     }
-    const record = read(file);
-    if (record && held(record, alive)) return null;
+    const record = readClaim(file);
+    if (record && await startedAs(named(record), starts) !== false) return null;
     const aside = `${file}.stale.${process.pid}.${Math.random().toString(36).slice(2)}`;
     try { fs.renameSync(file, aside); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
     // A claim made in the moment since it was read is another process's: it goes back.
-    const moved = read(aside);
+    const moved = readClaim(aside);
     fs.rmSync(aside, { force: true });
-    if (moved && moved.owner !== record?.owner) { create(file, moved); return null; }
+    if (moved && (moved.owner !== record?.owner || moved.at !== record?.at)) { create(file, moved); return null; }
   }
   return null;
 }
 
-// The held claim on name, {pid, agent}, pid null while its launch is under way, or null when none holds it.
-export function claimOf(dir, name, { alive = pidAlive } = {}) {
-  const record = read(path.join(dir, encodeURIComponent(name)));
-  return record && held(record, alive) ? { pid: record.pid ?? null, agent: Boolean(record.agent) } : null;
+// The claim on name, {pid, agent, at}, pid null while its launch is under way, or null when none holds it: its process
+// is gone, or it was made before this boot. Whether a later program has the pid takes a ps, which a launch (claimLaunch)
+// and whatever signals the pid ask (startedAs).
+export function claimOf(dir, name) {
+  const record = readClaim(path.join(dir, encodeURIComponent(name)));
+  if (!record) return null;
+  const { pid, at } = named(record);
+  return !beforeBoot(at) && pidAlive(pid) ? { pid: record.pid ?? null, agent: Boolean(record.agent), at } : null;
 }
 // Whether a claim on name is held: its launch is under way, or the process it launched lives.
-export const claimed = (dir, name, opts) => claimOf(dir, name, opts) !== null;
+export const claimed = (dir, name) => claimOf(dir, name) !== null;
 
 // Frees the claim on name of a run being stopped, unless its launch is under way: that launch still holds it, and a
 // second launch would win it. The launch frees it once it finds its run stopped (board/headless.mjs launchClaimed).
-export function releaseLaunched(dir, name, opts) {
-  const claim = claimOf(dir, name, opts);
+export function releaseLaunched(dir, name) {
+  const claim = claimOf(dir, name);
   if (!claim || claim.pid) release(dir, name);
 }
 

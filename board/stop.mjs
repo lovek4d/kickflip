@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fail } from './checks.mjs';
 import { cardName, appendMessage, appendStatus, loadToChange, parseKey } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
-import { launchedAgents, launchedPid, landerSession } from './headless.mjs';
+import { launchedAgents, landerSession, signalPid } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
 import { builderFile, builderFiles, closeRecord, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
 import { bumpCard, forceItem, moveToRank } from './owner-marks.mjs';
@@ -30,7 +30,7 @@ import { settleLand } from './land-moves.mjs';
 import { isLanding, landUnderWay, newestBuild, onlyChecked } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { BY_OWNER, orchestratorDid, stoppedWords } from './stop-words.mjs';
-import { ps as livePs } from '../hub/live.mjs';
+import { ps as livePs, startedAs } from '../hub/live.mjs';
 import { stopAll } from '../shared/process-tree.mjs';
 
 // [A stop that couldn't look stops nothing](../docs/adr/2026-12-25-0543-a-stop-that-couldnt-look-stops-nothing.md)
@@ -39,6 +39,8 @@ const NO_PS = 'ps gave no answer, so nothing was stopped; run it again';
 // A second look at the card's agents, for one whose start named its process since the first look, which found those in
 // found: with no answer now, those stand.
 const lookAgain = (agents, found) => agents ?? (found.length ? found : fail(NO_PS));
+// A pid as headless.mjs signalPid gives it, refused while whose it is can't be read.
+const known = (pid) => (pid === undefined ? fail(NO_PS) : pid);
 // runner for a stop whose record is changed already, so it can't be refused: when the process table can't be read, each
 // leader's own process group stops, and unread gets the words that say so (process-tree.mjs stopAll).
 const unrefused = (runner) => {
@@ -74,14 +76,23 @@ async function stopEarlierRun(site, key, runner) {
   return earlier ? stopAll([earlier], runner) : null;
 }
 
-// The check of the card's build, while the build is only being checked (onlyChecked): {state, its land's, checking until
-// a resume takes it over; pid of the check's process, the land pass's, which holds the card's lander claim, null while
-// none runs}. Read before a stop releases that claim. → or null when the build isn't
-async function runningCheck(site, key) {
+// The card's land, while its build is only being checked (onlyChecked), or null.
+async function checkedLand(site, key) {
   const { source, item } = await readItem(site, key);
   const records = (await Promise.all((await builderFiles(source.dir, item.id)).map(readRecord))).filter(Boolean);
   const land = openLand(item);
-  return onlyChecked(land, records) ? { state: land.state, pid: await landerSession(site, key) } : null;
+  return onlyChecked(land, records) ? land : null;
+}
+
+// The check of the card's build, while the build is only being checked: {state, its land's, checking until a resume takes
+// it over; pid of the check's process, the land pass's, which holds the card's lander claim, null while none runs}. Read
+// before a stop releases that claim. The land is read again after the claim, which by then may be the one of a land
+// started once the check passed. → or null when the build isn't
+async function runningCheck(site, key, runner) {
+  if (!await checkedLand(site, key)) return null;
+  const pid = known(await landerSession(site, key, { own: true, starts: startsBy(runner) }));
+  const land = await checkedLand(site, key);
+  return land && { state: land.state, pid };
 }
 
 // [A builder that comes up ends a failed land](../docs/adr/2026-12-31-0010-a-builder-that-comes-up-ends-a-failed-land.md)
@@ -146,7 +157,7 @@ export async function stopAgent(site, key, { agent, started, by, ...runner } = {
   if (named) return ours.includes(named) ? stopRun(site, key, ref, named, runner) : notOurs(ref, wordsFor(named));
   if (ownsBuild(agent)) return stopBuild(site, key, runner);
   const [build] = runs.filter(({ record }) => buildsCard(record) && boardLaunched(record));
-  const coming = build || waits || (await handBacks(ref)).length || startingRecord(await builderFile(site, key)) || await landerSession(site, key);
+  const coming = build || waits || (await handBacks(ref)).length || startingRecord(await builderFile(site, key)) || known(await landerSession(site, key, { starts: startsBy(runner) }));
   const running = [...(coming ? [build ?? { name: 'main', record: /** @type {any} */ ({}) }] : []), ...ours];
   if (agent !== undefined) fail(`${ref} has no agent ${agent} running${running.length ? `: stop one with ${listed(key, running)}` : ''}`);
   if (running.length > 1) fail(`${ref} has several agents running, so say which to stop: ${listed(key, running)}`);
@@ -227,9 +238,9 @@ export async function stopBuild(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const handing = await handBackPids(ref, runner);
   const found = await launchedBuilds(site, key, runner) ?? fail(NO_PS);
-  const check = await runningCheck(site, key);
+  const check = await runningCheck(site, key, runner);
   const earlier = await stopEarlierRun(site, key, runner);
-  const ended = handing.length ? null : await endStart(site, key, by);
+  const ended =handing.length ? null : await endStart(site, key, by);
   if (ended === 'start') return { lines: stoppedLines(ref, `${stoppedWords('build', by)} before its builder ran`, []) };
   if (ended === 'resume' || (check?.state === 'checking' && !found.length && !handing.length)) {
     const { unread, runner: sure } = unrefused(runner);
@@ -243,7 +254,7 @@ export async function stopBuild(site, key, { by, ...runner } = {}) {
   const [agent] = lookAgain(await launchedBuilds(site, key, runner), found);
   const { unread, runner: sure } = unrefused(runner);
   if (!agent && !handing.length) {
-    const lander = await landerSession(site, key);
+    const lander = known(await landerSession(site, key, { starts: startsBy(runner) }));
     if (lander) {
       const stopped = await stopLandProcess(site, key, { pid: lander }, sure, by);
       await appendStatus(site, key, 'run-stopped', { words: stoppedWords('land', by) });
@@ -270,16 +281,18 @@ export async function stallCard(site, key, reason, runner = {}) {
   const agentsNow = async () => launchedAgents((await openRuns(site, key)).filter(builds), { starts: startsBy(runner) });
   const found = await agentsNow() ?? fail(NO_PS);
   const land = found.length || handing.length ? null : runningLand(ref);
-  const ownLand = land && !land.merge && await startedAs(land, runner) && await pgidOf(land.pid, runner) === land.pid;
-  const check = await runningCheck(site, key);
+  const ownLand = land && !land.merge && await stillRuns(land, runner) && await pgidOf(land.pid, runner) === land.pid;
+  const check = await runningCheck(site, key, runner);
   const earlier = await stopEarlierRun(site, key, runner);
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
   const agents = lookAgain(await agentsNow(), found);
   await markStopped(site, key, await stopsLand(site, key, handing) ? 'land' : 'build', { helpers: true });
-  const lander = agents.length || handing.length ? null : await landerSession(site, key);
-  const leaders = [...agents.map((a) => a.pid), ...handing];
   const { unread, runner: sure } = unrefused(runner);
+  const lander = agents.length || handing.length ? null : await landerSession(site, key, { starts: startsBy(runner) });
+  // The record is changed already, so this stop can't be refused.
+  if (lander === undefined) unread.push("ps gave no answer, so its lander wasn't signalled");
+  const leaders = [...agents.map((a) => a.pid), ...handing];
   const processes = leaders.length ? await stopAll(leaders, sure)
     : check ? await endCheck(site, key, check, sure)
     : lander ? await stopLandProcess(site, key, { pid: lander }, sure)
@@ -293,8 +306,8 @@ export async function stallCard(site, key, reason, runner = {}) {
 // pid's process group, or null once pid no longer runs.
 /** @param {number} pid @param {{ps?: any}} runner @returns {Promise<number | null>} */
 const pgidOf = async (pid, { ps = livePs }) => Number((await ps(['-o', 'pgid=', '-p', String(pid)]) ?? fail(NO_PS)).trim()) || null;
-// Whether the process of land, a landing marker, is still the one that wrote it: a pid since reused started after.
-const startedAs = async (land, runner) => (await startsBy(runner)([land.pid]) ?? fail(NO_PS)).get(land.pid) <= Date.parse(land.at) + 2000;
+// Whether the process of land, a landing marker, is still the one that wrote it (hub/live.mjs startedAs).
+const stillRuns = async (land, runner) => await startedAs(land, startsBy(runner)) ?? fail(NO_PS);
 
 // Stops the land process the land pass started (land-pass.mjs startLand). The land is stored as failed first, so no pass
 // finds it stopped and lands it again. → the processes it stopped
@@ -306,8 +319,7 @@ async function stopLandProcess(site, key, land, runner, by) {
 // The owner's stop of a land under way that no marked land runs: its check, whose process the land pass started, or its
 // wait for its turn. A check stopped is no failed land, and its build reads stopped. → {lines}
 async function stopLandUnderWay(site, key, ref, runner, by) {
-  const pid = launchedPid(site, key, LANDER_AGENT);
-  if (pid && !await startsBy(runner)([pid])) fail(NO_PS);
+  const pid = known(await signalPid(site, key, LANDER_AGENT, { starts: startsBy(runner) }));
   const earlier = openLand((await readItem(site, key)).item)?.state === 'checking' ? await stopEarlierRun(site, key, runner) : null;
   const { unread, runner: sure } = unrefused(runner);
   const checked = await stopLanding(site, key, 'land', by);
@@ -325,7 +337,7 @@ async function stopLandUnderWay(site, key, ref, runner, by) {
 export async function stopLand(site, key, { by, ...runner } = {}) {
   const ref = await cardName(site, key);
   const land = runningLand(ref);
-  if (!land || !await startedAs(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
+  if (!land || !await stillRuns(land, runner)) return by === BY_OWNER ? stopLandUnderWay(site, key, ref, runner, by) : fail(`${ref} has no land running`);
   if ((await landLock())?.pid === land.pid) fail(`${ref} is fast-forwarding main now; it can't be stopped partway`);
   const group = await pgidOf(land.pid, runner);
   const agent = (await launchedBuilds(site, key, runner) ?? fail(NO_PS)).find((a) => a.pid === group);

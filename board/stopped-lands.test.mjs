@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -83,4 +84,13 @@ test("a land killed under a builder whose session lives leaves the builder's rec
   assert.equal(await closeStoppedLands(w.site, w.built, io), 1);
   assert.equal(w.thread().filter((m) => m.line === 'land-failed').length, 1);
   assert.equal(w.record().done, undefined, 'the builder is still working; it lands again itself');
+});
+
+test("a landing marker from before this boot is no land running, though its pid is some process's now", async (t) => {
+  const w = world(t, {});
+  const card = await cardName(w.site, 't/A1');
+  const marker = path.join(os.homedir(), '.claude', 'kickflip', 'landing', encodeURIComponent(card));
+  fs.mkdirSync(path.dirname(marker), { recursive: true });
+  fs.writeFileSync(marker, JSON.stringify({ pid: process.pid, at: '2000-01-01T00:00:00.000Z' }));
+  assert.equal(runningLand(card), null);
 });

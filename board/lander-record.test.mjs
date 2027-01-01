@@ -94,7 +94,8 @@ test("a lander's builder done names the resumed builder holding the card as main
   await (await store.takeRerun(site('orch'), 'w/A1')).resumed(true);
   // A lander launched beside it all the same, open on its own record.
   write(at('waves', 'w', 'agents', 'A1@lander.json'), { ...lander(), started: '2026-12-14T13:00:00.000Z', done: undefined, handed_back: undefined, session: undefined });
-  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { ...record().session, pid: process.pid } });
+  const holding = (since) => write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { ...record().session, pid: process.pid, at: since } });
+  holding(new Date().toISOString());
   // A lander's done takes no --summary: the build's own done gives it.
   const done = (agent) => onOrch('builder', 'done', 'w/A1', '--agent', agent, ...(agent === 'main' ? ['--summary', 'Built it.'] : []), '--text', 'Checked it.');
   const stop = 'one run holds a card at a time, so stop with builder done w/A1 --next "<what happens next>" and leave the card to that run';
@@ -103,6 +104,10 @@ test("a lander's builder done names the resumed builder holding the card as main
   // The lander's launch claim lives (verifiedBuild), so the builder's done names it.
   const builder = await done('main');
   assert.deepEqual([builder.code, builder.err], [1, `builder done would finish w/A1 while its Lander (agent lander) still runs on it; ${stop}\n`]);
+  // The record's pid is a later program's now: this process started after the session it records, so it holds nothing.
+  holding(new Date(performance.timeOrigin - 60_000).toISOString());
+  const later = await done('lander');
+  assert.equal(later.err, 'builder done would finish w/A1 while agent main is still open; run builder done w/A1 --agent main first\n');
   const { pid: _, ...gone } = record().session;
   write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: gone });
   const left = await done('lander');
