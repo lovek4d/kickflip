@@ -37,7 +37,7 @@ import { bellItem, forceItem } from './owner-marks.mjs';
 import { relatePart, tagPart } from './task-parts.mjs';
 import { archiveTag, readArchivedTags } from './archived-tags.mjs';
 export { archiveTag, readArchivedTags };
-import { inProgress } from './land-records.mjs';
+import { inProgress, isLanding } from './land-records.mjs';
 import { readScriptOffer, scriptOf, waitingScript } from './script-offers.mjs';
 export { readScriptOffer };
 import { answer, handOver } from './messages.mjs';
@@ -75,7 +75,7 @@ export { linkedWith, linksOf } from './task-links.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { nextTaskId } from './next-task-id.mjs';
 import { namedTickets } from './named-tickets.mjs';
-import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders } from './runs.mjs';
+import { requestPause, clearRefusal, builderFiles, closeBuilders } from './runs.mjs';
 import { removeCardWorktrees } from './card-trees.mjs';
 
 /** @typedef {import('./stored.d.ts').ItemFile} ItemFile */
@@ -804,7 +804,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (stepOff && !done) await appendStatus(site, key, 'owner-step-dropped');
   if (phaseLine) await appendCommand(site, key, phaseLine);
   if (blocked) {
-    const pausing = site && !(await isLanding(site, key)) && await requestPause(site, key, { cause: 'blocked', words: saying(blocked, (by) => `blocked ${by}`) });
+    const pausing = site && !isLanding(item) && await requestPause(site, key, { cause: 'blocked', words: saying(blocked, (by) => `blocked ${by}`) });
     await appendStatus(site, key, pausing ? 'blocked-pausing' : 'blocked-stays', { blocked });
   }
   if (unlink) await unlink();
@@ -1086,7 +1086,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its pause keeps the cause
   // held, the key builder records carry (domain.mjs PAUSE_CLEARS).
   if (data.hold) {
-    if (!(await isLanding(site, key))) await requestPause(site, key, { cause: 'held', words: 'blocked' });
+    if (!isLanding(item)) await requestPause(site, key, { cause: 'held', words: 'blocked' });
     await closeBuilders(source.dir, id, false, { held: true });
   }
   if (data.hold) {

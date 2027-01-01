@@ -91,3 +91,27 @@ test('a block on a reopened task in progress is told, and so is its end', async 
   await closeTask('orch', 'w/ENG-1', { text: 'Done.' });
   assert.ok(itemOf().unblocked_at);
 });
+
+// [Only the stored land says a task's land is running](../docs/adr/2026-12-31-1745-only-the-stored-land-says-a-tasks-land-is-running.md)
+test("a block on a landed task's new build pauses it before it first reports", async (t) => {
+  onHome(t);
+  await landedA1();
+  await ok('builder', 'resume', 'w/A1', '--text', 'Handle the empty list too');
+  await ok('builder', 'start', 'w/A1');
+  await ok('item', 'set', 'w/A1', '--blocked-by', 'ENG-1');
+  assert.equal(threadOf().at(-1).line, 'blocked-pausing');
+  assert.equal(record().pause.cause, 'blocked');
+});
+
+test('a block leaves a running land alone, and pauses a builder fixing one', async (t) => {
+  onHome(t);
+  reopenedA1({ lane: 'progress', land: undefined });
+  await ok('builder', 'start', 'w/A1');
+  const blockedOver = async (land) => {
+    setA1({ land: { since: '2026-12-01T12:00:00.000Z', ...land }, blocked_by: undefined });
+    await ok('item', 'set', 'w/A1', '--blocked-by', 'ENG-1');
+    return [threadOf().at(-1).line, Boolean(record().pause)];
+  };
+  assert.deepEqual(await blockedOver({ state: 'landing', run: { pid: process.pid } }), ['blocked-stays', false]);
+  assert.deepEqual(await blockedOver({ state: 'fixing', from: 'land', reason: 'tests failed' }), ['blocked-pausing', true]);
+});

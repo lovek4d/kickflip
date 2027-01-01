@@ -3498,13 +3498,10 @@ test("tapPlan moves a bumped card's queued lands after its event, then writes th
   assert.deepEqual(tapPlan(tapCard(), 'card-unbump', { key: 'w/A1' }), [EVENT, { do: 'moveLand' }, { do: 'line', command: 'unbumped' }]);
 });
 
-test("a built card is landing while its own newest status line is the finish step's landing line", () => {
-  const landing = (lines) => board({ threads: { 'w/A1': lines } }).items.find((i) => i.key === 'w/A1').landing;
-  const status = (phase, ts) => ({ kind: 'status', phase, text: 'x', ts, who: 'claude' });
-  assert.equal(landing([]), false);
-  assert.equal(landing([status('checking', '2026-10-23T10:00:00Z'), status('landing', '2026-10-23T10:05:00Z')]), true);
-  assert.equal(landing([status('landing', '2026-10-23T10:05:00Z'), status('building', '2026-10-23T10:06:00Z')]), false);
-  assert.equal(landing([status('landing', '2026-10-23T10:05:00Z'), { kind: 'message', who: 'love', text: 'hi', ts: '2026-10-23T10:07:00Z' }]), true);
+test("a built card is landing while its stored land is, whatever its thread's lines say", () => {
+  const landing = (state) => board({ item: state && { land: { state, since: '2026-10-23T10:00:00Z' } }, threads: { 'w/A1': [{ kind: 'status', phase: 'landing', text: 'x', ts: '2026-10-23T10:05:00Z', who: 'claude' }] } }).items.find((i) => i.key === 'w/A1').landing;
+  assert.equal(landing('landing'), true);
+  for (const state of [undefined, 'verified', 'fixing', 'landed']) assert.equal(landing(state), false, String(state));
 });
 
 // docs/adr/2026-11-18-1400-a-wait-line-goes-quiet-when-its-wait-is-over.md

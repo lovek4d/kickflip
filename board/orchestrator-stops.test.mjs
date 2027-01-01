@@ -100,9 +100,10 @@ test("the orchestrator's agent stop stops the card's headless builder with every
 
 test('agent stop names its run land while the builder is landing, and refuses a run the board did not launch, a planner too', async (t) => {
   const run = await fakeRun(t);
-  setA1({ lane: 'progress' });
+  // A stop fails the land, so each stop that reads it gets one running again.
+  const landRuns = () => setA1({ lane: 'progress', land: { state: 'landing', since: now(), run: { pid: run.land } } });
+  landRuns();
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: run.root, at: now() } });
-  write(site('orch', 'data', 'threads', 'w__A1.jsonl'), JSON.stringify({ ts: now(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing' }) + '\n');
   const r = await cli('agent', 'stop', 'w/A1');
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^A1: merge stopped by orchestrator\n/);
@@ -120,6 +121,7 @@ test('agent stop names its run land while the builder is landing, and refuses a 
 
   // A pid that has since been reused: its process started more than a minute before the session was recorded.
   const other = await fakeRun(t);
+  landRuns();
   write(recordFile(), { started: now(), kind: 'claude', session: { pid: other.root, at: new Date(Date.now() + 10 * 60_000).toISOString() } });
   const reused = await cli('agent', 'stop', 'w/A1');
   assert.equal(reused.code, 0, "its own process is gone, so the stop keeps the board from relaunching it");

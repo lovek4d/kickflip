@@ -44,7 +44,7 @@ import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { isRequest, planningOf } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
-import { awaitsCheck, canGoOn, checkingSince, closedAt, dueRerun, handedBackAt, landRests, landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
+import { awaitsCheck, canGoOn, checkingSince, closedAt, dueRerun, handedBackAt, isLanding, landRests,landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { closedByOwner } from './close-cause.mjs';
 import { openLand, readLand } from './land-state.mjs';
 import { atLastPlace, byTime, isMove, landingOf, waitsOver } from './landing-line.mjs';
@@ -188,7 +188,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines of a land still under way, which leave the card merging.
 const STILL_MERGING = [...WAIT_LINES, 'lander-handoff', 'tests-normal', 'tests-leave'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, besides, reachedPhase, agents, allRuns, worktree, eta,thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, reviewers, extras, now, bumpedAt, holdAsk, closedAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landSession, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   const quiet = besides.filter((r) => r.stale);
@@ -385,7 +385,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, and the kind whose brief the orchestrator owes (briefing).
     briefs: it.briefs || [], briefing, visualRequests: it.visual_requests || [],
-    storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing,
+    storedPhase: it.phase || null, phase: null, todoPhase: storedLane && storedLane !== 'todo' ? backInTodo(it) : 'new', landing: isLanding(it),
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
@@ -764,8 +764,6 @@ export function buildBoard(snapshot) {
           movedAt: snapshot.moved?.[worktreeOf(drawn)] ?? null, landerLog: routeRecord(snapshot.landers, key)?.log }),
         allRuns: agentsOf(runs, true),
         worktree: worktreeOf(drawn) ?? it.worktree?.path ?? null,
-        // Whether the card's own latest status line is the finish step's landing line.
-        landing: (routeRecord(threads, key) || []).filter((m) => m.kind === 'status').pop()?.phase === 'landing',
         thread: lines,
         scriptEvents: index.scripts.get(key) || [],
         events: ownEvents,

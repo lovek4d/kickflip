@@ -22,7 +22,7 @@ duration check and the reply.
 
 The plan reads only the built card, so two facts the handler read from files are now card fields:
 
-- `landing`: the card's own newest status line is the finish step's landing line, as store.mjs `isLanding` reads it.
+- `landing`: the card's land itself runs ([Only the stored land says a task's land is running](2026-12-31-1745-only-the-stored-land-says-a-tasks-land-is-running.md)).
 - A held Merge is the card's `mergeReady`, which the card carries in In Review with no PR, where its Merge button
   shows. The handler read the stored `merge_ready` in any lane; a Merge drawn from another lane, with its version, is refused as stale.
 

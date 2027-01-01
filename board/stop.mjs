@@ -14,7 +14,7 @@ import { cardName, appendMessage, appendStatus, loadToChange, parseKey } from '.
 import { readItem } from './done-archive.mjs';
 import { launchedAgents, launchedPid, landerSession } from './headless.mjs';
 import { earlierRun } from './earlier-run.mjs';
-import { builderFile, builderFiles, closeRecord, isLanding, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
+import { builderFile, builderFiles, closeRecord, launchedBuilds, markStalled, openRuns, pidLines, readRecord, startsBy, stopHeldMerge } from './runs.mjs';
 import { bumpCard, forceItem, moveToRank } from './owner-marks.mjs';
 import { ownerMessage } from './owner-words.mjs';
 import { RANK } from './page-enums.mjs';
@@ -25,7 +25,7 @@ import { dropAsked, giveBack } from './stopped-brief.mjs';
 import { landLock, landQueue } from './land-queue.mjs';
 import { clearStoppedLand, handBacks, runningLand } from './land-marker.mjs';
 import { settleLand } from './land-moves.mjs';
-import { landUnderWay, newestBuild, onlyChecked } from './land-records.mjs';
+import { isLanding, landUnderWay, newestBuild, onlyChecked } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { BY_OWNER, orchestratorDid, stoppedWords } from './stop-words.mjs';
 import { ps as livePs } from '../hub/live.mjs';
@@ -89,6 +89,9 @@ async function endCheck(site, key, check, runner, by) {
   await stopLanding(site, key, 'wait', by);
   return check.pid ? stopAll([check.pid], runner) : [];
 }
+
+// Whether a stop of the card's build stops a land: its land runs, or handing, its hand-backs, which push, does.
+const stopsLand = async (site, key, handing) => handing.length > 0 || isLanding((await readItem(site, key)).item);
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // Marks the card's run (build or land) stopped, so nothing relaunches it, stops the processes leading leaders with
@@ -224,7 +227,7 @@ export async function stopBuild(site, key, { by, ...runner } = {}) {
     }
     await refuseIdle(site, key, ref);
   }
-  const run = await isLanding(site, key) ? 'land' : 'build';
+  const run = await stopsLand(site, key, handing) ? 'land' : 'build';
   const words = `${stoppedWords(run, by)}${handing.length ? HAND_BACK_WORDS : ''}`;
   const processes = [...(earlier ?? []), ...await stopProcess(site, key, run, [...(agent ? [agent.pid] : []), ...handing], sure, by, words)];
   clearStoppedLand(ref, processes.map((p) => p.pid));
@@ -249,7 +252,7 @@ export async function stallCard(site, key, reason, runner = {}) {
   const words = await markStalled(site, key, reason);
   if (!handing.length) await endStart(site, key);
   const agents = lookAgain(await agentsNow(), found);
-  await markStopped(site, key, await isLanding(site, key) ? 'land' : 'build', { helpers: true });
+  await markStopped(site, key, await stopsLand(site, key, handing) ? 'land' : 'build', { helpers: true });
   const lander = agents.length || handing.length ? null : await landerSession(site, key);
   const leaders = [...agents.map((a) => a.pid), ...handing];
   const { unread, runner: sure } = unrefused(runner);

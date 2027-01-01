@@ -112,6 +112,11 @@ export function landUnderWay(item) {
   return ['checking', 'landing', 'fixing'].includes(state) || (state === 'verified' && !item.merge_ready);
 }
 
+// [Only the stored land says a task's land is running](../docs/adr/2026-12-31-1745-only-the-stored-land-says-a-tasks-land-is-running.md)
+// Whether the card's land itself runs. A build being checked, waiting its turn or being fixed doesn't.
+/** @param {{land?: import('./stored.d.ts').Land}} item */
+export const isLanding = (item) => openLand(item)?.state === 'landing';
+
 // [Only the board's land pass starts a land](../docs/adr/2026-12-21-2345-only-the-boards-land-pass-starts-a-land.md)
 // The two marks that make a record's build ready to land: the session's verification of its calls (verified), and the
 // finish of a build with none to verify (finished, ready-land.mjs readyLand).

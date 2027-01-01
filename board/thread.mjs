@@ -11,7 +11,7 @@ import { agentName, ranAt } from './agent-names.mjs';
 import { askedCard, authorOf, byOf, handedLine, outsideOf, routedLine, sourceOf } from './ask-from.mjs';
 import { agentsOf } from './card-agents.mjs';
 import { HUB, asDrawn, faultOf, hubLineOf, hubText, reasonOf } from './hub-lines.mjs';
-import { closedAt, landUnderWay, lastClosedAt } from './land-records.mjs';
+import { closedAt, isLanding, landUnderWay, lastClosedAt } from './land-records.mjs';
 import { waitsOver } from './landing-line.mjs';
 import { ACT, REPLY, WORDS, endsOn, handedAt, pendingState, recordOf } from './message-state.mjs';
 import { claudeAtOf, orchestratorLine } from './orchestrator-words.mjs';
@@ -87,7 +87,7 @@ export function threadsOf(stored) {
     const lines = recommendStates(keys.flatMap((k) => routeRecord(threads, k) || []), item.recommends);
     const tap = doneTaps.get(key);
     const closed = closedAt(item) ?? (tap && String(tap) > String(item.reopened_at ?? '') ? tap : null);
-    const thread = draw(key, { lines, events, owner, delivered, messages, index, cards, agents, subagents: routeRecord(subagents, key) || {}, reports: routeRecord(reports, key) || {}, landUnderWay: !closed && landUnderWay(item),
+    const thread = draw(key, { lines, events, owner, delivered, messages, index, cards, agents, subagents: routeRecord(subagents, key) || {}, reports: routeRecord(reports, key) || {}, landUnderWay: !closed && landUnderWay(item), landing: isLanding(item),
       actedAt: routeRecord(actedOn, key) || '', closed, clearedAt: closeBound([closedAt(item), tap].filter(Boolean).map(String).sort().pop(), item.reopened_at ?? item.last_reopened_at),
       lastClose: lastClosedAt(item, tap),
       noReply: item.no_reply || {}, fromAsk, moved: folded, links: own ? linksOf(fromAsk) : [],
@@ -292,7 +292,7 @@ const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) 
 // which, like status lines, answer no message.
 // closed is when the task closed, null while it is open, which ends its runs (endedBy); the messages it answers are those
 // from before clearedAt (closeBound).
-export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, delivered = {}, messages = /** @type {import('./stored.d.ts').MessagesFile} */ ({}), actedAt = '', closed = null, clearedAt = '', lastClose = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, reports = {}, landUnderWay = false, landing = false, moved = [],cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (landing-line.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
@@ -386,7 +386,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, delivered =
         picked: record.read }));
     }
   }
-  return foldSubmits(sectionRuns(markRunning(msgs, agentList, { records: agents, landUnderWay, landing: lines.findLast((m) => m.kind === 'status')?.phase === 'landing' }), replies));
+  return foldSubmits(sectionRuns(markRunning(msgs, agentList, { records: agents, landUnderWay, landing }), replies));
 }
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
 // One submit of several answers is one write, so its owner-answer events share a ts: they fold into one message at the

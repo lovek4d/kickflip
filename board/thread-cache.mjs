@@ -11,7 +11,7 @@ import { routeRecord } from '../hub/routes.mjs';
 // threadOf's inputs, which build the cache key: each input's part of it is PARTS', else the input whole.
 // thread-cache.test.mjs holds this list to threadOf's parameters.
 export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'delivered', 'messages', 'cards',
-  'actedAt', 'closed', 'clearedAt', 'lastClose', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'reports', 'landUnderWay', 'moved'];
+  'actedAt', 'closed', 'clearedAt', 'lastClose', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'reports', 'landUnderWay', 'landing', 'moved'];
 
 const ids = new WeakMap();
 let nextId = 0;

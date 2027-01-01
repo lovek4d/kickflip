@@ -35,7 +35,7 @@ export function sectionOf(agentList, a) {
 // Marks each line of a run running or not: a run goes while a record of it is open, and the run of the card's newest
 // build while the card's land is under way (land-records.mjs landUnderWay). A stopped build's record stays open, and its
 // run reads stopped. A line of a run the board can stop carries what its stop ends (stopsOf). records: the card's run
-// records by agent name; landing: its newest status line is a land's, as runs.mjs isLanding reads it.
+// records by agent name; landing: its land itself runs (land-records.mjs isLanding).
 /** @param {any[]} msgs @param {any[]} agentList @param {{records: Record<string, any>, landUnderWay: boolean, landing: boolean}} card */
 export function markRunning(msgs, agentList, { records, landUnderWay, landing }) {
   const open = agentList.filter((a) => a.started && !a.done);

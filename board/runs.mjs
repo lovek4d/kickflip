@@ -1011,11 +1011,6 @@ export async function clearStall(site, key) {
   await editItem(site, key, (item) => { delete item.stalled; });
 }
 
-// Whether the newest status line is the finish step's landing line.
-export async function isLanding(site, key) {
-  return (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
-}
-
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's name: lowercase words joined by "-", never main nor a run's beside the build (agent-kinds.mjs besideAgent).
 export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && !ownsBuild(name) && !BRIEF_KINDS.some((kind) => name.startsWith(`${kind}-`)) ? name
