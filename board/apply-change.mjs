@@ -4,7 +4,8 @@
 import { LANES, owesNext } from './domain.mjs';
 import { sortedPhase } from './ask-from.mjs';
 import { builds } from './agent-kinds.mjs';
-import { ticketTarget, ticketIn } from '../tickets/tickets.mjs';
+import { ticketTarget } from '../tickets/tickets.mjs';
+import { dropOwedReopen, oweTicketMove } from './task-ticket.mjs';
 import { isRef } from '../shared/refs.mjs';
 import { hasPR, markedMerged, parsePRRef, prRefOf } from '../shared/card-prs.mjs';
 import { readJSON } from './files.mjs';
@@ -269,7 +270,8 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
   // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.
-  if (done && target && ticketIn(tickets, item.ticket)) item.ticket_retry = target;
+  if (done && target) oweTicketMove(item, tickets, target);
+  if (close === 'issue') dropOwedReopen(item);
   if (before) item.closed.was = changedFrom(before, item);
   // What the save leaves to end: the requests of the briefs a move took off, and the questions a close resolves.
   const settle = async () => {

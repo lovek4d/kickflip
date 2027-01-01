@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
 import { closeCard } from './close.mjs';
+import { serverWork } from './server-work.mjs';
 import { issueEdit, issueEditRun, issueEdits } from '../shared/fake-gh.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -69,6 +70,34 @@ test("a failed issue reopen leaves the card reopened with a line, and the hub's 
   await runTicketRetries([board()], failed, { run });
   assert.deepEqual([failed, item('R1').ticket_retry, gh.state], [[], undefined, 'OPEN']);
   assert.equal(thread('R1').at(-1), 'Reopened o/r#60 on GitHub');
+});
+
+test('a Reopen tapped while the close is in flight answers without waiting and leaves the ticket open', async (t) => {
+  const { gh, run, reopen } = await githubCard(t);
+  let answerClose;
+  const held = new Promise((resolve) => { answerClose = resolve; });
+  const slow = async (cmd, argv) => {
+    if (issueEdit(argv)?.[0] === 'close') await held;
+    return run(cmd, argv);
+  };
+  const work = serverWork();
+  const request = (fn) => work.request({ method: 'POST', url: '/_claude/send' }, {}, fn);
+  await request(() => closeCard(site('audit'), 'audit/R1', 'tap', { text: 'Done.' }, { run: slow }));
+  await request(reopen);
+  assert.deepEqual([item('R1').lane, item('R1').ticket_retry], ['review', 'reopen']);
+  answerClose();
+  await work.settled();
+  assert.deepEqual([item('R1').ticket_retry, gh.state], [undefined, 'OPEN']);
+  assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub', 'Reopened o/r#60 on GitHub']);
+});
+
+test("a start's or handover's move leaves a reopen still owed", async (t) => {
+  await githubCard(t);
+  const { keepTicketRetry } = await import('./task-ticket.mjs');
+  write(waveFile(), { ...read(waveFile()), items: read(waveFile()).items.map((it) => (it.id === 'R1' ? { ...it, ticket_retry: 'reopen' } : it)) });
+  await keepTicketRetry(site('audit'), 'audit/R1', null);
+  await keepTicketRetry(site('audit'), 'audit/R1', 'started');
+  assert.equal(item('R1').ticket_retry, 'reopen');
 });
 
 test('a Reopen leaves an open issue alone, and one assigned to someone else closed with a line', async (t) => {

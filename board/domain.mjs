@@ -357,9 +357,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // The owner's Done the card waits on, which actionOf makes its close action, buildBoard dropping it after: the owner
     // step's words, and the step's code check (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     doneWait: awaitsDone && !doneTaken ? { step: ownerStep ?? leftNext, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
-    // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
+    // docs/adr/2026-11-07-0700-staging-then-ready.md: when staged, and when last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
-    // When a ready Todo card was last readied, from which it waits on the pull.
+    // When a ready Todo card was readied; it waits on the pull since.
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: conditionWords(it), blockedUntilAt: it.blocked_until || it.held ? null : it.block_time ?? null, blockText: it.blocked_until || null, blockTime: it.block_time ?? null, blockDueAt: it.block_due_at, blockedUntilSetAt: it.blocked_until_at, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bell: Boolean(it.bell), bellSummary: it.bell_summary || null, ownerClosed: closedByOwner(it), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null, forcedAt,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
@@ -379,7 +379,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stale: lane !== 'done' && Boolean(builder?.stale || quiet.length), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : it.waits_on_owner?.on ?? null, doneAsked: doneAsked(it),
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
       ? { words: stoppedWords('land', it.merge_ready.stopped_by), at: it.merge_ready.stopped } : null,
-    ticket: ticketOf(tickets, it.ticket, { repo }),
+    ticket: ticketOf(tickets, it.ticket, { repo }), ticketOwed: it.ticket_retry,
     ticketSource: tickets?.source || null,
     pr: views[least] || null, prs: views,
     reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), lastReviewerOff, review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),

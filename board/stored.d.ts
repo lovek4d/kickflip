@@ -246,6 +246,8 @@ export interface Item {
   ticket?: string;
   ticket_created?: boolean;
   ticket_retry?: unknown;
+  /** set with a Done's or Reopen's owed move, until a failed try of it has its thread line */
+  ticket_unsaid?: boolean;
   ticket_pulled?: unknown;
   /** the task's place and its Linear ticket's, backlog or todo, as the hub's Linear poll last left them (tickets/ticket-phase.mjs) */
   ticket_placed?: { ticket: string; here: string; there: string };

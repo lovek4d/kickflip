@@ -33,6 +33,12 @@ test('the Done cards past the newest 100 leave the board, except the ones an ope
   assert.deepEqual(archivedOf(buildBoard(snapshotOf(DONE_KEPT))), []);
 });
 
+test("a Done task whose ticket's move is still owed stays on the board", () => {
+  const snapshot = snapshotOf(DONE_KEPT + 6);
+  Object.assign(snapshot.files[0].itemFile.items.find((it) => it.id === 'D101'), { ticket_retry: 'done' });
+  assert.deepEqual(archivedOf(buildBoard(snapshot)).map((c) => c.key), ['t/D100', 't/D102']);
+});
+
 test('a card made from an ask that the archive also linked to it counts the ask once', () => {
   const events = [{ id: 'a1', ts: at(9), kind: 'ask', data: { text: 'Make a badge' } }];
   const count = (askLinks) => buildBoard({ files: [{ slug: 't', itemFile: { items: [{ id: 'D1', title: 'D', lane: 'done', closed_at: at(1), from_ask: 'a1' }] }, agents: {} }], owner: { items: [] },

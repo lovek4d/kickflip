@@ -1,9 +1,11 @@
-// A task's own ticket: linking or making it, naming it in a commit, reopening it with its card, retrying a move of it that
-// failed, and what a split Parent's comes to once its last slice closes.
+// A task's own ticket: linking or making it, naming it in a commit, reopening it with its card, making a move of it that
+// is still owed, and what a split Parent's comes to once its last slice closes.
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md)
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
+import { resolveTicket, ticketIn, moveTicket, reopenTicket, trackedTicket } from '../tickets/tickets.mjs';
+import { claimLaunch } from '../shared/launch-claim.mjs';
+import { behindAnswer } from './ticket-behind.mjs';
 import { citeFault, renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
@@ -67,15 +69,39 @@ export function stranded(e, ticket, link) {
 export const ticketShared = async (site, file, item) => Boolean(item.ticket && await holderOf(site, { file, id: item.id }, item.ticket));
 
 // docs/adr/2026-11-21-2349-a-failed-ticket-move-is-retried-on-the-hubs-poll-and-an-untagged-release-offers-its-tag.md
-// A card's ticket move that failed (tickets/tickets.mjs moveTicket's or reopenTicket's ticket-failed) is kept on the item
-// as ticket_retry, the target it asked for ('reopen' for a reopen), for the hub's poll to try again
-// (hub/ticket-retry.mjs); a later move of the card's ticket that went through, or needed nothing, clears it.
-export async function keepTicketRetry(site, key, target) {
-  await editItem(site, key, (item) => { if (target) item.ticket_retry = target; else delete item.ticket_retry; });
-}
+// A card's ticket move still owed is kept on the item as ticket_retry, the target it asks for ('reopen' for a reopen),
+// tried again by the hub's poll (hub/ticket-retry.mjs) until it goes through or needs nothing. A Done's and a Reopen's
+// are stored in the write that moves the card, with ticket_unsaid until a failed try has said so in the thread; a
+// start's or handover's is kept only once it has failed, and said.
+// [Done and Reopen answer before the ticket moves](../docs/adr/2027-01-01-1700-done-and-reopen-answer-before-the-ticket-moves.md)
 
 // The stored ticket_retry targets that reopen a ticket: a reopen's, and 'restart', whose work starts too.
 const REOPENS = ['reopen', 'restart'];
+
+// Stores, inside an edit of item, that its ticket in source owes the move to target, when it has one to move.
+export function oweTicketMove(item, source, target) {
+  if (item.ticket_retry === target || !trackedTicket(source, item)) return;
+  item.ticket_retry = target;
+  item.ticket_unsaid = true;
+}
+
+const forget = (item) => { delete item.ticket_retry; delete item.ticket_unsaid; };
+
+// Drops, inside an edit of item, a reopen still owed, for a close its ticket's tracker made.
+export const dropOwedReopen = (item) => { if (REOPENS.includes(item.ticket_retry)) forget(item); };
+
+// What a start's or handover's move came to, target when it failed: a reopen still owed stays, as such a move never
+// reopens.
+export async function keepTicketRetry(site, key, target) {
+  await editItem(site, key, (item) => {
+    if (REOPENS.includes(item.ticket_retry)) return;
+    forget(item);
+    if (target) item.ticket_retry = target;
+  });
+}
+
+// Clears the card's owed move, unless another was stored since target was tried.
+const clearTicketMove = (site, key, target) => editItem(site, key, (item) => { if (item.ticket_retry === target) forget(item); });
 
 /** @param {any} target the stored ticket_retry, or 'reopen' */
 async function tryTicketMove(site, key, target, ctx) {
@@ -85,30 +111,67 @@ async function tryTicketMove(site, key, target, ctx) {
   return REOPENS.includes(target) ? reopenTicket(tickets, item, { ...at, working: target === 'restart' }) : moveTicket(tickets, item, target, at);
 }
 
+// A card change's move of item's ticket toward target: a close's is the one its write stored as owed, which a server's
+// answer doesn't wait for; a start's or handover's is made now. → the thread line written, or undefined
+export async function moveCardTicket(site, key, item, target, source, ctx) {
+  if (!target) return;
+  if (target === 'done' || target === 'wontdo') return behindAnswer(`the ticket move of ${key}`, () => retryTicketMove(site, key, ctx));
+  const moved = await moveTicket(source, item, target, ctx);
+  const line = moved ? (await appendStatus(site, key, moved.kind, moved.inputs)).line : undefined;
+  await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
+  return line;
+}
+
 // A reopen of card key, the owner's or the orchestrator's, reopens its ticket; 'restart' puts it in the team's started
 // state, for a reopen whose work starts. A failed reopen leaves the card reopened, with its thread line.
 // ctx is reopenTicket's.
 // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
 export async function reopenCardTicket(site, key, ctx, target = 'reopen') {
-  const moved = await tryTicketMove(site, key, target, ctx);
-  if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
-  await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
+  const source = await boardSource(site);
+  await editItem(site, key, (item) => oweTicketMove(item, source, target));
+  await behindAnswer(`the ticket move of ${key}`, () => retryTicketMove(site, key, ctx));
 }
 
-// One retry of the card's failed ticket move, with no new line while it fails again: a card no longer where the move
-// wanted it (a Done ticket's card reopened, a reopened ticket's card Done, a Todo ticket's card back in Backlog) has it
-// dropped. → true when the move went through.
-export async function retryTicketMove(site, key, ctx = {}) {
+// One try of the card's owed move. A card no longer where the move wanted it (a Done ticket's card reopened, a Todo
+// ticket's card back in Backlog) has it dropped. A reopen isn't dropped for a card stored in Done, since an undone Done
+// can leave it there; a later close stores its own move over it. A failure writes its line only the first time.
+// → {tried: the target, line: the thread line written, or undefined}
+async function tryOwedMove(site, key, ctx) {
   const { item } = await loadToChange(site, key);
   const target = /** @type {string | undefined} */ (item.ticket_retry);
-  if (!target) return false;
-  const done = item.lane === 'done';
-  if ((['done', 'wontdo'].includes(target) && !done) || (REOPENS.includes(target) && done) || (target === 'todo' && ticketPlace(item) !== 'todo')) { await keepTicketRetry(site, key, null); return false; }
+  if (!target) return {};
+  if ((['done', 'wontdo'].includes(target) && item.lane !== 'done') || (target === 'todo' && ticketPlace(item) !== 'todo')) {
+    await clearTicketMove(site, key, target);
+    return { tried: target };
+  }
   const moved = await tryTicketMove(site, key, target, ctx);
-  if (moved?.kind === 'ticket-failed') return false;
-  await keepTicketRetry(site, key, null);
-  if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
-  return true;
+  const failed = moved?.kind === 'ticket-failed';
+  const unsaid = failed && await editItem(site, key, (now) => {
+    if (now.ticket_retry !== target || !now.ticket_unsaid) return false;
+    delete now.ticket_unsaid;
+    return true;
+  });
+  const line = moved && (!failed || unsaid) ? (await appendStatus(site, key, moved.kind, moved.inputs)).line : undefined;
+  if (!failed) await clearTicketMove(site, key, target);
+  return { tried: target, line };
+}
+
+// Makes the card's owed ticket move. One try at a time, here and in any other process, by a claim on the task; whoever
+// holds it goes on to a move stored while it tried, so the newest wins. → the last thread line written, or undefined
+export async function retryTicketMove(site, key, ctx = {}) {
+  let line;
+  for (;;) {
+    const claim = await claimLaunch(path.join(site, 'data', 'ticket-moves'), key);
+    if (!claim) return line;
+    let tried;
+    try {
+      const made = await tryOwedMove(site, key, ctx);
+      tried = made.tried;
+      line = made.line ?? line;
+    } finally { claim.release(); }
+    const { item } = await loadToChange(site, key);
+    if (!item.ticket_retry || item.ticket_retry === tried) return line;
+  }
 }
 
 // The Parents whose ticket's close is still due, {<key>: true, or 'refused' once the tracker refused it and the thread says

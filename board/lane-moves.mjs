@@ -8,13 +8,13 @@ import { cancelStart } from './go-ahead.mjs';
 import { talk } from './lane-of.mjs';
 import { actorNow } from './actor.mjs';
 import { movesCard } from './agent-kinds.mjs';
-import { cardName, loadToChange, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
+import { boardSource, cardName, loadToChange, moveCard, parseKey, setItem, shownCard } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { LANDER, LANES, neverBuilt } from './domain.mjs';
 import { handedBackAt, landRests, waitsToLand } from './land-records.mjs';
 import { openLand } from './land-state.mjs';
 import { builderFiles, readRecord } from './runs.mjs';
-import { reopenCardTicket } from './task-ticket.mjs';
+import { oweTicketMove, reopenCardTicket } from './task-ticket.mjs';
 
 const orchestratorOnly = (command) => { if (actorNow().role !== 'orchestrator') fail(`only the orchestrator runs ${command}`); };
 
@@ -22,23 +22,26 @@ const recordsOf = (source, key) => sureRead("whether anything was built for it i
   async () => Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f))));
 
 // A task nothing was ever built for, moved to Todo: discussing, its Start owed again. moveCard writes reopened_at as a
-// task leaves Done, which keeps it from the Close switch. → the move's line
-async function backToTodo(site, key, why) {
+// task leaves Done, which keeps it from the Close switch; also edits it in that write. → the move's line
+async function backToTodo(site, key, why, also) {
   await editItem(site, key, (item) => {
     item.reopened_unbuilt = true;
     cancelStart(item);
     talk(item);
   });
-  return moveCard(site, key, 'todo', why, 'discussing');
+  return moveCard(site, key, 'todo', why, 'discussing', undefined, also);
 }
 
 // A Done task's reopening, the owner's Reopen and `item reopen` alike: to In Review, or to Todo when nothing was ever
-// built for it. → {moved: the move's line, to: the lane}
+// built for it. The move's write stores the ticket's reopen as owed, for reopenCardTicket. → {moved: the move's line,
+// to: the lane}
 // [A reopened task never built goes back to Todo](../docs/adr/2026-12-31-2140-a-reopened-task-never-built-goes-back-to-todo.md)
 export async function reopenTask(site, key, why) {
   const { source, item } = await loadToChange(site, key);
   const to = neverBuilt(item, await recordsOf(source, key)) ? 'todo' : 'review';
-  return { to, moved: await (to === 'todo' ? backToTodo(site, key, why) : moveCard(site, key, 'review', why)) };
+  const tickets = await boardSource(site);
+  const owe = (it) => oweTicketMove(it, tickets, 'reopen');
+  return { to, moved: await (to === 'todo' ? backToTodo(site, key, why, owe) : moveCard(site, key, 'review', why, undefined, undefined, owe)) };
 }
 
 // Moves a task a reopen left In Review with nothing ever built to Todo, where its Start can be given. → whether it did

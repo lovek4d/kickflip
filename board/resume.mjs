@@ -7,7 +7,7 @@ import { finishing, liveRun } from './run-alive.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builds, buildsCard } from './agent-kinds.mjs';
 import { BoardError, fail, needSite, optional, text } from './checks.mjs';
-import { appendStatus, cardName, loadToChange, moveCard, parseKey, shownCard } from './cards.mjs';
+import { appendStatus, boardSource, cardName, loadToChange, moveCard, parseKey, shownCard } from './cards.mjs';
 import { closedByOwner } from './close-cause.mjs';
 import { earlierRun, endEarlierRun } from './earlier-run.mjs';
 import { refuseNoStart } from './go-ahead.mjs';
@@ -18,7 +18,7 @@ import { leaveDue } from './launch-attempt.mjs';
 import { liftAsk } from './done-lift.mjs';
 import { restartBuild } from './rework.mjs';
 import { builderFile, builderFiles, markRerun, newsBuild, readRecord, recordedWorktree, resumable } from './runs.mjs';
-import { reopenCardTicket } from './task-ticket.mjs';
+import { oweTicketMove, reopenCardTicket } from './task-ticket.mjs';
 import { branchWorktree, isThere } from './worktree.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
 
@@ -185,7 +185,9 @@ async function goOn(site, key, words, { pr, reopened, ctx }) {
   }
   if (!pr) await takeBack(site, key);
   const does = resumable(record) ? 'its builder resumes' : 'a new builder starts';
-  await moveCard(site, key, 'progress', pr ? `${does} on its open PR #${pr.number}` : `${does} in its worktree`);
+  const tickets = reopened && await boardSource(site);
+  await moveCard(site, key, 'progress', pr ? `${does} on its open PR #${pr.number}` : `${does} in its worktree`, undefined, undefined,
+    reopened ? (item) => oweTicketMove(item, tickets, 'restart') : undefined);
   // A reopened card waits for a build started since (domain.mjs), and this one started before.
   if (reopened) await editItem(site, key, (item) => { delete item.reopened_at; });
   const went = await resumeOrTell(site, key, build, words, pr?.number);

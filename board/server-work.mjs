@@ -5,6 +5,7 @@
 import { boardPass } from './board-pass.mjs';
 import { BoardError } from './checks.mjs';
 import { inStopScope } from './stop-scope.mjs';
+import { answeringFirst } from './ticket-behind.mjs';
 import { changes, refuseRestarting } from '../shared/restarting.mjs';
 
 // The one POST a stopping server still takes: word of a write another process made, which changes nothing itself and
@@ -61,7 +62,7 @@ export function serverWork() {
       const read = !changes(req) || path.endsWith(TOLD);
       if (stopping() && !read) return refuseRestarting(req, res);
       const entry = { name: `${req.method} ${path}`, read };
-      return track(inStopScope(stopped.signal, () => run(entry)), entry);
+      return track(inStopScope(stopped.signal, () => answeringFirst(track, () => run(entry))), entry);
     },
   };
 }

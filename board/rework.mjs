@@ -4,17 +4,17 @@ import { carryWork, unlandedWork } from './carry-work.mjs';
 import { editItem } from './edit-item.mjs';
 import { LANES, MOVE } from './domain.mjs';
 import { fail } from './checks.mjs';
-import { appendStatus, appendThreadLine, loadToChange, parseKey, placeIn } from './cards.mjs';
+import { appendStatus, appendThreadLine, boardSource, loadToChange, parseKey, placeIn } from './cards.mjs';
 import { dropLand } from './land-state.mjs';
 import { trackLaunch } from './run-files.mjs';
 import { builderFile, readRecord, recordedWorktree, startBuilder } from './runs.mjs';
 import { launchEnded } from './start-turn.mjs';
-import { reopenCardTicket } from './task-ticket.mjs';
+import { oweTicketMove, reopenCardTicket } from './task-ticket.mjs';
 import { boardWorktree, branchWorktree, builderRepo, isThere, removeClosedWorktree } from './worktree.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 
 // The fields restartBuild's move changes, which a start that refuses puts back.
-const MOVED = ['lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs', 'pr_split', 'stack'];
+const MOVED = ['ticket_retry', 'ticket_unsaid', 'lane', 'lane_at', 'phase', 'todo_phase', 'reopened_at', 'last_reopened_at', 'closed_at', 'closed', 'waits_on_owner', 'reworks', 'rework_run', 'pushed', 'merge_ready', 'nothing_landed_at', 'land', 'past_lands', 'prs', 'closed_prs', 'pr_split', 'stack'];
 
 // Why a task goes back after its build was over, as its move line says it.
 const ASKED = 'its check failed or more was asked';
@@ -38,8 +38,10 @@ export async function restartBuild(site, key, card, words, { after, branch, ctx 
   const at = new Date().toISOString();
   // The card moves before the start, so a stop of the start finds it In Progress and sends it to Todo, where it stays.
   let was;
+  const tickets = await boardSource(site);
   await editItem(site, key, (it) => {
     was = structuredClone(it);
+    if (after || it.lane === 'done') oweTicketMove(it, tickets, 'restart');
     // The start reads the count and the words: the new branch's name and the brief.
     if (after && !counted) it.reworks = (it.reworks ?? 1) + 1;
     it.rework_run = { at, text: words.text, after };

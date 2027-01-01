@@ -15,10 +15,11 @@ export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f i
 
 // The built board's Done cards that move to the archive (cards.mjs archiveCards): past the newest `keep` by when they
 // closed, finished in their item file, and none that the board still links: one an unfinished card names as a dep,
-// parent, child or related card, and one with a question not yet resolved.
+// parent, child or related card, one with a question not yet resolved, and one whose ticket's move is still owed, since
+// the hub's retry walks only the tasks on the board.
 export function archivedOf(built, keep = DONE_KEPT) {
   const linked = new Set(built.items.filter((i) => i.lane !== 'done').flatMap((i) => [
     ...(i.deps || []).map((d) => parseDep(d, i.file)).filter((d) => d?.kind === 'card').map((d) => d.key), i.parent?.key, ...(i.children || []).map((c) => c.key), ...(i.related || []).map((r) => r.key)]));
   return built.items.filter((i) => i.lane === 'done' && i.kind === 'work').sort((a, b) => String(b.closedAt || '').localeCompare(String(a.closedAt || '')))
-    .slice(keep).filter((i) => i.storedLane === 'done' && !i.reopened && !linked.has(i.key) && (!i.questions || i.questions.state === 'resolved'));
+    .slice(keep).filter((i) => i.storedLane === 'done' && !i.reopened && !i.ticketOwed && !linked.has(i.key) && (!i.questions || i.questions.state === 'resolved'));
 }

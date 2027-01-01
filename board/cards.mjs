@@ -16,7 +16,7 @@ import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/board
 import { builderRepo } from './worktree.mjs';
 import { pushKindError } from '../hub/push.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { ticketIn, ticketNamed, moveTicket, ticketInputs } from '../tickets/tickets.mjs';
+import { ticketIn, ticketNamed, ticketInputs } from '../tickets/tickets.mjs';
 import { citeFault, outsideExamples, QUOTED, shortRefFault } from './cites.mjs';
 import { BARE_NUMBER, fillRefs, isRef, longForm, placed, refLink, refsFault, saying, ticketRef } from '../shared/refs.mjs';
 import { blockSaid } from './block-words.mjs';
@@ -29,7 +29,8 @@ import { sharedOpen } from './shared-ticket.mjs';
 import { replyFilesOf } from './reply-files.mjs';
 import { storeImages } from './message-images.mjs';
 import { reopenTask } from './lane-moves.mjs';
-import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
+import { assignTicket, closeSplitTicket, moveCardTicket, reopenCardTicket, stranded, ticketShared } from './task-ticket.mjs';
+import { behindAnswer } from './ticket-behind.mjs';
 export * from './task-ticket.mjs';
 import { applyChange, takeFromParent, markNoTicket, setRelated } from './apply-change.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
@@ -548,10 +549,11 @@ function setPhase(item, to, phase) {
 // (docs/adr/2026-11-09-2100-a-settle-move-never-undoes-a-tap-made-after-its-snapshot.md). The file is read, checked and
 // written under its lock, so a tap written while the move waited for the lock is the one it checks
 // (docs/adr/2026-11-09-2230-a-settle-move-checks-its-snapshot-under-the-item-files-lock.md).
-export async function moveCard(site, key, to, why, phase, snapshot) {
+export async function moveCard(site, key, to, why, phase, snapshot, also) {
   const now = new Date().toISOString();
   const moved = await editItem(site, key, (item) => {
     if (snapshot && ((item.lane ?? null) !== snapshot.lane || (item.phase ?? null) !== snapshot.phase)) return false;
+    also?.(item);
     if (item.lane === to && (phase === undefined || (item.phase ?? null) === phase)) return false;
     let from;
     const ask = snapshot?.asked && item.waits_on_owner;
@@ -839,13 +841,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     if (site) await endOnOtherBoards(site, key, !closedBy);
   }
   // The ticket's move goes last: its source can take minutes to answer, and every local step is written by then.
-  const moved = target && await moveTicket(tickets, item, target, { ...options, repo });
-  if (moved) {
-    const { line } = await appendStatus(site, key, moved.kind, moved.inputs);
-    resolved.push(fillRefs(line.text, line.refs));
-  }
-  if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
-  if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
+  const moved = await moveCardTicket(site, key, item, target, tickets, { ...options, repo });
+  if (moved) resolved.push(fillRefs(moved.text, moved.refs));
+  if (done && !split) await behindAnswer(`the split ticket's close after ${key}`, () => closeSplitTicket(site, item, { ...options, repo }));
   return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...(closes ? await nearby(site, key, depsBefore) : []), ...resolved] };
 }
 
@@ -1590,7 +1588,7 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   for (const source of await itemSources(site)) {
     if (!picks.some((p) => parseKey(p.key).file === source.slug)) continue;
     keys.push(...await editJSON(source.file, async (itemFile) => {
-      const leaving = (itemFile.items || []).filter((it) => wanted.has(`${source.slug}/${it.id}`) && it.lane === 'done');
+      const leaving = (itemFile.items || []).filter((it) => wanted.has(`${source.slug}/${it.id}`) && it.lane === 'done' && !it.ticket_retry);
       if (!leaving.length) return [];
       const moved = leaving.map((item) => {
         const { key, closed_at, prs } = wanted.get(`${source.slug}/${item.id}`);
