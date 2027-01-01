@@ -145,7 +145,7 @@
   };
   // A questions-added line's words, as written, open the card's questions sheet (app-questions-sheet.js) from its first
   // question. It is a button, so the router never follows its questions link.
-  const questionsLink = (m, links) => `<button type="button" class="link-text" data-questions="${esc(m.questions[0])}">${refText(m.text, links)}</button>`;
+  const questionsLink = (m, links) => `<button type="button" class="link-text" data-questions="${esc(m.firstOpen ?? m.questions[0])}">${refText(m.text, links)}</button>`;
 
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
   // A script offer under the orchestrator's message (domain.mjs threadOf's script): where it runs, the whole script, and
@@ -393,7 +393,7 @@
       else ends.set(run.lines.at(-1), run);
     }
     const lines = all.flatMap((m) => (!folds(m) ? [m] : ends.has(m) ? [{ ...m, folded: ends.get(m) }] : starts.has(m) ? [{ ...m, began: starts.get(m) }] : []));
-    return { lines: combineVersions(lines.filter((m, i) => !m.began || lines[i + 1]?.folded !== m.began)), live };
+    return { lines: globalThis.BoardUI.joinQuestions(combineVersions(lines.filter((m, i) => !m.began || lines[i + 1]?.folded !== m.began))), live };
   }
   // [A prototype's versions work as a visual's do](../../docs/adr/2026-12-31-0750-a-prototypes-versions-work-as-a-visuals-do.md)
   // A thread's pages, its visuals and shown prototypes, as BoardUI.pageVersions reads them.
@@ -419,7 +419,7 @@
   // A questions-added line with a question still open is unread too, which the badge counts by when it was asked
   // (ui-cards.js unreadCount). A run's row stands for the lines folded into it, so it is unread while one of them is,
   // and reading it reads up to its newest (readsTo).
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.folded?.lines ?? [m]).some((l) => (countsUnread(l) || (l.line === 'questions-added' && l.open)) && String(l.ts) > seenAt);
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.folded?.lines ?? m.joined ?? [m]).some((l) => (countsUnread(l) || (l.line === 'questions-added' && l.open)) && String(l.ts) > seenAt);
   const readsTo = (m) => String(m.folded ? m.folded.lines.at(-1).ts : m.ts);
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
@@ -468,7 +468,7 @@
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
     // With view.named the lines carry data-line, a name from stored fields that stays through repaints, which the page
     // finds a line it holds again by (app-core.js placesIn).
-    const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${m.ts}`);
+    const nameOf = (m) => (m.folded ? `row ${rowKey(m)}` : m.began ? `began ${rowKey(m)}` : `${m.kind || m.who} ${(m.joined?.[0] ?? m).ts}`);
     const named = (m) => (view?.named ? line(m, links).replace(/^<\w+ class="[^"]*"/, (open) => `${open} data-line="${esc(nameOf(m))}"`) : line(m, links));
     // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
     const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(readsTo(m))}">${named(m)}</div>` : named(m));

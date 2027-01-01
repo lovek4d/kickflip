@@ -63,6 +63,23 @@
   // resolved it. state is domain.mjs ownerQuestion's. The questions sheet draws a sent question as resolvedCard,
   // locked, and a questions-added line is orange until each question it holds is sent.
   const isSent = (q) => ['answered', 'replied', 'requested', 'resolved'].includes(q.state);
+  // A thread's drawn lines with the Questions added lines that come one right after another as one, the newest's, holding
+  // every batch's ids: orange while any is open, and opening the first open one. joined is the batches' own lines, the
+  // first of which names it and each of which can make it unread. Lines under different names stay apart.
+  const addsTo = (run, m) => m.line === 'questions-added' && m.questions && run?.[0].line === m.line && run[0].questions &&run[0].by === m.by && run[0].actedBy === m.actedBy;
+  function joinQuestions(lines) {
+    const runs = [];
+    for (const m of lines) {
+      if (addsTo(runs.at(-1), m)) runs.at(-1).push(m);
+      else runs.push([m]);
+    }
+    return runs.map((run) => {
+      if (run.length === 1) return run[0];
+      const questions = run.flatMap((m) => m.questions);
+      const asking = run.find((m) => m.open);
+      return { ...run.at(-1), joined: run, questions, text: `${questions.length} questions added`, ...(asking && { open: true, tone: asking.tone, firstOpen: asking.firstOpen }) };
+    });
+  }
 
   // Each of the orchestrator's states (board/with-hub.mjs orchestratorState, and 'down' while the board's server doesn't
   // answer the page) as its dot's colour and word, and the menu row's word where it differs (AGENTS.md colour priority).
@@ -146,5 +163,5 @@
     return byUrl;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, stopAsk, pageVersions });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, joinQuestions, stopAsk, pageVersions });
 })();

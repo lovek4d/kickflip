@@ -12176,10 +12176,10 @@ function sheetOnDom({ width = 390, board = null, gate = null, lines = null } = {
   return { ...b, moves, sheet, line, ids, pick };
 }
 
-test("a thread's Questions added line keeps its words, orange while a question of its batch is open and gray once none is, and its tap opens the card's questions sheet instead of the page", async () => {
+test("a thread's Questions added lines read as one, orange while a question of its batch is open and gray once none is, and its tap opens the card's questions sheet instead of the page", async () => {
   const s = sheetOnDom();
   await s.settle();
-  assert.equal(s.line().textContent, '1 question added', 'the words stay as posted');
+  assert.equal(s.line().textContent, '2 questions added', 'two batches next to each other read as one line');
   assert.equal(s.line().getAttribute('href'), null, 'it is a button, with no page link for the router to follow');
   assert.equal(s.sheet().open, false);
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
