@@ -10,7 +10,7 @@ import { plannerBrief, readerBrief } from './agent-briefs.mjs';
 import { undrawnOn } from './questions.mjs';
 import { showPrototype } from './prototypes.mjs';
 import { stampEnv } from './actor.mjs';
-import { home, at, site, write, read, lines, board, boardWith, wave, question, designPath, recordPrototype, itemOf } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, board, boardWith, wave, question, designPath, recordPrototype, itemOf, unmarked } from './board-fixture.mjs';
 
 const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
 const shownLines = () => thread().filter((l) => l.kind === 'prototype');
@@ -35,7 +35,7 @@ test('prototype show links a one-option prototype in the thread and names its fi
   assert.match(r.out, /prototype-menu\.html/);
   const [line] = shownLines();
   assert.deepEqual([line.who, line.text, line.link, line.topic], ['claude', 'Menu menu', 'prototype-menu.html', 'menu']);
-  assert.match(notes(), new RegExp(`## Shown prototype \\(.+\\)\\nClaude showed prototype menu, "Menu menu": ${designPath('menu').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
+  assert.match(unmarked(notes()), new RegExp(`## Shown prototype\\nClaude showed prototype menu, "Menu menu": ${designPath('menu').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\. It is the design the build follows\\.`));
   // A shown one asks nothing, so it never holds the task from going ready.
   assert.equal(await undrawnOn(site('orch'), 'w/A1'), null);
   assert.equal(built().undrawn, false);

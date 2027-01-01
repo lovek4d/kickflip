@@ -19,9 +19,24 @@
   const QUOTE = /^\s*>/;
   const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
   const TABLE_SEP = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+  // The date the board writes on a notes heading, or on a line of its own (lead-notes.mjs dateMarker).
+  const STAMP = /\s*<!-- at (\d{4})-(\d\d)-(\d\d) (\d\d:\d\d) -->\s*$/;
+  const STAMP_LINE = new RegExp(`^${STAMP.source}`);
   const cells = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
   const startsTable = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]);
-  const startsBlock = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || startsTable(lines, i);
+  // A marker's date as it shows: today's as the time alone.
+  /** @param {string[]} stamp */
+  function dateWords([, year, month, day, time]) {
+    const now = new Date();
+    const today = now.getFullYear() === Number(year) && now.getMonth() + 1 === Number(month) && now.getDate() === Number(day);
+    return today ? time : `${month}/${day} ${time}`;
+  }
+  // A heading's words, and its date drawn from its marker, '' with none.
+  function titled(text) {
+    const stamp = STAMP.exec(text);
+    return stamp ? { title: text.slice(0, stamp.index), date: `<span class="note-date">${dateWords(stamp)}</span>` } : { title: text, date: '' };
+  }
+  const startsBlock = (lines, i) => STAMP_LINE.test(lines[i]) || FENCE.test(lines[i]) || HEADING.test(lines[i]) || RULE.test(lines[i]) || QUOTE.test(lines[i]) || ITEM.test(lines[i]) || startsTable(lines, i);
 
   // A fenced block, with the Copy button the click handler below answers.
   const codeBlock = (body) => `<div class="code-block"><button type="button" class="copy-code" data-copy-code>Copy</button><pre><code>${esc(body.join('\n'))}</code></pre></div>`;
@@ -49,7 +64,11 @@
         i = fence.next;
         out.push(codeBlock(fence.body));
       } else if ((m = HEADING.exec(line))) {
-        out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`);
+        const { title, date } = titled(m[2]);
+        out.push(`<h${m[1].length}>${date}${inline(title)}</h${m[1].length}>`);
+        i++;
+      } else if ((m = STAMP_LINE.exec(line))) {
+        out.push(`<p class="note-date">${dateWords(m)}</p>`);
         i++;
       } else if (RULE.test(line)) {
         out.push('<hr>');
@@ -88,6 +107,89 @@
     return links ? linkHtml(html, links) : html;
   }
 
+  // A task's notes as {head, parts}: a part is a section that folds, {level, text, body}, or, under the board's Working
+  // notes heading (lead-notes.mjs LED), that heading's {group} and the {loose} lines before its first section. Led notes
+  // fold at each ## and at each ### under Working notes, others at each ##; a deeper heading stays in its section.
+  function sections(src) {
+    const head = [];
+    const parts = [];
+    let into = head;
+    let fenced = false;
+    let grouped = false;
+    for (const line of String(src ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+      if (FENCE.test(line)) fenced = !fenced;
+      const m = fenced ? null : /^(##|###) (.*)$/.exec(line);
+      if (!m || (m[1] === '###' && !grouped)) { into.push(line); continue; }
+      if (m[1] === '##') grouped = m[2] === 'Working notes';
+      if (m[1] === '##' && grouped) {
+        const loose = { loose: [] };
+        parts.push({ group: m[2] }, loose);
+        into = loose.loose;
+      } else {
+        const section = { level: m[1].length, text: m[2], body: [] };
+        parts.push(section);
+        into = section.body;
+      }
+    }
+    return { head, parts };
+  }
+  // A task's notes, each section a fold (showFolds says which are open), its date at the right of its heading. A fold is
+  // named by its heading without the marker, and which of that name it is.
+  function notesMarkdown(src, links = null) {
+    const { head, parts } = sections(src);
+    const chevron = globalThis.BoardUI.iconText('chevron', 'current', '');
+    const many = parts.filter((p) => p.body).length > 3;
+    const named = new Map();
+    const html = parts.map((p) => {
+      if (p.group) return `<div class="note-group"><h2>${esc(p.group)}</h2>${many ? '<button type="button" class="note-all" data-reader="folds">Expand all</button>' : ''}</div>`;
+      if (p.loose) return markdown(p.loose.join('\n'));
+      const { title, date } = titled(p.text);
+      const nth = named.get(title) ?? 0;
+      named.set(title, nth + 1);
+      return `<details class="note-fold" data-section="${esc(`${nth} ${title}`)}"><summary><span class="mark">${chevron}</span><h${p.level}>${inline(title)}</h${p.level}>${date}</summary><div class="note-body">${markdown(p.body.join('\n'))}</div></details>`;
+    });
+    const all = [markdown(head.join('\n')), ...html].join('\n');
+    return links ? linkHtml(all, links) : all;
+  }
+
+  // Which folds of each task's notes are open, for as long as the page lasts: by the task, then by the fold's name.
+  const keptFolds = new Map();
+  const drawnFolds = new WeakMap();
+  const noteFolds = (root) => [...root.querySelectorAll('details.note-fold')];
+  function labelFolds(root) {
+    const button = root.querySelector('.note-all');
+    if (button) button.textContent = noteFolds(root).every((d) => d.open) ? 'Collapse all' : 'Expand all';
+  }
+  // A notes fold is recorded here (ui.js foldKind); a tap, and the browser's find, reach it through setFold.
+  globalThis.BoardUI.foldKind({
+    has: (d) => drawnFolds.has(d),
+    isOpen: (d) => drawnFolds.get(d).kept.get(d.dataset.section),
+    save: (d, open) => {
+      const { root, kept } = drawnFolds.get(d);
+      kept.set(d.dataset.section, open);
+      labelFolds(root);
+    },
+  });
+  // Opens the folds drawn under root as the task's were left. A task drawn first opens its newest section, the last, or
+  // every one of three or fewer; a section new since opens.
+  function showFolds(root, task) {
+    const folds = noteFolds(root);
+    if (!folds.length) return;
+    const first = !keptFolds.has(task);
+    const kept = keptFolds.get(task) ?? new Map();
+    keptFolds.set(task, kept);
+    for (const d of folds) drawnFolds.set(d, { root, kept });
+    folds.forEach((d, i) => {
+      const name = d.dataset.section;
+      globalThis.BoardUI.setFold(d, kept.get(name) ?? (!first || folds.length <= 3 || i === folds.length - 1));
+    });
+  }
+  // Expand all, or with every fold open Collapse all.
+  function toggleFolds(root) {
+    const open = !noteFolds(root).every((d) => d.open);
+    for (const d of noteFolds(root)) globalThis.BoardUI.setFold(d, open);
+  }
+
   // One handler for every page that draws markdown. clipboard needs a secure context; on plain http the block's text is selected to copy by hand.
   globalThis.document?.addEventListener('click', async (ev) => {
     const button = ev.target.closest?.('[data-copy-code]');
@@ -102,5 +204,5 @@
     }
   });
 
-  Object.assign(globalThis.BoardUI, { markdown });
+  Object.assign(globalThis.BoardUI, { markdown, notesMarkdown, showFolds, toggleFolds });
 })();

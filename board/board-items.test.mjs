@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, until } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
-import { home, at, site, write, read, lines, run, runAsync, board, closeTask, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents, STARTED } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, run, runAsync, board, closeTask, wave, launched, readied, question, recordPrototype, addPrototypeQuestion, git, commit, scratchRepo, boardsManifest, addEvents, STARTED, unmarked } from './board-fixture.mjs';
 
 test('item add records creation on a card placed in Todo, and refuses a taken id, an unknown dep, or a --summary', async () => {
   const before = Date.now();
@@ -241,12 +241,12 @@ test('item notes appends a section, starting the notes of a card that has none, 
   write(path.join(home, 'grill.md'), 'Settled: keep it.\n\n');
   const r = await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Grill (11/06)', '--file', path.join(home, 'grill.md'));
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^A1: notes section "Grill \(11\/06\)" added to a1-notes\.md\n$/);
+  assert.match(r.out, /^A1: notes section "Grill" added to a1-notes\.md\n$/);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].plan, 'a1-notes.md');
-  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Grill (11/06)\nSettled: keep it.\n');
+  assert.equal(unmarked(fs.readFileSync(notesOf('A1'), 'utf8')), '# feat: one\n\n## Grill\nSettled: keep it.\n');
   write(path.join(home, 'more.md'), 'Later: drop the strip.');
   assert.equal((await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Answers (owner, 11/07 09:00)', '--file', path.join(home, 'more.md'))).code, 0);
-  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Grill (11/06)\nSettled: keep it.\n\n## Answers (owner, 11/07 09:00)\nLater: drop the strip.\n');
+  assert.equal(unmarked(fs.readFileSync(notesOf('A1'), 'utf8')), '# feat: one\n\n## Grill\nSettled: keep it.\n\n## Answers (owner)\nLater: drop the strip.\n');
   assert.ok(readOnly(notesOf('A1')));
   for (const args of [['--file', path.join(home, 'more.md')], ['--heading', 'H'], ['--heading', 'H', '--file', path.join(home, 'more.md'), '--from', 'w/ENG-1']]) {
     assert.equal((await board('item', 'notes', 'w/A1', '--site', 'orch', ...args)).code, 2, args.join(' '));
@@ -278,7 +278,7 @@ test("item thread prints the owner's message with its event id and the board's l
 test('item notes --file - and item add --notes-from - read the draft from stdin', async () => {
   const notes = run('board.mjs', ['item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Piped', '--file', '-'], 'From stdin.\n');
   assert.equal(notes.code, 0, notes.err);
-  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Piped\nFrom stdin.\n');
+  assert.equal(unmarked(fs.readFileSync(notesOf('A1'), 'utf8')), '# feat: one\n\n## Piped\nFrom stdin.\n');
   const added = run('board.mjs', ['item', 'add', 'w/B2', '--phase', 'discussing', '--text', 'First.', '--site', 'orch', '--parent', 'w/A1', '--title', 'feat: two', '--notes-from', '-'], '# Two\n\nPiped seed.\n');
   assert.equal(added.code, 0, added.err);
   assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), filedAfterOne('feat: two', 'Piped seed.'));
@@ -309,9 +309,9 @@ test("a draft that is any card's notes file, live, done or archived, is refused 
   assert.equal(folded.code, 0, folded.err);
   // B2's lead sections fold in below the section's heading, so A1's notes don't read as led by them.
   const nestedTwo = filedAfterOne('feat: two', 'Why two.').replace(/^#+ /gm, '##$&');
-  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), `# feat: one\n\n## Folded from B2 "feat: two"\n${nestedTwo}`);
+  assert.equal(unmarked(fs.readFileSync(notesOf('A1'), 'utf8')), `# feat: one\n\n## Folded from B2 "feat: two"\n${nestedTwo}`);
   assert.equal((await board('item', 'notes', 'w/A1', '--site', 'orch', '--from', 'w/B2', '--heading', 'Merged in')).code, 0);
-  assert.ok(fs.readFileSync(notesOf('A1'), 'utf8').endsWith(`\n## Merged in\n${nestedTwo}`));
+  assert.ok(unmarked(fs.readFileSync(notesOf('A1'), 'utf8')).endsWith(`\n## Merged in\n${nestedTwo}`));
   // Two cards that still name one file (from before the board named them) can't fold into each other.
   const items = read(at('waves', 'w', 'wave.json'));
   items.items[1].plan = 'b2-notes.md';
@@ -324,7 +324,7 @@ test("appends from several commands at once each survive, under the card's lock"
   // No lock deadline: load decides how long each waits for the card's lock, not whether it fails.
   const runs = await Promise.all(drafts.map((f, i) => runAsync('board.mjs', ['item', 'notes', 'w/A1', '--site', 'orch', '--heading', `Part ${i + 1}`, '--file', f], { KICKFLIP_RENDER_CHECK: 'off', KICKFLIP_LOCK_TIMEOUT_MS: 'Infinity' })));
   assert.deepEqual(runs.map((r) => r.code), [0, 0, 0, 0], runs.map((r) => r.err).join(''));
-  const notes = fs.readFileSync(notesOf('A1'), 'utf8');
+  const notes = unmarked(fs.readFileSync(notesOf('A1'), 'utf8'));
   for (const n of [1, 2, 3, 4]) assert.match(notes, new RegExp(`## Part ${n}\nLine ${n}\.\n`));
   assert.deepEqual(fs.readdirSync(at('waves', 'w')).filter((f) => !['wave.json', 'a1-notes.md'].includes(f)), []);
 });

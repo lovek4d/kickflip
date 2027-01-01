@@ -10,7 +10,7 @@ import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
 import { fail, needSite, replacedPage, text } from './checks.mjs';
 import { appendThreadLine, loadToChange, readOwner, readThreadLog, threadFile } from './cards.mjs';
-import { appendNotes, noteStamp } from './questions.mjs';
+import { appendNotes } from './questions.mjs';
 import { PROTOTYPE_LINE } from './prototype-rounds.mjs';
 
 const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
@@ -163,6 +163,6 @@ export async function showPrototype(site, key, { topic, replaces }, renderCheck 
   await renderCheck(site, topic);
   const link = pageOf(topic);
   await appendThreadLine(site, key, { ts: new Date().toISOString(), who: 'claude', kind: PROTOTYPE_LINE, text: record.title, link, topic, ...(earlier ? { replaces: earlier } : {}) });
-  await appendNotes(site, key, `Shown prototype (${noteStamp()})`, `Claude showed prototype ${topic}, "${record.title}": ${optionPath(site, record, record.options[0].key)}. It is the design the build follows${earlier ? `, in place of prototype ${pageTopic(earlier)}` : ''}.`);
+  await appendNotes(site, key, 'Shown prototype', `Claude showed prototype ${topic}, "${record.title}": ${optionPath(site, record, record.options[0].key)}. It is the design the build follows${earlier ? `, in place of prototype ${pageTopic(earlier)}` : ''}.`);
   return { lines: [link] };
 }

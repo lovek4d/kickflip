@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { noteStamp } from './questions.mjs';
-import { board, home, site, read, write, run, ticketCli } from './board-fixture.mjs';
+import { board, home, site, read, write, run, ticketCli, unmarked } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const items = () => read(audit('data', 'items.json')).items;
@@ -82,7 +82,7 @@ test('item add --parent writes From it, never from a related task, the notes fil
   assert.equal(notesOf(id), skeleton('feat: child', [`From audit/A1: ${source}`], ['Why.', '', '### Working notes', '```', '# not a heading', '```']));
   // Later sections land under the board's Working notes.
   assert.equal((await board('item', 'notes', `audit/${id}`, '--site', 'audit', '--heading', 'Found', '--file', draft('It.'))).code, 0);
-  assert.ok(notesOf(id).endsWith('## Working notes\n\n### Found\nIt.\n'), notesOf(id));
+  assert.ok(unmarked(notesOf(id)).endsWith('## Working notes\n\n### Found\nIt.\n'), notesOf(id));
 });
 
 test('item add --notes writes the text under Orchestrator triage', async () => {

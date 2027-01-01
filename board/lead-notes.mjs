@@ -16,6 +16,15 @@ export function nested(body, by) {
     return hashes ? `${'#'.repeat(Math.min(6, hashes + by))}${line.slice(hashes)}` : line;
   }).join('\n');
 }
+const pad2 = (n) => String(n).padStart(2, '0');
+// The owner's local date and time as a notes line or heading keeps it, which the notes sheet draws the date from
+// (public/ui-markdown.js STAMP).
+export const dateMarker = (d = new Date()) => `<!-- at ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())} -->`;
+// A date typed at a heading's end: in brackets, plain, with or without a name before it.
+const TYPED_DATE = /\s*\((?:([^(),]+), *)?\d{1,2}\/\d{1,2}(?: \d{1,2}:\d{2})?\)\s*$/;
+export const undated = (heading) => heading.replace(TYPED_DATE, (typed, name) => (name ? ` (${name})` : ''));
+// notes with a section headed heading, dated, at their end.
+export const withSection = (notes, heading, body, level = 2) => `${notes.replace(/\n*$/, '\n')}\n${'#'.repeat(level)} ${heading} ${dateMarker()}\n${trimmed(body)}\n`;
 // body as a markdown quote, each line behind "> ".
 export const quoted = (body) => trimmed(body).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
 // An Original task that is someone's words: asked (who asked, and when) over the words quoted verbatim.

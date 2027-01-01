@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { at, board, home, lines, question, read, site, write } from './board-fixture.mjs';
+import { at, board, home, lines, question, read, site, unmarked, write } from './board-fixture.mjs';
 
 // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md
 const PR = '{"type":"pr","project":"lovek4d/kickflip","id":1478}';
@@ -43,7 +43,7 @@ test('a reply to an event and a notes section have each placeholder written as i
   write(draft, 'Found in {ref1}.');
   assert.equal((await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Read', '--file', draft, '--ref', PR)).code, 0, 'notes');
   const notes = fs.readFileSync(path.join(path.dirname(site('orch', 'board.json')), '..', '..', '..', 'waves', 'w', read(path.join(home, '.claude', 'waves', 'w', 'wave.json')).items[0].plan), 'utf8');
-  assert.match(notes, /## Read\n+Found in \[lovek4d\/kickflip#1478\]\(https:\/\/github.com\/lovek4d\/kickflip\/pull\/1478\)\./);
+  assert.match(unmarked(notes), /## Read\n+Found in \[lovek4d\/kickflip#1478\]\(https:\/\/github.com\/lovek4d\/kickflip\/pull\/1478\)\./);
   write(draft, 'Found in #1478.');
   refused(await board('item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'Again', '--file', draft), /name a PR or issue bare/);
 });

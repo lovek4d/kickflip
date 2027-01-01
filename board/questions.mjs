@@ -18,7 +18,7 @@ import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyK
 import { checkOptions, checkSuggested } from './question-options.mjs';
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
-import { LED, ledNotes, nested, trimmed, untitled, withOriginal, withTriage } from './lead-notes.mjs';
+import { LED, dateMarker, ledNotes, nested, trimmed, undated, untitled, withOriginal, withSection, withTriage } from './lead-notes.mjs';
 import { planPath } from './notes-path.mjs';
 import { moveTodo, owe, talkOver } from './todo-phase.mjs';
 import { askEnded, askOwner } from './owner-ask.mjs';
@@ -141,7 +141,7 @@ export async function settleQuestion(site, id, note, answeredBy) {
     return now;
   });
   const key = q.topic.slice('item:'.length);
-  await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
+  await appendNotes(site, key, 'Answers (orchestrator)', `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
   await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   return ownerFile(site);
 }
@@ -322,7 +322,6 @@ export function freeNotesName(dir, id) {
 export const writeNotesFile = (file, content) => replace(file, content, { mode: NOTES_MODE });
 const notesHeading = (v) => (/\n/.test(text(v, '--heading')) ? fail('--heading is one line, the section\'s title') : text(v, '--heading'));
 // Notes with no lead sections (lead-notes.mjs) take ## sections at the end.
-const withSection = (notes, heading, body, level = 2) => `${notes.replace(/\n*$/, '\n')}\n${'#'.repeat(level)} ${heading}\n${trimmed(body)}\n`;
 // notes with body written into section (triage or working) of card key's notes; heading heads a working section.
 function written(notes, key, section, heading, body) {
   if (!LED.test(notes)) {
@@ -332,7 +331,7 @@ function written(notes, key, section, heading, body) {
   }
   if (section === 'working') return withSection(notes, notesHeading(heading), nested(trimmed(body), 3), 3);
   const at = notes.search(LED);
-  return `${notes.slice(0, at).replace(/\n*$/, '\n')}\n**${noteStamp()}**\n${nested(trimmed(body), 2)}\n\n${notes.slice(at)}`;
+  return `${notes.slice(0, at).replace(/\n*$/, '\n')}\n${dateMarker()}\n${nested(trimmed(body), 2)}\n\n${notes.slice(at)}`;
 }
 
 // Appends to the card's notes, first making the card's <id>-notes.md when it has none, or starting its named file
@@ -430,7 +429,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
     body = await refuseCardNotes(site, file, '--file', (card) => (card.key === key ? `${DRAFT_HINT}, holding only the new section` : `${DRAFT_HINT}, or fold that task's notes in with item notes ${key} --from ${card.key}`));
     const fault = refsFault([heading, body], refs);
     if (fault) fail(fault);
-    [heading, body] = [heading === undefined ? undefined : fillRefs(heading, refs), fillRefs(body, refs, refLink)];
+    [heading, body] = [heading === undefined ? undefined : undated(fillRefs(heading, refs)), fillRefs(body, refs, refLink)];
   }
   if (!body.trim()) fail(`${from ?? file} is empty`);
   const name = await appendNotes(site, key, heading, body, { section });

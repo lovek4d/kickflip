@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, PHASES } from './domain.mjs';
-import { board, home, site, read, write, lines } from './board-fixture.mjs';
+import { board, home, site, read, write, lines, unmarked } from './board-fixture.mjs';
 import { startBeside } from './planner-runs.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
@@ -135,7 +135,7 @@ test("item brief writes the orchestrator's brief into the notes as \"Brief for <
   assert.deepEqual([r.code, r.err], [0, '']);
   assert.match(r.out, /"Brief for grill round 1" added to its notes; the board launches its grill planner from it/);
   const notes = () => fs.readFileSync(path.join(audit('data'), t1().plan), 'utf8');
-  assert.match(notes(), /## Brief for grill round 1\nSettled: the footer folds into the sidebar\.\nOpen: how it reads on a phone\.\n/);
+  assert.match(unmarked(notes()), /## Brief for grill round 1\nSettled: the footer folds into the sidebar\.\nOpen: how it reads on a phone\.\n/);
   const [grill] = t1().briefs;
   assert.deepEqual([grill.kind, grill.ask, grill.brief.heading, grill.brief.text], ['grill', { text: 'Ask about mobile' }, 'Brief for grill round 1', 'Settled: the footer folds into the sidebar.\nOpen: how it reads on a phone.']);
 

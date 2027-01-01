@@ -343,6 +343,32 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-md { padding: 4px 16px 12px; overflow-wrap: anywhere; line-height: 1.5; }
 .reader-md h1 { font-size: var(--size-title); margin: 10px 0 6px; }
 .reader-md h2, .reader-md h3 { font-size: var(--size-body); }
+/* The date the board writes on a notes heading, at the right of its first line (ui-markdown.js), and in a task's notes
+   each section's fold, its heading's whole line its summary. */
+.reader-md .note-date { color: var(--muted); font-size: var(--size-status); font-weight: 400; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reader-md :is(h1, h2, h3, h4, h5, h6) > .note-date { float: right; margin-left: 12px; }
+.reader-md p.note-date { margin: 8px 0 2px; text-align: right; }
+.reader-md p.note-date + p { margin-top: 0; }
+.reader-md .note-fold, .reader-md .note-group { margin: 0 -16px; }
+.note-fold + .note-fold { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+.note-fold > summary { display: flex; align-items: baseline; box-sizing: border-box; min-height: 36px; padding: 8px 16px; list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.note-fold > summary::-webkit-details-marker { display: none; }
+.note-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-s); }
+.note-fold > summary .mark { align-self: flex-start; height: 20px; color: var(--muted); }
+.note-fold[open] > summary .mark .it-i { transform: rotate(90deg); }
+.reader-md .note-fold > summary :is(h2, h3) { flex: 1; min-width: 0; margin: 0; line-height: 20px; }
+.note-fold > summary > .note-date { flex: none; margin-left: 12px; }
+/* The body hangs under the heading's words, not under the chevron. */
+.note-body { padding: 0 16px 8px 39px; }
+.note-body > :first-child { margin-top: 0; }
+.note-body > :last-child { margin-bottom: 4px; }
+.reader-md .note-group { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 8px 0 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--band); }
+.reader-md .note-group h2 { margin: 0; font-size: var(--size-control); color: var(--muted); }
+.note-all { min-height: 32px; padding: 0 8px; border: 0; background: transparent; font-size: var(--size-control); color: var(--accent); }
+@media (max-width: 699px) {
+  .note-fold > summary { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
+  .reader-md .note-group, .note-all { min-height: 44px; }
+}
 .reader-md pre, .reader-md code { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* What a run was told, in its notes: each message in a box of its own, apart from what the agent wrote, a failed command's
    output as written. */

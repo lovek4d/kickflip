@@ -159,7 +159,7 @@ export const ITEM_COMMANDS = {
     more: "It makes the task's <id>-notes.md when it has none. Refuses a draft that is any task's notes file, live, done or archived, naming that task. Resolves answered questions still waiting on Claude, noting \"Recorded in the task's notes\", and prints \"resolved: <id>\" for each. A task the section names (T-<n>, GH-<n>, #<ticket>, <file>/<id>; not inside \"quotes\" or code) that the task has no link with becomes Related to, with a line in both threads; prints \"related: <key>\".",
     args: [KEY],
     flags: {
-      heading: words("the section's heading"),
+      heading: words("the section's heading, with no date: the board adds it"),
       file: path('the draft', { value: '<draft.md>' }),
       from: value('another task, <file>/<id>, whose notes fold in under "Folded from"', { value: '<file>/<id>', more: 'In place of --file; the heading is "Folded from <ref> "<title>"" without --heading.' }),
       section: value("triage: add to the notes' Orchestrator triage section", { value: 'triage|working', more: 'With no --heading and no --from. working, the default, is Working notes.' }),

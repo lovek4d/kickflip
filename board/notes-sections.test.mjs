@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
 import { noteStamp } from './questions.mjs';
-import { board, home, site, read, write, run } from './board-fixture.mjs';
+import { board, home, site, read, write, run, unmarked } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
 const auditEvents = (...events) => fs.appendFileSync(audit('data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
@@ -27,6 +27,7 @@ const draft = (body) => {
 };
 const triage = (key, summary = 'The header jumps because it is sticky.') => board('item', 'triage', key, '--title', 'fix(board): the header jumps', '--phase', 'discussing', '--summary', summary, '--site', 'audit');
 const at = noteStamp(new Date(TS));
+const MARK = /<!-- at \d{4}-\d\d-\d\d \d\d:\d\d -->/;
 
 test("item triage writes the new task's notes: Original task with the ask's words verbatim and who asked, then Orchestrator triage, then an empty Working notes", async () => {
   auditEvents(ask('a1', 'Fix the header\n## It jumps\non scroll'));
@@ -93,12 +94,13 @@ test('item notes appends a sub-section to the end of Working notes, its headings
   assert.match(more.out, /added to its notes' Orchestrator triage/);
   assert.equal((await board('item', 'notes', key, '--section', 'working', '--heading', 'Plan', '--file', draft('Drop the sticky.'), '--site', 'audit')).code, 0);
   const notes = notesOf('T-1');
-  const stamp = notes.match(/\*\*(\d\d\/\d\d \d\d:\d\d)\*\*/)[1];
-  assert.equal(notes.slice(notes.indexOf('## Orchestrator triage')), [
-    '## Orchestrator triage', 'First read.', '', `**${stamp}**`, 'Second read: the scroll handler.', '',
+  const [stamp] = notes.match(new RegExp(`^${MARK.source}$`, 'm'));
+  // Each appended section's heading is dated; the lead sections and the headings inside one are not.
+  assert.equal(notes.slice(notes.indexOf('## Orchestrator triage')).replace(new RegExp(`(?<= )${MARK.source}$`, 'gm'), '<at>'), [
+    '## Orchestrator triage', 'First read.', '', stamp, 'Second read: the scroll handler.', '',
     '## Working notes', '',
-    '### Investigation', 'It is sticky.', '##### Detail', '```', '## not a heading', '```', '',
-    '### Plan', 'Drop the sticky.', '',
+    '### Investigation <at>', 'It is sticky.', '##### Detail', '```', '## not a heading', '```', '',
+    '### Plan <at>', 'Drop the sticky.', '',
   ].join('\n'));
   // Original task is the board's: no section writes it, and a triage addition takes no heading.
   assert.match((await board('item', 'notes', key, '--section', 'original', '--heading', 'x', '--file', draft('x'), '--site', 'audit')).err, /--section takes triage or working/);
@@ -114,13 +116,28 @@ test("a brief lands under Working notes and is counted there, and a fold's headi
     assert.deepEqual([r.code, r.err], [0, ''], `round ${n}`);
   }
   const notes = notesOf('T-1');
-  assert.match(notes, /\n## Working notes\n\n### Brief for grill round 1\nRound 1\.\n\n### Brief for grill round 2\nRound 2\.\n$/);
+  assert.match(unmarked(notes), /\n## Working notes\n\n### Brief for grill round 1\nRound 1\.\n\n### Brief for grill round 2\nRound 2\.\n$/);
   const items = read(audit('data', 'items.json'));
   items.items.find((i) => i.id === 'A1').plan = 'a1-notes.md';
   write(audit('data', 'items.json'), items);
   write(audit('data', 'a1-notes.md'), '# feat: one\n\n## Plan\nDo it.\n');
   assert.equal((await board('item', 'notes', key, '--from', 'audit/A1', '--site', 'audit')).code, 0);
-  assert.match(notesOf('T-1'), /\n### Folded from A1 "feat: one"\n#### feat: one\n\n##### Plan\nDo it\.\n$/);
+  assert.match(unmarked(notesOf('T-1')), /\n### Folded from A1 "feat: one"\n#### feat: one\n\n##### Plan\nDo it\.\n$/);
+});
+
+test('item notes drops a date typed in brackets at a heading\'s end, and keeps one that is part of the words', async () => {
+  auditEvents(ask('a1', 'Fix the header'));
+  const key = await fileAsk('a1');
+  assert.equal((await triage(key)).code, 0);
+  const headings = [
+    ['Grill (12/24)', 'Grill'],
+    ['Answers (orchestrator, 12/24 14:05)', 'Answers (orchestrator)'],
+    ['Blocked since (12/27)', 'Blocked since'],
+    ['The 12/24 outage', 'The 12/24 outage'],
+    ['Waiting (blocked until 12/27)', 'Waiting (blocked until 12/27)'],
+  ];
+  for (const [heading] of headings) assert.equal((await board('item', 'notes', key, '--heading', heading, '--file', draft('x'), '--site', 'audit')).code, 0);
+  assert.deepEqual([...unmarked(notesOf('T-1')).matchAll(/^### (.*)$/gm)].map((m) => m[1]), headings.map(([, kept]) => kept));
 });
 
 test("a task's notes from before the lead sections keep their shape: item notes appends a top section, and --section triage is refused", async () => {
@@ -130,6 +147,6 @@ test("a task's notes from before the lead sections keep their shape: item notes 
   write(audit('data', 'items.json'), items);
   write(audit('data', 'a1-notes.md'), notes);
   assert.equal((await board('item', 'notes', 'audit/A1', '--heading', 'Findings', '--file', draft('Found it.\n## Inner'), '--site', 'audit')).code, 0);
-  assert.equal(fs.readFileSync(audit('data', 'a1-notes.md'), 'utf8'), `${notes}\n## Findings\nFound it.\n## Inner\n`);
+  assert.equal(unmarked(fs.readFileSync(audit('data', 'a1-notes.md'), 'utf8')), `${notes}\n## Findings\nFound it.\n## Inner\n`);
   assert.match((await board('item', 'notes', 'audit/A1', '--section', 'triage', '--file', draft('x'), '--site', 'audit')).err, /audit\/A1's notes have no Orchestrator triage \(item triage writes it on tasks triaged since the lead sections\); add a section with --heading/);
 });

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, at, site, write, read, lines, board, question, addEvents } from './board-fixture.mjs';
+import { home, at, site, write, read, lines, board, question, addEvents, unmarked } from './board-fixture.mjs';
 import { orchestratorWaits } from './domain.mjs';
 import { builtBoard } from './snapshot.mjs';
 
@@ -50,7 +50,7 @@ test("staging to ready needs the orchestrator's judgment as --text, which goes i
   const r = await set('--text', 'No open task overlaps it; A2 lands first and touches other files.');
   assert.equal(r.code, 0, r.err);
   assert.equal(item().phase, 'ready');
-  assert.match(fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8'), /\n## Ready \(orchestrator, \d\d\/\d\d \d\d:\d\d\)\nNo open task overlaps it; A2 lands first and touches other files\.\n$/);
+  assert.match(unmarked(fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8')), /\n## Ready \(orchestrator\)\nNo open task overlaps it; A2 lands first and touches other files\.\n$/);
   assert.deepEqual(await set('--text', 'Again.'), { code: 1, out: '', err: 'w/A1 reads ready, not staging, so there is no judgment for --text to record\n' });
   assert.equal((await set()).code, 0);
   assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask, --phase ready on a staging task, or --phase discussing on a staged or ready one/);

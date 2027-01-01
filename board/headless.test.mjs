@@ -317,7 +317,7 @@ test("a headless planner's brief names its card and its notes so far, spells its
   }
   assert.ok(!proto.includes('/s/waves/w/a1.md'));
   // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: a planner hands its notes to the board as a draft.
-  assert.ok(grill.includes(`${b} item notes w/A1 --heading "Grill (<MM/DD>)" --file <draft.md>`) && proto.includes(`${b} item notes w/A1 --heading "Prototype (<MM/DD>)" --file <draft.md>`));
+  assert.ok(grill.includes(`${b} item notes w/A1 --heading "Grill" --file <draft.md>`) && proto.includes(`${b} item notes w/A1 --heading "Prototype" --file <draft.md>`));
   // docs/adr/2026-11-06-1700-a-boards-lessons-live-in-the-product.md: what a planner leaves open is a question, not a notes line.
   for (const brief of [grill, proto]) assert.ok(brief.includes('Anything you leave open becomes a question with question add'));
   for (const brief of [grill, proto]) assert.ok(brief.includes('at most 100 characters') && brief.includes('which take markdown'));

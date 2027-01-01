@@ -61,7 +61,7 @@ import { storedTickets, settingsOf, markDescription, refuseSecondProposal, board
 import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
 import { askStillApplies, setDeps, announceBlockers, moveWaiters, nameOf, nearby, clearReady, checkNextDeps } from './blockers.mjs';
 export { pickUp } from './blockers.mjs';
-import { pageServed, cardOfTopic, noteStamp, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, lineSaying, resolveAnswered } from './questions.mjs';
+import { pageServed, cardOfTopic, appendNotes, refuseCardNotes, DRAFT_HINT, clearOwnerWait, markWaiting, refuseCloseWhileAsking, lineSaying, resolveAnswered } from './questions.mjs';
 import { refuseStarted } from './implement-on-record.mjs';
 import { cancelStart } from './go-ahead.mjs';
 import { closeCard } from './close.mjs';
@@ -783,7 +783,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(tickets, item.ticket, repo));
   if (moveLine) await appendThreadLine(site, key, { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
-  if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
+  if (judged) await appendNotes(site, key, 'Ready (orchestrator)', fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...words });
   if (readied && item.owner_step) await appendStatus(site, key, 'owner-step-waits', { step: item.owner_step });
   if (stepOff && !done) await appendStatus(site, key, 'owner-step-dropped');

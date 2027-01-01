@@ -1145,7 +1145,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `ui-threads.js` | Thread messages, with link, status and agent lines, the open task's window over them with its Show more, and the reply form's Done |
 | `ui-run-activity.js` | A run's Activity in the reader sheet: its steps, and its subagents' lanes |
 | `ui-questions.js` | Owner question tasks with their View prototypes button and drawn options, answer history, prototype status, a confirm's line and the topic head's round chip, and the answer outbox |
-| `ui-markdown.js` | The Markdown subset `app-reader.js` renders a task's notes with |
+| `ui-markdown.js` | The Markdown subset `app-reader.js` renders a task's notes with, their sections' folds and dates |
 | `ui-snapshot.js` | The last visit's stored shape and what reads as one, saving only its parts that changed (`saveBoard`), what of it is **kept on the device** and the clean-up after a sync, the parts it still owes and the sync request for each, which lines flash, what counts as a task's update, and the board's tasks as this browser's taps leave them (`tapped`), each with its marks and refusals. `tapped` needs `ui-order.js` and `app-sends.js` |
 | `load-copy.js` | `BoardUI.loadCopy`: the host's load as this device last heard it, with 24 hours of samples, saved beside the hub page's answers, for Host load to open from |
 | `attach.js` | Picking and uploading attachments, each to the site of the board view around its composer, and keeping each picked file on the device until the board has it ([a picked file is kept on the device until the board has it](docs/adr/2026-12-30-2320-a-picked-file-is-kept-on-the-device-until-the-board-has-it.md)); it needs `ui-snapshot.js` |

@@ -34,6 +34,8 @@ export const site = (route, ...p) => at('kickflip', 'sites', route, ...p);
 export { STARTED };
 export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(Array.isArray(value?.items) ? { ...value, items: withStarts(value.items) } : value)); };
 export const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+// Notes without the date the board writes on each appended section's heading.
+export const unmarked = (notes) => notes.replace(/ <!-- at \d{4}-\d\d-\d\d \d\d:\d\d -->$/gm, '');
 export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 // The news the run of record, on the board at route, has yet to read (run-notes.mjs), each [from, text].
 export const newsOf = ({ told }, route = 'orch') => (told ? read(site(route, 'data', 'run-notes', told)).entries : []).filter((e) => !e.read).map((e) => [e.from, e.text]);

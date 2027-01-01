@@ -11779,6 +11779,36 @@ test("a card's Notes open, rendered, in the same sheet, and a link in them close
   r.view.unmount();
 });
 
+// docs/adr/2027-01-01-0700-a-tasks-notes-fold-by-section-and-date-each-heading.md
+test("a card's notes fold by section in the sheet: what the reader left open stays so across a close and new notes", async () => {
+  const card = workCard('A1', { lane: 'progress', hasNotes: true });
+  const v1 = { ...boardOf([card]), version: 'v1' };
+  const v2 = { ...v1, generatedAt: '2026-10-30T10:00:01.000Z', version: 'v2' };
+  const notes = '# Folded\n\n## Original task\na\n\n## Orchestrator triage\nb\n\n## Working notes\n\n### Three\nc\n\n### Four\nd';
+  const b = boardOnDom({ open: ['w/A1'], board: v1, threads: { 'w/A1': [] }, notes: { 'w/A1': notes } });
+  b.server.held = { v1 };
+  b.server.heldNotes = { v1: { 'w/A1': notes } };
+  await drain(() => b.view.B.state.notesCache.size === 1, 'the notes arrive');
+  await b.view.B.synced;
+  const sheet = b.root.querySelector('#readerSheet');
+  const open = () => [...sheet.querySelectorAll('details.note-fold')].map((d) => d.open);
+  const toggle = (i) => b.page.fire(sheet, 'click', { target: sheet.querySelectorAll('details.note-fold summary')[i], button: 0 });
+  const tapNotes = () => b.page.fire(b.root, 'click', { target: b.root.querySelector('a[href="notes.html?item=w%2FA1"]'), button: 0 });
+  tapNotes();
+  assert.deepEqual(open(), [false, false, false, true]);
+  toggle(0);
+  toggle(3);
+  b.page.fire(sheet, 'click', { target: sheet.querySelector('[data-reader="close"]'), button: 0 });
+  b.page.runTimers();
+  tapNotes();
+  assert.deepEqual(open(), [true, false, false, false]);
+  await b.change({ board: v2, notes: { 'w/A1': `${notes}\n\n### Five\ne` } });
+  assert.deepEqual(open(), [true, false, false, false, true]);
+  b.page.fire(sheet, 'click', { target: sheet.querySelector('.note-all'), button: 0 });
+  assert.deepEqual(open(), [true, true, true, true, true]);
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md
 test("a card's notes the board's sync carried open in the sheet at once with no request, and a patch that changes them redraws the open sheet", async () => {
   const card = workCard('A1', { lane: 'progress', hasNotes: true });

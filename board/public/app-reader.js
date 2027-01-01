@@ -18,7 +18,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { KEPT, esc, markdown, linkText, refWords, runActivity, threadPages, pageVersions, fetchJSON, pageCopy, copyNote, onceOnline, stepsAbove, logOwner, keptRun, pastNote, downLanding, prototypeParts, keptViewer } = BoardUI;
+  const { KEPT, esc, markdown, linkText, refWords, runActivity, threadPages, pageVersions, fetchJSON, pageCopy, copyNote, onceOnline, stepsAbove, logOwner, keptRun, pastNote, downLanding, prototypeParts, keptViewer, notesMarkdown, showFolds, toggleFolds } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -80,6 +80,8 @@ BoardView.part((B) => {
     const { back } = flow;
     if (back) flow.following = back.following;
     flow.back = null;
+    // A fold opened in a task's notes grows them with no scroll event.
+    if (notesKey !== null && !back && flow.lines !== null) flow.following &&= atEnd();
     const top = back ? back.top : body.scrollTop;
     const fromEnd = prepended ? body.scrollHeight - top : null;
     if (!prepended && flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
@@ -87,6 +89,7 @@ BoardView.part((B) => {
     const open = new Set([...body.querySelectorAll('details[open] > summary')].map((s) => s.textContent));
     body.innerHTML = html;
     for (const s of body.querySelectorAll('details > summary')) if (open.has(s.textContent)) s.parentElement.setAttribute('open', '');
+    if (notesKey !== null) showFolds(body, B.site.url(notesKey));
     if (flow.following) toEnd(); else body.scrollTop = prepended ? body.scrollHeight - fromEnd : top;
     drawFlowTools();
   }
@@ -403,7 +406,7 @@ BoardView.part((B) => {
   function paintNotes(key, md, ref, note = '') {
     sheet.querySelector('.reader-ref').textContent = `${ref} notes`;
     const links = B.links(key);
-    const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
+    const html = `<article class="plan reader-md">${notesMarkdown(md, links)}</article>`;
     const keys = BoardUI.ringKeys(html);
     drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md, note };
     const first = opening();
@@ -775,6 +778,7 @@ BoardView.part((B) => {
       follow();
     }
     else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey), drawn.note); }
+    else if (act === 'folds') toggleFolds(body);
     else if (act === 'end') follow();
     else if (act === 'newest') { framePage(siteHref(page.newest)); return; }
     // A prototype's Round pill opens its card's rounds and versions, and one opens in the pill's place. A visual's versions

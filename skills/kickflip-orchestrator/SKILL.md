@@ -20,7 +20,7 @@ Launch the watcher your prompt gives, and relaunch it after each wake. Handle a 
 - Every move but into Done or out of Todo is yours: `item reopen`, `item review`, `builder resume` (landed too).
 - An ask for another board gets a question "Move to <board>" first; on Move run `kickflip handoff`.
 - Hand long work to a builder; before a long read or run, say your plan with `--keep`.
-- Append dated notes as things settle; later ones override.
+- Append notes as things settle; later ones override.
 - Change a board's files only through its commands.
 - `builder resume` a builder's denied edit, no Run card. Another denied action the owner wants: `thread <key> --script <file> --text "<what and why>"`.
 - Stop board runs with `agent stop` or `land stop`, never kill. Big builds: `turn -- <command>`; benchmarks: `turn --quiet`, urgent: `turn move <id> --first`.

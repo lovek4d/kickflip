@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, at, site, write, read, board, question } from './board-fixture.mjs';
+import { home, at, site, write, read, board, question, unmarked } from './board-fixture.mjs';
 
 const gate = (id) => question(id, { topic: 'item:w/A1', question: 'Prototype round first?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No', recommended: true }], prototype_gate: true });
 const owner = () => read(site('orch', 'data', 'owner.json')).items;
@@ -45,7 +45,7 @@ test('question settle closes an open question the board already answers, into th
   assert.equal(settled.code, 0, settled.err);
   assert.deepEqual(owner().map((q) => [q.id, q.resolved ?? null]), [['q1', 'Settled by the orchestrator, answered in T-9: The board already keeps one list.'], ['q-gate', null]]);
   const notes = fs.readFileSync(at('waves', 'w', read(at('waves', 'w', 'wave.json')).items[0].plan), 'utf8');
-  assert.match(notes, /## Answers \(orchestrator, \d\d\/\d\d \d\d:\d\d\)\n- q1 \(.*\): settled by the orchestrator, answered in T-9\. "The board already keeps one list\."/);
+  assert.match(unmarked(notes), /## Answers \(orchestrator\)\n- q1 \(.*\): settled by the orchestrator, answered in T-9\. "The board already keeps one list\."/);
   assert.equal(thread().at(-1).line, 'question-resolved');
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'discussing', '--text', 'Its scope is open.')).code, 0);
   assert.match((await settle('q1', '--note', 'Again.')).err, /isn't staged, so its question q1 stays answered as it is/);
