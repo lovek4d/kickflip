@@ -1,5 +1,7 @@
 # A failed send retries by itself, and an X takes it back
 
+Amended by [A retrying control turns pale red, and its Save can be taken back](2026-12-31-1612-a-retrying-control-turns-pale-red.md): a server that takes changes but has no such address refuses it.
+
 A message, tap or answer that didn't reach the board stopped as a red "not sent" until the owner tapped Retry. Offline it
 read "waiting for the host". On a phone with a weak link that left work for the owner that the page can do itself, and an
 X dropped a send from the page while the board might hold it already.

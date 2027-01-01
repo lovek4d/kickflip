@@ -33,7 +33,7 @@ globalThis.BoardScripts.mount = (B, { answers, edits, buildTarget, showBuildTarg
   // The script whose box shows.
   let picked = 'build';
   // Each script's draft: {text, base}, base a hash of the saved text it began from.
-  const drafts = edits.group('form:script:', { change: (name) => `${url} ${name} text`, draw: () => show() });
+  const drafts = edits.group('form:script:', { change: (name) => `${url} ${name} text`, draw: () => show(), reread: () => answers.reread(url) });
   const hash = (text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193); return `${text.length}-${(h >>> 0).toString(36)}`; };
   // As the server's kickflipScripts sorts (shared/a-to-z.mjs).
   const order = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -95,7 +95,7 @@ globalThis.BoardScripts.mount = (B, { answers, edits, buildTarget, showBuildTarg
         : `<span class="edit-warn">The saved script was deleted after this draft began. Save puts yours in its place.</span>${long}`;
     }
     const runs = runsKickflip(name) ? 'the saved script' : inRepo(name) ? `the repo’s ${repoPath(name)}` : `nothing for this ${name.startsWith('build-') ? 'target' : 'script'}`;
-    return `${edit.unsavedWords()}. Builds and landings run ${runs} until Save.${long}`;
+    return edit.unsavedWords(`Builds and landings run ${runs} until Save.${long}`);
   };
   const slot = (name, button) => `<span class="edit-slot" data-script-slot="${esc(name)}">${button}</span>`;
   const repoText = (name) => {
@@ -249,7 +249,7 @@ globalThis.BoardScripts.mount = (B, { answers, edits, buildTarget, showBuildTarg
       // Words typed since the tap are a draft of what was just saved.
       if (typedText(name) !== undefined) type(name, typedText(name));
     } });
-    // Discard waits while the save is on its way.
+    // Discard waits while the save's first try is out.
     touch(name);
     const { answer } = await saving;
     if (!answer || !B.alive()) return;

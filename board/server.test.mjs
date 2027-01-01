@@ -1685,7 +1685,14 @@ test("the settings page's rules save writes board.json, keeps its other keys and
     const before = (await rulesEvents()).length;
     const same = await (await save({ rules: second.rules.map(({ id, text }) => ({ id, text })), base: second.rules.map((x) => x.id) })).json();
     assert.equal(same.id, null);
-    for (const bad of [{ rules: 'x' }, { rules: [{ text: '' }] }, { rules: [{ id: 'r1', text: 'x', by: 'claude' }] }]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+    for (const bad of [{ rules: 'x' }, { rules: [{ text: '' }] }, { rules: [{ id: 'r1', text: 'x', by: 'claude' }] }]) {
+      const refused = await save(bad);
+      assert.deepEqual([refused.status, typeof (await refused.json()).error], [400, 'string'], JSON.stringify(bad));
+    }
+    // A file that can't be read is no refusal, so the page tries the save again.
+    fs.chmodSync(path.join(site, 'board.json'), 0o000);
+    const unread = await save({ rules: [{ text: 'Later' }], base: [] }).finally(() => fs.chmodSync(path.join(site, 'board.json'), 0o644));
+    assert.equal(unread.status, 503);
     assert.equal((await rulesEvents()).length, before);
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
@@ -1717,6 +1724,7 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
     assert.deepEqual((await settingsEvents())[0], { auto_close: true });
     assert.equal((await (await save({ auto_merge: true })).json()).id, null);
     for (const bad of [{ auto_merge: 'yes' }, { auto_close: 'yes' }, { auto_build: true }, { auto_review: true }, {}, ['x']]) assert.equal((await save(bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await (await save({})).json()).error, 'the settings name nothing to change');
     assert.equal((await settingsEvents()).length, 2);
     await ok200(save({ auto_merge: false }));
     await ok200(save({ auto_merge: true }));
@@ -2191,6 +2199,16 @@ test("Save on the settings page's reviewers writes the board's picks from the hu
     assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-added')).length], [['rbob', 'rcy'], before[0] + 1]);
     await ok200(await send({ ticks: { rbob: false } }));
     assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-removed'))[0]], [['rcy'], { remove: ['Bob'] }], 'the ones not sent stay as they are');
+
+    // The address Board settings' Save sends to.
+    const save = (body) => fetch(`${base}/api/reviewers`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-kickflip-send': `s${JSON.stringify(body).length}`, 'x-kickflip-setting': 'api%2Freviewers', 'x-kickflip-made': new Date().toISOString() }, body: JSON.stringify(body) });
+    const saved = await save({ ticks: { rann: true } });
+    await ok200(saved);
+    assert.deepEqual((await saved.json()).board.reviewers.map((x) => [x.name, x.picked]), [['Ann', true], ['Bob', false], ['Cy', true]]);
+    assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-added'))[0]], [['rann', 'rcy'], { add: ['Ann'] }]);
+    const older = await save({ picks: ['rbob'] });
+    assert.deepEqual([older.status, (await older.json()).error], [400, 'No ticks came with this save, as from an older page. Tick the reviewers again, then Save.']);
+    assert.deepEqual(read('board.json').reviewer_picks, ['rann', 'rcy']);
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
     fs.rmSync(listFile, { force: true });

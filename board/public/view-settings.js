@@ -250,12 +250,14 @@
     });
     B.on(renameSheet, 'close', () => { nameDraft?.close(); });
     const openRenamed = (out) => { renameSheet.close(); ctx.sidebarChanged?.(); ctx.open(`/${out.route}/`); };
+    const renameChange = `rename ${route}`;
+    B.own(changes.watch(() => { if (renaming) $('#renameBoardStatus').innerHTML = changes.retryingWords(renameChange); }));
     async function renameThisBoard() {
       if (renameGo.disabled || renaming) return;
       renaming = true;
       $('#renameBoardStatus').textContent = '';
       const { to, name } = renameAnswer;
-      const { ok, out, already, why } = await changes.send({ url: '/_hub/rename-board', name: `rename ${route}`, at: renameGo, quiet: true, draft: nameDraft?.ref(), body: { route, to, title: name } });
+      const { ok, out, already, why } = await changes.send({ url: '/_hub/rename-board', name: renameChange, at: renameGo, quiet: true, draft: nameDraft?.ref(), body: { route, to, title: name } });
       renaming = false;
       if (!B.alive()) return;
       if (!ok) { $('#renameBoardStatus').textContent = why; return; }
@@ -377,7 +379,7 @@
     // for Save. reviewers is null until the board answers. The ticks that differ from the picks are a draft, {id: ticked}.
     let reviewers = null;
     const picksURL = site.url('api/reviewers');
-    const ticks = edits.group('form:reviewers', { change: () => picksURL, draw: () => { if (reviewers) syncPicks(); } }).of('');
+    const ticks = edits.group('form:reviewers', { change: () => picksURL, draw: () => { if (reviewers) syncPicks(); }, reread: () => answers.reread(boardURL) }).of('');
     const isTicked = (r) => ticks.fields()[r.id] ?? r.picked;
     const people = (r) => `${r.slack_user ? `Slack ${r.slack_user}` : 'No Slack person'} · ${r.github ? `GitHub ${r.github}` : 'No GitHub login'}`;
     // Each tick and changed row's outline, Save, the button beside it and the line under them, from the ticks against the
@@ -421,7 +423,7 @@
         ticks.saved(sent);
         showReviewers(answer.reviewers, 'Saved');
       } });
-      // Discard waits while the save is on its way.
+      // Discard waits while the save's first try is out.
       syncPicks();
     });
 

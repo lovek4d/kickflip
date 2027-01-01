@@ -1,5 +1,7 @@
 # A tap moves its task at once and pulses until it's saved
 
+Amended by [A retrying control turns pale red, and its Save can be taken back](2026-12-31-1612-a-retrying-control-turns-pale-red.md): how red is drawn on each kind of control.
+
 lovek4d/kickflip#2133. The owner (12/24), on the bump: "it just immediately moves. Well rather it still pulses, but it
 moves to the new position first and then starts pulsing. And if it fails, it stays there and continues to retry, but it
 goes red and it keeps pulsing red", and "I would like to apply that logic to everywhere in the app".

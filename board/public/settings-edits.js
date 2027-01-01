@@ -4,17 +4,19 @@
 // and turns into Undo in its place for UNDO_MS, which a resting mouse or keyboard focus stops; the draft goes from the
 // server once that has run out, or as the page goes.
 //   BoardEdits.mount(B) → {group, finish}
-//     group(prefix, {change, draw}) → {of(name) → edit, names()}, the forms whose ids are prefix and a name, names() those
-//       with something kept or an Undo showing. change(name) names its save (changes.js), and draw(name) redraws it: another
-//       device changed it, or it was discarded, brought back or let go
+//     group(prefix, {change, draw, reread}) → {of(name) → edit, names()}, the forms whose ids are prefix and a name, names()
+//       those with something kept or an Undo showing. change(name) names its save (changes.js), and draw(name) redraws it:
+//       another device changed it, its save is retrying, or it was discarded, brought back or let go. reread() draws what
+//       the board holds, once Discard took back a save the board may have had
 //     finish()  lets go of every discarded edit now
 //   edit.fields()        {field: value} as kept, typed here first, none while discarded
 //   edit.set(fields)     the owner's change, null for a field with nothing to keep; it ends an Undo, and draws nothing
 //   edit.sent()          the draft its save confirms (changes.js draft)
 //   edit.saved(fields)   the server took fields, as fields() gave them; what was typed since stays
 //   edit.undoing(), edit.tooLong()   whether it is discarded and can still come back; whether it is past what a draft holds
-//   edit.button(unsaved) Discard, while unsaved, or Undo, as HTML, else ''
-//   edit.unsavedWords()  "Not saved", and when it was typed, for one not typed since Settings opened, as HTML
+//   edit.button(unsaved) Discard, while unsaved, or Undo, as HTML, else ''. Discard waits for a save's first try alone
+//   edit.unsavedWords(then)  "Not saved", and when it was typed, for one not typed since Settings opened, or "retrying…"
+//                        while its save is, and the sentence then, where given, as HTML
 //   BoardEdits.keepFocus(root, draw)  runs draw(), leaving the focus, by its element's id, and its selection in root
 // Load it after ui-card-links.js, form-drafts.js and changes.js.
 (function () {
@@ -42,7 +44,7 @@
     // With reduced motion the ring steps once a second.
     const ringLeft = (left) => (calm.matches ? Math.ceil(left / 1000) * 1000 : Math.max(left, 0)) / UNDO_MS;
 
-    function open(id, name, { change, draw }) {
+    function open(id, name, { change, draw, reread }) {
       let form = formDrafts.open(B.site.root, id, () => {});
       // What was typed here since it opened, which no other device's change takes the place of.
       let own = {};
@@ -51,6 +53,8 @@
       const kept = () => ({ ...form.fields(), ...own });
       const reopen = () => { form.close(); form = formDrafts.open(B.site.root, id, () => {}); };
       const redraw = () => { if (B.alive()) draw(name); };
+      const saveState = () => changes.of(change(name))?.state;
+      let retrying = false;
       function letGo(keepalive = false) {
         discarded = null;
         own = {};
@@ -77,12 +81,24 @@
         button(unsaved) {
           const at = `type="button" id="edit-${esc(id)}"`;
           if (discarded) return `<button ${at} class="undo" data-edit-undo="${esc(id)}" aria-label="Undo discarding"><span class="ring">${undoIcon(ringLeft(discarded.left))}</span>Undo</button>`;
-          return unsaved ? `<button ${at} class="discard" data-edit-discard="${esc(id)}"${changes.of(change(name)) ? ' disabled' : ''}>Discard</button>` : '';
+          return unsaved ? `<button ${at} class="discard" data-edit-discard="${esc(id)}"${saveState() === 'sending' ? ' disabled' : ''}>Discard</button>` : '';
         },
-        unsavedWords: () => `${iconText('dot', 'orange', 'Not saved')}${Object.keys(own).length ? '' : ` · draft from ${esc(time(form.changedAt()))}`}`,
+        unsavedWords(then = '') {
+          const words = changes.retryingWords(change(name));
+          if (words) return `${words}${then && ` ${then}`}`;
+          return `${iconText('dot', 'orange', 'Not saved')}${Object.keys(own).length ? '' : ` · draft from ${esc(time(form.changedAt()))}`}${then && `. ${then}`}`;
+        },
+        // Its save's first failed try shows Discard and "retrying…".
+        heardSave() {
+          const was = retrying;
+          retrying = saveState() === 'retrying';
+          if (retrying && !was) redraw();
+        },
         discard() {
           discarded = { left: UNDO_MS, at: Date.now() };
           changes.forget(change(name));
+          // The board may hold the save, its answer lost, so what it holds is read once no try is under way.
+          if (saveState()) changes.takeBack(change(name), { letEnd: true }).then(reread);
           redraw();
           buttonOf(id)?.focus({ preventScroll: true });
           startClock();
@@ -149,6 +165,7 @@
       const mine = groups.find(({ prefix }) => id.startsWith(prefix));
       mine?.of(id.slice(mine.prefix.length)).heard();
     }));
+    B.own(changes.watch(() => { for (const edit of edits.values()) edit.heardSave(); }));
     const finish = (keepalive = false) => { for (const edit of edits.values()) edit.finish(keepalive); };
     globalThis.BoardDraftBox.onHide(B, () => finish(true));
     B.atUnmount(() => { for (const edit of edits.values()) edit.close(); });

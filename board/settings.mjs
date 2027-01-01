@@ -82,7 +82,9 @@ export const writeReviewerPicks = (site, change) => writeBoardJSON(site, (cfg) =
 // One ticked or unticked elsewhere since stays so (made.mjs takesEntry). → as writeReviewerPicks
 export async function tickReviewers(site, ticks) {
   const sent = Object.entries(ticks ?? {});
-  if (!sent.length || !sent.every(([, on]) => typeof on === 'boolean')) fail('Send ticks, {id: true or false}, one per reviewer ticked or unticked.');
+  // A save left retrying by a page older than ticks carries none.
+  if (!sent.length) fail('No ticks came with this save, as from an older page. Tick the reviewers again, then Save.');
+  if (!sent.every(([, on]) => typeof on === 'boolean')) fail('Send ticks, {id: true or false}, one per reviewer ticked or unticked.');
   return writeReviewerPicks(site, (picks) => {
     const taken = new Map(sent.filter(([id]) => takesEntry(id)));
     return [...picks.filter((id) => taken.get(id) !== false), ...[...taken].filter(([, on]) => on).map(([id]) => id)];

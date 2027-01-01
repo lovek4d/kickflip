@@ -264,6 +264,7 @@
 //   POST /api/rules              {rules: [{id?, text?}], base: [id]} → board.json's rules (settings.mjs saveBoardRules), and
 //                                when anything changed a `rules {scope: "board", added, edited, removed}` event, which
 //                                wakes Claude. → {rules, id}; a bad list → 400 {error}
+//   POST /api/reviewers          {ticks: {id: boolean}} → board.json's picks → {id, board}
 //   GET  /api/schedules          {schedules: [{id, text, cadence, due_at, last?, last_ref, fired_at?, skipped?}]}: board.json's
 //                                schedules (schedules.mjs), last_ref the ref of the task the last fire filed, or null
 //   POST /api/schedules          {id, text?, cadence?} rewords or re-cadences one, or {id, remove: true} removes it, waking
@@ -878,10 +879,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/rules' && req.method === 'GET') return json(res, 200, { board: await readBoardRules(here), hub: readHubRules() });
       if (p === '/api/rules' && req.method === 'POST') {
         const body = await readBody(req);
-        let saved;
-        try { saved = await saveBoardRules(here, body.rules, body.base ?? []); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+        const saved = await saveBoardRules(here, body.rules, body.base ?? []);
         const id = rulesChanged(saved.changes) ? await appendEvent('rules', { scope: 'board', ...saved.changes }) : null;
         return json(res, 200, { rules: saved.rules, id });
+      }
+      if (p === '/api/reviewers' && req.method === 'POST') {
+        const { ticks } = await readBody(req);
+        return json(res, 200, { ...await taps.take('reviewers', { ticks }, { owner }), board: await answerBoard(req, '') });
       }
       // Board Settings' Schedules (schedules.mjs): the list, each last task with its ref; an edit or removal answers
       // with the list again.
@@ -913,7 +917,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/description' && req.method === 'GET') return json(res, 200, readBoardDescription(here));
       if (p === '/api/description' && req.method === 'POST') {
         const body = await readBody(req);
-        try { return json(res, 200, await saveBoardDescription(here, body.description)); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+        return json(res, 200, await saveBoardDescription(here, body.description));
       }
       // Settings' Build target picker (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
       if (p === '/api/build-targets' && req.method === 'GET') {
@@ -974,8 +978,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if (p === '/api/settings' && req.method === 'POST') {
         const body = await readBody(req);
-        let saved;
-        try { saved = await saveBoardSettings(here, body); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+        const saved = await saveBoardSettings(here, body);
         // A silent Board default, such as pull_issues, which the hub's poll acts on, wakes no session.
         const told = saved.changed.filter((k) => !SILENT_DEFAULTS.includes(k));
         // A setting cleared back to its default, such as build_target, reads null.

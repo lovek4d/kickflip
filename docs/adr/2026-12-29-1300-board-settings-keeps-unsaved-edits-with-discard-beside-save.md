@@ -1,5 +1,7 @@
 # Board Settings keeps unsaved edits as drafts, with Discard beside Save
 
+Amended by [A retrying control turns pale red, and its Save can be taken back](2026-12-31-1612-a-retrying-control-turns-pale-red.md): Discard waits only for a save's first try.
+
 Status: accepted (lovek4d/kickflip#2155). Carries [every choice is kept before it's confirmed](2026-12-26-0712-every-choice-is-kept-before-its-confirmed.md) and [every form keeps what you typed](2026-12-26-1900-every-form-keeps-what-you-typed.md) to Board Settings. Amends:
 
 - [Board Settings opens the scripts on a page of their own](2026-12-24-1210-board-settings-opens-the-scripts-on-a-page-of-their-own.md): leaving no longer asks, and a copy's Cancel is Discard.

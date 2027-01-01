@@ -36,7 +36,7 @@ globalThis.BoardSchedules = {
     // The ids of the rows open for editing.
     const open = new Set();
     const nameOf = (id) => `${url} ${id}`;
-    const drafts = edits.group('form:schedule:', { change: nameOf, draw: () => draw() });
+    const drafts = edits.group('form:schedule:', { change: nameOf, draw: () => draw(), reread: () => answers.reread(url) });
     const isUnsaved = (s) => Object.entries(drafts.of(s.id).fields()).some(([field, value]) => value !== s[field]);
     const rowOf = (s) => {
       const edit = drafts.of(s.id);
@@ -46,7 +46,7 @@ globalThis.BoardSchedules = {
       if (!open.has(s.id)) return null;
       return { text: s.text, cadence: s.cadence, ...edit.fields(), canSave: unsaved,
         button: edit.button(unsaved) || '<button type="button" data-act="cancel">Cancel</button>',
-        note: edit.undoing() ? 'Discarded. The saved one is back; Undo brings your edit back.' : unsaved ? `${edit.unsavedWords()}${edit.tooLong() ? '. Too long to keep as a draft: until you save it, it is in this window only.' : ''}` : '' };
+        note: edit.undoing() ? 'Discarded. The saved one is back; Undo brings your edit back.' : unsaved ? edit.unsavedWords(edit.tooLong() ? 'Too long to keep as a draft: until you save it, it is in this window only.' : '') : '' };
     };
     function draw() {
       if (!schedules) return;
@@ -99,7 +99,7 @@ globalThis.BoardSchedules = {
       else {
         // The edited fields alone, so one made over an old copy leaves the other as another device set it.
         send({ id, ...drafts.of(id).fields() }, act);
-        // Discard waits while the save is on its way.
+        // Discard waits while the save's first try is out.
         touch(id);
       }
     });

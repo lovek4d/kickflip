@@ -278,7 +278,13 @@ button.saving.retrying .it { --it: var(--color-danger); }
 .saving > .mark, .not-sent .it-pulse { animation: send-pulse 1.4s ease-in-out infinite; }
 /* A setting's control does the same while its change is on its way (changes.js), and its refusal's reason stands beside it. */
 .changing { animation: send-pulse 1.4s ease-in-out infinite; }
-.changing.retrying { color: var(--color-danger) !important; border-color: var(--color-danger) !important; accent-color: var(--color-danger) !important; }
+/* Retrying, it turns pale red, so its words read on a filled button and it isn't taken for a red one that stops something
+   ([A retrying control turns pale red](../../docs/adr/2026-12-31-1612-a-retrying-control-turns-pale-red.md)). One with no
+   box takes red words alone, a text box keeps its words' colour, and a toggle is outlined, as an unticked one shows no fill. */
+.changing.retrying { color: color-mix(in srgb, var(--color-danger) 70%, var(--text)) !important; border-color: color-mix(in srgb, var(--color-danger) 42%, var(--panel)) !important; background: color-mix(in srgb, var(--color-danger) 12%, var(--panel)) !important; accent-color: var(--color-danger) !important; }
+.changing.retrying:is(.ghost, .link-text) { color: var(--color-danger) !important; border-color: transparent !important; background: transparent !important; }
+:is(textarea, input:not([type="checkbox"]), select).changing.retrying { color: var(--text) !important; }
+input.toggle.changing.retrying { outline: 2px solid var(--color-danger); outline-offset: 2px; }
 .change-refused { margin: 4px 0; color: var(--color-danger); font-size: var(--size-control); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) {
   .saving > .mark, .not-sent .it-pulse, .changing, .pfile.retry .perr { animation: none; }

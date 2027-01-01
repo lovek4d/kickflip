@@ -6,7 +6,7 @@
 // ([What you start or change with no signal is sent once you're back](../../docs/adr/2026-12-31-1140-what-you-start-or-change-with-no-signal-is-sent-once-youre-back.md)).
 // Needs ui.js, ui-sheet.js and app-sends.js; toasts.js when it toasts.
 (function () {
-  const { retryClock, outboxSends, stateOf, openSheets, madeNow, heardOf } = globalThis.BoardUI;
+  const { retryClock, outboxSends, stateOf, openSheets, madeNow, heardOf, iconText } = globalThis.BoardUI;
   const STORED = 'kickflip.change:';
   const store = {
     all() {
@@ -28,8 +28,8 @@
   const heard = new Set();
   // The views that draw a change themselves, told as one is made, fails its try or ends.
   const watchers = new Set();
-  // By send id, what cuts off its try under way.
-  const cuts = new Map();
+  // By send id, its try under way: {cut, what cuts it off, ended, a promise of its end}.
+  const tries = new Map();
 
   function save(list) {
     for (const m of entries) if (!list.some((o) => o.sendId === m.sendId)) store.drop(m);
@@ -125,14 +125,27 @@
     online = true;
     clock.all();
   }
-  async function post(m, signal) {
+  function post(m, signal) {
     const cut = new AbortController();
     signal.addEventListener('abort', () => cut.abort());
-    cuts.set(m.sendId, cut);
-    const r = await fetch(m.url, { method: m.method, signal: cut.signal, keepalive: Boolean(m.keepalive && !m.tries), body: m.body,
+    const answered = tryOnce(m, cut.signal);
+    const over = () => { tries.delete(m.sendId); };
+    tries.set(m.sendId, { cut, ended: answered.then(over, over) });
+    return answered;
+  }
+  // The answers of a server that has no such address, which no retry changes.
+  const NO_ADDRESS = [404, 405];
+  async function tryOnce(m, signal) {
+    const r = await fetch(m.url, { method: m.method, signal, keepalive: Boolean(m.keepalive && !m.tries), body: m.body,
       headers: { accept: 'application/json', ...(m.type ? { 'content-type': m.type } : {}), 'x-kickflip-send': m.sendId, 'x-kickflip-setting': encodeURIComponent(m.name), 'x-kickflip-made': m.ts } })
       .catch((e) => { throw Object.assign(e, { unreachable: true }); });
     const out = await r.json().catch(() => null);
+    // Only a server that takes changes says the latest it took, so the hub's page in a stopped board's place doesn't.
+    if (!out && NO_ADDRESS.includes(r.status) && r.headers?.get?.('x-kickflip-changed')) {
+      reached(r);
+      const reason = `the server takes no such change (it answered ${r.status})`;
+      throw Object.assign(new Error(reason), { status: r.status, reason });
+    }
     // A page of the hub's in the board's place, a sign-in's or a restart's, is no answer to the change.
     if (!out || r.headers?.get?.('x-kickflip-restarting')) throw Object.assign(new Error(`answered ${r.status}`), { unreachable: true });
     reached(r);
@@ -143,7 +156,6 @@
   function settle(m, result) {
     const out = answers.get(m.sendId);
     answers.delete(m.sendId);
-    cuts.delete(m.sendId);
     const resolve = waiting.get(m.sendId);
     waiting.delete(m.sendId);
     const ended = { out, already: out?.already, ...result };
@@ -200,14 +212,17 @@
     sends.flush(m.sendId);
     return ended;
   }
-  // Drops the change to name before it goes, cutting off a try under way.
-  function takeBack(name) {
+  // Drops the change to name before it goes, cutting off a try under way. letEnd: that try goes on, as the server may
+  // be saving it. → a promise of the try's end, when what the server holds can be read
+  async function takeBack(name, { letEnd = false } = {}) {
     const m = entries.find((o) => o.name === name);
     if (!m) return;
+    const trying = tries.get(m.sendId);
     save(entries.filter((o) => o !== m));
-    cuts.get(m.sendId)?.abort();
+    if (!letEnd) trying?.cut.abort();
     settle(m, { takenBack: true });
     changed();
+    await trying?.ended;
   }
 
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.hidden) clock.hide(); else clock.look(); });
@@ -222,6 +237,8 @@
     refuse(name, why, el) { say(name, why, placeOf(el)); draw(); },
     // The change to name on its way, {value, body as sent, since when it was made, state: sending | retrying}, or null.
     of(name) { const m = entries.find((o) => o.name === name); return m ? { value: m.value, body: m.body, since: m.ts, state: stateOf(m).state } : null; },
+    // "retrying…" under a red pulse, as HTML for the line beside name's Save, while its change is being tried again, else ''.
+    retryingWords: (name) => (entries.find((o) => o.name === name)?.tries ? `<span class="not-sent">${iconText('pulse', 'red', '')}retrying…</span>` : ''),
     // fn() hears each change made, each failed try and each end, for a view that draws one itself. → stops it
     watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); },
     // fn(change, {ok, out, already?, why?}) hears each one an earlier page made as it ends. → stops it

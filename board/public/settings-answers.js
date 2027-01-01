@@ -11,7 +11,7 @@
 // (docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md), and reopens the same way.
 //
 // Load it after ui-snapshot.js, changes.js and hub-kit.js.
-// mount(B, {body, reload}) → {load, get, again, save, keep}.
+// mount(B, {body, reload}) → {load, get, again, reread, save, keep}.
 (globalThis.BoardAnswers ||= {}).mount = (B, { body, reload }) => {
   const { root, site } = B;
   const { fetchJSON, pageCopy, copyNote, downLanding, changes } = globalThis.BoardUI;
@@ -102,11 +102,11 @@
   // Sends body to url as a change (changes.js send, which says name, at, value, quiet and draft), and keeps what kept(out) takes
   // of the answer, all of it by default, as from's, which is url by default. paint(answer) then draws it while Settings
   // shows; paint(null), after a refusal, draws what the board held.
-  // → {answer, out, why, replaced}: what paint took, the whole answer, why it was refused, and whether a newer change to
-  // the same setting took its place, which paints nothing
+  // → {answer, out, why, replaced, takenBack}: what paint took, the whole answer, why it was refused, and whether a newer
+  // change to the same setting took its place or the owner took it back, either of which paints nothing
   async function save(url, body, { name = url, at = undefined, value = undefined, quiet = false, draft = undefined, from = url, kept = (out) => out, paint = (_answer) => {} } = {}) {
-    const { ok, out, already, why, replaced } = await changes.send({ url, name, body, at, value, quiet, draft });
-    if (replaced) return { replaced };
+    const { ok, out, already, why, replaced, takenBack } = await changes.send({ url, name, body, at, value, quiet, draft });
+    if (replaced || takenBack) return { replaced, takenBack };
     if (ok) taken.set(from, (taken.get(from) ?? 0) + 1);
     const answer = !ok ? null : already ? (await again(from)).body : kept(out);
     if (ok && !already) keep(from, answer);
@@ -118,10 +118,10 @@
   }
   // Each part's drawing of its live answer, by URL.
   const parts = new Map();
-  // A change an earlier page left ends: every part takes its live answer again, each keeping what is typed in it.
-  B.own(changes.onLeft(() => {
-    for (const [url, paint] of parts) again(url).then(({ ok, body }) => { if (ok && B.alive()) paint(body); });
-  }));
+  // Draws url's part from its live answer again, keeping what is typed in it.
+  const reread = (url) => again(url).then(({ ok, body }) => { if (ok && B.alive()) parts.get(url)(body); });
+  // A change an earlier page left ends: every part takes its live answer again.
+  B.own(changes.onLeft(() => { for (const url of parts.keys()) reread(url); }));
   B.atUnmount(() => changes.forget());
   // Whether the board itself has answered since Settings opened, from when on a part out of reach says nothing of it.
   // The hub's own answers say nothing of that.
@@ -194,5 +194,5 @@
     }
     return land(await again(url, waiting));
   }
-  return { load, get, again, save, keep };
+  return { load, get, again, reread, save, keep };
 };

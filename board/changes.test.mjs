@@ -215,6 +215,48 @@ test('a start taken back while it retries never goes, and one taken back mid-try
   assert.equal(page.changes.of('resume rust'), null);
 });
 
+// [A retrying control turns pale red, and its Save can be taken back](../docs/adr/2026-12-31-1612-a-retrying-control-turns-pale-red.md)
+test('an address the server itself doesn’t have is a refusal that says so, and the hub’s answer in a board’s place is tried again', async () => {
+  const bare = (status, changed) => ({ ok: false, status, headers: { get: (k) => (k === 'x-kickflip-changed' ? changed : null) }, json: async () => { throw new SyntaxError('no JSON'); } });
+  for (const status of [404, 405]) {
+    const hub = server();
+    hub.fetch = async () => { hub.tries.push(status); return bare(status, '2026-12-26T11:00:00.000Z'); };
+    const page = pageOn(hub);
+    const { ok, why } = await page.tap('auto');
+    await page.pass(30);
+    assert.deepEqual([ok, why, hub.tries.length], [false, `the server takes no such change (it answered ${status})`, 1]);
+    assert.deepEqual(page.refused(), [`Not saved: ${why}`]);
+  }
+  for (const [status, changed] of /** @type {[number, string | null][]} */ ([[404, null], [405, null], [502, '2026-12-26T11:00:00.000Z']])) {
+    const hub = server();
+    hub.fetch = async () => { hub.tries.push(status); return bare(status, changed); };
+    const page = pageOn(hub);
+    page.tap('auto');
+    await page.pass(5);
+    assert.deepEqual([hub.tries.length > 1, page.shows()], [true, ['auto', 'changing retrying']], `${status}`);
+  }
+});
+
+test('a change taken back with its try left to end is gone at once, and says when that try has ended', async () => {
+  const hub = server();
+  hub.down = 1;
+  const page = pageOn(hub);
+  const ended = start(page);
+  await settle();
+  assert.match(page.changes.retryingWords('resume rust'), /retrying…/);
+  let signal, answer;
+  hub.fetch = (_url, opts) => new Promise((resolve) => { signal = opts.signal; answer = () => resolve({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({}) }); });
+  await page.pass(2);
+  let over = false;
+  const back = page.changes.takeBack('resume rust', { letEnd: true }).then(() => { over = true; });
+  assert.equal((await ended).takenBack, true);
+  assert.deepEqual([page.changes.of('resume rust'), page.changes.retryingWords('resume rust'), signal.aborted, over], [null, '', false, false]);
+  answer();
+  await back;
+  await page.pass(60);
+  assert.equal(page.changes.of('resume rust'), null, 'it never goes again');
+});
+
 test('a secret never reaches the browser’s store', async () => {
   const hub = server();
   hub.down = 1;

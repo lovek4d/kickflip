@@ -1287,7 +1287,8 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, kee
     let body = /** @type {any} */ (url.endsWith('/api/board') ? { reviewers: listed(['rann']) } : {});
     if (opts.method === 'POST') {
       const data = JSON.parse(opts.body);
-      sent.push([url.split('/').at(-1), data]);
+      // The address whole, which hub/settings-routes.test.mjs sends to a real board.
+      sent.push([/** @type {RegExpExecArray} */ (/api\/.*/.exec(url))[0], data]);
       body = refuse ? { error: refuse } : { id: `e${sent.length}`, board: { reviewers: listed(['rann', 'rbob'].filter((id) => data.ticks[id] ?? id === 'rann')) } };
     }
     return { ok: !body.error, status: body.error ? 400 : 200, text: async () => JSON.stringify(body), json: async () => body };
@@ -1315,7 +1316,7 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, kee
   await tick();
   assert.deepEqual(drafts.kept('/orch', 'form:reviewers'), { rbob: true, rann: false });
   await saveNow();
-  assert.deepEqual(sent.at(-1), ['reviewers', { ticks: { rann: false, rbob: true } }]);
+  assert.deepEqual(sent.at(-1), ['api/reviewers', { ticks: { rann: false, rbob: true } }]);
   assert.deepEqual([status.innerHTML, beside(), drafts.kept('/orch', 'form:reviewers')], ['Saved', '', {}]);
   assert.match(list.innerHTML, /data-pick="rbob" checked/);
   assert.equal(save.disabled, true);
@@ -1326,6 +1327,42 @@ test("Board Settings' Reviewers ticks the board's picks from the hub's list, kee
   assert.deepEqual(refusals(), ["Not saved: the hub's reviewers have no rbob"]);
   assert.equal(save.disabled, false, 'a refused Save keeps the ticks');
   view.unmount();
+});
+
+// [A retrying control turns pale red, and its Save can be taken back](../docs/adr/2026-12-31-1612-a-retrying-control-turns-pale-red.md)
+test('a retrying Save of the reviewers says so, and Discard takes it back, showing what the board holds even where a lost answer had saved it', async () => {
+  for (const landed of [false, true]) {
+    const board = { reviewers: [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: '', picked: false }] };
+    const s = await settingsPage({ dom: true, board }).mount();
+    await tick();
+    const $ = (sel) => s.root.querySelector(sel);
+    const answered = s.page.win.fetch;
+    const posts = [];
+    let lose = () => {};
+    s.page.win.fetch = async (url, opts = {}) => {
+      if (!url.endsWith('/api/reviewers')) return answered(url, opts);
+      posts.push(JSON.parse(opts.body));
+      // The first try's answer is lost, whether or not the board took it.
+      await new Promise((resolve) => { lose = () => resolve(undefined); });
+      if (landed) board.reviewers = [{ ...board.reviewers[0], picked: true }];
+      throw new TypeError('Failed to fetch');
+    };
+    const box = () => $('[data-pick="rann"]');
+    box().checked = true;
+    s.page.fire($('#list'), 'change', { target: box() });
+    s.page.fire($('#save'), 'click');
+    await tick();
+    assert.deepEqual([$('#saveDiscard').textContent, $('[data-edit-discard]').disabled, $('#saveStatus').textContent], ['Discard', true, 'Not saved'], 'the first try is waited for');
+    lose();
+    for (let i = 0; i < 4; i++) await tick();
+    assert.deepEqual([changing($('#save')), $('[data-edit-discard]').disabled, $('#saveStatus').textContent], ['retrying', false, 'retrying…']);
+    await editTap(s, 'discard', 'form:reviewers');
+    for (let i = 0; i < 4; i++) await tick();
+    assert.deepEqual([changing($('#save')), $('#saveDiscard').textContent, box().checked], [null, 'Undo', landed], `landed: ${landed}`);
+    for (let i = 0; i < 4; i++) { s.page.advance(5000); s.page.runTimers(250); await tick(); }
+    assert.equal(posts.length, 1, 'it never goes again');
+    s.view.unmount();
+  }
 });
 
 test("Board Settings' Reviewers with an empty hub list says so and links Hub settings, with no Save", async () => {
