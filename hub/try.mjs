@@ -18,18 +18,19 @@ import { untilHostEases } from '../board/host-eases.mjs';
 import { entryId, heldTurn, tapEntry, turnArgv } from '../board/turn-line.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
-import { stillRuns } from './try-group.mjs';
+import { groupRecords } from './try-group.mjs';
 import { boardHolds } from './try-holds.mjs';
 import { buildHomeOf, buildsTip, followBranch, mainWorktree, newestMain, scriptAt } from './try-main.mjs';
 import { buildOutput } from './try-output.mjs';
-import { createRelay, listenOn } from './try-relay.mjs';
+import { tryOpening } from './try-open.mjs';
+import { idlest, sleepingPreviews } from './try-idle.mjs';
+import { audit, hubAudit } from '../shared/audit.mjs';
+import { readMachineState } from '../shared/machine-gate.mjs';
 import { execFileAsync, gitBy, installWorktree, unfinishedTasks, worktreeCommits, worktreesOf } from './try-worktree.mjs';
-import { stopAll } from '../shared/process-tree.mjs';
 import { probe } from './try-probe.mjs';
 import { dropEntry, entryOf, isCard, isTryPort, setEntry, tryStates } from './try-state.mjs';
 import { createTryPorts } from './try-ports.mjs';
 import { isFailedRead } from '../shared/sure-read.mjs';
-import { failureError, firstLine } from '../shared/failure.mjs';
 
 export class BuildError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -45,8 +46,9 @@ const exists = fs.existsSync;
 // run: the commands it runs (git, lsof); ps and grace: ../shared/process-tree.mjs stopAll's.
 // tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter serves
 // no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
-// whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
-export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => anyUrl('') } = {}) {
+// whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn). busy(): whether this host
+// reads busy. manifestNow(): the manifest a visit to a stopped preview starts it by.
+export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, run: exec = execFileAsync, ps = undefined, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => anyUrl(''), busy = () => readMachineState().state === 'busy', manifestNow = readManifest } = {}) {
   const git = gitBy(exec);
   const commits = worktreeCommits(git);
   const runs = new Map();
@@ -56,13 +58,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const servingOf = (old) => ({ sha: old.sha, at: old.at, https: old.https });
   // Main's run being replaced by another, one at a time on a board (replaceMain): board.dir → its promise
   const replacing = new Map();
-  const live = () => [...runs.values(), ...serving.values()];
+  const live = () => [...runs.values(), ...serving.values(), ...sleepers.values()];
   const starting = new Set();
   const interrupted = new Set();
   const ports = createTryPorts();
-  // Each try port's last line, so one it repeats on every tick is logged once per change: port → the line.
-  const portLines = new Map();
-  const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
   // When each card's serve last started again after an exit: runKey → [ms]
   const restarts = new Map();
   const holds = boardHolds();
@@ -117,7 +116,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const stamp = () => new Date(now()).toISOString();
   const { boards, stateOf, readable, persist, update } = tryStates({ log, stamp, changed: notify, read(board, state) {
     if (state.main_port) ports.keepMain(board.dir, Number(state.main_port));
-    for (const [key, card] of Object.entries(state.cards)) if (card.state === 'running') interrupted.add(runKey(board, key));
+    for (const [key, card] of Object.entries(state.cards)) {
+      if (card.state === 'running') interrupted.add(runKey(board, key));
+      else if (card.asleep) ports.keepCard(runKey(board, key), card.https);
+    }
   } });
   // Stops, once for each board, what a dead hub left running; before the board's first build of this hub.
   const swept = (board) => stateOf(board).swept ||= sweepGroups(board).catch((e) => log(`try startup sweep /${board.route}: ${e.message}`));
@@ -126,40 +128,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     try { await swept(board); }
     catch (e) { throw isFailedRead(e) ? new BuildError(e.message, 503) : e; }
   }
-  // Each live run's process group, so a hub that died hard can stop what it left running at its next startup.
-  function recordGroup(run) {
-    const { state } = stateOf(run.board);
-    run.group = { pgid: run.child.pid, key: run.key, worktree: run.worktree };
-    (state.groups ||= []).push(run.group);
-    mustSave(run, persist(run.board));
-  }
-  function forgetGroup(run) {
-    const { state } = stateOf(run.board);
-    if (!state.groups?.includes(run.group)) return;
-    state.groups = state.groups.filter((group) => group !== run.group);
-    if (!state.groups.length) delete state.groups;
-    persist(run.board);
-  }
-  const stopScript = (pid, board, key) => stopAll([pid], { grace, ps, unread: (why) => log(`build /${board.route} ${key}: ${why}`) });
-  // Stops what runs of each recorded build: a leftover of a hub that died before it stopped its tries.
-  async function sweepGroups(board) {
-    const { state } = stateOf(board);
-    const recorded = state.groups || [];
-    delete state.groups;
-    persist(board);
-    for (const group of recorded) {
-      if (!await stillRuns(group, { run: exec, ps }).catch((e) => log(`try startup sweep: pgid ${group.pgid}: ${e.message}`))) continue;
-      await stopScript(group.pgid, board, group.key);
-      log(`stopped leftover try /${board.route} ${group.key} (pgid ${group.pgid})`);
-      await checkQuiet(board, group.key, group.port);
-    }
-  }
-  // After a stop, a port that still answers is a server the stop couldn't find: a red fault on the card, else the log.
-  async function checkQuiet(board, key, port) {
-    if (!port || !await lingers(port)) return;
-    if (isCard(key)) await appendStatus(board.dir, key, 'port-left', { port }).catch((e) => log(`build /${board.route} ${key}: ${e.message}`));
-    log(`build /${board.route} ${key}: port ${port} still answers after its build was stopped`);
-  }
+  const { recordGroup, forgetGroup, stopScript, sweepGroups, checkQuiet } = groupRecords({ stateOf, persist, lingers, run: exec, ps, grace, log,
+    saved: (run, error) => mustSave(run, error) });
   const runKey = (board, key) => `${board.dir}\0${key}`;
   function publicPort(run) {
     const { board, key } = run;
@@ -168,62 +138,12 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     mustSave(run, persist(board));
     return port;
   }
-  async function removePort(port) {
-    try { await adapter.unservePort(port); }
-    catch (e) { portLog(port, `try port ${port}: could not close port: ${(e.stderr || e.message).trim()}`); }
-  }
-  async function openPort(run) {
-    run.https = publicPort(run);
-    run.relay = createRelay(run, { gate, signedIn, hubAddress, log });
-    // The relay listens on the try port on this host, where the host's browser opens it; while the tailnet is on,
-    // tailscale serve maps the same port on the tailnet to it. Main's old run, still serving while this one came up,
-    // gives the port up now that this one answers.
-    for (const other of live()) if (other !== run && other.https === run.https && other.relay?.listening) other.relay.close();
-    try { await listenOn(run.relay, relayPort(run.https), log); }
-    catch (e) { throw new Error(`Couldn't open try port ${run.https}: ${e.code === 'EADDRINUSE' ? `another program listens on 127.0.0.1:${run.https}` : e.message}`); }
-    if (run.stopped || !tailnet()) return;
-    run.exposed = true;
-    try { await adapter.servePort(run.https, `http://127.0.0.1:${run.relay.address().port}`); }
-    catch (e) {
-      // Tailscale can print a warning about its version ahead of its error.
-      const said = (e.stderr || e.message).trim();
-      throw failureError(`Couldn't open try port ${run.https}: ${firstLine(said.replace(/^Warning: .*$/gm, '')) || firstLine(said)}`, said);
-    }
-  }
-  async function closePort(run) {
-    run.closing = true;
-    await run.opening?.catch(() => {});
-    // A stopping hub leaves its try ports mapped: the next hub starts before this one has exited, re-serves the same fixed
-    // ports, and its startup sweep removes any no run claims. Main's old run leaves the port its successor now maps.
-    const handedOver = [...runs.values()].some((other) => other !== run && other.exposed && other.https === run.https);
-    if (run.exposed && !stopping && !handedOver && tailnet()) await removePort(run.https);
-    if (run.relay) {
-      for (const socket of run.sockets) socket.destroy();
-      await new Promise((resolve) => run.relay.close(resolve));
-    }
-    if (!run.keepPort) ports.dropCard(runKey(run.board, run.key));
-  }
-  // A try port's mapping can still go missing outside this hub, or the tailnet was turned on while it served, so each tick
-  // with the tailnet on serves again any open port whose mapping isn't its relay. Main's old run, whose relay gave the
-  // port to its successor, has none.
-  async function reserve() {
-    if (!tailnet()) return;
-    const open = live().filter((run) => run.ready && run.relay?.address() && !run.closing);
-    if (!open.length) return;
-    let served;
-    try { served = await adapter.servedPorts(); }
-    catch (e) { log(`try ports check: ${(e.stderr || e.message).trim()}`); return; }
-    for (const run of open) {
-      // A run stopped while the status was read, such as Main's old run once its successor took the port, keeps no mapping.
-      if (run.stopped) continue;
-      const relay = `http://127.0.0.1:${run.relay.address().port}`;
-      const target = served[run.https];
-      if (target === relay) { portLines.delete(run.https); continue; }
-      portLog(run.https, `try port ${run.https}: its serve mapping was ${target ? 'changed' : 'gone'}; serving it again`);
-      try { await adapter.servePort(run.https, relay); run.exposed = true; }
-      catch (e) { portLog(run.https, `try port ${run.https}: could not serve it again: ${(e.stderr || e.message).trim()}`); }
-    }
-  }
+  const { openPort, closePort, removePort, reserve } = tryOpening({ live, publicPort, isStopping: () => stopping, tailnet, relayPort, gate, signedIn, hubAddress, now, log,
+    exposedElsewhere: (run) => [...runs.values()].some((other) => other !== run && other.exposed && other.https === run.https),
+    dropPort: (run) => ports.dropCard(runKey(run.board, run.key)) });
+  const sleepers = sleepingPreviews({ open: openPort, close: closePort, idOf: runKey, log,
+    wake: (preview) => track(wake(preview)).catch((e) => log(`build /${preview.board.route} ${preview.key}: ${e.message}`)),
+    waits: ({ board, key }) => entryOf(stateOf(board).state, key)?.waits });
   function initialize(manifest = readManifest()) {
     if (initializing) return initializing;
     ports.reserve(manifest);
@@ -251,7 +171,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const { reason, logged, why, whole } = await buildFailure(run.output.file, { code, signal, error });
     if (!logged) run.output.add(`${reason}\n`, { ownLine: true });
     log(`build /${board.route} ${key}: failed (${signal || `code ${code}`}): ${reason}`);
-    update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason });
+    update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason, asleep: undefined });
+    await sleepers.end(runKey(board, key));
     if (!isCard(key)) return;
     await appendStatus(board.dir, key, 'run-failed', { code: code ?? 1, why, whole });
   }
@@ -284,8 +205,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   // Starts the interrupted serve or build of the card key again: a refusal leaves it for a later tick, and a failure says
   // so on the card.
-  async function resume(board, key, manifest) {
-    try { await start({ route: board.route, key }, { manifest }); }
+  async function resume(board, key, manifest, tap) {
+    try { await start({ route: board.route, key, tap }, { manifest }); }
     catch (e) {
       if ([409, 503].includes(e.status)) return;
       await failure({ board, key, output: failureOutput(board, key, e) }, 1);
@@ -317,7 +238,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     // since: when the run started, for its line.
     const card = isCard(key);
     const entry = { ...(card && previous), ...metadata, sha, script: true, state: 'running', since: stamp(), ...(card && { at: stamp(), head: sha, id: (again && previous?.id) || randomUUID() }) };
-    for (const gone of ['port', 'https', 'error', 'waits', 'asked']) delete entry[gone];
+    for (const gone of ['port', 'https', 'error', 'waits', 'asked', 'asleep']) delete entry[gone];
     const output = buildOutput(board, key, log, preface);
     setEntry(state, key, entry);
     const id = runKey(board, key);
@@ -400,6 +321,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             await run.opening;
             if (over()) return;
             run.ready = true;
+            run.used = now();
+            await sleepers.end(id, { keepPort: true });
             await run.turn.release();
             state.kind = 'web';
             mustSave(run, update(board, key, { state: 'ready', port, https: run.https }));
@@ -506,6 +429,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     stateOf(board).state.main = { ...metadata, serving: old && servingOf(old), state: 'failed', error: error.message };
     failureOutput(board, 'main', error);
     persist(board);
+    track(sleepers.end(runKey(board, 'main'))).catch((e) => log(`build /${board.route} main: ${e.message}`));
   }
   // Main builds each new tip in the other of two worktrees, <route>-main-a and -b, so a serving Main keeps its own
   // worktree while its successor builds; its old run moves to `serving`, its output dropped, until the successor
@@ -613,7 +537,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         // One resumed keeps the tap it was started by, which its entry holds, and is the same build.
         return await launch(board, key, await installWorktree(board, key, manifest, { run: exec }), resuming ? {} : { tap }, { asked, again: resuming });
       } catch (e) {
-        ports.dropCard(id);
+        if (!stateOf(board).state.cards[key]?.asleep) ports.dropCard(id);
         if (resuming && e.status !== 503) update(board, key, { state: undefined, sha: undefined });
         throw e;
       }
@@ -644,13 +568,15 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const app = kindOf(board) === 'app';
       const up = app && (entry?.state === 'ready' || (!entry?.state && Boolean(install)));
       // A restart's stop leaves a build to start again, with no run until the next tick.
-      if ((buildName(entry, install) ?? null) !== input.build || !(live || up || interrupted.has(id))) return { status: 'gone' };
+      if ((buildName(entry, install) ?? null) !== input.build || !(live || up || interrupted.has(id) || entry?.asleep)) return { status: 'gone' };
       // The link goes once the script can set no other, and before the entry, so no board drawn between shows it as up.
       if (live) await halt(run);
       interrupted.delete(id);
       if (app) await setItem(board.dir, input.key, { clearInstall: true });
       if (live) await stopRun(run);
-      else update(board, input.key, { state: undefined, sha: undefined });
+      else update(board, input.key, { state: undefined, sha: undefined, asleep: undefined, https: undefined });
+      await sleepers.end(id);
+      ports.dropCard(id);
       restarts.delete(id);
       log(`build /${board.route} ${input.key}: killed`);
       return { status: 'stopped' };
@@ -662,6 +588,50 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const run = [...runs.values()].find((r) => r.board.dir === board.dir && r.key.split('/').at(-1).toLowerCase() === id.toLowerCase() && r.ready && !r.stopped && r.child.exitCode === null && r.child.signalCode === null);
     if (!run) return null;
     return { key: run.key, port: run.port };
+  }
+  // Stops a preview for a busy Mac: its server goes, and its entry stays up at the same try port, asleep holding the
+  // worktree its next visit builds in.
+  async function sleep(run) {
+    const { board, key, worktree } = run;
+    update(board, key, { asleep: worktree, port: undefined });
+    const preview = sleepers.add(board, key, worktree);
+    // Its mapping stays for the relay that takes the port over.
+    run.exposed = false;
+    await halt(run, true);
+    await sleepers.listen(preview);
+    audit(hubAudit(), { call: 'preview-stopped', result: board.route, reason: `This Mac is busy, so the preview of /${board.route} nobody has used longest stopped.` });
+  }
+  // One preview nobody is using stops on each call while the host reads busy
+  // ([A busy Mac stops previews nobody is using](../docs/adr/2026-12-31-2209-a-busy-mac-stops-previews-nobody-is-using.md)).
+  async function stopIdle() {
+    if (!busy()) return;
+    const run = await idlest([...runs.values()], { now, exec, log, held: ({ board, key }) => holds.has(board.dir) || replacing.has(board.dir) || starting.has(runKey(board, key)) });
+    if (run) await holds.of(run.board.dir, sleep(run));
+  }
+  // Starts a stopped preview again for a visit to it, in the worktree it ran in.
+  async function wake(preview) {
+    const { key } = preview;
+    const manifest = manifestNow();
+    // The board as its settings are now, not as the preview stopped.
+    const board = listBoards(manifest).find((b) => b.dir === preview.board.dir);
+    if (!board || preview.waking || stopping || holds.has(board.dir) || runs.has(runKey(board, key))) return;
+    preview.waking = true;
+    try {
+      if (isCard(key)) await resume(board, key, manifest, true);
+      else await onBoard(board, () => wakeMain(board, manifest));
+    } finally { preview.waking = false; }
+  }
+  async function wakeMain(board, manifest) {
+    if (await waiting()) return;
+    const source = boardRepo(board.route, manifest);
+    const tip = await newestMain(git, board, source);
+    const entry = stateOf(board).state.main;
+    if (!tip || !entry?.asleep || replacing.has(board.dir)) return;
+    const { slug, asleep: dir } = entry;
+    const metadata = { ...tip, slug, newest: true, tap: true };
+    await replaceMain(board, () => buildsTip(entry, tip) && exists(dir)
+      ? launch(board, 'main', dir, metadata, { source }).catch((e) => { mainFailed(board, metadata, e); throw e; })
+      : launchMain(board, source, tip, { tap: true, asked: Date.now() }));
   }
   // routes: only these boards' cards and Main, for a merge the poll saw (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
   // A tick with routes while one runs waits for it and then runs once for every route asked meanwhile; one without
@@ -683,8 +653,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (ticking) return ticking;
     ticking = (async () => {
       await reserve();
+      if (!routes) await stopIdle().catch((e) => log(`try idle previews: ${e.message}`));
       const listed = listBoards(manifest);
       const prs = readJSON(githubStateFile(), {}).prs || {};
+      for (const preview of sleepers.values()) if (!listed.some((b) => b.dir === preview.board.dir)) await sleepers.end(runKey(preview.board, preview.key));
       for (const [dir, old] of [...serving]) if (!listed.some((b) => b.dir === dir)) { serving.delete(dir); await halt(old); }
       for (const run of [...runs.values()]) {
         if (!listed.some((b) => b.dir === run.board.dir)) {
@@ -728,6 +700,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             // The tick starts no serve of its own, only one the last hub's stop interrupted
             // ([A task serves only on its button](../docs/adr/2026-12-21-1655-a-task-serves-only-on-its-button.md)).
             if (interrupted.has(id) && !starting.has(id)) await resume(board, key, manifest);
+            // The port of one the last hub stopped opens again.
+            const { asleep } = state.cards[key];
+            if (asleep && !runs.has(id)) await sleepers.listen(sleepers.add(board, key, asleep));
           } catch (e) { log(`try /${board.route} ${key}: ${e.message}`); }
         }
         for (const run of [...runs.values()]) {
@@ -735,7 +710,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
           await stopRun(run);
           dropEntry(state, run.key);
         }
-        for (const key of Object.keys(state.cards)) if (!open.has(key) && interrupted.delete(runKey(board, key))) dropEntry(state, key);
+        for (const key of Object.keys(state.cards)) if (!open.has(key) && (interrupted.delete(runKey(board, key)) || state.cards[key].asleep)) dropEntry(state, key);
+        for (const preview of sleepers.values()) if (preview.board.dir === board.dir && isCard(preview.key) && !open.has(preview.key)) await sleepers.end(runKey(board, preview.key));
         persist(board);
         // A script main lost files its chore(kickflip) task again, however main moved.
         if (source.repo) await refileDropped(board, source.repo, ref).catch((e) => log(`try /${board.route} scripts: ${e.message}`));
@@ -747,12 +723,15 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
             const run = runs.get(runKey(board, 'main'));
             if (run) await stopRun(run);
             await retire(board);
+            await sleepers.end(runKey(board, 'main'));
             state.main = null;
             persist(board);
             continue;
           }
           const entry = state.main;
           const newest = buildsTip(entry, tip);
+          // A stopped Main stays stopped until a visit, unless its branch has moved.
+          if (entry?.asleep && newest) { await sleepers.listen(sleepers.add(board, 'main', entry.asleep)); continue; }
           const run = runs.get(runKey(board, 'main'));
           if (run) followBranch(run, source, newest && tip.branch);
           update(board, 'main', { newest, ...(newest && { branch: tip.branch }) });
@@ -811,6 +790,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       }));
       const old = serving.get(dir);
       if (old) await retire(old.board);
+      for (const preview of sleepers.values().filter((s) => s.board.dir === dir)) {
+        await sleepers.end(runKey(preview.board, preview.key));
+        dropEntry(stateOf(preview.board).state, preview.key);
+        persist(preview.board);
+      }
       await Promise.allSettled([ticking, replacing.get(dir), pulls.get(dir), ...holds.under(dir)]);
       return await fn();
     } finally {
@@ -825,6 +809,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     // and a card's serve that is up keeps `ready`, which the next hub serves again the same way.
     const stopped = Promise.all([...runs.values()].map((run) => run.ready && !isCard(run.key) ? stopRun(run) : halt(run)).concat([...serving.values()].map((old) => halt(old))));
     await Promise.all([stopped, ticking, ...pulls.values()]);
+    await Promise.all(sleepers.values().map((s) => sleepers.end(runKey(s.board, s.key))));
   }
   const tracked = (work) => (...args) => track(work(...args));
   return { start: tracked(start), kill: tracked(kill), tick: tracked(tick), stop: tracked(stop), lookup, initialize, pull: tracked(pull),

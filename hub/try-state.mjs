@@ -83,7 +83,8 @@ function readTryState(dir) {
   // A web card's serve that was up when the hub stopped serves again, as a build the stop interrupted
   // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
   if (state.kind === 'web') for (const card of Object.values(state.cards)) {
-    if (card.state !== 'ready') continue;
+    // One stopped for a busy Mac stays stopped (try-idle.mjs).
+    if (card.state !== 'ready' || card.asleep) continue;
     card.state = 'running';
     delete card.port;
     delete card.https;
@@ -92,8 +93,8 @@ function readTryState(dir) {
   if (state.main && state.main.state !== 'running') delete state.main.tap;
   if (state.kind === 'web') {
     // A failed build stays, and only a new build or its task's Done drops it.
-    state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => ['running', 'failed'].includes(card.state)));
-    if (state.main && state.main.state !== 'failed') { delete state.main.state; delete state.main.port; delete state.main.https; }
+    state.cards = Object.fromEntries(Object.entries(state.cards).filter(([, card]) => ['running', 'failed'].includes(card.state) || card.asleep));
+    if (state.main && state.main.state !== 'failed' && !state.main.asleep) { delete state.main.state; delete state.main.port; delete state.main.https; }
   } else if (state.main?.state === 'running') { delete state.main.state; delete state.main.sha; }
   // A hub stops every server it started, so no old Main server outlives it.
   if (state.main) delete state.main.serving;

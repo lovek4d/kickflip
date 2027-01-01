@@ -40,6 +40,7 @@ export function createTryPorts() {
       }
     },
     keepMain(dir, port) { mains.set(dir, port); },
+    keepCard(id, port) { cards.set(id, port); },
     main(dir) {
       const waits = mainWaits(dir);
       if (waits) throw new Error(waits);
