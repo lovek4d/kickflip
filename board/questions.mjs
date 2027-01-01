@@ -26,7 +26,7 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion } from './runs.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
 import { readItem } from './done-archive.mjs';
-import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, unlinkedNames, linkedWith, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, parseKey, loadToChange, loadItemFile, readReplyIndex, appendStatus, appendMessage, agentMessage, messageText, appendCommand, cardName, askCardOf, askTaskOf, checkAsk, shownCard, leftTodo, checkSpec, unlinkedNames, linkedWith, setItem, readArchive } from './cards.mjs';
 import { checkPageLinked, checkPrototype, pageTopic, readPrototypes } from './prototypes.mjs';
 // The topic a question on a prototype page picks from: its url's, with ?q=; none for a bare page it only links.
 const pickTopic = (url) => (PICK_URL.test(String(url || '')) ? pageTopic(url) : undefined);
@@ -560,7 +560,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, shown, skipAnsw
   };
   const q = toClose((await topicQuestionsAll(site)).asked);
   if (!q) return ownerFile(site);
-  const said = waitsOn ? messageText(note) : text(note, '--note');
+  const said = waitsOn ? agentMessage(note) : text(note, '--note');
   const key = cardOfTopic(q.topic);
   if (waitsOn && !key) fail(`${id} is not a card's question (topic ${q.topic}), so there is no card to mark waiting on ${waitsOn}`);
   // An archived card comes back with its questions before their file is locked, so marking it below never waits on that.
@@ -738,8 +738,8 @@ export async function closeQuestions(site, key, by, force) {
   return async () => (await resolveAsked(site, (asked) => asked.filter(toClose).map((q) => q.id), 'Closed with the task')).map((id) => `resolved: ${id}`);
 }
 
-// Refuses what `item set <key> --status done --text <said>` (with ownerStep and check, land's --owner-step and --check)
-// would refuse for its questions or its text, writing nothing, so board.mjs land can check before it lands.
+// Refuses what closing the task with said (and land's --owner-step and --check) would refuse for its questions or its
+// text, writing nothing, so board.mjs land can check before it lands.
 export async function checkClose(site, key, said, ownerStep, check) {
   await loadToChange(site, key);
   messageText(said);

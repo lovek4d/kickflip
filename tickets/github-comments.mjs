@@ -16,6 +16,7 @@ import { clearRecommends } from '../board/recommend.mjs';
 import { githubIssueOutbox, githubIssuesHeard, markGithubIssuePosted, markGithubIssuesHeard } from '../board/github-issue-store.mjs';
 import { issueRepo, openIssueTasks } from './issue-pull.mjs';
 import { subscriberGithubHearings } from './subscriptions.mjs';
+import { plainSections } from '../board/message-words.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 
 // An issue ref: owner/repo#n, the repo as GitHub's url writes it.
@@ -105,7 +106,7 @@ export async function sendIssueReplies(board, now = new Date()) {
     const [repo, n] = r.issue.split('#');
     const post = { key: r.key, source: 'github', what: 'a reply', ticket: { type: 'issue', project: repo, id: Number(n) }, reply: r.name };
     let link;
-    try { link = await postToPR({ repo, pr: Number(n), body: signed(r.text), login: board.githubLogin }); }
+    try { link = await postToPR({ repo, pr: Number(n), body: signed(plainSections(r.text)), login: board.githubLogin }); }
     catch (e) { await recordPost(board.dir, { ...post, error: e.message, whole: e.whole }, now); return; }
     await markGithubIssuePosted(board.dir, r.name);
     await recordPost(board.dir, { ...post, link }, now);

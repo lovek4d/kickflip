@@ -71,6 +71,7 @@ async function done(site, key, { 'owner-step': ownerStep, check, text, title, ri
       const c = buildersCommands((await recordOf(site, key, f.agent)).kind);
       throw new BoardError(`${c.named('builder done')} finishes ${key}: pass ${c.flag('builder done', 'text', '<what you checked>')}, or ${c.flag('builder done', 'next', '<what happens next>')} to stop without finishing`);
     }
+    store.agentMessage(text);
     const page = await handOffPage(site, key, f.agent);
     if (page) return page;
     // A rebase or CI fix run pushes to the card's open PR itself: that is no land, and the land pass never sees it.

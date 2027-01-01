@@ -22,6 +22,7 @@ import { saysSame, withUnpushed } from './hub-lines.mjs';
 import { landRetry } from './landing-line.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadToChange, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
+import { plainSections } from './message-words.mjs';
 import { checkClose, hasOpenQuestion } from './questions.mjs';
 import { editJSON, readJSON } from './files.mjs';
 import { editRecord } from './edit-item.mjs';
@@ -633,7 +634,7 @@ async function sendForReview(site, key, { path: dir, repo, branch, base, title: 
     await appendMessage(site, key, { text });
     return { said: `pushed ${branch} for its merge`, lines: set.lines };
   }
-  const created = ghSync(['pr', 'create', '--draft', '--repo', github, '--base', base, '--head', branch, '--title', title, '--body', body ?? text], { cwd: dir });
+  const created = ghSync(['pr', 'create', '--draft', '--repo', github, '--base', base, '--head', branch, '--title', title, '--body', body ?? plainSections(text)], { cwd: dir });
   // gh prints the new PR's URL alone on stdout. One gh wouldn't open, since the branch has a PR opened after the read
   // above, moves the card to that PR.
   const number = created.status === 0 ? Number(path.posix.basename(created.stdout.trim())) : openPROf(github, branch, dir);

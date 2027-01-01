@@ -251,7 +251,7 @@ test("visual add places the agent's page under the site's public/visuals/<card>/
 
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
 test('a message runs to at most 2000 characters, and a longer one is refused with how to rewrite it; a GitHub comment is kept whole', async () => {
-  assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', 'x'.repeat(2000))).code, 0);
+  assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', `${'x'.repeat(600)}\n+++ T\n${'d'.repeat(1389)}\n+++`)).code, 0);
   const long = await board('thread', 'w/A1', '--site', 'orch', '--text', 'y'.repeat(2001));
   assert.equal(long.code, 1);
   assert.match(long.err, /runs to 2001 characters, past a message's 2000: rewrite it shorter, or put the detail in an HTML page \(board\.mjs visual add, or --link to a page\) and link it/);

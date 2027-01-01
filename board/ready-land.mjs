@@ -5,7 +5,7 @@
 import { actorNow, asActor, BOARD } from './actor.mjs';
 import { byLatestRun } from './agent-kinds.mjs';
 import { BoardError, fail } from './checks.mjs';
-import { cardName, messageText, setItem, shownCard } from './cards.mjs';
+import { agentMessage, cardName, messageText, setItem, shownCard } from './cards.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { readItem } from './done-archive.mjs';
 import { editRecord } from './edit-item.mjs';
@@ -38,6 +38,7 @@ const landsByPass = async (site, key) => (await recordsOf(site, key)).some(({ re
 // A build with no worktree on its records, or one in another repo, is no card of the pass's, so it lands here.
 /** @param {string} site @param {string} key @param {{text: string, ownerStep?: string, check?: string, repo?: string}} f */
 export async function typedLand(site, key, { text, ownerStep, check, repo }) {
+  agentMessage(text);
   if (repo || !await landsByPass(site, key)) return asActor(BOARD, () => finishCard(site, key, { text, ownerStep, check, repo }));
   await checkClose(site, key, text, ownerStep, check);
   if (ownerStep !== undefined) await setItem(site, key, { ownerStep, check });

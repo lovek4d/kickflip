@@ -44,7 +44,7 @@ export { readScriptOffer };
 import { answer, handOver } from './messages.mjs';
 import { handActs, noteAct } from './unseen-acts.mjs';
 export { readActedOn, readDelivered } from './marks.mjs';
-import { HUB, WAIT_OVER, AUDIT, TAKEN_BACK, RECORDS, MESSAGE_LIMIT, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, TAKEN_BACK, RECORDS, hubLine, keptDetail, keptInputs, saysSame, timeWords } from './hub-lines.mjs';
 import { changeBlock, conditionStands, conditionWords, setHold, waitsOnDeps } from './blocks.mjs';
 import { marked } from '../hub/pr-report.mjs';
 import { cardPRs, hasPR, prRefOf, storedPRs } from '../shared/card-prs.mjs';
@@ -56,6 +56,8 @@ import { actorNow } from './actor.mjs';
 import { orchestratorLine } from './orchestrator-words.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
+import { agentMessage, messageText, openWords } from './message-words.mjs';
+export { agentMessage, messageText } from './message-words.mjs';
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf } from './settings.mjs';
 import { refuseFiled, inIntake, refuseMoved } from './asks.mjs';
@@ -194,7 +196,7 @@ export async function sendPush(f) {
   const refused = pushKindError(f.kind);
   if (refused) fail(refused);
   if (f.title === undefined) fail('push needs --title');
-  const flags = { kind: f.kind, title: f.title, body: f.body || undefined, url: pushUrl(f.url), tag: f.tag };
+  const flags = { kind: f.kind, title: f.title, body: openWords(f.body) || undefined, url: pushUrl(f.url), tag: f.tag };
   const [cmd, ...pre] = pushCommand();
   const args = [...pre, ...Object.entries(flags).flatMap(([k, v]) => (v === undefined ? [] : [`--${k}`, v])), ...(f.unseen ? ['--unseen'] : [])];
   const r = await new Promise((resolve) => {
@@ -327,8 +329,8 @@ export async function readThreadLog(file) {
   return all.filter((m) => !RECORDS.includes(m.kind) && !gone.has(m.sendId)).map((m) => (ended.has(m.ts) ? { ...m, over: true } : m));
 }
 // key is <file>/<id>, or ask:<event id> for an ask's thread.
-// A message holds at most MESSAGE_LIMIT characters; a longer one is refused for the orchestrator to rewrite shorter or
-// move into a page it links. A comment brought in from GitHub or Slack is kept whole.
+// The words are held to messageText; a command that takes them from an agent holds them to agentMessage first. A comment
+// brought in from GitHub or Slack is kept whole.
 // script: a file whose text the message offers for the owner to run on a work card
 // (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md), stored whole on the line with
 // its id, hash, and the host and user the board server runs it as.
@@ -366,14 +368,6 @@ export async function appendMessage(site, key, { text: body, refs, link, log, wh
   const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, bot, script, triaged, files: await storeImages(site, images) };
   await appendThreadLine(site, key, line, { marked: marked || close || implement });
   return { file };
-}
-// A message's words, refused past MESSAGE_LIMIT, which a command checks before it changes anything.
-export function messageText(body) {
-  const words = text(body, '--text');
-  if (words.length > MESSAGE_LIMIT) {
-    fail(`--text runs to ${words.length} characters, past a message's ${MESSAGE_LIMIT}: rewrite it shorter, or put the detail in an HTML page (board.mjs visual add, or --link to a page) and link it`);
-  }
-  return words;
 }
 // command is a button's key (domain.mjs COMMANDS), which makes the line its status line; card, on a link's line, the other
 // card's key, whose ref and title the thread draws when it renders (domain.mjs threadOf).
@@ -691,7 +685,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const split = splitInto === undefined ? null : await splitPlan(site, key, splitInto);
   if (split) said = `Split into ${split.words}`;
   if (fromAsk !== undefined && done) fail('--from-ask opens a task; close it in another call');
-  if (said !== undefined) messageText(said);
+  if (said !== undefined) (fromAsk === undefined ? messageText : agentMessage)(said, refs);
   if (ownerStep) text(ownerStep, '--owner-step');
   if (risk !== undefined && !RISKS.includes(risk)) fail(`--risk takes low, medium or high, not "${risk}"`);
   const spec = check === undefined || check === '' ? check : checkSpec(check);
@@ -1264,7 +1258,7 @@ export async function replyFirst(site, keys, replyOn) {
   }
   if (!waiting.length) fail('--reply-on writes your reply on a linked card the owner waits on, and none of the cards linked does');
   if (waiting.length > 1) fail(`${listed(waiting)} each wait on your reply to the owner, and --reply-on is one reply: answer each with reply <task> --text first`);
-  messageText(replyOn);
+  agentMessage(replyOn);
   await refuseUnborn(site, replyOn);
   return async () => {
     await answer(site, { at: new Date().toISOString(), by: 'reply-on', words: waiting, acts: waiting });
@@ -1450,7 +1444,7 @@ async function fileItem(site, key, { tag, title, notes, notesFrom, before, deps,
   // The one staging an agent files (stagesSplits).
   const stagedSplit = phase === 'staging' && split && parent !== undefined && intake && Boolean(site);
   checkPhase(stagedSplit ? undefined : phase, state);
-  if (said !== undefined) text(said, '--text');
+  if (said !== undefined) agentMessage(said, refs);
   // docs/adr/2026-11-13-2050-a-task-filed-by-the-orchestrator-opens-with-its-first-message.md
   if (said !== undefined && fromAsk === undefined && phase !== 'discussing') fail('--text goes with --from-ask, or with --phase discussing');
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');

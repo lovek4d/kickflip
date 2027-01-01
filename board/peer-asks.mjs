@@ -7,7 +7,7 @@ import { boardAsksOf } from './domain.mjs';
 import { appendEvent, isListening, listBoards } from '../hub/boards.mjs';
 import { currentRoute } from '../hub/routes.mjs';
 import { appendLine, boardConfig, readEvents, readLog } from './files.mjs';
-import { appendMessage, appendStatus, cardName, loadToChange, messageText } from './cards.mjs';
+import { agentMessage, appendMessage, appendStatus, cardName, loadToChange } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { boardTarget } from './settings.mjs';
 import { pollPause } from './stop-scope.mjs';
@@ -42,7 +42,7 @@ export async function askBoard(site, route, question, { from } = {}) {
 // that board's orchestrator. The record here goes last, so an answer not delivered still waits.
 export async function answerBoardAsk(site, id, answer) {
   needSite(site);
-  const words = messageText(answer);
+  const words = agentMessage(answer);
   const ask = boardAsksOf(await readEvents(site)).find((a) => a.id === id)
     || fail(`no question "${id}" from another board on this board; the waits lines name each one`);
   if (ask.answer) fail(`question ${id} is already answered`);

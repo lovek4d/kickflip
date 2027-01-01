@@ -8,6 +8,7 @@ import { readOrchestratorModel } from '../shared/hub-settings.mjs';
 import { hubAudit } from '../shared/audit.mjs';
 import { recordFile } from '../shared/setting-audit.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
+import { plainSections } from '../board/message-words.mjs';
 import '../board/public/standard-emoji.js';
 
 const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
@@ -219,14 +220,14 @@ export const signedOff = (text = '') => withSignature(text, signOffLine());
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
 // docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
 // A post's text as Claude's Slack tool reads it, standard Markdown, which Slack then stores as mrkdwn. Bold, italics,
-// strikes, links and bullets stay as written; Slack has no headings or images, so a heading is a bold line and an
-// image a link; a mrkdwn link <url|words> becomes [words](url), and a mention such as <@U1> stays. Code, inline and
-// fenced, stays as written, a fence's language dropped. The orchestrator's and the router's words go through it before
-// signedOff adds the sign-off.
+// strikes, links and bullets stay as written; Slack has no sections, headings or images, so a section is its title as a
+// bold line over its words (message-words.mjs), a heading a bold line and an image a link; a mrkdwn link <url|words>
+// becomes [words](url), and a mention such as <@U1> stays. Code, inline and fenced, stays as written, a fence's language
+// dropped. The orchestrator's and the router's words go through it before signedOff adds the sign-off.
 export function slackMarkdown(markdown) {
   const kept = [];
   const keep = (s) => `\u0000${kept.push(s) - 1}\u0000`;
-  return String(markdown)
+  return plainSections(String(markdown))
     .replace(/```[^\n`]*\n([\s\S]*?)```/g, (_, code) => keep(`\`\`\`\n${code}\`\`\``))
     .replace(/`[^`\n]+`/g, keep)
     .replace(/!\[([^\]\n]+)\]\(([^)\s]+)\)/g, '[$1]($2)')

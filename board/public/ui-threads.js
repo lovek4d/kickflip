@@ -238,7 +238,7 @@
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + linkText(m.text, links), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? linkText(m.by, links) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? linkText(m.by, links) : 'Orchestrator') : esc(m.who)}</div>
-        ${m.html ? messageBody(linkHtml(m.html, links)) : messageBody(markdown(m.text, links), ' md')}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
+        ${m.html ? messageBody(linkHtml(m.html, links)) : messageBody(m.who === 'love' ? markdown(m.text, links) : globalThis.BoardUI.messageMarkdown(m.text, links, m.ts), ' md')}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
         ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), (m.via || m.byRun) && linkText(actedBy(m), links), m.moved && 'Moved'].filter(Boolean))}
       </div>`);

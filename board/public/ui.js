@@ -43,7 +43,7 @@
   // A reply as HTML with its refs linked: a markdown reply drawn by ui-markdown.js, which, like ui-links.js, loads after
   // this file, a single newline kept as a line break as in a thread message; an older HTML one as written. Its box takes
   // class md for a markdown reply's compact styles. Its images follow its words.
-  const replyBody = (reply, links) => (reply.md ? globalThis.BoardUI.markdown(reply.md, links, { breaks: true })
+  const replyBody = (reply, links) => (reply.md ? globalThis.BoardUI.messageMarkdown(reply.md, links, reply.at)
     : globalThis.BoardUI.linkHtml(reply.html ?? esc(JSON.stringify(reply.json)), links)) + attachments(reply.files);
 
   // Attachments are uploads from POST /api/upload: {name, url, path, type, size}. Only uploads/ URLs become links.
@@ -384,8 +384,9 @@
       patchChildren(el, t.content, { keyed, keep, pins, pinned: new Set(pins.values()) });
     }
     lastHtml.set(el, html);
-    fitClamps(el);
     if (openFolds.size) for (const d of el.querySelectorAll('details:not([open]):not([data-lane])')) if (openFolds.has(foldKey(d))) d.open = true;
+    // After the folds, since an open section moves its message's cut.
+    fitClamps(el);
     for (const w of waits) { const b = waitingButton(w); if (b && !b.classList.contains(w.mark)) markWaiting(b, w); }
     return true;
   }
@@ -397,21 +398,24 @@
   // The clamps the reader expanded, by their text (an expanded clamp always overflowed).
   const expandedClamps = new Set();
   const clampId = (c) => c.querySelector(':scope > .clamp-text').textContent;
+  // One with a message's sections is cut by ui-markdown.js cutOutside, and opening a section changes its body's size alone.
+  const sectioned = (c) => c.querySelector('.msg-section');
   function fitClamp(c) {
     const text = c.querySelector(':scope > .clamp-text');
     const open = expandedClamps.has(clampId(c));
     c.classList.toggle('open', open);
+    if (sectioned(c)) globalThis.BoardUI.cutOutside(text, open);
     c.classList.toggle('overflows', open || text.scrollHeight > text.clientHeight + 1);
     c.querySelector(':scope > .clamp-toggle').textContent = open ? 'Show less' : 'Show more';
   }
   // A clamp drawn while hidden (a closed sheet) reads no height, so each is fitted again when its text changes size.
   // A repaint replaces clamp markup, and a removed text reports a size of 0, so it is let go there.
-  const fitting = globalThis.ResizeObserver && new ResizeObserver((entries) => entries.forEach(({ target }) => (target.isConnected ? fitClamp(target.parentElement) : fitting.unobserve(target))));
+  const fitting = globalThis.ResizeObserver && new ResizeObserver((entries) => entries.forEach(({ target }) => (target.isConnected ? fitClamp(target.closest('.clamp')) : fitting.unobserve(target))));
   const watched = new WeakSet();
   function fitClamps(el) {
     for (const c of el.querySelectorAll('.clamp')) {
       fitClamp(c);
-      const text = c.querySelector(':scope > .clamp-text');
+      const text = c.querySelector(sectioned(c) ? ':scope > .clamp-text > .body' : ':scope > .clamp-text');
       if (!watched.has(text)) { watched.add(text); fitting?.observe(text); }
     }
   }

@@ -1,7 +1,7 @@
 // `item replace` and `item keep`: what the orchestrator records when one task does another's work, and when the owner
 // chose to keep both ([The board lists the older tasks a new one may replace, at filing and each night](../docs/adr/2026-12-25-1640-the-board-lists-the-older-tasks-a-new-one-may-replace.md)).
 import { actorNow } from './actor.mjs';
-import { appendMessage, cardName, loadToChange, readArchive, setItem } from './cards.mjs';
+import { agentMessage, appendMessage, cardName, loadToChange, readArchive, setItem } from './cards.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { closeCard, switchCloses } from './close.mjs';
 import { readItem } from './done-archive.mjs';
@@ -32,8 +32,8 @@ export async function replaceItem(site, old, { by, why, refs, replyOn }, options
   await refuseCloseWhileAsking(site, old);
   const links = !archived && !(await linkedWith(site, by)).has(old);
   if (!links && replyOn !== undefined) fail(`--reply-on goes before a link's line, and this adds no link: answer first with reply ${old} --text`);
+  const said = agentMessage(`Replaced by ${await cardName(site, by)} "${title}": ${reason}`, refs);
   if (links) await setItem(site, by, { relate: old, replyOn }, options);
-  const said = `Replaced by ${await cardName(site, by)} "${title}": ${reason}`;
   const { on, refusal } = await switchCloses(site, old);
   if (on && !refusal) {
     const { lines } = await closeCard(site, old, 'replaced', { text: said, refs }, options);

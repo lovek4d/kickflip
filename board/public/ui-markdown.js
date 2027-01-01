@@ -107,6 +107,40 @@
     return links ? linkHtml(html, links) : html;
   }
 
+  // An agent's message as its thread draws it, each section (ui-enums.js messageParts) a fold, closed until it is tapped and
+  // known by key, its message's own, and its place there. Show more goes by what is outside them (ui.js cutOutside).
+  function messageMarkdown(src, links, key) {
+    const chevron = globalThis.BoardUI.iconText('chevron', 'current', '');
+    const html = globalThis.BoardUI.messageParts(src).parts.map(({ title, text }, place) => {
+      const body = markdown(text, null, { breaks: true });
+      return title ? `<details class="msg-section msg-fold" data-key="${esc(`section ${key} ${place}`)}"><summary><span class="mark">${chevron}</span><span>${inline(title)}</span></summary><div class="msg-fold-body">${body}</div></details>` : body;
+    }).join('\n');
+    return links ? linkHtml(html, links) : html;
+  }
+
+  // Cuts text, the clamp of a message with sections (ui.js fitClamp), by height: under the last of its clamp's lines
+  // outside the sections, which no browser's line clamp leaves out the same way. open: the reader expanded it.
+  function cutOutside(text, open) {
+    text.style.maxHeight = '';
+    if (open) return;
+    const boxes = [];
+    const range = document.createRange();
+    const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const words = walker.currentNode;
+      if (!words.nodeValue.trim() || words.parentElement.closest('.msg-section')) continue;
+      range.selectNodeContents(words);
+      boxes.push(...range.getClientRects());
+    }
+    // Boxes side by side, such as a bold word's or a table row's, are one line.
+    const bottoms = [];
+    for (const { top, bottom } of boxes.sort((a, b) => a.top - b.top)) {
+      if (top < bottoms.at(-1) - 4) bottoms.push(Math.max(bottoms.pop(), bottom)); else bottoms.push(bottom);
+    }
+    const lines = Number(text.style.webkitLineClamp);
+    if (bottoms.length > lines) text.style.maxHeight = `${Math.ceil(bottoms[lines - 1] - text.getBoundingClientRect().top)}px`;
+  }
+
   // A task's notes as {head, parts}: a part is a section that folds, {level, text, body}, or, under the board's Working
   // notes heading (lead-notes.mjs LED), that heading's {group} and the {loose} lines before its first section. Led notes
   // fold at each ## and at each ### under Working notes, others at each ##; a deeper heading stays in its section.
@@ -204,5 +238,5 @@
     }
   });
 
-  Object.assign(globalThis.BoardUI, { markdown, notesMarkdown, showFolds, toggleFolds });
+  Object.assign(globalThis.BoardUI, { markdown, messageMarkdown, cutOutside, notesMarkdown, showFolds, toggleFolds });
 })();

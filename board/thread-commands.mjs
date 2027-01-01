@@ -8,6 +8,8 @@ import { readImages } from './message-images.mjs';
 import { visualCheck } from './page-check.mjs';
 import { askedAfter, itemTopics, withQuestions } from './question-commands.mjs';
 
+// How an agent writes a message, which each command that posts one says of its words (message-words.mjs agentMessage).
+const MESSAGE = 'markdown, the answer first and in the open, 600 characters at most; its evidence, lists and steps go in sections that fold, each "+++ <title>", the detail, then +++, on lines of their own';
 const posts = () => import('./thread-posts.mjs');
 const ownWords = (f) => (f.who ?? 'claude') === 'claude';
 // The tasks the --questions file asks on.
@@ -71,7 +73,7 @@ export const THREAD_COMMANDS = {
     ].join(' '),
     args: [{ ...value("the ask's event id, or the task, <file>/<id>"), name: 'event', label: 'eventId|file/id', task: true }],
     flags: {
-      text: words('the reply, markdown'),
+      text: words(`the reply, ${MESSAGE}`),
       file: path('the reply, markdown, in place of text'),
       image: IMAGE,
       title: words('retitles the discussing task the ask became'),
@@ -143,7 +145,7 @@ export const THREAD_COMMANDS = {
     more: "The marks are reply's, for any ticket. Each line records who ran the command as its actor: the agent the board launched, or the orchestrator. The thread's unread mark carries the line; it pushes nothing by itself.",
     args: [KEY],
     flags: {
-      text: words('the line'),
+      text: words(`the line, ${MESSAGE}`),
       link: value('a url the line links', { value: '<url>' }),
       image: IMAGE,
       who: value("the author of a comment brought in with via; the owner's words go quoted in your own line, never in their name", { value: '<name>', more: 'Only a comment brought in takes it.' }),
@@ -175,6 +177,7 @@ export const THREAD_COMMANDS = {
       if (ownWords(f) && f.via === undefined) {
         await store.refuseUnborn(site, f.text);
         refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
+        store.agentMessage(f.text, refs);
       } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);
       const posted = await withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs, images })));
       return ownWords(f) && f.via === undefined ? answered(site, key, f, posted) : posted;

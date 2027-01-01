@@ -351,11 +351,14 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .reader-md p.note-date + p { margin-top: 0; }
 .reader-md .note-fold, .reader-md .note-group { margin: 0 -16px; }
 .note-fold + .note-fold { border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
-.note-fold > summary { display: flex; align-items: baseline; box-sizing: border-box; min-height: 36px; padding: 8px 16px; list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.note-fold > summary::-webkit-details-marker { display: none; }
-.note-fold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-s); }
-.note-fold > summary .mark { align-self: flex-start; height: 20px; color: var(--muted); }
-.note-fold[open] > summary .mark .it-i { transform: rotate(90deg); }
+/* The one fold, a section of the notes or of a message (threads.css .msg-fold). */
+:is(.note-fold, .msg-fold) > summary { list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:is(.note-fold, .msg-fold) > summary::-webkit-details-marker { display: none; }
+:is(.note-fold, .msg-fold) > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-s); }
+:is(.note-fold, .msg-fold) > summary .mark { color: var(--muted); }
+:is(.note-fold, .msg-fold)[open] > summary .mark .it-i { transform: rotate(90deg); }
+.note-fold > summary { display: flex; align-items: baseline; box-sizing: border-box; min-height: 36px; padding: 8px 16px; }
+.note-fold > summary .mark { align-self: flex-start; height: 20px; }
 .reader-md .note-fold > summary :is(h2, h3) { flex: 1; min-width: 0; margin: 0; line-height: 20px; }
 .note-fold > summary > .note-date { flex: none; margin-left: 12px; }
 /* The body hangs under the heading's words, not under the chevron. */

@@ -48,6 +48,31 @@
   // so none of them is a message. The thread's window and its "N previous messages" count by this.
   const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'prototype', 'command', 'move', 'hub', 'builder-ask', 'builder-answer']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
+  // [A message folds its detail in sections, and the rest has a cap](../../docs/adr/2027-01-01-0812-a-message-folds-its-detail-in-sections-and-the-rest-has-a-cap.md)
+  // A message's words as its parts in order: {text} in the open, {title, text} a section, "+++ Title" down to a line of
+  // +++ alone. A line in a code block is code. fault: untitled for a +++ alone with no section open, unclosed for a
+  // section never closed or with another opened inside it; such a message has its whole text as its one part.
+  /** @param {string} src @returns {{parts: {title?: string, text: string}[], fault: 'untitled' | 'unclosed' | null}} */
+  function messageParts(src) {
+    const whole = String(src ?? '').replace(/\r\n?/g, '\n');
+    const faulty = (/** @type {'untitled' | 'unclosed'} */ fault) => ({ parts: [{ text: whole }], fault });
+    /** @type {{title?: string, lines: string[]}[]} */
+    const parts = [{ lines: [] }];
+    let fenced = false;
+    for (const line of whole.split('\n')) {
+      const part = parts.at(-1);
+      if (/^\s*```/.test(line)) fenced = !fenced;
+      const mark = fenced ? null : /^\+\+\+(?:\s+(\S.*?))?\s*$/.exec(line);
+      if (!mark) part.lines.push(line);
+      else if (mark[1]) {
+        if (part.title) return faulty('unclosed');
+        parts.push({ title: mark[1], lines: [] });
+      } else if (part.title) parts.push({ lines: [] });
+      else return faulty('untitled');
+    }
+    if (parts.at(-1).title) return faulty('unclosed');
+    return { parts: parts.map(({ lines, ...part }) => ({ ...part, text: lines.join('\n').trim() })).filter((p) => p.title || p.text), fault: null };
+  }
   // [One rule says which lines are unread](../../docs/adr/2026-12-31-1113-a-read-mark-goes-by-the-shared-retries-and-one-rule-says-what-is-unread.md)
   // Whether the owner reads line m, so it is unread until it shows: a fault line of the board's (a builder's status
   // line, red or not, is progress), or a message of Claude's, an agent's answer or report, GitHub's or another board's.
@@ -163,5 +188,5 @@
     return byUrl;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, countsUnread, builderTalkWords, isSent, joinQuestions, stopAsk, pageVersions });
+  Object.assign(globalThis.BoardUI ||= {}, { KEEPS, KEPT, SYNCED, TASK_KEPT, FILES_KEPT, keeps, JOIN_STATES, BUTTON, ACTION_KIND, ASKING, hasOpenQuestions, needsAction, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, briefsBuilder, isMessage, messageParts, countsUnread, builderTalkWords, isSent, joinQuestions, stopAsk, pageVersions });
 })();

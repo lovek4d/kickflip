@@ -35,7 +35,7 @@ import { fileTicket } from '../tickets/tickets.mjs';
 import { setDeps } from './blockers.mjs';
 import { dropCard } from './drop-card.mjs';
 import { editItem, editOwner } from './edit-item.mjs';
-import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadToChange, readAgents, replyFilesOf, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource,appendThreadLine, readThreadLog, threadFile, readOwner, parseKey, loadItemFile, loadToChange, readAgents, replyFilesOf, appendStatus, appendMessage, agentMessage, askLinksFile, readAskLinks, editAskLinks, unlinkAsk, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 import { readItem } from './done-archive.mjs';
 import { copyUpload } from './uploads.mjs';
 import { takeFromParent } from './apply-change.mjs';
@@ -55,6 +55,9 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const events = await readEvents(site);
   let event = events.find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
+  // The words the agent wrote, without the owner's notes quoted above its answers.
+  const own = [md, ...notes.map((n) => n.answer)].filter(Boolean).join('\n\n');
+  if (own) agentMessage(own);
   let answersOn;
   if (event.kind === 'owner-answer') {
     // Its submission is the answers sent with it to the same task's questions, as the task's thread folds them.
@@ -312,7 +315,7 @@ export async function answerCard(site, key, md, title, { implement, close, refs,
   const open = await unansweredOn(site, key, item);
   if (open.some((m) => m.from !== 'board')) fail(`${key} has ${open.length === 1 ? 'a message' : 'messages'} nobody has answered, and a reply goes where the message it answers came from: name the one you answer with reply <id>: ${open.map((m) => `${m.id} (${m.from})`).join(', ')}`);
   const card = { source, itemFile, item, key };
-  messageText(md);
+  agentMessage(md, refs);
   if (title !== undefined) cardTitle(title);
   if (close) await refuseCloseWhileAsking(site, key);
   await markAnswered(site, card, title);
@@ -326,7 +329,7 @@ export async function relateAsk(site, eventId, key, summary, refs, triaged) {
   if (!known) fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   await refuseMoved(site, eventId);
   await loadToChange(site, key);
-  text(summary, '--summary');
+  agentMessage(text(summary, '--summary'), refs);
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a New card the ask became merges
   // into key: it goes, its thread lines move to the ask's thread, which key's thread shows, and a card-merged line there
   // names key. A card already sorted is work of its own.
@@ -368,7 +371,6 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   needSite(site);
   const { item } = await loadToChange(site, key);
   if (!inIntake(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so item triage has nothing to do; change it with item set ${key}`);
-  if (said !== undefined) messageText(said);
   if (foldInto !== undefined) {
     if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn, noTicket].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
     if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then mark it waiting on the owner's Done with reply ${key} --close`);

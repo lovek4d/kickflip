@@ -24,7 +24,7 @@ const fixture = () => `<!doctype html><html><head><link rel="stylesheet" href="$
     observe(t) { observed.add(t); super.observe(t); }
     unobserve(t) { observed.delete(t); super.unobserve(t); }
   };
-}</script><div id="strip"></div><div id="thread"></div><div id="status"></div><div id="hidden" style="display:none"></div>
+}</script><div id="strip"></div><div id="thread"></div><div id="status"></div><div id="hidden" style="display:none"></div><div id="sections"></div>
 ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
 <script>(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -70,6 +70,21 @@ ${SCRIPTS.map((f) => `<script src="${pub}${f}"></script>`).join('')}
   BoardUI.setHTML(strip, BoardUI.newStrip([ask('other', lines(20))]));
   await settle();
   out.observed = { before, after: observed.size, detached: [...observed].filter((t) => !t.isConnected).length };
+  // Messages with sections: one of 16 lines outside two of them, and one of 30 with its section after the fifth.
+  const section = (title) => '\\n+++ ' + title + '\\n' + lines(20) + '\\n+++\\n';
+  const said = (n, text) => ({ ts: '2027-01-01T08:0' + n + ':00.000Z', who: 'claude', text });
+  const drawSections = (more) => BoardUI.setHTML(document.querySelector('#sections'), BoardUI.threadMessages([said(1, lines(8) + section('One') + lines(8) + section('Two')), said(2, lines(5) + section('Three') + lines(25)), ...more]));
+  drawSections([]);
+  // Whether Show more shows, and how many lines outside the sections show above the cut.
+  const open = (c) => { const box = c.querySelector('.clamp-text').getBoundingClientRect(); return { shown: getComputedStyle(c.querySelector('.clamp-toggle')).display !== 'none', lines: [...c.querySelectorAll('.body > p')].reduce((n, p) => n + Math.max(0, Math.round((Math.min(box.bottom, p.getBoundingClientRect().bottom) - p.getBoundingClientRect().top) / parseFloat(getComputedStyle(p).lineHeight))), 0), folds: [...c.querySelectorAll('details')].map((d) => d.open) }; };
+  await settle();
+  out.closed = clamps('#sections').map(open);
+  for (const s of document.querySelectorAll('#sections summary')) s.click();
+  await settle();
+  out.opened = clamps('#sections').map(open);
+  drawSections([said(3, 'A new line.')]);
+  await settle();
+  out.redrawn = clamps('#sections').map(open);
   const pre = document.createElement('pre'); pre.id = 'probe'; pre.textContent = JSON.stringify(out); document.body.append(pre);
 })()</script></body></html>`;
 
@@ -100,6 +115,11 @@ for (const width of [390, 1280]) {
     assert.equal(r.hiddenBefore, false);
     assert.equal(r.observed.detached, 0, 'no clamp text a repaint removed stays observed');
     assert.equal(r.observed.after, r.observed.before - 1, 'the removed row\'s text leaves the observer, its replacement stays');
-    assert.ok(r.hiddenAfter.shown && r.hiddenAfter.label === 'Show more', 'a thread drawn hidden shows Show more once shown');
+    // [A message folds its detail in sections, and the rest has a cap](../docs/adr/2027-01-01-0812-a-message-folds-its-detail-in-sections-and-the-rest-has-a-cap.md)
+    const at = (isOpen) => [{ shown: false, lines: 16, folds: [isOpen, isOpen] }, { shown: true, lines: 16, folds: [isOpen] }];
+    assert.deepEqual(r.closed, at(false), 'Show more counts only the lines outside the sections');
+    assert.deepEqual(r.opened, at(true), 'an open section takes none of the 16 lines');
+    assert.deepEqual(r.redrawn.slice(0, 2), at(true), 'a section stays open as the thread is drawn again');
+    assert.ok(r.hiddenAfter.shown &&r.hiddenAfter.label === 'Show more', 'a thread drawn hidden shows Show more once shown');
   });
 }
