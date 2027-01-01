@@ -77,6 +77,19 @@ test('a message with no send id repeated within 30 seconds is one, and after tha
   assert.notEqual((await s.take('item-message', { text: 'Hello' })).id, id);
 });
 
+// A routed ask's origin is the request, the reason it is there and who passed it; another board's, the ask or task there.
+test('the same words from another place within 30 seconds are another ask, and a second try of one move is not', async () => {
+  const s = shop();
+  const ask = async (more) => (await s.take('ask', { key: '', text: 'Fix the header', ...more })).id;
+  const passed = (routes) => ({ routed: { id: 'r1', reason: 'shop might', at: new Date(s.clock.at++).toISOString(), passed: routes.map((route) => ({ route, reason: 'no' })) } });
+  const places = [{}, { from: { route: 'b', id: 'k1' } }, { from: { route: 'b', id: 'k2' } }, { from: { route: 'b', key: 'b/T-1' } }, passed([]), passed(['b'])];
+  const ids = [];
+  for (const more of places) ids.push(await ask(more));
+  assert.equal(new Set(ids).size, places.length);
+  assert.equal(await ask({ from: { route: 'b', title: 'Renamed', id: 'k1' } }), ids[1]);
+  assert.equal(await ask(passed(['b'])), ids[5]);
+});
+
 test('a send taken back is refused before anything else is asked of it', async () => {
   const s = shop();
   await s.take(TAKE_BACK, { send: 'x1' });

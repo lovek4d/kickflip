@@ -44,6 +44,11 @@ export const filedFromOf = (asked) => (asked?.by === 'land' ? asked.key : asked?
 // The task an ask names in its From line, or null.
 export const askedCard = ({ data }) => (data?.asked?.by === 'orchestrator' ? filedFromOf(data.asked) : data?.asked?.key) || null;
 
+// Where an ask's words came from, beside what they say: the ask or task on another board it was moved or handed from,
+// or the routed request, why it is on this board and who passed it. Two sends of one move have the same origin.
+// [An ask's move is told apart by where it came from](../docs/adr/2027-01-01-0620-a-move-is-told-apart-by-where-it-came-from.md)
+export const originOf = (/** @type {any} */ { from, routed } = {}) => JSON.stringify([from?.route, from?.id ?? from?.key, routed?.id, routed?.reason, routed?.passed?.map((p) => p.route)]);
+
 // What an ask moved to another board from `route` keeps of who filed it: an external session's stays its own, any other
 // this board filed is its orchestrator's there, a session's keeps its route, and a Slack one its sender, link and
 // thread, which the new board follows and replies into. Neither keeps a reason, so it draws no routed line.
@@ -73,7 +78,7 @@ export function routedLine(e) {
 }
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
 // Where another board's event came from, its from {route, title, key?, ref?, id?} (handoff.mjs, asks.mjs moveAsk and
-// askBoard): the task there, a ref with its board's title then, or "/<route>" for one that names no task.
+// peer-asks.mjs askBoard): the task there, a ref with its board's title then, or "/<route>" for one that names no task.
 /** @param {any} from @returns {import('../shared/refs.mjs').Said} */
 const sourceSaid = (from) => (from.ref ? { type: TASK, route: from.route, key: from.key, ref: from.ref, board: from.title || from.route } : `/${from.route}`);
 // The same as {words, link}: link is its task, a moved ask's old card or else its board, null when the board is gone

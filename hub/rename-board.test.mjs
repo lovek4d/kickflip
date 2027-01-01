@@ -11,7 +11,7 @@ import { atOnce, eventLogText, freePorts } from '../shared/test-helpers.mjs';
 import { NAME_RULE, currentRoute, nameProblem, routeTaken } from './routes.mjs';
 import { deleteClosedBoard } from './close-board.mjs';
 import { renameBoard, renameCheck } from './rename-board.mjs';
-import { answerBoardAsk } from '../board/asks.mjs';
+import { answerBoardAsk } from '../board/peer-asks.mjs';
 import { blockerList } from '../board/cards.mjs';
 import { siteDir } from '../board/files.mjs';
 

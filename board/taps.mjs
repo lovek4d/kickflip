@@ -2,6 +2,7 @@
 // What the owner's taps, messages and answers do to the board at site, whoever hands them over: the page's by POST
 // /_claude/events (server.mjs), and a Linear comment's command (linear-command.mjs). Each send is recorded once, under
 // its send id, and one refused throws a BoardError, its status the answer's, having changed nothing.
+import { originOf } from './ask-from.mjs';
 import { askTapRefused, startAsk } from './ask-tap.mjs';
 import { dropAskCard, fileAsk } from './asks.mjs';
 import { appendCommand, readScriptOffer, setHidden, tapMerge } from './cards.mjs';
@@ -193,15 +194,15 @@ export function boardTaps(site, { now, copy, sharedBoard, appendEvents, once, tr
     return (await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add }]] : [])])).at(-1);
   }
 
-  // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: the message with the same text and card
-  // recorded in the last 30 seconds. A message with a send id is a distinct send of the page's, which its send id
-  // already guards, so it is not compared.
+  // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: the message with the same text, card and
+  // origin (originOf) recorded in the last 30 seconds. A message with a send id is a distinct send of the page's, which
+  // its send id already guards, so it is not compared.
   async function repeatOf(kind, body, sendId) {
     const text = String(body.text || '');
     if (sendId || !text.trim()) return null;
     const events = await sureRead(UNSURE, () => readEvents(site));
     return events.reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
-      && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
+      && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || '') && originOf(e.data) === originOf(body));
   }
 
   // A held send's work: each refusal in its order, then what its kind does.

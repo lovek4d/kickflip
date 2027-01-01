@@ -4,8 +4,8 @@ import { sourceView } from './ask-from.mjs';
 import { inTurn } from './domain.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 
-// The questions other boards asked this one (asks.mjs askBoard), each from its board-ask event {text, from {route,
-// title, key?, ref?}}, with the answer its board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
+// The questions other boards asked this one (peer-asks.mjs askBoard), each from its board-ask event {text, from {route,
+// title, key?, ref?}}, with the answer its board-ask-answered event {id, text} holds (peer-asks.mjs answerBoardAsk).
 // → [{id, at, text, from, answer: {text, at} | null}], in asked order.
 export function boardAsksOf(events) {
   const answers = new Map(events.filter((e) => e.kind === 'board-ask-answered').map((e) => [e.data?.id, { text: String(e.data?.text || ''), at: String(e.ts) }]));

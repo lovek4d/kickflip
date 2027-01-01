@@ -257,7 +257,7 @@ const ADDS = [
 const KNOWN = {
   'board/create-item.mjs createItem': "every new task, an ask's included: a T-<n> task, or named from the ticket assignTicket links or makes",
   'board/onboarding.mjs onboardingItems': "a new board's onboarding tasks, T-1 on, in the item file the board starts with, before any task or ask exists",
-  'board/asks.mjs askNotNew': 'a list of the tasks an ask became, read only',
+  'board/asks.mjs askCards':'a list of the tasks an ask became, read only',
   'board/slack-store.mjs reviewDigest': "a reviewer's list of PRs",
   'board/questions.mjs publishQuestions': "owner.json's questions",
   'board/done-archive.mjs putBack':'an archived task and its questions back, with the ticket they had',

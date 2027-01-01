@@ -3,13 +3,13 @@
 // PRs a task names. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, OUTSIDE, outsideOf } from './domain.mjs';
-import { filedFromOf, fromPerson, keptAsked, sortedPhase, takesWords, TRIAGING } from './ask-from.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, OUTSIDE, outsideOf } from './domain.mjs';
+import { filedFromOf, fromPerson, keptAsked, originOf, sortedPhase, takesWords, TRIAGING } from './ask-from.mjs';
 import { READER, builds } from './agent-kinds.mjs';
 import { showing } from './visual-answers.mjs';
-import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
+import { appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, remove } from './files.mjs';
 import { repliedTimes, writeReplyFile } from './reply-files.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
@@ -20,7 +20,7 @@ import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
 import { refuseOtherRefs, refuseSlackOff } from './reply-refs.mjs';
 import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId, underNote } from './checks.mjs';
-import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
+import { settingsOf, boardRepoOf } from './settings.mjs';
 import { cardOfTopic, clearOwnerWait, refuseCloseWhileAsking, resolveAnsweredOn, itemNotes, leadNotes } from './questions.mjs';
 import { placeBrief } from './written-briefs.mjs';
 import { IMPLEMENT_STAGES } from './ask-start.mjs';
@@ -43,7 +43,6 @@ import { sureRead } from '../shared/sure-read.mjs';
 import { skillEntry } from './skills.mjs';
 import { handedSlackThreads, slackThreadId } from './slack-handed.mjs';
 import { mirrorCovers } from './linear-store.mjs';
-import { pollPause } from './stop-scope.mjs';
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
@@ -417,24 +416,52 @@ export async function refuseMoved(site, eventId) {
   if (moved) fail(`ask "${eventId}" was moved to ${moved.link}; it lives there now`);
 }
 
-// Why an ask is no longer New on this board, or null. An ask that became work items is New to moveAsk while none of
-// them has started; it returns them as `items`.
-export const askNotNew = (site, eventId, events) => sureRead(`what became of ask "${eventId}" isn't known`, async () => {
-  const named = `ask "${eventId}"`;
-  if (events.some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId)) return { why: `${named} was deleted by the owner` };
-  const moved = await movedLine(site, eventId);
-  if (moved) return { why: `${named} was already moved to ${moved.link}` };
-  const folded = routeRecord(await readAskLinks(site), eventId);
-  if (folded) return { why: `${named} is folded into ${folded}; run ask unfold ${eventId} first` };
+// The cards ask eventId became, {keys, started}: started, the key of one that has started or been answered, if any.
+async function askCards(site, eventId) {
   const items = [];
   for (const s of await itemSources(site)) {
     const itemFile = await readJSON(s.file, null);
     for (const it of Array.isArray(itemFile?.items) ? itemFile.items : []) if (it.from_ask === eventId) items.push({ key: `${s.slug}/${it.id}`, it });
   }
   const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || (CONVERSATION.includes(it.phase) && !it.briefs?.some((b) => b.own)));
-  if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
-  return items.length ? { items: items.map((i) => i.key) } : null;
+  return { keys: items.map((i) => i.key), started: started?.key };
+}
+
+// Why an ask is no longer New on this board, or null. An ask that became work items is New to moveAsk while none of
+// them has started; it returns them as `items`. A moved ask whose cards a stopped move left behind returns them as
+// `items` too, with `left`, the link it went to, for the move's next try to drop.
+/** @type {(site: string, eventId: string, events: any[]) => Promise<{why?: string, items?: string[], left?: string} | null>} */
+export const askNotNew = (site, eventId, events) => sureRead(`what became of ask "${eventId}" isn't known`, async () => {
+  const named = `ask "${eventId}"`;
+  if (events.some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId)) return { why: `${named} was deleted by the owner` };
+  const moved = await movedLine(site, eventId);
+  if (moved) {
+    const { keys, started } = await askCards(site, eventId);
+    return { why: `${named} was already moved to ${moved.link}`, ...(keys.length && !started ? { items: keys, left: moved.link } : {}) };
+  }
+  const folded = routeRecord(await readAskLinks(site), eventId);
+  if (folded) return { why: `${named} is folded into ${folded}; run ask unfold ${eventId} first` };
+  const { keys, started } = await askCards(site, eventId);
+  if (started) return { why: `${named} became ${started}, which has started or been answered` };
+  return keys.length ? { items: keys } : null;
 });
+
+// Drops the unstarted cards a moved ask became here, leaving no Done row. → their lines for the command to print
+async function dropMoved(site, keys = []) {
+  for (const key of keys) {
+    const { source, item } = await loadToChange(site, key);
+    await ticketWrite(site, () => dropCard(site, { source, item, key }));
+  }
+  return keys.map((k) => `dropped: ${k}`);
+}
+
+// The ask on the board at dir that an earlier try of this move filed, or undefined: data is what this try would send.
+// One the owner has deleted there doesn't count.
+async function filedBefore(dir, data) {
+  const events = await sureRead('it stays here', () => readEvents(dir));
+  const deleted = new Set(events.filter((e) => e.kind === 'ask-withdrawn').map((e) => e.data?.id));
+  return events.find((e) => e.kind === 'ask' && !deleted.has(e.id) && originOf(e.data) === originOf(data));
+}
 
 // What an ask asks for beside its words, which goes with it to another board: its request and its quick.
 const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));
@@ -442,7 +469,8 @@ const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => 
 // Sends a New ask to another board in the hub's manifest: there, an `ask` event with the owner's latest text, intent,
 // copies of its uploads and `from {route, title, id}`, which wakes that board's session; here, an ask-moved line in the ask's
 // thread linking to its card there (movedLine). Cards the ask became, none of them started, are dropped, leaving
-// no Done row (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
+// no Done row (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md). A move that stopped
+// partway is finished by running it again: an ask the other board already holds is not filed twice (filedBefore).
 // note, from handoff, is the sender's words, which the other board quotes under the ask.
 /** @param {string} site @param {string} eventId @param {string} route @param {{note?: string, command?: string}} [options] */
 export async function moveAsk(site, eventId, route, { note, command = 'ask move' } = {}) {
@@ -452,18 +480,19 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   const events = await sureRead('it stays here', () => readEvents(site));
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const state = await askNotNew(site, eventId, events);
+  const file = path.join(target.dir, 'data', 'events.jsonl');
+  if (state?.left) return { file, lines: [`moved to ${state.left}`, ...await dropMoved(site, state.items)] };
   if (state?.why) fail(state.why);
-  const files = [];
-  for (const f of ask.data?.files || []) files.push(await copyUpload(site, target.dir, f));
   const from = { route: path.basename(site), title: (await boardConfig(site)).title, id: eventId };
-  const id = await appendEvent(target, 'ask', { text: ask.data?.text || '', ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) }, { made: whenWritten(ask) });
+  let id = (await filedBefore(target.dir, { from }))?.id;
+  if (!id) {
+    const files = [];
+    for (const f of ask.data?.files || []) files.push(await copyUpload(site, target.dir, f));
+    id = await appendEvent(target, 'ask', { text: ask.data?.text || '', ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) }, { made: whenWritten(ask) });
+  }
   const link = `/${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
-  for (const key of state?.items || []) {
-    const { source, itemFile, item } = await loadToChange(site, key);
-    await ticketWrite(site, () => dropCard(site, { source, item, key }));
-  }
-  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`moved to ${link}`, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
+  return { file, lines: [`moved to ${link}`, ...await dropMoved(site, state?.items)] };
 }
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 // Passes a New ask the hub's router filed here (its `routed {id, next}`) on to the next board in Haiku's ranking, for
@@ -482,6 +511,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
   const routed = ask.data?.routed;
   if (!routed?.id) fail(`ask "${eventId}" wasn't routed by the hub, so it has no next board; send it on with ask move ${eventId} --to <route>`);
   const state = await askNotNew(site, eventId, events);
+  if (state?.left) return { file: path.join(site, 'data', 'events.jsonl'), lines: [`passed on to ${state.left}`, ...await dropMoved(site, state.items)] };
   if (state?.why) fail(state.why);
   const here = boards.find((b) => samePath(b.dir, site))?.route || path.basename(site);
   const passed = { route: here, reason: why };
@@ -490,10 +520,13 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
   let lines;
   if (next.length) {
     const target = boards.find((b) => b.route === next[0].route);
-    const files = [];
-    for (const f of ask.data.files || []) files.push(await copyUpload(site, target.dir, f));
-    const id = await appendEvent(target, 'ask', { text: ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here),
-      routed: { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] } }, { made: whenWritten(ask) });
+    const onward = { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] };
+    let id = (await filedBefore(target.dir, { routed: onward }))?.id;
+    if (!id) {
+      const files = [];
+      for (const f of ask.data.files || []) files.push(await copyUpload(site, target.dir, f));
+      id = await appendEvent(target, 'ask', { text: ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here), routed: onward }, { made: whenWritten(ask) });
+    }
     link = `/${target.route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
     await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
     await notePassed(routed.id, passed, { route: target.route, eventId: id });
@@ -503,11 +536,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
     await notePassed(routed.id, passed, null);
     lines = ['no board left in the ranking: back on the hub, where Haiku answers it'];
   }
-  for (const key of state?.items || []) {
-    const { source, itemFile, item } = await loadToChange(site, key);
-    await ticketWrite(site, () => dropCard(site, { source, item, key }));
-  }
-  return { file: path.join(site, 'data', 'events.jsonl'), lines: [...lines, ...(state?.items || []).map((k) => `dropped: ${k}`)] };
+  return { file: path.join(site, 'data', 'events.jsonl'), lines: [...lines, ...await dropMoved(site, state?.items)] };
 }
 
 // The board at route in the hub's manifest, other than this one, that command sends work to. named is how a refusal
@@ -521,85 +550,6 @@ export function targetBoard(site, route, command, named = `--to ${route}`) {
   return target;
 }
 
-// docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
-// docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md
-// A question this board put to another board, one line each in data/board-asks.jsonl {id, to, text, key?, at}: `to` is
-// a route in this hub, key the card it was asked from, and id the board-ask event's on the board asked. Its answer comes back as a
-// board-answer {id, from, key?, question, text} event in this board's log (answerBoardAsk).
-const boardAsksFile = (site) => path.join(site, 'data', 'board-asks.jsonl');
-// How a line names the board at `to`.
-const named = (to) => `/${to}`;
-// Asks the board at route a one-line question: there, a board-ask {text, from {route, title, key?, ref?}} event, which
-// wakes its orchestrator, shows in its New strip and waits on it until answered (domain.mjs boardAskWaits); while no
-// orchestrator listens there, the event waits in its log. Here, the record, and on card from, if given, the quiet
-// "Asked <route>: <question>" line.
-export async function askBoard(site, route, question, { from } = {}) {
-  needSite(site);
-  const words = text(question, 'ask');
-  if (/\n/.test(words)) fail('ask takes one line; ask each question on its own');
-  const target = targetBoard(site, route, 'ask', `ask ${route}`);
-  if (from !== undefined) await loadToChange(site, from);
-  const asker = { route: path.basename(site), title: (await boardConfig(site)).title, ...(from !== undefined ? { key: from, ref: await cardName(site, from) } : {}) };
-  const id = await appendEvent(target, 'board-ask', { text: words, from: asker });
-  await appendLine(boardAsksFile(site), { id, to: route, text: words, ...(from !== undefined ? { key: from } : {}), at: new Date().toISOString() });
-  if (from !== undefined) await appendStatus(site, from, 'board-asked', { route, question: words });
-  return { id, lines: await isListening(target) ? [] : [`queued: ${named(route)}'s orchestrator isn't listening, so it answers once it is`] };
-}
-
-// The orchestrator's answer to question id another board asked this one: here, a board-ask-answered {id, text} event,
-// record-only, which ends its wait and its New strip entry; on the asking board, the answer as an ordinary message
-// on the card it was asked from, written as this board's route with via board, and a board-answer event, which wakes
-// that board's orchestrator. The record here goes last, so an answer not delivered still waits.
-export async function answerBoardAsk(site, id, answer) {
-  needSite(site);
-  const words = messageText(answer);
-  const ask = boardAsksOf(await readEvents(site)).find((a) => a.id === id)
-    || fail(`no question "${id}" from another board on this board; the waits lines name each one`);
-  if (ask.answer) fail(`question ${id} is already answered`);
-  const asker = listBoards().find((b) => b.route === currentRoute(ask.from.route))
-    || fail(`/${ask.from.route}, which asked question ${id}, is no longer in the hub's manifest`);
-  await deliverAnswer(asker, { id, key: ask.from.key, question: ask.text, text: words, from: { route: path.basename(site), title: (await boardConfig(site)).title } });
-  await appendEvent(boardTarget(site), 'board-ask-answered', { id, text: words });
-  return { route: ask.from.route, lines: [] };
-}
-// On the asking board: the answer on the card it was asked from, named for the answering board, and the board-answer
-// event.
-async function deliverAnswer(asker, { id, key, question, text: words, from }) {
-  if (key) await appendMessage(asker.dir, key, { text: words, who: from.route, via: 'board' });
-  await appendEvent(asker, 'board-answer', { id, from, ...(key ? { key } : {}), question, text: words });
-}
-
-// This hub's boards. → {lines}: "<route>: <title>" for each.
-export async function listAllBoards() {
-  return { lines: listBoards().map((b) => `${b.route}: ${b.title}`) };
-}
-
-// → {lines}: each question asked, then its answer, or whether the other board's orchestrator is listening
-// for it. With wait it blocks until none waits, for timeout minutes at most, polling every ms.
-export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2000, now = Date.now } = {}) {
-  needSite(site);
-  const minutes = Number(timeout);
-  if (!(minutes > 0)) fail('--timeout takes minutes, a number above 0');
-  const deadline = now() + minutes * 60_000;
-  for (;;) {
-    const asks = await readLog(boardAsksFile(site));
-    if (!asks.length) return { lines: ['no asks yet'] };
-    const answers = new Map((await readEvents(site)).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
-    const boards = listBoards();
-    const state = async (a) => {
-      if (answers.has(a.id)) return `answered: ${answers.get(a.id)}`;
-      const board = boards.find((b) => b.route === currentRoute(a.to));
-      return board && await isListening(board) ? `waiting on /${a.to}'s orchestrator` : `queued: /${a.to}'s orchestrator isn't listening`;
-    };
-    const lines = [];
-    for (const a of asks) lines.push(`${a.id} ${named(a.to)}: ${a.text}`, `  ${await state(a)}`);
-    const waiting = asks.filter((a) => !answers.has(a.id));
-    if (!wait || !waiting.length) return { lines };
-    if (now() >= deadline) fail(`${waiting.map((a) => a.id).join(', ')} still waiting on ${[...new Set(waiting.map((a) => named(a.to)))].join(', ')} after ${minutes} minutes; run asks --wait again`);
-    // poll: board-asks-wait
-    await pollPause(every);
-  }
-}
 export const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note).trim() } : {});
 
 // docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md

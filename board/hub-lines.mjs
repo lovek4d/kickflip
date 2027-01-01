@@ -202,7 +202,7 @@ export const HUB_LINES = {
   // orchestrator filed (domain.mjs askedLine), never written, above the ask; blue, as created.
   'asked-from': { tone: 'blue', mark: 'ask-link', text: ({ phrase }) => say('', phrase) },
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: on the asking card, grey and
-  // quiet, the question the card's agent put to another board (asks.mjs askBoard); the answer follows as that board's
+  // quiet, the question the card's agent put to another board (peer-asks.mjs askBoard); the answer follows as that board's
   // message. One to another hub that waits in this hub's outbox reads why
   // (docs/adr/2026-11-18-2250-asks-between-hubs-wait-in-an-outbox-while-the-other-hub-is-offline-or-older.md).
   'board-asked': { tone: 'grey', mark: 'ask-link', text: ({ route, question, queued }) => say(`Asked ${route}${queued ? `, queued: ${queued}` : ''}: `, question), longest: { route: 'macbook-pro2/a-long-board-route-name', queued: 'macbook-pro2 runs an older kickflip' } },
