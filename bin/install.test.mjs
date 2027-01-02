@@ -768,7 +768,6 @@ test('doctor --fix asks only about old board clones no board uses and removes th
 const MISSING_PREREQS = [
     ['gh signed out', 'gh auth status', 'gh signed in', 'gh auth login'],
     ['Claude Code missing', 'claude --version', 'Claude Code', 'npm i -g @anthropic-ai/claude-code'],
-    ['Claude Code signed out', 'claude auth status', 'Claude Code signed in', 'claude auth login'],
     ['Claude Code too old', 'claude --version', 'Claude Code', 'claude update', '2.1.318 (Claude Code)'],
     ['node 20', 'node --version', 'Node 22+', 'install Node 22 or newer', 'v20.1.0'],
     ['no git name', 'git config user.name', 'git identity', 'git config --global user.name "<your name>"'],
@@ -794,6 +793,30 @@ test('init installs as before when every required prereq passes', async () => {
   let installed = false;
   await runDoctor({ ...options, fix: true, install: async () => { installed = true; }, write: () => {} });
   assert.equal(installed, true);
+});
+
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login init installs and ends on the one step left, and doctor lists it as yours until a setup-token is saved', async () => {
+  const { options, responses } = healthyDoctor();
+  responses.set('claude auth status', { status: 1, stdout: '{"loggedIn": false}' });
+  const on = async (more) => {
+    const output = [];
+    const { items, exitCode } = await runDoctor({ ...options, write: (line) => output.push(line), ...more });
+    return { last: output.at(-1), exitCode, signIn: pick(items, 'Claude Code signed in') };
+  };
+  let installed = false;
+  const init = await on({ fix: true, install: async () => { installed = true; } });
+  assert.deepEqual([installed, init.exitCode], [true, 0]);
+  assert.match(init.last, /^One step is left .*Sign in button on the hub page.*claude auth login\.$/);
+  const broken = await on({ fix: true, install: async () => { throw new Error('no service'); }, error: () => {} });
+  assert.equal(broken.exitCode, 1, 'a failed install still fails');
+  const doctor = await on({});
+  assert.deepEqual([doctor.signIn.state, doctor.exitCode], ['yours', 1]);
+  const file = path.join(home, '.claude', 'kickflip', 'oauth-token');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'sk-ant-oat01-secret\n', { mode: 0o600 });
+  try { assert.deepEqual((await on({})).signIn, { group: 'prereqs', item: 'Claude Code signed in', state: 'ok', detail: 'signed in on the hub page', fix: null }); }
+  finally { fs.rmSync(file); }
 });
 
 test('doctor names a missing or out-of-date review skill as optional with the skills CLI command that fixes it', async () => {

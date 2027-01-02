@@ -6,9 +6,11 @@
   // takes `late` past a minute old, which base.css turns orange with the arrow. orchestrator is
   // /api/board's, the state the menu reads (joinState), with its limitResets, when the usage limit that pauses it resets.
   // link is 'online', 'offline' (the last board load failed) or 'reconnecting' (a refresh tap is retrying it, and the icon spins).
-  const statusLine = (at, { link = 'online', orchestrator, limitResets } = {}) => {
+  // neverSignedIn is /api/board's: the login that is missing was never made, which the hub page's button words Sign in.
+  const loggedOutWords = (neverSignedIn) => (neverSignedIn ? 'Claude isn’t signed in yet: tap Sign in on' : 'Claude is logged out: tap Reauth on');
+  const statusLine = (at, { link = 'online', orchestrator, limitResets, neverSignedIn = false } = {}) => {
     const reason = link === 'offline' ? "Offline: can't reach the host"
-      : orchestrator === 'loggedout' ? 'Claude is logged out: tap Reauth on the hub page'
+      : orchestrator === 'loggedout' ? `${loggedOutWords(neverSignedIn)} the hub page`
       : orchestrator === 'deaf' ? 'Claude not listening'
       : link === 'reconnecting' ? 'Reconnecting…'
       : orchestrator === 'paused' ? `Paused: Claude’s usage limit is reached, resets ${globalThis.BoardUI.usageClock(limitResets)}`
@@ -137,10 +139,10 @@
     + choices.map(({ id, name, count, tone, on }) => `<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="${id}" aria-checked="${on}"><span class="show-radio"></span><span>${esc(name)}</span><span class="show-n${tone ? ` ${tone}` : ''}">${count}</span></button>`).join('');
   // What the state does to the tasks listed under it, as [its class, its words], '' with nothing to say: waits is whether
   // any task is listed, resets when the usage limit that pauses it ends, in words, and busy whether the busy host holds
-  // something on this board (/api/board's heldBy), which never holds the orchestrator.
-  function stateSays(state, { waits, resets, busy }) {
+  // something on this board (/api/board's heldBy), which never holds the orchestrator. neverSignedIn is statusLine's.
+  function stateSays(state, { waits, resets, busy, neverSignedIn }) {
     if (state === 'down') return ['danger', 'From the saved copy, while the server doesn’t answer.'];
-    if (state === 'loggedout') return ['danger', `Claude is logged out: tap Reauth on <a href="/_hub/">the hub page</a>.${waits ? ' These wait until you do.' : ''}`];
+    if (state === 'loggedout') return ['danger', `${loggedOutWords(neverSignedIn)} <a href="/_hub/">the hub page</a>.${waits ? ' These wait until you do.' : ''}`];
     if (state === 'deaf') return ['danger', waits ? 'It isn’t hearing the board, so these stay here.' : 'It isn’t hearing the board.'];
     if (state === 'paused') return ['', `Claude’s usage limit is reached, so it can’t answer until ${esc(resets)}. What waits on it waits until then, your messages too.`];
     if (waits && (state === 'waking' || state === 'starting')) return ['', 'It takes these once it’s running.'];
@@ -156,11 +158,11 @@
   // foot, always in reach: how to join it; and Exit, while there is a session to stop (canExit) or this page's exit is
   // out (exiting), over why the last one failed (failed, plain text). join is /api/board's (hub/sessions.mjs joinOf),
   // {command, running} or null with no session recorded, which the saved copy holds too.
-  const joinSheet = (join, state, { context = '', wakingSince = null, limitResets = null, waits = false, busy = false, exiting = false, failed = '' } = {}) => {
+  const joinSheet = (join, state, { context = '', wakingSince = null, limitResets = null, neverSignedIn = false, waits = false, busy = false, exiting = false, failed = '' } = {}) => {
     const held = join && state !== 'starting' && state !== 'waking';
     const { word } = globalThis.BoardUI.JOIN_STATES[state];
     const resets = state === 'paused' ? globalThis.BoardUI.usageClock(limitResets) : '';
-    const [tone, says] = stateSays(state, { waits, resets, busy });
+    const [tone, says] = stateSays(state, { waits, resets, busy, neverSignedIn });
     return {
       state: `<div class="orch-top"><p class="join-state">${stateMark(state, resets ? `${word} · resets ${resets}` : word, wakingSince)}</p>${held ? context : ''}</div>${says ? `<p class="orch-says${tone ? ` ${tone}` : ''}">${says}</p>` : ''}`,
       foot: `<div class="orch-join">${joining(join, state)}</div>`

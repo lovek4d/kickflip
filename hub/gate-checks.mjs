@@ -7,9 +7,9 @@ import { tellBoard } from '../board/files.mjs';
 import { sendToBoards } from './boards.mjs';
 import { usagePauseChecks } from './usage.mjs';
 
-// What of a gate holds or frees work, the usage limit that pauses the orchestrator included. Its figures move at every
-// reading and turn nothing.
-const holdOf = (gate) => JSON.stringify([gate.state, gate.manual, gate.near && gate.near.going, gate.codex.past, gate.machine.state, Boolean(gate.limit_resets_at)]);
+// What of a gate holds or frees work, the usage limit that pauses the orchestrator and a Claude not signed in yet
+// included. Its figures move at every reading and turn nothing.
+const holdOf = (gate) => JSON.stringify([gate.state, gate.manual, gate.near && gate.near.going, gate.codex.past, gate.machine.state, Boolean(gate.limit_resets_at), Boolean(gate.neverSignedIn)]);
 
 // boards() → the hub's boards; readMachine() → a machine-gate.mjs reading.
 // → {usage(), host(reading)}, each a check that rejects when it fails; reading is readMachine()'s answer, asked for by

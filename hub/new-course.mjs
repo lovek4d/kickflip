@@ -14,7 +14,9 @@ import { repoName, repoService } from './repos.mjs';
 import { repoInput, cloneFor } from './new-board.mjs';
 import { folderPath, shownFolder } from './folders.mjs';
 import { trustFolder } from './trust.mjs';
+import { neverSignedIn } from './claude-login.mjs';
 import { claimLaunch } from '../shared/launch-claim.mjs';
+import { SIGN_IN_FIRST } from '../shared/run-log.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -71,6 +73,7 @@ const coursePrompt = ({ title, learn, dir, source, read }) => `/teach ${learn}\n
 /** @param {any} input @param {any} [options] */
 export async function requestCourse(input, { run, live, pause, repos = repoService(), changed = () => {} } = {}) {
   const { route, title, learn, source } = details(input);
+  if (neverSignedIn()) refuse(SIGN_IN_FIRST, 409);
   const repo = source && (source.github || source.remote);
   const dir = path.join(pagesHome(), route);
   await withManifestLock(async () => {
@@ -140,6 +143,7 @@ export async function resumeCourse(route, { manifest = readManifest(), run, live
   const running = await live();
   if (!running) refuse('ps gave no answer, so whether its session runs is unknown. Try again in a moment.', 503);
   if (session && running.has(session)) return { route, started: false, session };
+  if (neverSignedIn()) refuse(SIGN_IN_FIRST, 409);
   if (session) {
     const owner = { ...site.owner, repo: site.owner.repo || site.dir };
     const r = await resumeSession(route, { manifest: { ...manifest, sites: { ...manifest.sites, [route]: { ...site, owner } } }, live, run, pause, prompt: nextLesson(title) });

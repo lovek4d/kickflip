@@ -33,7 +33,7 @@ import { liveSessions, sessionRecords, processStarts, ps, verifiedProcess } from
 import { effortArgs, readOrchestratorModel, readThinking } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { CACHE_TTL, lastTurn as transcriptWrite } from './session-activity.mjs';
-import { claudeEnv, loggedOutRoutes } from './claude-login.mjs';
+import { NEVER_SIGNED_IN, claudeEnv, loggedOutRoutes, neverSignedIn } from './claude-login.mjs';
 import { ORCHESTRATOR_SKILL, linkOrchestratorSkill, storedPath, watcherCommand } from '../bin/install.mjs';
 import { boardFiles } from './board-site.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -88,7 +88,7 @@ export async function orchestratorNow(board) {
   const running = await liveSessions();
   const limitResets = readUsageGate().limit_resets_at;
   const { repo, session } = board.owner ?? {};
-  return { listen: await listenState(board, { running, atLimit: () => Boolean(limitResets) }), busy: sessionBusy(board), held: isLoggedOut(board, loggedOutRoutes()), limitResets,
+  return { listen: await listenState(board, { running, atLimit: () => Boolean(limitResets) }), busy: sessionBusy(board), held: isLoggedOut(board, loggedOutRoutes()), neverSignedIn: neverSignedIn(), limitResets,
     lastTurn: repo ? transcriptWrite(repo, session) : null, join: joinOf(board, running) };
 }
 
@@ -523,7 +523,7 @@ export async function orchestratorStep(entry, { listening, live, waiting, counts
   return { action: 'start', deaf: false, entry: { ...e, started_at: at } };
 }
 
-export const isLoggedOut = (board, loggedOut) => loggedOut.has(board.route) || loggedOut.has('login');
+export const isLoggedOut = (board, loggedOut) => [board.route, 'login', NEVER_SIGNED_IN].some((key) => loggedOut.has(key));
 
 // [A bell pushes one summary each time its task goes idle](../docs/adr/2026-12-23-1015-a-bell-pushes-one-summary-each-time-its-task-goes-idle.md)
 // Whether board's orchestrator is out of usage or down, so it can't write a bell's summary: Claude's usage limit is

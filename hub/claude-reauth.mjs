@@ -14,7 +14,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { readJSON } from './boards.mjs';
 import { claudeBin } from './sessions.mjs';
-import { inherited, loggedOutFile, loginRecordFile, saveToken } from './claude-login.mjs';
+import { NEVER_SIGNED_IN, inherited, loggedOutEpisodes, loginRecordFile, neverSignedIn, saveToken } from './claude-login.mjs';
 import { withKickflip } from '../shared/board-cli.mjs';
 
 const LINK_MS = 30_000;
@@ -53,9 +53,12 @@ export function readSetupToken(output) {
 
 const day = (iso) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(iso));
 // The row's words: logged out since the oldest open logged-out episode (logged-out-state.json), else logged in until the
-// expiry the hub last read (claude-login.json). → {out, sub}
+// expiry the hub last read (claude-login.json), and not signed in yet on an account with no login (claude-login.mjs
+// neverSignedIn). → {out, sub, never?: true}
 export function loginView() {
-  const since = Object.values(readJSON(loggedOutFile(), {})).map((e) => e?.since).filter(Boolean).sort()[0];
+  if (neverSignedIn()) return { out: true, never: true, sub: 'not signed in yet' };
+  const { [NEVER_SIGNED_IN]: _, ...episodes } = loggedOutEpisodes();
+  const since = Object.values(episodes).map((e) => e?.since).filter(Boolean).sort()[0];
   if (since) return { out: true, sub: `logged out since ${day(since)}` };
   const { expires_at: expires } = readJSON(loginRecordFile(), {});
   return { out: false, sub: expires ? `logged in, expires ${day(expires)}` : 'logged in' };
@@ -119,7 +122,8 @@ export function reauth({ check = () => {}, sleep = (ms) => new Promise((r) => se
       const read = await until(login, (x) => x.token, TOKEN_MS);
       login.end();
       if (!read) return { error: lastLine(login) || `Claude didn't finish the login in ${TOKEN_MS / 1000} s.` };
-      const restarting = loginView().out;
+      const before = loginView();
+      const restarting = before.out && !before.never;
       saveToken(read.token, { home, now: now() });
       check();
       return { login: loginView(), restarting };

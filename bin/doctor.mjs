@@ -33,7 +33,11 @@ const MIN_NODE = 22;
 // ([A board session refuses instead of prompting](../docs/adr/2026-12-21-2030-a-board-session-refuses-instead-of-prompting.md)).
 const MIN_CLAUDE = '2.1.319';
 // The prereqs init needs before it installs anything; a yours line among them stops init.
-const REQUIRED = ['git', 'node on Claude’s PATH', 'Node 22+', 'gh', 'gh signed in', 'GitHub clone', 'Claude Code', 'Claude Code signed in', 'git identity'];
+const REQUIRED = ['git', 'node on Claude’s PATH', 'Node 22+', 'gh', 'gh signed in', 'GitHub clone', 'Claude Code', 'git identity'];
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+// The one yours line init leaves for after it, which its last line names.
+const SIGN_IN = 'Claude Code signed in';
+const SIGN_IN_STEP = 'One step is left before a board can work: sign in to Claude with the Sign in button on the hub page (kickflip link opens the hub on a device), or run claude auth login.';
 
 const realPath = (file) => { try { return fs.realpathSync(file); } catch { return null; } };
 
@@ -108,12 +112,14 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   if (!claude) add('Claude Code', 'yours', 'not on this session’s PATH', 'npm i -g @anthropic-ai/claude-code');
   else if (newer(MIN_CLAUDE, claudeVersion.split(' ')[0])) add('Claude Code', 'yours', `${claudeVersion} is older than ${MIN_CLAUDE}, so a board session can stop on a permission prompt nobody sees`, 'claude update');
   else add('Claude Code', 'ok', claudeVersion);
-  const claudeAuth = claude && execute(claudeCli, ['auth', 'status']).status === 0;
-  add('Claude Code signed in', claudeAuth ? 'ok' : 'yours', claudeAuth ? 'signed in' : claude ? 'not signed in' : 'needs Claude Code', 'claude auth login');
   // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
-  // whether the hub page's Reauth saved one and only its owner can read it, never what it holds.
+  // whether the hub page saved one, which signs in every Claude the hub starts, and only its owner can read it, never
+  // what it holds.
   const token = tokenFile(home);
   const tokenMode = fs.statSync(token, { throwIfNoEntry: false })?.mode;
+  const claudeAuth = claude && execute(claudeCli, ['auth', 'status']).status === 0;
+  const signedIn = claudeAuth || (claude && tokenMode !== undefined);
+  add(SIGN_IN, signedIn ? 'ok' : 'yours', claudeAuth ? 'signed in' : signedIn ? 'signed in on the hub page' : claude ? 'not signed in' : 'needs Claude Code', 'sign in on the hub page, or run claude auth login');
   if (tokenMode === undefined) add('Claude setup-token', 'ok', 'none saved; the Claudes the hub starts use Claude Code’s own login');
   else add('Claude setup-token', (tokenMode & 0o777) === 0o600 ? 'ok' : 'yours', `${token} is ${(tokenMode & 0o777).toString(8).padStart(4, '0')}`, `chmod 600 ${token}`);
   const unset = git ? ['user.name', 'user.email'].filter((key) => !execute('git', ['config', key]).stdout?.trim()) : [];
@@ -273,7 +279,8 @@ export function doctorLines(items) {
 }
 
 // --fix runs install's steps, then asks through ask(question) → answer about each old board clone no board uses, removing the ones
-// answered yes; with no ask (no terminal to ask in) it removes none.
+// answered yes; with no ask (no terminal to ask in) it removes none. A Claude sign-in left to do ends its report and is no
+// failure of it.
 export async function runDoctor({ fix = false, dryRun = false, json = false, write = console.log, error = console.error, install = runInstall, ask, ...options } = {}) {
   let failed = false;
   if (fix) {
@@ -300,5 +307,8 @@ export async function runDoctor({ fix = false, dryRun = false, json = false, wri
   }
   const items = await doctorReport(options);
   write(json ? JSON.stringify({ items }, null, 2) : doctorLines(items).join('\n'));
-  return { items, exitCode: failed || items.some((entry) => entry.state === 'fixable' || entry.state === 'yours') ? 1 : 0 };
+  const left = items.filter((entry) => entry.state === 'fixable' || entry.state === 'yours');
+  const signInLeft = fix && left.some((entry) => entry.item === SIGN_IN);
+  if (signInLeft && !json) write(SIGN_IN_STEP);
+  return { items, exitCode: failed || left.length > (signInLeft ? 1 : 0) ? 1 : 0 };
 }

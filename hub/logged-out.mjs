@@ -3,13 +3,15 @@
 // The logs of headless runs are read for a final auth error: a board's open runs name theirs, so its route holds the
 // episode and its row goes red; other recent ones count as 'headless'.
 // logged-out-state.json {<route, 'headless' or 'login'>: {since}} holds each open episode; it clears when its finding is gone.
+// An account with no login yet is no episode: NEVER_SIGNED_IN stands there alone, and nothing is pushed
+// (docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import { listBoards, readState, saveJSON } from './boards.mjs';
-import { clearOutage } from './sessions.mjs';
+import { claudeBin, clearOutage } from './sessions.mjs';
 import { deliver } from './push.mjs';
 import { openRunLogs, runLoggedOut } from './login-error.mjs';
-import { loggedOutFile, loginRecordFile, readLogin } from './claude-login.mjs';
+import { NEVER_SIGNED_IN, loggedOutFile, loginRecordFile, noLogin, readLogin } from './claude-login.mjs';
 import { loginFailedAt } from './session-activity.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 
@@ -49,25 +51,33 @@ function headlessLoggedOut(dir, now, open) {
 // orchestrator's last turn failed on the login (session-activity.mjs loginFailedAt), which counts once it is newer than
 // the login the hub last read. A new expiry is a new login: each board logged out before it has its episode and its
 // outage record ended (sessions.mjs clearOutage), so the next session check resumes it as Restart does.
-/** @param {{manifest?: any, now?: Date, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null | Promise<{expires_at: string} | null>), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
+// With no login read, now or before, signedOut() (claude-login.mjs noLogin) says whether the account has none at all, and
+// null leaves what stood. While it has none nothing else is looked for, and its first login ends every board's outage.
+/** @param {{manifest?: any, now?: Date, logDir?: string, stateFile?: string, push?: Function, login?: () => ({expires_at: string} | null | Promise<{expires_at: string} | null>), signedOut?: () => (boolean | null | Promise<boolean | null>), loginFile?: string, failedAt?: (board: any) => number | null, endOutage?: (route: string) => void}} [options] */
 export async function checkLoggedOut({
   manifest, now = new Date(), logDir = logsDir(), stateFile = loggedOutFile(), push = deliver,
-  login = readLogin, loginFile = loginRecordFile(), failedAt = (board) => loginFailedAt(board.owner?.repo, board.owner?.session),
+  login = readLogin, signedOut = () => noLogin({ bin: claudeBin() }), loginFile = loginRecordFile(), failedAt = (board) => loginFailedAt(board.owner?.repo, board.owner?.session),
   endOutage = clearOutage,
 } = {}) {
   const current = await login();
+  const saved = readState(loginFile, {});
+  const none = current || saved.expires_at || saved.signed_in ? false : await signedOut();
   const state = readState(stateFile, {});
   const stored = JSON.stringify(state);
   const next = {};
   const out = { loggedOut: [], pushed: [], resumed: [], failed: [] };
+  if (none ?? state[NEVER_SIGNED_IN]) {
+    if (!state[NEVER_SIGNED_IN]) saveJSON(stateFile, { [NEVER_SIGNED_IN]: { since: now.toISOString() } });
+    return { ...out, loggedOut: [NEVER_SIGNED_IN] };
+  }
+  const first = Boolean(state[NEVER_SIGNED_IN]);
   const found = [];
   const boards = listBoards(manifest);
-  const saved = readState(loginFile, {});
-  let record = saved;
-  if (current && current.expires_at !== saved.expires_at) {
-    record = { expires_at: current.expires_at, seen_at: saved.expires_at ? now.toISOString() : null };
+  let record = none === false && !current && !saved.expires_at ? { ...saved, signed_in: true, ...(first && { seen_at: now.toISOString() }) } : saved;
+  if (first || (current && current.expires_at !== saved.expires_at)) {
+    if (current) record = { expires_at: current.expires_at, seen_at: first || saved.expires_at || saved.signed_in ? now.toISOString() : null };
     for (const board of boards) {
-      if (!state[board.route]) continue;
+      if (!first && !state[board.route]) continue;
       endOutage(board.route);
       delete state[board.route];
       out.resumed.push(board.route);

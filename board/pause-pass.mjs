@@ -17,7 +17,7 @@ export async function pausePass(site, items, gate, { log, stale, reread }) {
   if (work.drop.length) { stale(); work.drop = confirmedDrops(work.drop, await reread(), opts); }
   for (const key of work.ask) {
     const own = gateFor(gate, items.find((i) => i.key === key).forcedAt);
-    if (await requestPause(site, key, { cause: 'usage', words: pausedWords(own) })) log({ call: 'pause', key, result: 'asked', reason: pauseReasonFor(own, 'claude'), inputs: { gate: own } });
+    if (await requestPause(site, key, { cause: 'usage', words: pausedWords(own, 'claude') })) log({ call: 'pause', key, result: 'asked', reason: pauseReasonFor(own, 'claude'), inputs: { gate: own } });
   }
   for (const key of work.drop) {
     await dropPause(site, key);

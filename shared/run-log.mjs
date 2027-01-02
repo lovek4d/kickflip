@@ -30,8 +30,10 @@ const parse = (line) => { try { return JSON.parse(line); } catch { return null; 
 // Each kind of agent's adapter, the half of the seam every board module may load (agents.mjs AGENTS is its launch):
 // its name, and when the usage a gate pauses it on resets, the line that names its session, a line's steps and its subagents, whether a run resumes its session, whether it has
 // the board's MCP tools (else it runs the board's commands in the shell), the model it takes (null for none), whether its log ends in a result event (runFigures), and whether a usage gate (usage-gate.mjs)
-// pauses it, with the pause's words.
+// pauses it, with the pause's words, whole and in a card line's room (holdWords).
 const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
+// What a start of Claude held by no login yet says (hub/claude-login.mjs neverSignedIn).
+export const SIGN_IN_FIRST = "Claude isn't signed in yet. Sign in on the hub page, or run claude auth login.";
 export const ADAPTERS = {
   claude: {
     name: 'Claude',
@@ -39,10 +41,12 @@ export const ADAPTERS = {
     tools: true,
     model: 'opus',
     results: true,
-    // Claude's work pauses at the usage line, until the owner's Keep going covers the window.
-    paused: (gate) => gate.state === 'paused',
+    // Claude's work pauses at the usage line, until the owner's Keep going covers the window, and waits for a first login.
+    paused: (gate) => gate.state === 'paused' || Boolean(gate.neverSignedIn),
     resetsAt: (gate) => gate.resets_at,
-    pauseWords: (gate) => `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`,
+    pauseWords: (gate) => (gate.neverSignedIn ? SIGN_IN_FIRST
+      : `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`),
+    holdWords: (gate) => (gate.neverSignedIn ? 'Claude isn’t signed in yet' : 'usage limit'),
     subagents: subagentsOf,
     // The init event carries the session id.
     session: (line) => { const e = parse(line); return e?.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; },
@@ -77,6 +81,7 @@ export const ADAPTERS = {
     paused: (gate) => gate.codex.past,
     resetsAt: (gate) => gate.codex.resets_at,
     pauseWords: (gate) => `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`,
+    holdWords: () => 'usage limit',
     subagents: () => [],
     session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
     // Codex prints no events or times: each non-blank line but the launch's exit line is a step of text.

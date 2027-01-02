@@ -489,6 +489,16 @@ test('a backed-off poll starts no call for a new send or after a restart before 
   assert.ok(await p.tick());
 });
 
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login yet no call starts, a Retry neither, and the first login brings them back', async () => {
+  const p = poller();
+  write(kf('logged-out-state.json'), { never_signed_in: { since: new Date(START).toISOString() } });
+  assert.deepEqual([await p.poll.run(), await p.poll.run({ retry: true }), p.connector.calls.length], [null, null, 0]);
+  write(kf('logged-out-state.json'), {});
+  await p.tick();
+  assert.equal(p.connector.calls.length, 1);
+});
+
 test('Retry calls at once; a retry that fails leaves the backoff where it was, and one that answers ends it', async () => {
   const { p, minutes } = await gone();
   assert.deepEqual(await minutes(8), [1, 2, 4, 8]);

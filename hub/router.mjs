@@ -25,7 +25,7 @@ import { withFileLock } from './locks.mjs';
 import { failedRead } from '../shared/sure-read.mjs';
 import { claudeBin } from './sessions.mjs';
 import { claudeEnv } from './claude-login.mjs';
-import { readUsageGate } from '../shared/usage-gate.mjs';
+import { heldFor, readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf, sortedPhase } from '../board/ask-from.mjs';
 import { refOf } from '../board/domain.mjs';
 import { isOver } from '../board/is-over.mjs';
@@ -204,11 +204,14 @@ async function drain({ manifest, ask, readTitle, paused }) {
   return { routed, failed, waiting: readQueue().length };
 }
 
-// Routes each queued request in arrival order, unless usage is paused; one drain runs at a time, and a call while one
+// Whether a hold keeps Haiku from running: a usage pause, Pause hub, or no Claude login yet.
+const claudeHeld = () => heldFor(readUsageGate(), 'claude');
+
+// Routes each queued request in arrival order, unless Claude is held; one drain runs at a time, and a call while one
 // runs waits for it, then drains again. A failed call stays queued with its error and one more try. → {routed: [the
 // routed.json entries], failed: [why a filing failed], waiting: how many are still queued}
 let draining = Promise.resolve();
-export function drainRoutes({ manifest = readManifest(), ask = askHaiku, readTitle = ghTitle, paused = () => readUsageGate().state === 'paused' } = {}) {
+export function drainRoutes({ manifest = readManifest(), ask = askHaiku, readTitle = ghTitle, paused = claudeHeld } = {}) {
   const run = draining.catch(() => {}).then(() => drain({ manifest, ask, readTitle, paused }));
   draining = run;
   return run;
@@ -235,11 +238,11 @@ ${text}
 </request>`;
 }
 
-// Haiku answers each ask every board passed (an unplaced entry with no answer), once, unless usage is paused: the answer
+// Haiku answers each ask every board passed (an unplaced entry with no answer), once, unless Claude is held: the answer
 // goes on its New row, and when it came from Slack, is queued for its Slack thread (slack-queue.mjs), which the hub's
 // next Slack call posts signed off. A failed call is tried again each tick, up to ROUTE_TRIES.
 // → {answered: [request ids], failed: [why]}
-export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageGate().state === 'paused' } = {}) {
+export async function answerUnplaced({ ask = askHaiku, paused = claudeHeld } = {}) {
   const answered = [];
   const failed = [];
   if (paused()) return { answered, failed };

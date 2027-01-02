@@ -58,6 +58,12 @@ test('the row reads logged in until the expiry the hub last read, or logged out 
   assert.deepEqual(loginView(), { out: false, sub: 'logged in, expires 16 Dec 2027' });
   fs.writeFileSync(loggedOutFile(), JSON.stringify({ orch: { since: '2026-12-16T09:00:00Z' }, login: { since: '2026-12-15T09:00:00Z' } }));
   assert.deepEqual(loginView(), { out: true, sub: 'logged out since 15 Dec 2026' });
+  // [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+  clear();
+  fs.writeFileSync(loggedOutFile(), JSON.stringify({ never_signed_in: { since: '2026-12-15T09:00:00Z' } }));
+  assert.deepEqual(loginView(), { out: true, never: true, sub: 'not signed in yet' });
+  saveToken(TOKEN, { now: NOW });
+  assert.equal(loginView().out, false, 'a saved token signs in before the next check reads it');
 });
 
 test('the row draws a green subtitle and a plain Reauth logged in, a red one and the orange Reauth logged out, and its steps under it', () => {
@@ -73,6 +79,9 @@ test('the row draws a green subtitle and a plain Reauth logged in, a red one and
   assert.match(outRow, /<span class="st down">logged out since 15 Dec 2026<\/span>/);
   assert.match(outRow, /class="btn act" data-login="reauth" aria-expanded="false">Reauth</);
   assert.match(outRow, /--c:var\(--color-danger\)/);
+  const newRow = loginRow({ out: true, never: true, sub: 'not signed in yet' }, closed);
+  assert.match(newRow, /<span class="st down">not signed in yet<\/span>/);
+  assert.match(newRow, /class="btn act" data-login="reauth" aria-expanded="false">Sign in</);
   const steps = loginRow({ out: false, sub: 'logged in' }, { ...closed, step: 'steps', url: 'https://claude.ai/oauth/authorize?a=1&b=2', code: 'abc' });
   assert.ok(steps.includes('href="https://claude.ai/oauth/authorize?a=1&amp;b=2" target="_blank"'));
   assert.ok(steps.includes('value="abc"') && steps.includes('data-login="submit"') && steps.includes('aria-expanded="true">Reauth'));

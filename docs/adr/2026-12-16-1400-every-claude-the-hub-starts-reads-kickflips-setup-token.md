@@ -1,6 +1,6 @@
 # Every Claude the hub starts reads kickflip's setup-token
 
-Amended by [every board runs in the background, the hub board too](2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md): Reauth runs under the system's `script` command, and no session runs in a tmux pane.
+Amended by [every board runs in the background, the hub board too](2026-12-18-1130-every-board-runs-in-the-background-the-hub-board-too.md): Reauth runs under the system's `script` command, and no session runs in a tmux pane. Amended by [A hub with no Claude login yet says so and holds its work](2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md): with no login yet the row reads "not signed in yet" and its button Sign in, and doctor counts a saved token as signed in.
 
 On 2026-12-11 the hub board's orchestrator read "logged out: run /login" and stayed that way through a Restart. The hub runs as a launchd agent, which can read the macOS Keychain, and Claude Code prefers the Keychain's login when it can read it. The owner logs in over SSH or mosh, where the Keychain can't be read, so `/login` there wrote only `~/.claude/.credentials.json`. The Keychain's copy reached the end of its refresh limit, and every Claude the hub started read that dead copy. A `/login` made anywhere else could not fix them.
 

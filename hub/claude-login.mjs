@@ -21,10 +21,32 @@ async function savedLogin({ platform, home, run }) {
   try { return fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8'); } catch { return null; }
 }
 
-/** @param {string} cmd @param {string[]} args @returns {Promise<{status: number | null, stdout: string}>} */
-const runSecurity = (cmd, args) => new Promise((resolve) => {
-  execFile(cmd, args, { encoding: 'utf8', timeout: 10_000 }, (e, stdout) => resolve({ status: e ? null : 0, stdout }));
+// → {status: its exit code, null when it didn't start or ran over, stdout}
+/** @param {string} cmd @param {string[]} args @param {NodeJS.ProcessEnv} [env] @returns {Promise<{status: number | null, stdout: string}>} */
+const runRead = (cmd, args, env) => new Promise((resolve) => {
+  execFile(cmd, args, { encoding: 'utf8', timeout: 10_000, env }, (e, stdout) => resolve({ status: !e ? 0 : typeof e.code === 'number' ? e.code : null, stdout }));
 });
+
+// security's exit code for an item that isn't in the Keychain; a locked or refused one exits with another.
+const NO_ITEM = 44;
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+// Whether this account has no Claude login of any kind: no setup-token, no saved login in the Keychain or the credentials
+// file, and Claude Code itself (bin, `claude auth status`), which also knows an API key or another provider, says
+// loggedIn false. → true, false, or null when one of them couldn't be read
+/** @param {{bin: string, platform?: string, home?: string, run?: (cmd: string, args: string[], env?: NodeJS.ProcessEnv) => Ran | Promise<Ran>}} options @returns {Promise<boolean | null>} */
+export async function noLogin({ bin, platform = process.platform, home = os.homedir(), run = runRead }) {
+  if (fs.existsSync(tokenFile(home))) return false;
+  if (platform === 'darwin') {
+    const { status } = await run('security', ['find-generic-password', '-s', KEYCHAIN_ITEM, '-w']);
+    if (status !== NO_ITEM) return status === 0 ? false : null;
+  }
+  if (fs.existsSync(path.join(home, '.claude', '.credentials.json'))) return false;
+  const { stdout } = await run(bin, ['auth', 'status'], claudeEnv(process.env, { home }));
+  try {
+    const { loggedIn } = JSON.parse(stdout);
+    return typeof loggedIn === 'boolean' ? !loggedIn : null;
+  } catch { return null; }
+}
 
 // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
 // the hub page's Reauth (claude-reauth.mjs) saves a `claude setup-token` token to tokenFile, 0600, and its own record
@@ -67,7 +89,7 @@ export function claudeEnv(env = process.env, { home = os.homedir() } = {}) {
 // record while its token is saved, else Claude Code's saved login.
 /** @typedef {{status: number | null, stdout: string}} Ran */
 /** @param {{platform?: string, home?: string, run?: (cmd: string, args: string[]) => Ran | Promise<Ran>}} [options] */
-export async function readLogin({ platform = process.platform, home = os.homedir(), run = runSecurity } = {}) {
+export async function readLogin({ platform = process.platform, home = os.homedir(), run = runRead } = {}) {
   const token = fs.existsSync(tokenFile(home)) ? readJSON(tokenRecordFile(home), null) : null;
   if (token?.expires_at) return { expires_at: token.expires_at };
   const text = await savedLogin({ platform, home, run });
@@ -78,10 +100,16 @@ export async function readLogin({ platform = process.platform, home = os.homedir
 }
 
 // logged-out-state.json {<route, 'headless' or 'login'>: {since}}: the open logged-out episodes (logged-out.mjs checkLoggedOut).
-export const loggedOutFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'logged-out-state.json');
+export const loggedOutFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'logged-out-state.json');
 export const loggedOutEpisodes = (file = loggedOutFile()) => readJSON(file, {});
 export const loggedOutRoutes = (file = loggedOutFile()) => new Set(Object.keys(loggedOutEpisodes(file)));
+// The key that stands there alone, as {since}, while the account has no login yet. Its underscores keep it from being a
+// route.
+export const NEVER_SIGNED_IN = 'never_signed_in';
+// Whether Claude has never been signed in here, as the hub's check last found. A setup-token saved since ends it at once.
+export const neverSignedIn = (home = os.homedir()) => Boolean(loggedOutEpisodes(loggedOutFile(home))[NEVER_SIGNED_IN]) && !fs.existsSync(tokenFile(home));
 
 // ~/.claude/kickflip/claude-login.json {expires_at, seen_at, warned?}: the login the hub last read, seen_at when it first
-// read that expiry (null for the first login it ever read), warned the expiry its day-ahead push went out for.
+// read that expiry (null for the first login it ever read, unless the hub had found none before it), warned the expiry its
+// day-ahead push went out for. {signed_in: true, seen_at?} for a login with no expiry to read, such as an API key.
 export const loginRecordFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'claude-login.json');

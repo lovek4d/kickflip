@@ -15,7 +15,7 @@ BoardView.part((B) => {
   // The status line, and the moon right of the title while the owner reads away (hub/presence.mjs ownerTracker).
   const renderStatus = () => {
     B.root.classList.toggle('quiet', quiet(state.fresh?.at));
-    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, orchestrator: state.board?.orchestrator, limitResets: state.board?.limitResets });
+    $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, orchestrator: state.board?.orchestrator, limitResets: state.board?.limitResets, neverSignedIn: state.board?.neverSignedIn });
     renderFaults();
     renderPause(B.pause?.());
     renderJoin();
@@ -185,10 +185,10 @@ BoardView.part((B) => {
     if (!menu.hidden) BoardUI.setHTML(menu, level === 'show' ? BoardUI.boardShowMenu(showChoices()) : BoardUI.boardMenu(joinNow(), menuOptions()));
     if (!joinSheet.open) return;
     const failed = exitFailed && exitFailed.command === session()?.command ? exitFailed.words : '';
-    const { wakingSince, limitResets, heldBy, items } = state.board;
+    const { wakingSince, limitResets, neverSignedIn, heldBy, items } = state.board;
     const { contextLine, setHTML, waitsSplit, waitsBody, joinSheet: sheetParts } = globalThis.BoardUI;
     const split = waitsSplit(state.board, joinNow());
-    const parts = sheetParts(session(), joinNow(), { context: contextLine(B.context?.()), wakingSince, limitResets, waits: split.waiting.length > 0, busy: heldBy === 'busy', exiting, failed });
+    const parts = sheetParts(session(), joinNow(), { context: contextLine(B.context?.()), wakingSince, limitResets, neverSignedIn, waits: split.waiting.length > 0, busy: heldBy === 'busy', exiting, failed });
     setHTML($('#joinState'), parts.state);
     setHTML($('#joinWaits'), waitsBody(split, items, { state: joinNow(), links: B.links }));
     setHTML($('#joinFoot'), parts.foot);

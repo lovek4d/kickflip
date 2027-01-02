@@ -111,6 +111,15 @@ test('at the limit nothing reads thinking or waking up, and a fault that isn’t
   assert.match(out.row, /it-red.*logged out/);
 });
 
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login yet a board reads logged out, and its header and sheet say to sign in', () => {
+  const b = shown(waits, { listen: 'starting', busy: false, held: true, neverSignedIn: true });
+  const { orchestrator, neverSignedIn } = b;
+  assert.equal(orchestrator, 'loggedout');
+  assert.match(ui.statusLine(new Date(NOW).toISOString(), { orchestrator, neverSignedIn }), /title="Claude isn’t signed in yet: tap Sign in on the hub page\. /);
+  assert.match(text(ui.joinSheet({ command: COMMAND, running: true }, ui.joinState({ orchestrator }), { neverSignedIn }).state), /Claude isn’t signed in yet: tap Sign in on/);
+});
+
 test('a build that has paused leaves the row to the orchestrator, and one still running reads working', () => {
   const build = (pause) => ({ files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'One' }] }, agents: { 'T-1': { main: { label: 'Opus builder', started: at(5), pause } } } }] });
   const word = (pause) => row(readNeeds(needsAnswer(shown(build(pause), { ...idle, limitResets: RESETS })))).status.word;

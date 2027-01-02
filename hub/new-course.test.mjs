@@ -72,6 +72,17 @@ test('a name a site, a start or a closed board holds is refused as taken, and th
   assert.equal(readManifest().starting, undefined);
 });
 
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login yet a course is refused with the way to sign in, and leaves no row', async () => {
+  saveJSON(manifestFile, { sites: {} });
+  const marker = path.join(home, '.claude', 'kickflip', 'logged-out-state.json');
+  saveJSON(marker, { never_signed_in: { since: '2027-01-01T00:00:00Z' } });
+  const { calls, run } = claude();
+  try { await assert.rejects(requestCourse({ name: 'Go', learn: 'Go' }, { run, live }), { status: 409, message: /Sign in on the hub page/ }); }
+  finally { fs.rmSync(marker); }
+  assert.deepEqual([calls, readManifest().starting], [[], undefined]);
+});
+
 test('a /teach session that fails to start reads failed on its Starting row, and Dismiss keeps the course folder', async () => {
   saveJSON(manifestFile, { sites: {} });
   const { run } = claude({ status: 1, stdout: '', stderr: 'teach: unknown skill' });

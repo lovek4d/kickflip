@@ -19,7 +19,7 @@ const manifest = { sites: { orch: { route: 'orch', title: 'Orchestrator', cmd: [
 // failedAt is when the orchestrator's last turn failed on the login, by its transcript, or null.
 const run = (failedAt = null) => {
   const sent = [];
-  return checkLoggedOut({ manifest, now: NOW, failedAt: () => failedAt, logDir: logs, stateFile, login: () => null, push: async (m, o) => { sent.push([m, o]); } }).then((r) => ({ ...r, sent }));
+  return checkLoggedOut({ manifest, now: NOW, failedAt: () => failedAt, logDir: logs, stateFile, login: () => null, signedOut: () => null, push: async (m, o) => { sent.push([m, o]); } }).then((r) => ({ ...r, sent }));
 };
 
 // The events a run Claude couldn't log in ends on, as its stream-json log holds them.
@@ -80,7 +80,7 @@ test("a board whose open run's log ends on the login error holds the episode und
   const record = path.join(home, 'app', 'data', 'agents', 'T9.json');
   fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: 'builder-T-9-x.log' } }));
   const sent = [];
-  const check = () => checkLoggedOut({ manifest: other, now: NOW, logDir: logs, stateFile, login: () => null, push: async (m) => { sent.push(m); } });
+  const check = () => checkLoggedOut({ manifest: other, now: NOW, logDir: logs, stateFile, login: () => null, signedOut: () => null, push: async (m) => { sent.push(m); } });
   assert.deepEqual((await check()).loggedOut, ['app']);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, '/');
@@ -174,7 +174,7 @@ function oneRun() {
     fs.renameSync(`${file}.tmp`, file);
   };
   const written = (text, at = NOW) => { fs.appendFileSync(log, text); fs.utimesSync(log, at, at); };
-  const check = () => checkLoggedOut({ manifest: { sites: { app: { route: 'app', title: 'App', cmd: ['node', 'board/server.mjs'], dir: site } } }, now: NOW, logDir, stateFile: path.join(dir, 'state.json'), loginFile: path.join(dir, 'login.json'), login: () => null, push: async () => {} });
+  const check = () => checkLoggedOut({ manifest: { sites: { app: { route: 'app', title: 'App', cmd: ['node', 'board/server.mjs'], dir: site } } }, now: NOW, logDir, stateFile: path.join(dir, 'state.json'), loginFile: path.join(dir, 'login.json'), login: () => null, signedOut: () => null, push: async () => {} });
   return { record, log, logDir, open, written, check };
 }
 
@@ -246,8 +246,8 @@ function loginCheck() {
   const files = { stateFile: path.join(dir, 'state.json'), loginFile: path.join(dir, 'login.json') };
   const sent = [];
   const ended = [];
-  const check = ({ expires = null, now = NOW, failedAt = () => null } = {}) => checkLoggedOut({
-    manifest, now, logDir: path.join(dir, 'logs'), ...files,
+  const check = ({ expires = null, now = NOW, failedAt = () => null, signedOut = () => null } = {}) => checkLoggedOut({
+    manifest, now, logDir: path.join(dir, 'logs'), ...files, signedOut,
     login: () => (expires ? { expires_at: expires } : null), failedAt, endOutage: (route) => ended.push(route), push: async (m, o) => { sent.push([m, o]); },
   });
   return { check, sent, ended, ...files };
@@ -289,6 +289,51 @@ test('a new login ends the logged-out boards\' episodes and outages, so the next
   assert.deepEqual([...loggedOutRoutes(stateFile)], []);
   assert.equal(JSON.parse(fs.readFileSync(loginFile, 'utf8')).seen_at, later.toISOString());
   assert.deepEqual((await check({ expires: at(30 * 24 * HOUR), now: later })).resumed, [], 'once per new login');
+});
+
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('an account with no login yet is marked once with no push, an unread login leaves the mark, and the first login starts every board', async () => {
+  const { check, sent, ended, stateFile, loginFile } = loginCheck();
+  const later = new Date(NOW.getTime() + HOUR);
+  const failedAt = () => NOW.getTime() - HOUR;
+  assert.deepEqual((await check({ failedAt: () => null })).loggedOut, [], 'unread is not none');
+  for (const [signedOut, now] of /** @type {[() => boolean | null, Date][]} */ ([[() => true, NOW], [() => true, later], [() => null, later]])) {
+    assert.deepEqual((await check({ signedOut, now, failedAt })).loggedOut, ['never_signed_in']);
+  }
+  assert.deepEqual(loggedOutEpisodes(stateFile), { never_signed_in: { since: NOW.toISOString() } });
+  const first = await check({ expires: at(30 * 24 * HOUR), now: later, failedAt, signedOut: () => assert.fail('a login was read') });
+  assert.deepEqual([first.loggedOut, first.resumed, ended, sent], [[], ['orch'], ['orch'], []], 'a turn that failed before it no longer counts');
+  assert.deepEqual(loggedOutEpisodes(stateFile), {});
+  assert.deepEqual(JSON.parse(fs.readFileSync(loginFile, 'utf8')), { expires_at: at(30 * 24 * HOUR), seen_at: later.toISOString() });
+  assert.deepEqual((await check({ signedOut: () => assert.fail('a hub that read a login is logged out, never new') })).loggedOut, []);
+});
+
+test('a login with no expiry to read ends the mark too, and is asked for once', async () => {
+  const { check, ended, stateFile } = loginCheck();
+  await check({ signedOut: () => true });
+  await check({ signedOut: () => false });
+  assert.deepEqual([loggedOutEpisodes(stateFile), ended], [{}, ['orch']]);
+  await check({ signedOut: () => assert.fail('asked again') });
+});
+
+test('only a missing token, Keychain item and credentials file, with Claude Code saying so itself, is no login; what can\'t be read is unknown', async () => {
+  const { noLogin } = await import('./claude-login.mjs');
+  const dir = fs.mkdtempSync(path.join(home, 'none-'));
+  const ask = (keychain, said, platform = 'darwin') => noLogin({ bin: 'claude', platform, home: dir, run: (cmd) => (cmd === 'security' ? { status: keychain, stdout: '' } : { status: 1, stdout: said }) });
+  const none = '{"loggedIn": false}';
+  assert.equal(await ask(44, none), true);
+  assert.equal(await ask(0, none), false, 'a saved login');
+  assert.equal(await ask(36, none), null, 'a Keychain SSH can\'t read');
+  assert.equal(await ask(null, none), null);
+  assert.equal(await ask(44, '{"loggedIn": true}'), false, 'an API key');
+  assert.equal(await ask(44, 'error'), null);
+  assert.equal(await ask(36, none, 'linux'), true, 'no Keychain off macOS');
+  for (const file of ['.credentials.json', path.join('kickflip', 'oauth-token')]) {
+    fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', file), '{}');
+    assert.equal(await ask(44, none), false, file);
+    fs.rmSync(path.join(dir, '.claude', file));
+  }
 });
 
 test("an orchestrator whose last turn failed on the login reads logged out until a new login, by the transcript's error field", async () => {

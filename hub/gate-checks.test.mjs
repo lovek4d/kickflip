@@ -55,6 +55,16 @@ test('the usage check tells every board as the usage limit starts and ends, extr
   }
 });
 
+test('the usage check tells every board as the first Claude login ends its hold', async () => {
+  const c = checks();
+  c.gate = usageGate({ claude: claude(50), neverSignedIn: true });
+  await c.usage();
+  c.heard();
+  c.gate = usageGate({ claude: claude(50) });
+  await c.usage();
+  assert.deepEqual(c.heard(), ['/a', '/b']);
+});
+
 test('one machine check runs at a time, and one that fails rejects, telling no board', async () => {
   let runs = 0;
   const c = checks({ check: async () => { runs++; throw new Error('unread'); } });

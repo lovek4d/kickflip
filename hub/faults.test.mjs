@@ -52,6 +52,13 @@ test('a logged-out Claude is one fault naming every board it stopped, from the f
   assert.deepEqual(faults({ listens: { shop: 'logged-out', blog: 'listening' }, heard: { shop: ago(4) } }), [{ kind: 'login', boards: ['Shop'], since: ago(4) }]);
 });
 
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login yet the line says so, counts no time and taps to Sign in', () => {
+  store('logged-out-state.json', { never_signed_in: { since: ago(9) } });
+  assert.deepEqual(drawn({ listens: { shop: 'logged-out', blog: 'logged-out' } }), [{ kind: 'login', boards: ['Shop', 'Blog'], since: null,
+    words: { head: 'Claude isn’t signed in yet', says: 'nothing runs on Shop, Blog until you sign in', tap: { label: 'Sign in', href: '/_hub/' } } }]);
+});
+
 test('a board whose server is down is a fault from when it went down, and a page is none', () => {
   assert.deepEqual(faults({ down: { shop: ago(3), learn: ago(5) } }), [{ kind: 'down', route: 'shop', title: 'Shop', since: ago(3) }]);
   assert.deepEqual(faults({ down: { shop: ago(3) }, servers: ['shop'] }), [{ kind: 'down', route: 'shop', title: 'Shop', since: ago(3) }], 'one line for one server');

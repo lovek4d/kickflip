@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { usageReader, DEFAULT_PAUSE_AT, nearFrom } from '../hub/usage.mjs';
 import { read as readSettingsFile, update as updateSettings, readCodexShare, readClaudeModel } from './hub-settings.mjs';
+import { neverSignedIn } from '../hub/claude-login.mjs';
 import { FOREVER, durationEnd, storedEnd } from '../hub/duration.mjs';
 import { codexStatus, codexStatusReader, effectiveCodexShare } from './codex.mjs';
 import { MACHINE_NORMAL, readMachineState } from './machine-gate.mjs';
@@ -37,7 +38,10 @@ export const pauseUntilWords = (end) => (end === FOREVER ? 'until the owner resu
 // near (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md): under the line, a live Claude
 // window in the near band under it (usage.mjs nearFrom), {window, used, resets_at, from, going}, else null; going while a Keep going near
 // the line (keepGoing.near) covers the window. tasksInProgressCap reads it.
-export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing, hubPause, machine = MACHINE_NORMAL, now = Date.now() } = {}) {
+// neverSignedIn: true, there only while the account has no Claude login yet (hub/claude-login.mjs), holds every Claude
+// agent, one on Force run too, and leaves state alone
+// ([A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)).
+export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing, hubPause, machine = MACHINE_NORMAL, neverSignedIn = false, now = Date.now() } = {}) {
   const line = validPauseAt(pauseAt) ? pauseAt : DEFAULT_PAUSE_AT;
   const past = (reading) => line === 100 ? null : windows.find((key) => {
     const w = reading?.[key];
@@ -61,7 +65,7 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
     ? { pause_at: line, state: 'paused', manual: 'hub', window: null, used: null, resets_at: hubPausedUntil, near: null, codex: codexDetails, machine }
     : { pause_at: line, state: window ? going ? 'going' : 'paused' : 'normal', manual: null, ...hit, near, codex: codexDetails, machine };
   const limit = limitOf(claude, now, keepsGoing);
-  return { ...gate, limit_window: limit?.window ?? null, limit_resets_at: limit?.resets_at ?? null, paused: gate.state === 'paused', banner: bannerOf(gate) };
+  return { ...gate, limit_window: limit?.window ?? null, limit_resets_at: limit?.resets_at ?? null, paused: gate.state === 'paused', banner: bannerOf(gate), ...(neverSignedIn && { neverSignedIn }) };
 }
 
 // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -117,7 +121,7 @@ export function readUsageGate({ home = os.homedir(), now = Date.now() } = {}) {
   reader.now = timeOf(now);
   const settings = readSettingsFile(home);
   return usageGate({ ...reader.usage({ codexShare: readCodexShare(reader.codex(), home) }), pauseAt: settings.pauseAt, keepGoing: settings.keepGoing,
-    hubPause: settings.paused_until, machine: readMachineState(home), now });
+    hubPause: settings.paused_until, machine: readMachineState(home), neverSignedIn: neverSignedIn(home), now });
 }
 
 // docs/adr/2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md
@@ -194,26 +198,28 @@ export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manua
 
 // [Force run runs one task past every hold but the limit itself](../docs/adr/2026-12-29-1400-force-run-runs-one-task-past-every-hold-but-the-limit.md)
 // gate as it stands for a task: nothing holds one on Force run (forced) but its agent's own usage at 100%, so whatever
-// reads a gate for a task reads this one. A Claude limit it can go on past holds nothing (limitOf).
+// reads a gate for a task reads this one. A Claude limit it can go on past holds nothing (limitOf). A Claude not signed
+// in yet has nothing to run with, so that holds it too.
 export const gateFor = (gate, forced) => (!forced ? gate : {
   ...gate, manual: null, near: null, machine: MACHINE_NORMAL, state: gate.limit_resets_at ? 'paused' : 'normal', paused: Boolean(gate.limit_resets_at),
   window: gate.limit_window, used: gate.limit_resets_at ? 100 : null, resets_at: gate.limit_resets_at,
   codex: { ...gate.codex, past: gate.codex.past && gate.codex.used >= 100 },
 });
-// What a forced task whose agent is of kind runs past now, and when the limit that still holds it resets.
+// What a forced task whose agent is of kind runs past now, null while something holds it all the same, and when the
+// limit that holds it resets.
 // → {past: 'pause' (Pause hub) | 'usage' | null, until: ISO or null}
 export function forceRuns(gate, kind) {
   const { paused, resetsAt } = adapterOf(kind);
-  const past = gate.manual ? 'pause' : paused(gate) ? 'usage' : null;
   const held = gateFor(gate, true);
-  return { past, until: paused(held) ? resetsAt(held) : null };
+  if (paused(held)) return { past: null, until: resetsAt(held) };
+  return { past: gate.manual ? 'pause' : paused(gate) ? 'usage' : null, until: null };
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // Whether gate holds an agent of kind: no launch of one goes out, and a running build of it pauses at its next stopping
 // point. Its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own line, any other kind while Claude's
-// work is paused), and Pause hub every kind. A busy host holds no agent, only heavy work
+// work is paused or Claude isn't signed in yet), and Pause hub every kind. A busy host holds no agent, only heavy work
 // ([A busy host holds only heavy work](../docs/adr/2026-12-31-2350-a-busy-host-holds-only-heavy-work.md)).
 // pauseReasonFor words the hold, and pausedWords names it on the card.
 export const heldFor = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
@@ -223,8 +229,8 @@ export const heldFor = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).p
 // line covers the window. Cards already In Progress above it keep running; only new pulls wait.
 export const tasksInProgressCap = (gate, cap) => (gate.near && !gate.near.going ? Math.ceil(cap / 2) : cap);
 export const HUB_PAUSED = 'hub paused';
-export const pausedWords = (gate) => (gate.manual ? HUB_PAUSED : 'usage limit');
+export const pausedWords = (gate, kind) => (gate.manual ? HUB_PAUSED : adapterOf(kind).holdWords(gate));
 // What holds the board server's launch of kind, in a card line's room, or null when heldFor doesn't hold it.
-export const launchHeldWords = (gate, kind) => (heldFor(gate, kind) ? pausedWords(gate) : null);
+export const launchHeldWords = (gate, kind) => (heldFor(gate, kind) ? pausedWords(gate, kind) : null);
 // The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words.
 export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate) : adapterOf(kind).pauseWords(gate));

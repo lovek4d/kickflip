@@ -1,6 +1,6 @@
 // What the sidebar and the hub's page read of whether each board hears its events, and its links to the hub.
 import { linksOf, listenState, readJSON, resumeStateFile } from './boards.mjs';
-import { loggedOutEpisodes } from './claude-login.mjs';
+import { loggedOutEpisodes, neverSignedIn } from './claude-login.mjs';
 import { listenSince } from './home.mjs';
 import { liveSessions } from './live.mjs';
 import { routeRecord } from './routes.mjs';
@@ -20,10 +20,11 @@ export function boardLinksReader({ clock, ps, log }) {
     const running = await liveSessions({ ps });
     const wakes = readJSON(resumeStateFile(), {});
     const episodes = loggedOutEpisodes();
+    const never = neverSignedIn();
     for (const b of boards) {
       try {
         const loggedOut = routeRecord(episodes, b.route);
-        const listen = loggedOut ? 'logged-out' : await listenState(b, { running, wakes, ps });
+        const listen = loggedOut || never ? 'logged-out' : await listenState(b, { running, wakes, ps });
         listens.set(b.route, listen);
         heardSince.set(b.route, listenSince(listen, { wake: routeRecord(wakes, b.route), loggedOut }));
         let c = kept.get(b.route);

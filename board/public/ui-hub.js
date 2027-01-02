@@ -215,9 +215,9 @@
     return `<section class="usage"><h2 class="label" style="margin-top:4px">Usage</h2><div class="group">${blocks}${buffer}</div></section>`;
   }
 
-  // The Claude login row, first on the hub page (hub/claude-reauth.mjs): login is its {out, sub}, the subtitle green
-  // while logged in and red while out, and Reauth, the orange action while out, opens and closes the sign-in steps
-  // under it. s is the steps' state from view-hub.js: step (null, 'starting', 'steps', 'waiting', 'done', 'failed'),
+  // The Claude login row, first on the hub page (hub/claude-reauth.mjs): login is its {out, sub, never}, the subtitle green
+  // while logged in and red while out, and Reauth, the orange action while out, worded Sign in where no login was ever
+  // made (never), opens and closes the sign-in steps under it. s is the steps' state from view-hub.js: step (null, 'starting', 'steps', 'waiting', 'done', 'failed'),
   // url, the sign-in link, error, why a step failed, and restarting, whether a login made while out restarts boards.
   // No token is ever drawn: the hub never sends one.
   function loginRow(login, s) {
@@ -237,7 +237,7 @@
       icon: tile('key', login.out ? 'var(--color-danger)' : 'var(--color-quiet)'),
       title: 'Claude login',
       sub: `<span class="st ${login.out ? 'down' : 'ok'}">${esc(login.sub)}</span>`,
-      trail: `<button type="button" class="btn${login.out ? ' act' : ' quiet'}" data-login="reauth" aria-expanded="${Boolean(s.step)}">Reauth</button>`,
+      trail: `<button type="button" class="btn${login.out ? ' act' : ' quiet'}" data-login="reauth" aria-expanded="${Boolean(s.step)}">${login.never ? 'Sign in' : 'Reauth'}</button>`,
     })}${s.step ? steps[s.step]() : ''}</div>`;
   }
 

@@ -5,6 +5,7 @@
 // faultLines), red, or orange for one with warn: an integration that is on and not ready
 // ([Linear and Slack start off](../docs/adr/2026-12-22-1212-linear-and-slack-start-off.md)).
 import { deafStateFile, readJSON, resumeStateFile } from './boards.mjs';
+import { neverSignedIn } from './claude-login.mjs';
 import { mainCIFile } from './main-ci.mjs';
 import { routeRecord } from './routes.mjs';
 import { slackOn, slackStatus } from './slack.mjs';
@@ -22,7 +23,8 @@ const openBoard = (route, title) => ({ label: `Open ${title}`, href: `/${encodeU
 // words: {head, says, tap: {label, href, out?: opens outside the hub}}, plain text the page draws whatever the kind; the
 // page counts how long from since, on a fault that has one. exit: true marks one about the orchestrator, which its
 // board's Exit ends; no other fault carries it.
-//   {kind: 'login', boards, since}   boards: the title of every board it stopped
+//   {kind: 'login', boards, since}   boards: the title of every board it stopped; since is null
+//                                     while Claude has never been signed in, which is no outage
 //   {kind: 'down', route, title, since}   its server isn't running
 //   {kind: 'server', route, title}
 //   {kind: 'orchestrator', route, title, restarted, error, exit}   its start failed (error) or never listened; restarted, the
@@ -42,7 +44,8 @@ export function hubFaults({ sites, heardSince, servers, now }) {
   if (loggedOut.length) {
     const titles = loggedOut.map((s) => s.title);
     faults.push({ kind: 'login', boards: titles, since: loggedOut.map((s) => heardSince.get(s.route)).filter(Boolean).sort()[0] ?? null,
-      words: { head: 'Claude is logged out', says: `it does nothing on ${titles.join(', ')}`, tap: { label: 'Reauth', href: '/_hub/' } } });
+      words: neverSignedIn() ? { head: 'Claude isn’t signed in yet', says: `nothing runs on ${titles.join(', ')} until you sign in`, tap: { label: 'Sign in', href: '/_hub/' } }
+        : { head: 'Claude is logged out', says: `it does nothing on ${titles.join(', ')}`, tap: { label: 'Reauth', href: '/_hub/' } } });
   }
   for (const { route, title, state, since, listen } of boards) {
     const tap = openBoard(route, title);

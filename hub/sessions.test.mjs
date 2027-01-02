@@ -589,6 +589,7 @@ test('attach refuses a session live in a terminal, and with none running a login
     waking: (route, run) => run(), live: () => new Map(), loggedOut: new Set(), gate: open, ...options });
   await assert.rejects(on({ live: () => new Map([[BOARD_ID, { pid: 1, kind: 'interactive' }]]) }), { reason: 'live' });
   await assert.rejects(on({ loggedOut: new Set(['dev-hub']) }), { reason: 'held', message: /Claude is logged out/ });
+  await assert.rejects(on({ loggedOut: new Set(['never_signed_in']) }), { reason: 'held', message: /Sign in on the hub page/ });
   await assert.rejects(on({ gate: limit }), { reason: 'held', message: /can't start\. Claude's usage limit is reached until 2026-12-25T15:40:00\.000Z/ });
   await assert.rejects(on({ start: async () => { throw new SessionError('claude --bg failed (1)', 'failed'); } }), { reason: 'failed', message: /didn't start: claude --bg failed/ });
   assert.deepEqual(attached, []);

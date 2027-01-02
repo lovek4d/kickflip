@@ -183,6 +183,20 @@ test('Pause hub pauses all new work until its end, over the usage pause and Keep
   assert.equal(pausedLine(gate()), `usage paused ${until} five_hour 90%`);
 });
 
+// [A hub with no Claude login yet says so and holds its work](../docs/adr/2027-01-01-2225-a-hub-with-no-claude-login-yet-says-so-and-holds-its-work.md)
+test('with no Claude login yet every Claude run is held, a forced one too, and no Codex run', (t) => {
+  const f = fixture(t);
+  assert.equal(heldFor(readUsageGate({ home: f.home, now }), 'claude'), false);
+  f.write('logged-out-state.json', { never_signed_in: { since: new Date(now).toISOString() } });
+  const none = readUsageGate({ home: f.home, now });
+  for (const g of [none, gateFor(none, true)]) assert.deepEqual(['claude', 'codex'].map((kind) => heldFor(g, kind)), [true, false]);
+  assert.equal(forceRuns(none, 'claude').past, null, 'it runs past nothing');
+  assert.equal(launchHeldWords(none, 'claude'), 'Claude isn’t signed in yet');
+  assert.match(pauseReasonFor(none, 'claude'), /Sign in on the hub page, or run claude auth login/);
+  f.write('oauth-token', 'x');
+  assert.equal(heldFor(readUsageGate({ home: f.home, now }), 'claude'), false, 'a token saved on the hub page ends it at once');
+});
+
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test("the gate carries the host's state beside the usage pause, which stays its own", (t) => {
   const busy = { state: 'busy', reason: 'memory pressure critical' };

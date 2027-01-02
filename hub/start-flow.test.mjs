@@ -194,6 +194,9 @@ test('a logged-out board starts nothing however many wakes queue, and a login re
   loggedOut = new Set(['login']);
   await check(91 * MIN);
   assert.deepEqual(started, [], 'a passed login expiry holds every board');
+  loggedOut = new Set(['never_signed_in']);
+  await check(91.5 * MIN);
+  assert.deepEqual(started, [], 'so does an account with no login yet');
   loggedOut = new Set();
   await check(92 * MIN);
   await check(93 * MIN);
