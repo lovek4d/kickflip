@@ -140,10 +140,8 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
   #failedStartSheet { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 48px); }
 }
 /* The Hub's word, beside its link, opens host load (ui-sidebar.js loadSheet), a sheet like a failed start's, or Devices. Its
-   tap area is the line's height, and healthy, the quiet one, is in regular weight. Words too long to stand beside "Hub" on
-   a narrow rail take a line of their own below it. */
+   tap area is the line's height. Words too long to stand beside "Hub" on a narrow rail take a line of their own below it. */
 .sidebar .sb-load { flex: none; display: inline-flex; align-self: stretch; align-items: center; justify-content: flex-end; gap: 6px; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0 0 0 auto; padding: 0 12px; border: 0; background: none; font: inherit; font-size: var(--size-status); color: inherit; text-align: left; text-decoration: none; cursor: pointer; border-radius: var(--radius-m); position: relative; z-index: 2; }
-.sidebar .sb-load .it-green .it-w { font-weight: 400; }
 .sidebar .sb-opens { color: var(--muted); font-size: var(--size-body); line-height: 1; }
 @media (hover: hover) { .sidebar .sb-load:hover { box-shadow: inset 0 0 0 1px var(--muted); text-decoration: none; } }
 .sidebar .sb-load:active { background: color-mix(in srgb, var(--text) 10%, transparent); }
@@ -306,9 +304,10 @@ html.sb-update .hub:not(.sidebar .hub)::after { content: ''; position: absolute;
 /* A card's one status (hub/home.mjs statusLine). */
 .sidebar .sb-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; margin-top: 2px; font-size: var(--size-status); }
 /* The one icon and word (ui-icon-text.js iconText): the shape fixes the icon, its size and the gap, on the helper's own
-   inline-flex box, so no parent has to be flex; the colour colours the icon and the word alike. */
-.it { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--it); font-weight: 600; }
-.it-red { --it: var(--color-danger); } .it-orange { --it: var(--color-notice); } .it-blue { --it: var(--color-info); }
+   inline-flex box, so no parent has to be flex; the colour colours the icon and the word alike, and the word is regular,
+   bold only when red, a fault ([A status word is regular](../../docs/adr/2027-01-01-1755-a-status-word-is-regular-and-bold-only-for-a-fault.md)). */
+.it { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--it); font-weight: 400; }
+.it-red { --it: var(--color-danger); font-weight: 600; } .it-orange { --it: var(--color-notice); } .it-blue { --it: var(--color-info); }
 .it-green { --it: var(--color-success); } .it-grey { --it: var(--color-quiet); }
 .it-i { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .it-i svg { display: block; width: 12px; height: 12px; }

@@ -114,10 +114,9 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .waits-title { font-size: var(--size-body); overflow-wrap: anywhere; }
 .waits-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 1px; color: var(--muted); font-size: var(--size-status); }
 /* A row's step takes its age colour, with no dot (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md). */
-.waits-step { font-weight: 600; }
+/* Bold only once its age has turned it orange or red. */
 .waits-step.it-red { color: var(--color-danger); } .waits-step.it-orange { color: var(--color-notice); } .waits-step.it-grey { color: var(--color-quiet); } .waits-step.it-blue { color: var(--color-info); }
-/* A step it is thinking through now. */
-.waits-step.was { font-weight: 400; }
+.waits-step.it-red, .waits-step.it-orange { font-weight: 600; }
 .waits-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 14px 0 4px; font-size: var(--size-status); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .waits-head span { font-weight: 400; text-transform: none; letter-spacing: 0; }
 .waits-now { padding: 0 10px; border: 1px solid var(--line); border-left: 3px solid var(--color-info); border-radius: var(--radius-l); }
@@ -129,7 +128,7 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 #joinState { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .orch-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
 .join-sheet .orch-top > p { margin: 0; }
-.join-sheet .join-state { font-size: var(--size-status); font-weight: 600; }
+.join-sheet .join-state { font-size: var(--size-status); }
 .join-sheet .orch-says { margin-top: 6px; font-size: var(--size-status); color: var(--muted); }
 .join-sheet .orch-says.notice { color: var(--color-notice); font-weight: 600; }
 .join-sheet .orch-says.danger { color: var(--color-danger); font-weight: 600; }

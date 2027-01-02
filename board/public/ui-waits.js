@@ -74,7 +74,7 @@
   function waitsBody({ now, waiting }, items, { state, links = () => ({}) }) {
     const { counted, refText, JOIN_STATES } = globalThis.BoardUI;
     const on = now ? `<h3 class="waits-head">Now</h3><div class="waits-now"><ul class="waits-list">${rowHtml({ ref: now.it.ref || '', title: refText(now.it.title, links(now.it.key)), opens: now.it.key,
-      steps: counted('waits-step it-blue', 'thinking', now.it.workingSince, '') + now.steps.map((w) => `<span class="waits-step was">${refText(w.step, links(w.key))}</span>`).join('') })}</ul></div>` : '';
+      steps: counted('waits-step it-blue', 'thinking', now.it.workingSince, '') + now.steps.map((w) => `<span class="waits-step">${refText(w.step, links(w.key))}</span>`).join('') })}</ul></div>` : '';
     if (waiting.length) return `${on}<h3 class="waits-head">Waiting · ${waiting.length}${TAKES.includes(state) ? '<span>in the order it takes them</span>' : ''}</h3>${waitsList(waiting, items, { links })}`;
     const more = now ? '' : EMPTY[state];
     return `${on}<div class="waits-none">${now || JOIN_STATES[state].colour === 'red' ? '' : CHECK}<p><strong>${now ? 'Nothing else is waiting.' : 'Nothing is waiting.'}</strong></p>${more ? `<p class="small muted">${more}</p>` : ''}</div>`;

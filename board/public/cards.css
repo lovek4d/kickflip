@@ -258,7 +258,8 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .card-alert .card-not-sent { color: var(--color-danger); }
 .card-alert .card-thinking { color: var(--color-info); }
 .card-alert .card-thinking .it-pulse { color: inherit; }
-.card-alert .gray-pulse { font-weight: 400; }
+/* The one live word on this bold row. */
+.card-thinking { font-weight: 400; }
 .card-alert .card-unread { color: var(--color-info); }
 /* Lane headers: Linear-style group bands */
 .lane > summary { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 34px; padding: 5px 12px;
@@ -282,7 +283,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 .new-entry:first-child { border-top: 0; }
 .new-msg { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--size-body); }
 .new-entry .new-line { margin-top: 4px; }
-.new-entry .new-thinking { color: var(--color-info); font-size: var(--size-status); font-weight: 600; }
+.new-entry .new-thinking { color: var(--color-info); font-size: var(--size-status); }
 .new-done, .new-link { color: var(--color-info); font-size: var(--size-status); font-weight: 600; text-decoration: none; }
 .new-entry .new-time { color: var(--muted); font-weight: 400; }
 .new-entry .new-source { color: inherit; }
@@ -293,7 +294,7 @@ details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); ba
 /* docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: a routed row still trying
    boards reads orange, as work does, each pass a muted line; one no board took shows the passes, Haiku's answer in the
    blue reply block the owner reads, and the board picker. */
-.routed-trying { color: var(--color-notice); font-size: var(--size-status); font-weight: 600; }
+.routed-trying { color: var(--color-notice); font-size: var(--size-status); }
 .routed-fault { color: var(--color-danger); font-size: var(--size-status); font-weight: 600; }
 .routed-pass, .routed-passes { font-size: var(--size-status); color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .routed-pass b, .routed-passes b { color: var(--text); font-weight: 600; }

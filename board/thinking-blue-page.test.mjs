@@ -3,6 +3,7 @@
 // and a kept line in its thread, and its board's row in the sidebar. briefing takes its agent's colour, the one its
 // working line has, dot and words, in the live status and the thread: blue for a grill, prototype or reader, orange for
 // a builder. Headless Chrome, the board's own styles.
+// [A status word is regular, and bold only for a fault or an ageing wait](../docs/adr/2027-01-01-1755-a-status-word-is-regular-and-bold-only-for-a-fault.md)
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const SINCE = new Date(Date.now() - 5 * 60_000).toISOString();
 
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-sidebar.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-waits.js', 'ui-threads.js','ui-questions.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-sidebar.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), context);
 const ui = context.BoardUI;
 
 const card = (lane, more = {}) => {
@@ -50,7 +51,51 @@ const kinds = {
   },
 };
 
+// Each status word where it shows, with the weight it reads at: [the word, its weight, the HTML it is in].
+const footer = (html) => `<div class="line6 sub card-alert">${html}</div>`;
+const strip = (entry) => ui.newStrip([{ id: 'n', sent: SINCE, text: 'Hello', ...entry }]);
+const ask = (state) => strip({ question: { from: { words: 'x' }, state, since: SINCE } });
+const row = (colour, word) => `<div class="sidebar">${ui.sidebar({ sites: [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'dot', colour, word }, stale: false, chips: null } }] }, { now: Date.now() })}</div>`;
+const menu = (state) => ui.boardMenu(state);
+const sheet = (state) => `<div class="join-sheet">${ui.joinSheet(null, state).state}</div>`;
+const step = (tone) => ui.waitsList([{ key: 'w/A1', ref: 'A1', title: 'One', step: 'answer it', since: SINCE, tone }], []);
+const WEIGHTS = [
+  ['thinking', 400, footer(ui.outgoingWord({ state: 'working', since: SINCE }))],
+  ['waiting', 400, footer(ui.outgoingWord({ state: 'waiting', since: SINCE }))],
+  ['waking up', 400, footer(ui.outgoingWord({ state: 'starting', since: SINCE }))],
+  ['paused', 400, footer(ui.PAUSED)],
+  ['refused', 600, footer(ui.outgoingWord({ state: 'refused' }))],
+  ['thinking', 400, ask('working')],
+  ['waiting', 400, ask('waiting')],
+  ['Trying', 400, strip({ routed: { id: 'n', text: 'Hello', at: SINCE, trying: true, to: { route: 'a' } } })],
+  ['thinking', 400, message({ kind: 'item-message', eventId: 'e1', reply: null, state: 'working', since: SINCE })],
+  ['thinking', 400, message({ who: 'claude', keptAt: SINCE })],
+  ['Running', 400, '<div class="script-status work">Running on mac…</div>'],
+  ['Failed', 600, '<div class="script-status bad">Failed</div>'],
+  ...[['blue', 'thinking'], ['orange', 'working'], ['grey', 'idle']].map(([colour, word]) => [word, 400, row(colour, word)]),
+  ['down', 600, row('red', 'down')],
+  ['Thinking', 400, menu('working')],
+  ['Not listening', 600, menu('deaf')],
+  ['Thinking', 400, sheet('working')],
+  ['Asleep', 400, sheet('asleep')],
+  ['Logged out', 600, sheet('loggedout')],
+  ['answer it', 400, step('grey')],
+  ['answer it', 400, step('blue')],
+  ['answer it', 600, step('orange')],
+  ['answer it', 600, step('red')],
+];
+
+// Runs in the page: the weight of the words in each of WEIGHTS' cases.
+function weights() {
+  return [...document.querySelectorAll('[data-word-at]')].map((el) => {
+    const word = el.getAttribute('data-word-at');
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (n) => (n.textContent.includes(word) ? 1 : 3)).nextNode();
+    return [word, text ? Number(getComputedStyle(text.parentElement).fontWeight) : null];
+  });
+}
+
 const body = [
+  ...WEIGHTS.map(([word, , html]) => `<div data-word-at="${word}">${html}</div>`),
   ...['todo', 'progress', 'review', 'done'].map((lane) => `<div data-case="a task in ${lane}">${card(lane)}</div>`),
   `<div data-case="a message being read">${message({ kind: 'item-message', eventId: 'e1', reply: null, state: 'working', since: SINCE })}</div>`,
   `<div data-case="a kept line">${message({ who: 'claude', keptAt: SINCE })}</div>`,
@@ -104,6 +149,8 @@ for (const scheme of ['light', 'dark']) {
       await tab.cdp('Page.enable');
       await tab.cdp('Page.navigate', { url });
       await loaded;
+      const weighed = await tab.cdp('Runtime.evaluate', { expression: `(${weights})()`, returnByValue: true });
+      assert.deepEqual(weighed.result.value, WEIGHTS.map(([word, weight]) => [word, weight]));
       const { result } = await tab.cdp('Runtime.evaluate', { expression: `(${colours})()`, returnByValue: true });
       const { orange, agents, blues, cases } = result.value;
       assert.equal(agents.length, (BRIEF_KINDS.length + 1) * 2);

@@ -165,12 +165,13 @@ form[data-reply] .row > .send-actions { flex: 0 0 100%; }
 button.attach { border: 0; background: transparent; padding: 0; }
 button.attach:disabled { opacity: .35; }
 /* The orchestrator's topic, "thinking", on card and thread. */
-.thinking { color: var(--accent); font-size: var(--size-status); font-weight: 600; }
+.thinking { color: var(--accent); font-size: var(--size-status); font-weight: 400; }
 .thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
 /* sending…, waiting… and waking up (ui-progress-bar.js grayPulse), words and dot grey on every line. */
 .gray-pulse, .gray-pulse .it-pulse { color: var(--muted); }
+.gray-pulse { font-weight: 400; }
 /* A New card's "waiting", until the orchestrator picks it up: grey. */
-.pickup-wait { color: var(--muted); font-size: var(--size-status); font-weight: 600; }
+.pickup-wait { color: var(--muted); font-size: var(--size-status); }
 /* Every status line shares this spacing and gutter: the mark sits in the first 23px, and wrapped text hangs under the
    first line's text, never under the mark. A fold's summary hangs the same way inside its box. Each kind keeps only its colour. */
 .status-line { padding: 0 10px; margin: 4px 0; font-size: var(--size-status); overflow-wrap: anywhere; }
@@ -260,7 +261,6 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 /* Every word in it takes that size, whatever its class (docs/adr/2026-12-24-0345-a-messages-footer-is-one-font-size.md). */
 .msg .reply.msg-foot * { font-size: inherit; }
 .msg-foot .foot-status { display: inline-flex; align-items: center; }
-.msg-foot .thinking, .status-line .thinking { font-weight: 400; }
 /* Where a send the board doesn't have is (ui-progress-bar.js sendState), on a message, a tap's line, a New strip row, a
    question and a card's footer: a failed one's red word is a button that tries now, and its X takes it back
    ([A failed send retries by itself, and an X takes it back](../../docs/adr/2026-12-26-1045-a-failed-send-retries-by-itself-and-an-x-takes-it-back.md)).
@@ -314,9 +314,9 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .script-actions button { padding: 9px 14px; }
 .script-run { position: relative; overflow: hidden; touch-action: none; }
 .script-note { margin-top: 6px; }
-.script-status { margin-top: 6px; font-size: var(--size-status); font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.script-status { margin-top: 6px; font-size: var(--size-status); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .script-status.ok { color: var(--color-success); }
-.script-status.bad { color: var(--color-danger); }
+.script-status.bad { color: var(--color-danger); font-weight: 600; }
 .script-status.work { color: var(--color-notice); }
 .script-status.mute { color: var(--color-quiet); }
 .script-fold summary { cursor: pointer; color: var(--muted); font-size: var(--size-status); margin-top: 6px; }
