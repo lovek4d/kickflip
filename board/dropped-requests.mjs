@@ -32,13 +32,15 @@ async function openAgain(site, key, held) {
 
 // What each way a brief is dropped does with the questions its requests were tapped on: the owner's stop, the
 // orchestrator's stop of an agent whose brief it owes nobody again, its message after a stop, its move of the task back
-// to discussing or backlog, and its split or replacement of the task.
+// to discussing or backlog, its split or replacement of the task, and another task that meets them
+// (covered-requests.mjs).
 const ENDINGS = {
   'owner-stop': openAgain,
   'orchestrator-stop': openAgain,
   'orchestrator-message': openAgain,
   'phase-set': openAgain,
   'offered-done': openAgain,
+  covered: openAgain,
 };
 
 // entries are the briefs entries dropped from card key, or from the record of the run that held them, and how is the way.

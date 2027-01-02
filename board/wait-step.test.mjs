@@ -8,6 +8,7 @@ import path from 'node:path';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { buildBoard, orchestratorWaits, REMIND_AFTER, REQUEST_REMIND_AFTER, waitsStep } from './domain.mjs';
+import { remindAfter } from './wait-step.mjs';
 
 const base = Date.parse('2026-11-05T10:00:00Z');
 const at = (min) => new Date(base + min * 60000);
@@ -41,20 +42,36 @@ test('an investigate opens quietly and joins the 10-minute reminder', () => {
   assert.deepEqual(kinds(waitsStep(early.waits, [wait({ kind: 'investigate' })], at(10)).again), ['investigate']);
 });
 
-test("a wait on the owner's act reminds each minute and any other each 10, picked up or not", () => {
+// [A reminder about something already seen comes less and less often](../docs/adr/2027-01-01-2216-a-reminder-about-something-already-seen-comes-less-and-less-often.md)
+test("the owner's act reminds each minute, a wait not picked up each 10, and one picked up twice as late each time, up to 4 hours", () => {
   assert.deepEqual([REQUEST_REMIND_AFTER, REMIND_AFTER], [60000, 600000]);
-  for (const { every, ...more } of [{ kind: 'reply', request: true, every: 1 }, { kind: 'answer', request: true, every: 1 }, { kind: 'intake', every: 10 }, { kind: 'calls', every: 10 }]) {
-    for (const picked of [null, iso(0.5)]) {
-      const w = wait({ ...more, picked });
-      let { waits } = waitsStep([], [w], at(0));
-      for (const nth of [1, 2, 3]) {
-        const due = at(nth * every);
-        assert.deepEqual(waitsStep(waits, [w], new Date(due.getTime() - 1000)).again, [], `${more.kind} not a second early`);
-        const step = waitsStep(waits, [w], due);
-        assert.deepEqual([kinds(step.again), step.waits[0].bumped], [[more.kind], due.toISOString()], `${more.kind} at its ${nth * every} minutes`);
-        waits = step.waits;
-      }
-    }
+  const minutes = (w) => [0, 1, 2, 3, 4, 5, 6, 500].map((reminded) => remindAfter(w, reminded) / 60000);
+  assert.deepEqual(minutes({ request: true, picked: null }), Array(8).fill(1));
+  assert.deepEqual(minutes({ request: true, picked: iso(0) }), Array(8).fill(1));
+  assert.deepEqual(minutes({ picked: null }), Array(8).fill(10));
+  assert.deepEqual(minutes({ picked: iso(0) }), [10, 20, 40, 80, 160, 240, 240, 240]);
+});
+
+// The minutes at which wait w, checked each minute to last, is reminded of.
+const remindedAt = (w, last, waits = waitsStep([], [w], at(0)).waits, from = 1) => {
+  const minutes = [];
+  for (let min = from; min <= last; min++) {
+    const step = waitsStep(waits, [w], at(min));
+    if (step.again.length) minutes.push(min);
+    waits = step.waits;
+  }
+  return { minutes, waits };
+};
+
+test('a picked-up wait is reminded of later each time, and one that changes starts again from the change', () => {
+  assert.deepEqual(remindedAt(wait({ kind: 'calls' }), 35).minutes, [10, 20, 30]);
+  assert.deepEqual(remindedAt(wait({ kind: 'reply', request: true, picked: iso(0.5) }), 3).minutes, [1, 2, 3]);
+  const picked = wait({ kind: 'calls', picked: iso(0.5) });
+  const before = remindedAt(picked, 100);
+  assert.deepEqual(before.minutes, [10, 30, 70]);
+  assert.equal(before.waits[0].reminded, 3);
+  for (const change of [{ next: 'Land it again' }, { picked: iso(100) }]) {
+    assert.deepEqual(remindedAt({ ...picked, ...change }, 135, before.waits, 101).minutes, [111, 131], JSON.stringify(change));
   }
 });
 
@@ -71,14 +88,14 @@ test('nothing reminds while the turn goes on or in the minute after it, and a ne
   }
 });
 
-test('a reminder names every wait owed, none in another\'s hands and none that only wakes once, and each counts from it again', () => {
+test('a reminder names each wait due and no other, none in another\'s hands and none that only wakes once', () => {
   const list = [wait({ key: 'w/A1', kind: 'calls' }), wait({ key: 'w/A2', kind: 'ask', since: iso(8), owed: iso(8) }), wait({ key: 'w/A3', owed: null }), wait({ key: 'w/A4', kind: 'turn' })];
   const early = waitsStep([], list.filter((w) => w.kind !== 'ask'), at(0));
   const { waits } = waitsStep(early.waits, list, at(8));
   const step = waitsStep(waits, list, at(10));
-  assert.deepEqual(step.again.map((w) => w.key), ['w/A1', 'w/A2']);
-  assert.deepEqual(waitsStep(step.waits, list, at(19)).again, []);
-  assert.deepEqual(waitsStep(step.waits, list, at(20)).again.map((w) => w.key), ['w/A1', 'w/A2'], 'one reminder for both');
+  assert.deepEqual(step.again.map((w) => w.key), ['w/A1'], 'the one opened since is not due');
+  assert.deepEqual(waitsStep(step.waits, list, at(18)).again.map((w) => w.key), ['w/A2']);
+  assert.deepEqual(waitsStep(step.waits, list, at(20)).again.map((w) => w.key), ['w/A1', 'w/A2'], 'one reminder for both once both are due');
 });
 
 test('a stored wait with no reminder time counts from its since, and its reminder carries what the wake prints', () => {

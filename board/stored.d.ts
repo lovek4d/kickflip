@@ -378,6 +378,8 @@ export interface Item {
   briefs?: ItemBrief[];
   /** the owner's Visual requests nobody has shown a page or image for, oldest first (visual-requests.mjs) */
   visual_requests?: VisualRequest[];
+  /** the task, by key, that meets every Grill, Prototype and Visual request made on this one up to at (covered-requests.mjs) */
+  covered?: { by: string; at: string };
   gates?: Record<string, string>;
   release?: { version: string; tag: string; pkg?: string; since: string; state?: string; state_at?: string; url?: string; failure?: string };
   install?: { url: string; sha?: string; label?: string; built_at?: string };

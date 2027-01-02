@@ -47,6 +47,20 @@ async function answered(site, id, f, posted) {
   return ended.length ? { ...posted, lines: [...(posted?.lines ?? []), ...ended] } : posted;
 }
 
+// Posts the message on the task named by id with post(), and with --covered-by ends the task's requests another task
+// meets. What refuses that is checked before the message is posted. → posted, with a line for what ended
+async function covering(site, id, f, post) {
+  if (f['covered-by'] === undefined) return post();
+  const { coverOf, endCovered } = await import('./covered-requests.mjs');
+  const key = await taskOf(site, id);
+  const covered = await coverOf(site, key, f['covered-by']);
+  const posted = await post();
+  return { ...posted, lines: [...(posted?.lines ?? []), await endCovered(site, key, covered)] };
+}
+const COVERED_BY = value("the task that meets what the owner asked for here with Grill, Prototype or Visual, such as the one its drawing is on: ends every such request open on this task and links the two", {
+  value: '<file>/<id>', more: "The orchestrator's alone. Refused on a task with no such request open. A question the request was tapped on reads open again.",
+});
+
 const QUESTIONS = { value: '<json>', more: 'Checked first, then the message is posted and the questions asked after it, so the thread reads message then questions.' };
 // [An agent attaches images to its thread messages](../docs/adr/2026-12-25-2100-an-agent-attaches-images-to-its-thread-messages.md)
 const IMAGE = path('an image the message shows, for a picture that speaks for itself; visual add is for a page', {
@@ -96,6 +110,7 @@ export const THREAD_COMMANDS = {
         value: "'<ref>'", list: true,
         more: "A reply that posts to a Slack thread draws only on its task: it is refused when it names a PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its ask or thread. No flag lets a task key through.",
       }),
+      'covered-by': COVERED_BY,
       summary: SUMMARY,
       keep: on('you go on working: the reply reads thinking… until your next one without it'),
       ref: REF,
@@ -107,7 +122,7 @@ export const THREAD_COMMANDS = {
     said: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : `${id.includes('/') ? `answered ${await card(site, id)}: the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`}${await bellSaid(site, id, f)}`),
     run: async (site, [id], f) => {
       if (f['no-reply']) {
-        if (id.includes('/') || [f.text, f.file, f.image, f.title, f.questions, f.note, f['allow-ref'], f.summary, f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+        if (id.includes('/') || [f.text, f.file, f.image, f.title, f.questions, f.note, f['allow-ref'], f['covered-by'], f.summary, f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
         return store.markNoReply(site, id);
       }
       // Notes' answers are words enough, so --note goes with neither.
@@ -138,7 +153,7 @@ export const THREAD_COMMANDS = {
         if (mark) await (await import('./reply-mark.mjs')).markAfterReply(site, mark);
         return written;
       };
-      return answered(site, id, f, await withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), post, id.includes('/') ? id : undefined)));
+      return covering(site, id, f, async () => answered(site, id, f, await withSummary(site, id, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), post, id.includes('/') ? id : undefined))));
     },
   },
   thread: {
@@ -158,6 +173,7 @@ export const THREAD_COMMANDS = {
         value: '<file>',
         more: 'The task gets a card with the whole script, "Runs on <host> as <user>", and Run (held) and Decline, and reads Action needed until the owner runs or declines it; a newer offer replaces it. It runs 10 minutes at most, and a script-result event brings back its exit code and output tail.',
       }),
+      'covered-by': COVERED_BY,
       summary: SUMMARY,
       keep: on('you go on working: the line reads thinking… until your next one without it, while commands on other tasks go through', {
         more: "It says what you will do before a long read or run. An agent's start on the task, --keep on another task, item set --let-go and your turn's end stop it too.",
@@ -179,9 +195,12 @@ export const THREAD_COMMANDS = {
         await store.refuseUnborn(site, f.text);
         refs = refsWith(f, [f.text, f.summary, ...questionWords(asked)]);
         store.agentMessage(f.text, refs);
-      } else if (f.ref !== undefined || f.summary !== undefined) throw new UsageError(`${f.ref !== undefined ? '--ref' : '--summary'} goes with your own words; a comment brought in with --via stays as its author wrote it`);
-      const posted = await withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs, images })));
-      return ownWords(f) && f.via === undefined ? answered(site, key, f, posted) : posted;
+      } else {
+        const own = ['ref', 'summary', 'covered-by'].find((name) => f[name] !== undefined);
+        if (own) throw new UsageError(`--${own} goes with your own words; a comment brought in with --via stays as its author wrote it`);
+      }
+      const post = () => withSummary(site, key, f, refs, () => withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs, images })));
+      return ownWords(f) && f.via === undefined ? covering(site, key, f, async () => answered(site, key, f, await post())) : post();
     },
   },
   'visual add': {

@@ -57,8 +57,9 @@
 //   site-removed: …           the route left the manifest: stop, don't relaunch
 // On start it writes <site dir>/data/watcher.json {pid, since, last_wake?}, last_wake the last wake of the watcher before it, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
-// It exits printing `watcher-updated: …` when wait-events.mjs or a module it imports changed since it started
-// (../shared/code-stamp.mjs), its events left for the next watcher: the session relaunches it, as for any exit.
+// When wait-events.mjs or a module it imports changed since it started (../shared/code-stamp.mjs), it goes on as the new
+// code in its own process (startAgain), printing nothing, its events left for the new code to tell of. Where it can't,
+// it exits printing `watcher-updated: …`, and the session relaunches it, as for any exit.
 // An idle pass reads neither its code nor its logs: each is read again only once a file of it moved
 // (docs/adr/2026-12-26-0945-noticing-new-code-or-lines-reads-only-what-moved.md).
 // It first stops the watcher that file records for the same route and session (../hub/boards.mjs stopPreviousWatcher),
@@ -68,6 +69,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher, withTasks } from '../hub/boards.mjs';
@@ -120,7 +122,7 @@ function logReader() {
 // Each log's cursor past every line it holds now.
 const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, cursorAt(parts)]));
 
-const UPDATED = "watcher-updated: kickflip's code changed; relaunch the watcher";
+const UPDATED = "watcher-updated: kickflip's code changed and the watcher couldn't start again on it; relaunch the watcher";
 const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
 // What the session does about a pause, and about a hub link that doesn't reach the board.
 const HELD = 'paused: the board starts the work a pause stopped once it lifts, so start no build, lander or helper by hand';
@@ -203,20 +205,40 @@ export function logChanges(files, heard) {
   return () => { for (const watcher of watchers) watcher.close(); };
 }
 
+// [A watcher starts again by itself when its own code changes](../docs/adr/2027-01-01-2215-a-watcher-starts-again-by-itself-when-its-own-code-changes.md)
+// What the code that starts again is told, as JSON in its environment: {hash, parents}, the hash it is started for and
+// the session's processes as the watcher first saw them.
+const AGAIN = 'KICKFLIP_WATCHER_AGAIN';
+// Goes on as the code on disk, in this process: the same pid, parent, command and output, so the session's background
+// task never ends. The code is loaded once in a process of its own first, where the usage error (exit 2) says it loads.
+// → only when it couldn't: the code doesn't load, or this node has no execve (22.15 has)
+/** @param {{hash: string, parents: any[]}} told */
+async function startAgain(told) {
+  const [entry, ...args] = process.argv.slice(1);
+  const code = await new Promise((resolve) => { execFile(process.execPath, [...process.execArgv, entry], { timeout: 30_000 }, (e) => resolve(e?.code)); });
+  if (code !== 2 || !process.execve) return;
+  try {
+    process.execve(process.execPath, [process.execPath, ...process.execArgv, entry, ...args], { ...process.env, [AGAIN]: JSON.stringify(told) });
+  } catch {}
+}
+
 // Watches one site for the session until an event wakes it, printing through log, and returns the exit code.
 // hear(files, heard) calls heard as a watched log is written and returns a function that stops it (the command passes
 // logChanges; none leaves the 2 s look alone), sleep(ms) paces that look, sessionGone() says whether the session that
-// launched the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines. A
-// test drives each of them.
-/** @param {{ route: string, session: string, entry?: string, hear?: (files: string[], heard: () => void) => (() => void), sleep?: (ms: number) => Promise<any>, sessionGone: () => any, log?: (line: string) => void, pid?: number, links?: (dir: string) => string[] }} options */
-export async function watch({ route, session, entry = fileURLToPath(import.meta.url), hear = () => () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
+// launched the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines.
+// again(hash) starts the watcher again on the code of that hash, returning only when it can't, and startedOn is the hash
+// it was started again for, which keeps the watcher.json it already has. A test drives each of them.
+/** @param {{ route: string, session: string, entry?: string, startedOn?: string, again?: (hash: string) => Promise<void>, hear?: (files: string[], heard: () => void) => (() => void), sleep?: (ms: number) => Promise<any>, sessionGone: () => any, log?: (line: string) => void, pid?: number, links?: (dir: string) => string[] }} options */
+export async function watch({ route, session, entry = fileURLToPath(import.meta.url), startedOn, again = async () => {}, hear = () => () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
   const s0 = siteOf(route);
   if (!s0) { log(REMOVED); return 0; }
   // The cursor carries the counts across relaunches, so a line written while no watcher
   // ran is still reported. Without it, the first run starts from the current counts.
   const cursorFile = path.resolve(s0.dir, 'data', `.watch-cursor-${session}.json`);
   const watcherFile = path.resolve(s0.dir, 'data', 'watcher.json');
-  const startedOn = codeOf(entry).hash;
+  const runs = startedOn ?? codeOf(entry).hash;
+  // The changed code the last look found, which the next must find unchanged: a land writes its files one by one.
+  let settling;
   await stopPreviousWatcher(s0.dir, route, session);
   const readLogs = logReader();
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
@@ -239,10 +261,13 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
     // Told to the board server, as a store write is: the start ends the session's turn, so another board's question
     // picked up in it reads waiting on the page now (board/domain.mjs turnOf). last_wake is the wake that began the turn
     // it was launched in, which the Stop hook's check of that turn counts from (board/left-idle.mjs).
-    let before = {};
-    try { before = JSON.parse(fs.readFileSync(watcherFile, 'utf8')); } catch {}
-    const last_wake = before.woke_at ?? before.last_wake;
-    await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString(), ...(last_wake && { last_wake }) }));
+    // One started again is the same watcher to the board: its start ended no turn.
+    if (!startedOn) {
+      let before = {};
+      try { before = JSON.parse(fs.readFileSync(watcherFile, 'utf8')); } catch {}
+      const last_wake = before.woke_at ?? before.last_wake;
+      await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString(), ...(last_wake && { last_wake }) }));
+    }
   } catch {}
   // A board's first delivery stamp is written now if it has none, so the owner's words sent from here read waiting
   // until inbox read hands them over, not handed when sent (board/domain.mjs handedAt).
@@ -279,10 +304,19 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       if (s === null) { log(REMOVED); return 0; }
       if (s.owner?.session && s.owner.session !== session) { log(`handed-over ${JSON.stringify(s.owner)}: another session owns the route now, so stop and don't relaunch the watcher`); return 0; }
       if ((goneBy = await sessionGone())) return 0;
-      // The code this watcher runs changed on disk (a land, an update): exit by itself, its events left for the next
-      // watcher, so the session relaunches it on the new code
-      // (docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md).
-      if (codeOf(entry).hash !== startedOn) { log(UPDATED); return 0; }
+      // The code this watcher runs changed on disk (a land, an update): start again on it once it settles, its events
+      // left for the new code.
+      const code = codeOf(entry).hash;
+      if (code !== runs) {
+        if (code === settling) {
+          await again(code);
+          log(UPDATED);
+          return 0;
+        }
+        settling = code;
+        continue;
+      }
+      settling = undefined;
       // Each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
       const gate = readUsageGate();
@@ -380,10 +414,12 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const [route, session] = process.argv.slice(2);
   if (!route || !session) { console.error('usage: wait-events.mjs <route> <session-id>'); process.exit(2); }
-  const parents = [process.ppid, await parentOf(process.ppid)];
+  const told = process.env[AGAIN] ? JSON.parse(process.env[AGAIN]) : null;
+  delete process.env[AGAIN];
+  const parents = told?.parents ?? [process.ppid, await parentOf(process.ppid)];
   const sessionGone = confirmed(async () => {
     parents[1] ??= await parentOf(parents[0]);
     return sessionGoneWhy(session, parents);
   });
-  process.exit(await watch({ route, session, hear: logChanges, sessionGone }));
+  process.exit(await watch({ route, session, startedOn: told?.hash, again: (hash) => startAgain({ hash, parents }), hear: logChanges, sessionGone }));
 }

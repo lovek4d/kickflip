@@ -243,7 +243,7 @@
 //                                Each card that joins the list of cards idle on the orchestrator (domain.mjs
 //                                orchestratorWaits), kept in data/orchestrator-waits.json for the watcher, appends
 //                                orchestrator-waits {opened: [{key, ref, title, kind, since}], again}, again naming
-//                                every wait owed when a reminder is due
+//                                each wait whose reminder is due
 //                                (domain.mjs waitsStep), and each wait that clears, or wakes nobody, appends
 //                                waits-history {opened, cleared}, checked on every board change and each minute
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its

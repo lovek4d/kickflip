@@ -3,6 +3,7 @@
 // words, files or question sent with it. The orchestrator answers with an image or a page (visual-answers.mjs), or
 // briefs a reader to draw the page, whose page answers it. readers holds when each such brief was written.
 import { READER } from './agent-kinds.mjs';
+import { orCovered } from './planner-requests.mjs';
 
 /** @typedef {import('./stored.d.ts').VisualRequest} VisualRequest */
 
@@ -28,5 +29,5 @@ export function visualWait(it) {
   const open = it.lane === 'done' ? [] : it.visualRequests.filter((r) => !r.readers?.some(has));
   if (!open.length) return null;
   const words = open.map((r) => r.text || r.note).filter(Boolean).map((w) => `"${w}"`).join(' and ');
-  return { kind: 'visual', since: open[0].at, next: `Show the owner what they asked to see${words ? `, ${words}` : ', what the thread last discussed'}: an image (thread ${it.key} --text --image), a page (visual add ${it.key} --file --title), or a reader that draws a page too long to draw yourself (item_brief ${it.key} --kind reader --format page). Words alone leave it waiting. When it is about how the product should look, say so in the thread and brief a prototype, which takes it over` };
+  return { kind: 'visual', since: open[0].at, next: `Show the owner what they asked to see${words ? `, ${words}` : ', what the thread last discussed'}: an image (thread ${it.key} --text --image), a page (visual add ${it.key} --file --title), or a reader that draws a page too long to draw yourself (item_brief ${it.key} --kind reader --format page). Words alone leave it waiting. When it is about how the product should look, say so in the thread and brief a prototype, which takes it over${orCovered(it.key)}` };
 }

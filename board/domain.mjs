@@ -42,7 +42,7 @@ import { actionOf, asking, closeOf, ownerNextOf } from './owner-action.mjs';
 import { OWNER_WORDS, reviewWords } from './next-words.mjs';
 import { briefsDue, resumesDue, unlaunched } from './briefs-due.mjs';
 import { agentsOf } from './card-agents.mjs';
-import { isRequest, planningOf } from './planner-requests.mjs';
+import { isRequest, planningOf, requestWaits } from './planner-requests.mjs';
 import { startOf } from './ask-start.mjs';
 import { awaitsCheck, canGoOn, checkingSince, closedAt, dueRerun, handedBackAt, isLanding, landRests,landRound, newestBuild, unverifiedCalls } from './land-records.mjs';
 import { closedByOwner } from './close-cause.mjs';
@@ -385,7 +385,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     reviewers: reviewers.map((r) => r.name), extraReviewers: extras && extras.map(({ id, name }) => ({ id, name })), lastReviewerOff, review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
-    grilling: planningOf('grill', events, allRuns, askedAt), prototyping: planningOf('prototype', events, allRuns, askedAt),
+    grilling: planningOf('grill', events, allRuns, askedAt, it.covered), prototyping: planningOf('prototype', events, allRuns, askedAt, it.covered),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, and the kind whose brief the orchestrator owes (briefing).
     briefs: it.briefs || [], briefing, visualRequests: it.visual_requests || [],
@@ -1390,10 +1390,8 @@ function laneSinceOf(it) {
 }
 
 function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
-  const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === READER && !b.brief) ?? null;
-  const briefed = (kind) => it.briefs.some((b) => b.kind === kind);
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
   const unasked = unaskedOf(it, facts);
   const idle = Boolean(it.builder?.stale && !it.builder.alive);
@@ -1444,8 +1442,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, startFailed, hands }) {
       !halted && it.builder?.stale && !(it.blocked && !it.builder.planner) && !(idle && (facts.ask || unblocked || landing)) && buildStale(it),
       awaitsCheck(it) && checkStep(it, facts, halted || landing),
       landing,
-      it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
-      it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
+      ...requestWaits(it, facts),
       unasked && { kind: 'unasked', since: unasked.at, next: kindNow(unasked.kind) === READER
         ? 'Its reader ended without its report: read its log, then brief the reader again, or say in the thread why it needs none'
         : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or say in the thread why it needs none` },

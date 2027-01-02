@@ -1,5 +1,7 @@
 # A watcher exits by itself when its own code changes
 
+Amended by [a watcher starts again by itself when its own code changes](2027-01-01-2215-a-watcher-starts-again-by-itself-when-its-own-code-changes.md): it goes on as the new code in the same process, and exits only when it can't.
+
 Supersedes [A board server that starts stops its board's watcher](2026-12-09-1500-a-board-server-that-starts-stops-its-boards-watcher.md).
 
 A watcher runs the code it started with, and a land or update can change that code under it (the event log moving into day files left a watcher watching a file nothing wrote). The board server's stop at every start fixed that, but every land of kickflip restarts every board server, so every board read not listening, several times an hour, until its session relaunched the watcher.

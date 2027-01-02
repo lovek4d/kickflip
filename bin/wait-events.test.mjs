@@ -10,6 +10,7 @@ import { watch as watchInProcess, confirmed, logChanges } from './wait-events.mj
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { tellOnWrite } from '../board/files.mjs';
+import { codeOf } from '../shared/code-stamp.mjs';
 import { localDay } from '../shared/retention.mjs';
 
 const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
@@ -18,8 +19,8 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 // next, or exits. It reads the home from HOME, so the test points that at its own for its length, and its session
 // never dies unless the test says so. It hears no file change unless the test passes hear, so only its sleeps' ends
 // make it look, as in a folder that can't be watched.
-/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => any, links?: () => any[], entry?: string, hear?: (files: string[], heard: () => void) => (() => void) }} [options] */
-function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry, hear } = {}) {
+/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => any, links?: () => any[], entry?: string, again?: (hash: string) => Promise<void>, hear?: (files: string[], heard: () => void) => (() => void) }} [options] */
+function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry, again, hear } = {}) {
   const savedHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = savedHome; });
@@ -28,7 +29,7 @@ function inProcess(t, home, { pid, session = 's1', gone = () => false, links = (
   let reached = null;
   let finished = false;
   const sleep = () => new Promise((resolve) => { release = resolve; reached?.(); });
-  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), ...(entry && { entry }), ...(hear && { hear }), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
+  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), ...(entry && { entry }), ...(again && { again }), ...(hear && { hear }), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
   const arrival = () => (release || finished ? Promise.resolve() : new Promise((resolve) => { reached = resolve; }));
   const step = async () => {
     await arrival();
@@ -202,8 +203,8 @@ function shop(t) {
     pids.push(c.pid);
     return c;
   };
-  const watch = () => {
-    const child = spawn(process.execPath, [WATCHER, 'shop', 's1'], { env });
+  const watch = (watcher = WATCHER) => {
+    const child = spawn(process.execPath, [watcher, 'shop', 's1'], { env });
     pids.push(child.pid);
     let stdout = '';
     child.stdout.on('data', (d) => { stdout += d; });
@@ -235,8 +236,53 @@ test("a watcher whose session dies exits without taking the next event, so the r
   assert.ok(watcherRecord().woke_at <= watcherRecord().exited_at, 'a wake on an event records woke_at before its exit');
 });
 
-// docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md
-test("a watcher exits by itself when its code or a module it imports changes, and leaves other files and its events alone", async (t) => {
+// [A watcher starts again by itself when its own code changes](../docs/adr/2027-01-01-2215-a-watcher-starts-again-by-itself-when-its-own-code-changes.md)
+test('a watcher whose code changed goes on as the new code in the same process, printing nothing and missing no event, and exits saying so when the new code does not load', async (t) => {
+  const { home, dir, add, watcherRecord, watch } = shop(t);
+  ownSession(home, 's1');
+  // A copy of the watcher's own code, which the test may change.
+  const root = tempDir('watcher-copy-');
+  for (const folder of ['bin', 'board', 'board/public', 'hub', 'shared', 'tickets']) {
+    const from = fileURLToPath(new URL(`../${folder}`, import.meta.url));
+    fs.mkdirSync(path.join(root, folder), { recursive: true });
+    for (const name of fs.readdirSync(from)) if (/(?<!\.test)\.m?js$/.test(name)) fs.copyFileSync(path.join(from, name), path.join(root, folder, name));
+  }
+  const copy = path.join(root, 'bin', 'wait-events.mjs');
+  const module = path.join(root, 'shared', 'file-mark.mjs');
+  const ran = path.join(root, 'ran');
+  const waiting = async () => {
+    const w = watch(copy);
+    let errors = '';
+    w.child.stderr.on('data', (d) => { errors += d; });
+    /** @type {PromiseWithResolvers<string>} */
+    const { promise: waits, resolve } = Promise.withResolvers();
+    const look = () => { const record = watcherRecord(); if (record?.pid === w.child.pid && record.checks >= 1) resolve('waits'); };
+    const records = fs.watch(path.join(dir, 'data'), look);
+    look();
+    const state = await Promise.race([waits, w.done.then(() => 'ended')]);
+    records.close();
+    assert.equal(state, 'waits', `the watcher ended before it waited: ${errors}`);
+    return w;
+  };
+  const w = await waiting();
+  const { since } = watcherRecord();
+  fs.appendFileSync(module, `\nfs.writeFileSync(${JSON.stringify(ran)}, String(process.pid));\n`);
+  add('ask');
+  const { code, stdout } = await w.done;
+  assert.equal(code, 0);
+  assert.match(stdout, /^event data\/events.jsonl .*"kind":"ask"/, 'nothing printed before the event written as the code changed');
+  assert.equal(fs.readFileSync(ran, 'utf8'), String(w.child.pid), 'the new code ran in the watcher it took over');
+  assert.deepEqual([watcherRecord().pid, watcherRecord().since], [w.child.pid, since], 'the board saw one watcher');
+  const next = await waiting();
+  fs.appendFileSync(module, '\nexport const = ;\n');
+  add('board-ask');
+  const broken = await next.done;
+  assert.deepEqual([broken.code, broken.stdout], [0, "watcher-updated: kickflip's code changed and the watcher couldn't start again on it; relaunch the watcher\n"]);
+  assert.equal(typeof watcherRecord().exited_at, 'string');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.watch-cursor-s1.json'), 'utf8'))['data/events.jsonl'], 1, 'its event is left for the next watcher');
+});
+
+test("a watcher sees its code or a module it imports change once it settles, and leaves other files and its events alone", async (t) => {
   const { home, dir, add, watcherRecord } = shop(t);
   const code = tempDir('watcher-code-');
   write(path.join(code, 'watcher.mjs'), "import { a } from './lib/a.mjs';\nexport { b } from './b.mjs';\n");
@@ -245,16 +291,22 @@ test("a watcher exits by itself when its code or a module it imports changes, an
   write(path.join(code, 'b.mjs'), 'export const b = 1;\n');
   write(path.join(code, 'unrelated.mjs'), 'export const unrelated = 1;\n');
   const entry = path.join(code, 'watcher.mjs');
-  const w = inProcess(t, home, { pid: 900010, entry });
+  const again = [];
+  const w = inProcess(t, home, { pid: 900010, entry, again: async (hash) => { again.push(hash); } });
   await w.pass(2);
   write(path.join(code, 'unrelated.mjs'), 'export const unrelated = 2;\n');
   write(path.join(code, 'lib', 'deep.mjs'), 'export const deep = 1;\n');
   await w.pass(2);
   assert.equal(w.finished(), false, 'a file the watcher does not import, or one rewritten the same, leaves it running');
   add('ask');
-  write(path.join(code, 'lib', 'deep.mjs'), 'export const deep = 2;\n');
+  for (const n of [2, 3]) {
+    write(path.join(code, 'lib', 'deep.mjs'), `export const deep = ${n};\n`);
+    await w.pass();
+    assert.deepEqual([w.finished(), again], [false, []], 'code still being written');
+  }
   assert.equal(await w.run(), 0);
-  assert.equal(w.out(), "watcher-updated: kickflip's code changed; relaunch the watcher\n");
+  assert.deepEqual(again, [codeOf(entry).hash]);
+  assert.match(w.out(), /^watcher-updated: [^\n]*\n$/);
   assert.ok(watcherRecord().exited_at, 'the board reads the watcher as exited');
   assert.equal(watcherRecord().woke_at, undefined);
   const next = inProcess(t, home, { pid: 900011, entry });

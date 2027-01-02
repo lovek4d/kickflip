@@ -38,4 +38,4 @@ export function orchestratorWaits(built, { pastLimit = [], outside = [] } = {}) 
 // its state (with-hub.mjs orchestratorState): paused at the usage limit, none of them reads late, so each is grey.
 /** @param {{waits?: any[]} | null} stored @param {{orchestrator?: string}} built */
 export const shownWaits = (stored, { orchestrator }) => (stored?.waits || []).filter((w) => !w.hidden)
-  .map(({ picked, next, how, bumped, ...shown }) => (orchestrator === 'paused' ? { ...shown, tone: 'grey' } : shown));
+  .map(({ picked, next, how, bumped, reminded, ...shown }) => (orchestrator === 'paused' ? { ...shown, tone: 'grey' } : shown));

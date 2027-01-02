@@ -1,6 +1,7 @@
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // The Next of a brief owed on a card, the orchestrator's to write.
 import { READER } from './agent-kinds.mjs';
+import { orCovered } from './planner-requests.mjs';
 import { READER_JOB } from './reader-waits.mjs';
 
 const COVERS = { grill: 'questions', prototype: 'design', [READER]: 'report' };
@@ -17,9 +18,9 @@ export const runChoice = (kind, runs) => `Take --resume <run> when the new work 
 // earlier, the runs it can resume. → the wait's {next, how?}, how the part every brief of the kind shares
 // (../bin/standing-words.mjs)
 /** @param {string} key @param {import('./stored.d.ts').ItemBrief} owed @returns {{next: string, how?: string[]}} */
-export function briefStep(key, { kind, stopped, earlier }) {
+export function briefStep(key, { kind, stopped, earlier, tap }) {
   const brief = `item_brief ${key} --kind ${kind} --file <draft.md>${earlier ? ' with --resume <run> or --fresh' : ''}`;
-  const choice = earlier ? `. ${runChoice(kind, earlier)}` : '';
+  const choice = `${earlier ? `. ${runChoice(kind, earlier)}` : ''}${tap && kind !== READER ? orCovered(key) : ''}`;
   if (stopped) return { next: `You stopped its ${kind} agent, so what it was asked is yours again: brief it again with ${brief}, saying what to do differently, or answer it in the thread${choice}` };
   const how = `, with what the discussion settled, what is still open, what the ${COVERS[kind]} should cover and the files that matter${MORE[kind] ?? ''}`;
   return { next: `Write the ${kind} brief: ${brief}${how}${choice}`, how: [how] };

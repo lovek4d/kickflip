@@ -2,6 +2,8 @@
 
 lovek4d/kickflip#1996, 2026-12-24.
 
+Amended by [a reminder about something already seen comes less and less often](2027-01-01-2216-a-reminder-about-something-already-seen-comes-less-and-less-often.md): a wait picked up and unchanged backs off from 10 minutes to 4 hours, and a reminder names only the waits that are due. [A request met on another task](2027-01-01-2217-a-request-met-on-another-task-ends-by-the-orchestrators-word.md) also ends the `grill`, `prototype`, `visual` and tapped `brief` waits.
+
 Amended by [a block with text asks when it ends, and one without just unblocks](2026-12-30-1700-a-block-with-text-asks-when-it-ends.md): the `block-check` wait ends once the block's text is cleared or waits for something else, and nobody else can have it. `unblocked` opens only for a blocker closed without landing.
 
 Amended by [a quiet run is asked about at 30 minutes, then hourly once left](2026-12-31-0355-a-quiet-run-is-asked-about-at-30-minutes-then-hourly-once-left.md): a run is quiet after a time of its own, 30 minutes, not the 10 below.
