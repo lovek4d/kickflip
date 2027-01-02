@@ -305,7 +305,6 @@ window.BoardView = (function () {
       steady(() => {
         B.renderHeader(d);
         B.renderBuild();
-        B.renderWaits(d);
         B.paintMain();
         B.takeMarks(d.items);
         BoardUI.draftSends.take(B.site.root, d.drafts, d.generatedAt);

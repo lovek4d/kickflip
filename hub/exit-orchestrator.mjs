@@ -1,5 +1,5 @@
 // [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
-// Exit in a board's Orchestrator panel, and `kickflip join`'s restart of a board's session.
+// Exit in a board's Orchestrator sheet, and `kickflip join`'s restart of a board's session.
 import { markStart, readManifest, watchedCursors, withManifestLock, writeManifest } from './boards.mjs';
 import { routeRecord, validRoute } from './routes.mjs';
 import { clearOutage, takeSession, withSessionLock } from './sessions.mjs';

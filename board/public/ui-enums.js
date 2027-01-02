@@ -108,8 +108,9 @@
 
   // Each of the orchestrator's states (board/with-hub.mjs orchestratorState, and 'down' while the board's server doesn't
   // answer the page) as its dot's colour and word, and the menu row's word where it differs (AGENTS.md colour priority).
-  // The sidebar's row takes its paused, asleep and not listening from here (hub/home.mjs boardStatus).
+  // The sidebar's row takes its logged out, not listening, paused and asleep from here (hub/home.mjs boardStatus).
   const JOIN_STATES = Object.freeze({
+    loggedout: { colour: 'red', word: 'Logged out' },
     paused: { colour: 'grey', word: 'Paused' },
     working: { colour: 'blue', word: 'Thinking' },
     awake: { colour: 'green', word: 'Running' },

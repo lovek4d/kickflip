@@ -50,7 +50,7 @@
   // [A red line per hub fault tops every board](../../docs/adr/2026-12-21-1453-a-red-line-per-hub-fault-tops-every-board.md)
   // faults: hub/faults.mjs hubFaults', each drawn from the words it carries, whatever its kind. here: the route of the
   // board they are drawn on, which has no Open button for itself. A fault about its orchestrator (exit) says how to get
-  // to Exit instead, while its Orchestrator panel offers it (the option exit). A line is red, or orange for a fault with
+  // to Exit instead, while its Orchestrator sheet offers it (the option exit). A line is red, or orange for a fault with
   // warn. Each line says what is wrong, for how long on a fault with a since, and holds the one tap for it; none has a
   // dismiss, since a line goes when its fault clears. A hub, or a sidebar this device stored, older than this page sends
   // faults with no words, which draw nothing.

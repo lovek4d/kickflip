@@ -1,0 +1,14 @@
+# The orchestrator's waits are in its one sheet
+
+lovek4d/kickflip#2340. Amends [the board header counts what waits on the orchestrator](2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md), [the waits sheet lists one row per card](2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md), [the board menu shows how to join the orchestrator in a terminal](2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md), [Active waits is the board menu's first row](2026-12-02-0616-active-waits-is-the-board-menus-first-row.md), [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md), [Exit stops the orchestrator](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md), [one status says how the orchestrator is](2026-12-25-0106-one-status-says-how-the-orchestrator-is-in-the-sidebar-too.md) and [the Waits count is plain text](2026-12-26-0848-the-waits-count-is-plain-text.md).
+
+The board menu opened two things about one session: a sheet of what waits on it, and a small panel with its state, joining it and Exit. Neither said what it was doing now beside what comes next. The owner picked one sheet for all of it, from a prototype.
+
+- **One sheet, Orchestrator**, opens from the board menu's Orchestrator row: the right pane from 900px, the full screen on a phone. Its state and context reading stay at the top, and joining it and Exit at the foot; only the list between them scrolls, so Exit is in reach however much waits.
+- **Now** is the task it is on, with what it does there and for how long. It shows only while the state is Thinking.
+- **Waiting · N** is the rest, in the order it takes them. What it is on now leaves the list, except a pull request's comments on that task, which are work of their own.
+- **The menu has no Waits row.** The count is on the Orchestrator row, the same N, in plain muted text, and none at 0.
+- **A tapped wait** opens its task beside the sheet while the pane shows. Below 900px, or with the pane collapsed, the sheet closes first, since it would cover the task.
+- **Logged out** is a state of its own, red, ahead of every other: while Claude is logged out nothing runs, so a card's working mark counts for nothing. The sheet says to tap Reauth on the hub page.
+- **Why the waits wait** is one line under the state: logged out, at the usage limit, the host busy while it holds work of this board, or asleep, where the hub starts a session for them. The hub starts one after Exit too, for waits the stopped session had already heard.
+- **Words**: a sheet is the big one that opens at the right and fills a phone's screen; a modal is the small one in the middle, such as "Exit Orchestrator?". Older decisions and code keep the words they have.

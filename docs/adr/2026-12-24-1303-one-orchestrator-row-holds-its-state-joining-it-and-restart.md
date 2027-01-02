@@ -1,5 +1,7 @@
 # One Orchestrator row holds its state, joining it and Restart
 
+Superseded in part by [the orchestrator's waits are in its one sheet](2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md): the row opens a sheet that holds the waits too, and the menu has no Waits row.
+
 Superseded in part by [Exit stops the orchestrator, and the next wait starts a new one](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md): the panel ends in Exit, not Restart, has no line on leaving with /exit, and reads Asleep or Waking up where it read "No session yet".
 
 Amends [the board menu shows how to join the orchestrator in a terminal](2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md), [a board restarts from its menu, below Pause](2026-12-18-1250-a-board-restarts-from-its-menu.md), [Active waits is the board menu's first row](2026-12-02-0616-active-waits-is-the-board-menus-first-row.md) and [the board filter is the board menu's Show row](2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).

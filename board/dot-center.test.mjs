@@ -59,7 +59,7 @@ const SIZES = Object.fromEntries([12, 20].flatMap((px) => [
 // A button whose only child is an icon has no words to stand beside, and keeps the icon's own size.
 const ALONE = `<div class="ask-actions"><button type="button" class="ghost icon card-bump">${dot('arrow-to-bar')}</button></div>`;
 // Hand-written icons before words: an even height, so their edges fall on whole pixels.
-const DRAWN_BY_HAND = [ui.githubLine({ at: since }), ui.remoteLine({ name: 'host/repo' }), ui.joinSheet({ command: 'claude attach x', running: true }, 'awake')];
+const DRAWN_BY_HAND = [ui.githubLine({ at: since }), ui.remoteLine({ name: 'host/repo' }), ui.joinSheet({ command: 'claude attach x', running: true }, 'awake').foot];
 
 // For each icon: how far its middle is above the baseline of the words after it, and how far the rule puts it there:
 // half the height of the small letters, rounded up to a whole pixel. A drawn icon's middle is its drawing's.

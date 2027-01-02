@@ -2,7 +2,7 @@
 // [The owner's acts remind in a minute, the rest in ten](../docs/adr/2026-12-24-1322-the-owners-acts-remind-in-a-minute-the-rest-in-ten.md)
 // Every kind of wait on the orchestrator, one row each, which wait-step.mjs times a wait by and wait-owed.mjs reads for
 // whose it is now.
-// step: what the orchestrator owes, in the words the Waits sheet draws (public/ui-waits.js).
+// step: what the orchestrator owes, in the words the Orchestrator sheet draws (public/ui-waits.js).
 // wakes: 'at once', the wait wakes the session as it opens, or 'if it lasts', it opens quietly and joins the reminder.
 // request: the owner did it, so until the orchestrator answers it is reminded of each minute (wait-owed.mjs): 'words',
 // what they wrote, which inbox read hands over, or 'tap', an answer, a Start, or a planner or visual they asked for.

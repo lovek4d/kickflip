@@ -3385,11 +3385,11 @@ test('no move in the app adds a history entry: a board, the Hub page, a framed p
   const root = s.doc.querySelector('.view-board');
   await follow('#selectedCard=w%2FA1');
   assert.deepEqual([at(), s.doc.querySelector('.view-board') === root, open('w/A1')], [[1, '/shop/#selectedCard=w%2FA1'], true, true], "a card's link on its own board");
-  const waits = root.querySelector('#waitsSheet');
-  s.page.fire(root.querySelector('#boardMenu'), 'click', { target: Object.assign(s.doc.createElement('button'), { closest: (sel) => (sel.includes('data-waits') ? {} : null) }) });
-  s.page.fire(waits, 'click', { target: waits.querySelector('[data-wait-open="w/A2"]') });
+  const sheet = root.querySelector('#joinSheet');
+  s.page.fire(root.querySelector('#boardMenu'), 'click', { target: Object.assign(s.doc.createElement('button'), { closest: (sel) => (sel.includes('data-join-open') ? {} : null) }) });
+  s.page.fire(sheet, 'click', { target: sheet.querySelector('[data-wait-open="w/A2"]') });
   await settle();
-  assert.deepEqual([at(), open('w/A2')], [[1, '/shop/#selectedCard=w%2FA2'], true], 'a row of the Waits list');
+  assert.deepEqual([at(), open('w/A2')], [[1, '/shop/#selectedCard=w%2FA2'], true], "a row of the Orchestrator sheet's waits");
 
   s.win.BoardDialogs.confirm = async () => false;
   root.appendChild(s.doc.createElement('form')).setAttribute('data-dirty', '');
@@ -10469,7 +10469,6 @@ test('each sheet open as the board is left is open again on the return, over the
     '#joinSheet': () => press(menu(), { 'data-join-open': '' }),
     '#linksSheet': () => press(s.$('#lanes'), { 'data-hub-links': '' }, s.root()),
     '#buildSheet': () => press(s.$('#tryMain'), { 'data-build-open': 'w/A1' }, s.root()),
-    '#waitsSheet': () => press(menu(), { 'data-waits': '' }),
   };
   for (const [id, open] of Object.entries(cases)) {
     await open();
@@ -12969,34 +12968,38 @@ test("at every width the board header ends in search and the pane toggle, which 
   }
 });
 
-// docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-test("the board menu's Waits row counts what waits on the orchestrator, its tap closes the menu and opens the list in the file's order, a card's row opens the card, and at 0 the row stays, counting live while the menu is open", async () => {
+// [The orchestrator's waits are in its one sheet](../docs/adr/2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md)
+test("the board menu's Orchestrator row counts what waits on it, and its sheet lists them in the file's order and stays open with none; a tapped one opens its card, the sheet staying beside it where the pane shows and closing where it doesn't", async () => {
   const ago = (m) => new Date(NOW - m * 60000).toISOString();
   const orchestratorWaits = [
     { key: 'w/T2', ref: 'T2', title: 'Work T2', kind: 'calls', since: ago(34), tone: 'red' },
     { key: 'w/T1', ref: 'T1', title: 'Work T1', kind: 'intake', since: ago(4), tone: 'grey' },
     { key: 'ev-9', ref: '2026-11-12', title: 'Overnight triage 2026-11-12', kind: 'triage', since: ago(2), tone: 'grey' },
   ];
-  const b = boardOnDom({ board: { ...boardOf([workCard('T1'), workCard('T2')]), orchestratorWaits }, threads: {} });
-  await b.settle();
-  const menu = b.root.querySelector('#boardMenu');
-  const openMenu = () => b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
-  const row = () => menu.querySelector('[data-waits]');
-  openMenu();
-  const sheet = b.root.querySelector('#waitsSheet');
-  assert.equal(row().querySelector('.menu-count').textContent, '3');
-  b.page.fire(menu, 'click', { target: row() });
-  assert.deepEqual([menu.hidden, sheet.open], [true, true]);
-  assert.equal(b.root.querySelector('#waitsTitle').textContent, 'Waiting on the orchestrator · 3');
-  assert.deepEqual(sheet.querySelectorAll('.waits-ref').map((r) => r.textContent), ['T2', 'T1', '2026-11-12']);
-  b.page.fire(sheet, 'click', { target: sheet.querySelector('[data-wait-open="w/T1"]') });
-  assert.deepEqual([sheet.open, b.page.win.location.hash], [false, '#selectedCard=w%2FT1']);
-  openMenu();
-  await b.change({ board: { ...b.server.board, orchestratorWaits: [], version: undefined } });
-  assert.equal(row().querySelector('.menu-count').textContent, '0', 'the row stays at 0');
-  b.page.fire(menu, 'click', { target: row() });
-  assert.equal(sheet.open, false, 'a tap at 0 has no list to open');
-  b.view.unmount();
+  for (const [width, collapsed, stays] of /** @type {[number, boolean, boolean][]} */ ([[1280, false, true], [1280, true, false], [390, false, false]])) {
+    const b = boardOnDom({ board: { ...boardOf([workCard('T1'), workCard('T2')]), orchestrator: 'awake', orchestratorWaits }, threads: {}, width });
+    await b.settle();
+    if (collapsed) b.page.win.document.documentElement.classList.add('pane-collapsed');
+    const menu = b.root.querySelector('#boardMenu');
+    const row = () => menu.querySelector('[data-join-open]');
+    const sheet = b.root.querySelector('#joinSheet');
+    b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
+    assert.equal(row().querySelector('.menu-count').textContent, '3');
+    b.page.fire(menu, 'click', { target: row() });
+    assert.deepEqual([menu.hidden, sheet.open, sheet.modal], [true, true, !stays]);
+    assert.match(sheet.textContent, /Waiting · 3/);
+    assert.deepEqual(sheet.querySelectorAll('.waits-ref').map((r) => r.textContent), ['T2', 'T1', '2026-11-12']);
+    b.page.fire(sheet, 'click', { target: sheet.querySelector('[data-wait-open="w/T1"]') });
+    assert.deepEqual([sheet.open && !sheet.classList.contains('closing'), b.page.win.location.hash, b.root.querySelector('#readerSheet').open], [stays, '#selectedCard=w%2FT1', false], `${width}px${collapsed ? ', collapsed' : ''}`);
+    if (stays) {
+      await b.change({ board: { ...b.server.board, orchestratorWaits: [], version: undefined } });
+      assert.ok(sheet.open);
+      assert.match(sheet.textContent, /Nothing is waiting\./);
+      b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
+      assert.equal(menu.querySelector('.menu-count'), null);
+    }
+    b.view.unmount();
+  }
 });
 
 // docs/adr/2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md
@@ -13041,17 +13044,17 @@ test("the board's name opens the board menu, whose Orchestrator opens its panel:
   assert.match($('#boardMenu').textContent, /Orchestrator\s*Thinking/);
   b.page.fire($('#boardMenu'), 'click', { target: $('[data-join-open]') });
   assert.deepEqual([$('#boardMenu').hidden, open.getAttribute('aria-expanded'), $('#joinSheet').open], [true, 'false', true]);
-  assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
-  assert.ok($('#joinBody [data-join-copy]'));
-  assert.match($('#joinBody').textContent, /Ctrl\+Z \(shell\) leaves it running/);
+  assert.equal($('#joinSheet code').textContent, 'claude attach 3f9a1c7e');
+  assert.ok($('#joinSheet [data-join-copy]'));
+  assert.match($('#joinSheet').textContent, /Ctrl\+Z \(shell\) leaves it running/);
   await b.change({ board: { ...b.view.B.state.board, orchestrator: 'asleep', join: { ...join, running: false } } });
-  assert.equal($('#joinBody button.join-wake'), null);
-  assert.equal($('#joinBody [data-join-copy]'), null);
-  assert.match($('#joinBody').textContent, /^Asleep[^]*The hub starts it when something waits on it\./);
+  assert.equal($('#joinSheet button.join-wake'), null);
+  assert.equal($('#joinSheet [data-join-copy]'), null);
+  assert.match($('#joinSheet').textContent, /Asleep[^]*The hub starts it when something does\.[^]*The command works once it’s running\./);
   b.view.B.linkDown();
-  assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
-  assert.ok($('#joinBody [data-join-copy]'));
-  assert.match($('#joinBody').textContent, /Server not answering/);
+  assert.equal($('#joinSheet code').textContent, 'claude attach 3f9a1c7e');
+  assert.ok($('#joinSheet [data-join-copy]'));
+  assert.match($('#joinSheet').textContent, /Server not answering/);
   b.view.unmount();
 });
 
@@ -13098,13 +13101,13 @@ test("the Orchestrator panel's Exit confirms in red, posts the board's own route
   release(jsonResponse({ route: 'board-a' }));
   await b.settle();
   // The board on screen is still the one from before the exit.
-  assert.match($('#joinBody').textContent, /^Asleep\s*The hub starts it when something waits on it\./);
-  assert.deepEqual([$('#joinBody code'), $('[data-exit]'), b.root.querySelectorAll('.toast').length], [null, null, 0]);
+  assert.match($('#joinSheet').textContent, /Asleep\s*Nothing is waiting\.\s*The hub starts it when something does\.\s*No session is running\./);
+  assert.deepEqual([$('#joinSheet code'), $('[data-exit]'), b.root.querySelectorAll('.toast').length], [null, null, 0]);
   await b.change({ board: { ...running(), join: null, orchestrator: 'waking', wakingSince: new Date().toISOString() } });
-  assert.match($('#joinBody').textContent, /^Waking up[^]*A new session is starting\./);
+  assert.match($('#joinSheet').textContent, /Waking up[^]*A new session is starting\./);
   assert.ok($('.join-state .gray-pulse'));
   await b.change({ board: { ...running(), join: { command: 'claude attach b84e10d5', running: true } } });
-  assert.deepEqual([$('.join-state').textContent, $('#joinBody code').textContent, $('[data-exit]').textContent], ['Running', 'claude attach b84e10d5', 'Exit']);
+  assert.deepEqual([$('.join-state').textContent, $('#joinSheet code').textContent, $('[data-exit]').textContent], ['Running', 'claude attach b84e10d5', 'Exit']);
   b.view.unmount();
 });
 
@@ -13119,7 +13122,7 @@ test('an exit that fails says why in red under Exit until the next tap, and in a
   tapExit(b);
   await b.settle();
   await refuse();
-  assert.deepEqual([$('.orch-failed').textContent, $('[data-exit]').textContent, $('#joinBody code').textContent, toasts()], ['session 1234 did not stop', 'Exit', 'claude attach 3f9a1c7e', []]);
+  assert.deepEqual([$('.orch-failed').textContent, $('[data-exit]').textContent, $('#joinSheet code').textContent, toasts()], ['session 1234 did not stop', 'Exit', 'claude attach 3f9a1c7e', []]);
   tapExit(b);
   await b.settle();
   assert.equal($('.orch-failed'), null, 'the next tap clears it');
@@ -13140,7 +13143,7 @@ test("an exit while the board's own server is down reads Server not answering wi
   b.view.B.linkDown();
   tapExit(b);
   await b.settle();
-  const body = b.root.querySelector('#joinBody');
+  const body = b.root.querySelector('#joinSheet');
   assert.match(body.textContent, /Server not answering/);
   assert.equal(body.querySelector('code'), null);
   b.page.win.location.hash = '#selectedCard=w%2FA1';
@@ -13521,16 +13524,14 @@ const showMenu = (b) => {
   };
 };
 
-// docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md: a later listener on the menu
-// (app-waits.js) reads the click's target after the menu has repainted.
-test("the Filters level's back row only goes back: with a wait on the board, its tap opens no Waits sheet", async () => {
-  const orchestratorWaits = [{ key: 'w/T1', ref: 'T1', title: 'Work T1', kind: 'intake', since: new Date(NOW - 60_000).toISOString(), tone: 'grey' }];
-  const b = boardOnDom({ board: { ...boardOf([workCard('T1')]), orchestratorWaits }, threads: {} });
+// docs/adr/2026-12-21-1535-a-repaint-never-turns-one-control-into-another.md
+test("the Filters level's back row only goes back: its tap opens no sheet", async () => {
+  const b = boardOnDom({ board: boardOf([workCard('T1')]), threads: {} });
   await b.settle();
   const m = showMenu(b);
   await m.show();
   await m.tap('[data-show-back]');
-  assert.deepEqual([m.menu().hidden, b.root.querySelector('#waitsSheet').open], [false, false]);
+  assert.deepEqual([m.menu().hidden, b.root.querySelector('#joinSheet').open], [false, false]);
   assert.ok(m.menu().querySelector('[data-show-open]'), 'back on the menu\'s rows');
   b.view.unmount();
 });

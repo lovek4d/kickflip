@@ -54,7 +54,7 @@
 //                                (../hub/boards.mjs linksOf), null when the manifest has no board here; setup:
 //                                {events, github} while the join handshake's checklist shows, else null
 //                                orchestratorWaits: data/orchestrator-waits.json's waits in its order, each {key, ref,
-//                                title, kind, since, step, tone…}, for the board menu's Waits (shownWaits)
+//                                title, kind, since, step, tone…}, for the Orchestrator sheet (shownWaits)
 //                                onHost: whether this request's browser runs on the hub's machine (on-host.mjs fromHost),
 //                                beside the board, so it moves no change number;
 //                                a work card's worktree is its builder's worktree path while that folder exists, else null.
@@ -593,7 +593,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const generatedAt = now().toISOString();
     const cfg = await config();
     const picks = new Set(cfg.reviewer_picks || []);
-    // join: the Orchestrator panel's command (joinOf), in saved copies too.
+    // join: the Orchestrator sheet's command (joinOf), in saved copies too.
     const { self, join, listen, built } = await heardBoard();
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self && linksOf(withTasks(self), { listen });

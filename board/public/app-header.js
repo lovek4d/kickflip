@@ -1,7 +1,7 @@
 // The board view's header and GitHub status: the time since the last change signal or refresh, refresh, the In Review
 // header's GitHub line (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md);
 // the GitHub mark's Hub links sheet and a new board's setup checklist (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md);
-// and the board menu the board's name opens, with Filters, Waits, Orchestrator and its panel, and Settings. Needs app-core.js.
+// and the board menu the board's name opens, with Filters, Orchestrator and its sheet, and Settings. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
   const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, githubRefresh, headerControls } = BoardUI;
@@ -144,7 +144,9 @@ BoardView.part((B) => {
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // [One Orchestrator row holds its state, joining it and Restart](../../docs/adr/2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md)
   // [Exit stops the orchestrator, and the next wait starts a new one](../../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
-  // The board menu, which the board's name opens, and its Orchestrator row's panel (ui-header.js boardMenu, joinSheet). Each
+  // [The orchestrator's waits are in its one sheet](../../docs/adr/2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md)
+  // The board menu, which the board's name opens, and its Orchestrator row's sheet (ui-header.js boardMenu and joinSheet,
+  // ui-waits.js waitsBody). Each
   // repaints with the header's status while open, so a start, the session's watcher or the link going down shows at once.
   // The menu shows its rows, or the Filters row's second level in their place (ui-header.js boardShowMenu;
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md): level, which each opening resets.
@@ -162,8 +164,8 @@ BoardView.part((B) => {
   const joinNow = () => BoardUI.joinState({ orchestrator: gone() ? 'asleep' : state.board?.orchestrator, link: state.link });
   const menuOptions = () => {
     return {
-      wakingSince: state.board?.wakingSince,
-      waits: { count: BoardUI.waitsRows(state.board?.orchestratorWaits || []).length },
+      wakingSince: state.board.wakingSince,
+      waiting: BoardUI.waitsSplit(state.board, joinNow()).waiting.length,
       show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
     };
@@ -176,14 +178,22 @@ BoardView.part((B) => {
     return [{ id: 'all', name: 'All', count: cards.length, tone: '', on: !state.boardFilter.length },
       ...BoardUI.FILTER_BOXES.map(({ id, name, tone }) => ({ id, name, count: counts[id], tone, on: B.showsOnly(id) }))];
   };
-  // B.context() is the session's context reading (hub/home.mjs sidebarSites).
+  // B.context() is the session's context reading (hub/home.mjs sidebarSites). The header is wired before the board's
+  // first load, when there is nothing to draw yet.
   function renderJoin() {
+    if (!state.board) return;
     if (!menu.hidden) BoardUI.setHTML(menu, level === 'show' ? BoardUI.boardShowMenu(showChoices()) : BoardUI.boardMenu(joinNow(), menuOptions()));
     if (!joinSheet.open) return;
     const failed = exitFailed && exitFailed.command === session()?.command ? exitFailed.words : '';
-    BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(session(), joinNow(), { context: globalThis.BoardUI.contextLine(B.context?.()), wakingSince: state.board?.wakingSince, limitResets: state.board?.limitResets, exiting, failed }));
+    const { wakingSince, limitResets, heldBy, items } = state.board;
+    const { contextLine, setHTML, waitsSplit, waitsBody, joinSheet: sheetParts } = globalThis.BoardUI;
+    const split = waitsSplit(state.board, joinNow());
+    const parts = sheetParts(session(), joinNow(), { context: contextLine(B.context?.()), wakingSince, limitResets, waits: split.waiting.length > 0, busy: heldBy === 'busy', exiting, failed });
+    setHTML($('#joinState'), parts.state);
+    setHTML($('#joinWaits'), waitsBody(split, items, { state: joinNow(), links: B.links }));
+    setHTML($('#joinFoot'), parts.foot);
   }
-  // The page's own toast would show behind the open panel, so the panel has its own.
+  // The page's own toast would show behind the open sheet, so the sheet has its own.
   let panelToasts = null;
   B.atUnmount(() => panelToasts?.destroy());
   const say = (text) => (joinSheet.open ? (panelToasts ||= globalThis.BoardToasts.create(joinSheet)).toast(text) : toast(text));
@@ -210,7 +220,7 @@ BoardView.part((B) => {
   const barSize = new ResizeObserver(() => { if (bar.offsetHeight) rootStyle.setProperty('--bar-h', `${bar.offsetHeight}px`); });
   barSize.observe(bar);
   B.atUnmount(() => { barSize.disconnect(); rootStyle.removeProperty('--bar-h'); });
-  // The panel's Exit asks the hub (POST /_hub/exit-orchestrator), not the board, so it works while the board's own
+  // The sheet's Exit asks the hub (POST /_hub/exit-orchestrator), not the board, so it works while the board's own
   // server is stuck or down.
   // What goes under the card's line: the list of what an exit stops (hub/exit-stops.mjs), or the one sentence in
   // its place. A hub slow to answer still leaves the card to open.
@@ -254,7 +264,7 @@ BoardView.part((B) => {
     if (failed) exitFailed = { command, words: failed };
     else exited = command;
     renderStatus();
-    // With the panel open, its red line says why; the toast is for one closed meanwhile.
+    // With the sheet open, its red line says why; the toast is for one closed meanwhile.
     if (failed && !joinSheet.open) toast(failed);
   }
   B.on(menu, 'click', (ev) => {
@@ -273,27 +283,34 @@ BoardView.part((B) => {
       if (pick.dataset.showPick === 'all') B.clearFilter(); else B.showOnly([pick.dataset.showPick]);
       return;
     }
-    if (!hit('[data-waits], [data-join-open], #settingsLink')) return;
+    if (!hit('[data-join-open], #settingsLink')) return;
     showMenu(false);
     if (hit('[data-join-open]')) openJoin();
   });
   function openJoin() {
-    joinSheet.classList.remove('closing');
-    BoardUI.openSheet(joinSheet);
+    const { cutClose, openSheet, paneShows } = globalThis.BoardUI;
+    cutClose(joinSheet);
+    openSheet(joinSheet, { modal: !paneShows() });
     renderJoin();
   }
   B.keepSheet('join', joinSheet, () => true, openJoin);
   const closeJoin = () => BoardUI.closeSheet(joinSheet, B.later);
+  // A task opened from the sheet shows beside it in the lanes while the pane shows, and under it otherwise, so there the
+  // sheet closes.
+  const uncoverTask = () => { if (!globalThis.BoardUI.paneShows()) closeJoin(); };
   B.on($('#joinClose'), 'click', closeJoin);
   B.on(joinSheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, joinSheet)) { closeJoin(); return; }
+    const wait = ev.target.closest('[data-wait-open]');
+    if (wait) { uncoverTask(); B.focusCard(wait.dataset.waitOpen); return; }
+    if (ev.target.closest('a[href^="#selectedCard="]')) { uncoverTask(); return; }
     if (ev.target.closest('[data-exit]')) exitOrchestrator();
     if (ev.target.closest('[data-join-copy]')) {
       Promise.resolve().then(() => navigator.clipboard.writeText(state.board.join.command)).then(() => say('Copied'), () => say('Couldn’t copy'));
     }
   });
-  // The exit card's task link opens that task on the board, under the panel, so the panel closes.
-  B.on(window, 'hashchange', () => { if (joinSheet.open) closeJoin(); });
+  // The exit card's task link opens that task on the board.
+  B.on(window, 'hashchange', uncoverTask);
   B.atUnmount(BoardUI.swipeToDismiss(joinSheet));
   B.on(joinSheet, 'cancel', (ev) => { ev.preventDefault(); closeJoin(); });
 

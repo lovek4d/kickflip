@@ -1,5 +1,7 @@
 # One status says how the orchestrator is, in the sidebar too
 
+Amended by [the orchestrator's waits are in its one sheet](2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md): it has a state more, logged out, ahead of every other, and the row says it too.
+
 lovek4d/kickflip#2014. Amends [a board's row says only working, thinking or idle](2026-12-22-0520-a-boards-row-says-only-working-thinking-or-idle.md), [waking up is only an orchestrator that isn't running](2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md) and [Exit stops the orchestrator, and the next wait starts a new one](2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md).
 
 Amended by [the usage limit pauses the orchestrator, and the buffer pauses only the agents](2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md): it has a state more, paused, and the row says paused and not listening too.

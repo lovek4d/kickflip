@@ -157,7 +157,7 @@
     return minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
   }
   // A board's context window, the percent of the model's whole window its owner session last used, as the board menu's
-  // Orchestrator panel says it (ui-header.js joinSheet), in the hub's tone (ctx.tone), dimmed once stale. '' with none.
+  // Orchestrator sheet says it (ui-header.js joinSheet), in the hub's tone (ctx.tone), dimmed once stale. '' with none.
   function contextLine(ctx) {
     if (ctx?.window == null) return '';
     const age = staleAge(ctx);

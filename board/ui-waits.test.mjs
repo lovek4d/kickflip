@@ -9,8 +9,8 @@ import { WAIT_KINDS } from './wait-kinds.mjs';
 // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md
 const NOW = new Date(2026, 10, 15, 12).getTime();
 const context = vm.createContext({ Date: fixedDate(() => NOW), location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-progress-bar.js', 'ui-waits.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
-const { waitsRows, waitsList, waitsTitle } = context.BoardUI;
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-enums.js', 'ui-links.js', 'ui-progress-bar.js', 'ui-waits.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+const { waitsRows, waitsSplit, waitsList, waitsBody } = context.BoardUI;
 
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
@@ -49,8 +49,36 @@ test('a freshly triaged card reads one row, and a card with two waits reads one'
   assert.equal(text(waitsList(waitsRows([wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)]), [{ key: 'b/T-1' }])), "T-1 Task T-1 act on the owner's answer (9m) act on the owner's reply (3m)");
 });
 
-test("the sheet's title counts its rows", () => {
-  assert.equal(waitsTitle(3), 'Waiting on the orchestrator · 3');
+// [The orchestrator's waits are in its one sheet](../docs/adr/2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md)
+// The sheet's list in state, and the number the menu counts.
+function sheetOf(state, { items = [], orchestratorWaits = [] }) {
+  const split = waitsSplit({ items, orchestratorWaits }, state);
+  const html = waitsBody(split, items, { state });
+  return { html, text: text(html), waiting: split.waiting.length };
+}
+const thinkingAbout = (ref) => ({ key: `b/${ref}`, ref, title: `Task ${ref}`, working: true, workingSince: ago(2) });
+
+test('the task it is thinking about is under Now with the steps it is on, and the count is what still waits', () => {
+  const board = { items: [thinkingAbout('T-1'), { key: 'b/T-2' }], orchestratorWaits: [wait('T-2', 'calls', 20), wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)] };
+  const on = sheetOf('working', board);
+  assert.equal(on.text, "Now T-1 Task T-1 thinking (2m) act on the owner's answer act on the owner's reply Waiting · 1 in the order it takes them T-2 Task T-2 verify the builder's calls (20m)");
+  assert.equal(on.waiting, 1);
+  assert.equal(on.html.match(/data-wait-open=/g).length, 2, 'both open their task');
+  const down = sheetOf('down', board);
+  assert.match(down.text, /^Waiting · 2 T-2 .* T-1 /, 'in any other state it thinks about nothing, and no order is promised');
+});
+
+test('a PR comment on the task it is on stays under Waiting, its link still there', () => {
+  const comment = { ...wait('T-1', 'pr-comment', 4), id: 1, who: 'quinn-r', words: 'This drops the actor', url: 'https://github.com/o/app/pull/3#issuecomment-1' };
+  const on = sheetOf('working', { items: [thinkingAbout('T-1')], orchestratorWaits: [comment] });
+  assert.match(on.text, /^Now T-1 Task T-1 thinking \(2m\) Waiting · 1 .*Open comment ↗/);
+});
+
+test('with nothing waiting the sheet says so, and when it starts while it is asleep', () => {
+  assert.equal(sheetOf('awake', {}).text, 'Nothing is waiting. New messages, taps and finished builds show up here.');
+  assert.equal(sheetOf('asleep', {}).text, 'Nothing is waiting. The hub starts it when something does.');
+  assert.match(sheetOf('working', { items: [thinkingAbout('T-1')] }).text, /^Now .* Nothing else is waiting\.$/);
+  assert.deepEqual(['asleep', 'deaf', 'loggedout'].map((s) => sheetOf(s, {}).html.includes('<svg')), [true, false, false], 'a fault has no tick');
 });
 
 test("the list keeps the rows' order, each its ref, title, and step in plain words with its live duration in the age colour, no dot, a card's row opening the card", () => {

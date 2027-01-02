@@ -50,12 +50,6 @@ ${globalThis.BoardNewTask.markup()}
     </div>
   </form>
 </dialog>
-<dialog id="waitsSheet" class="sheet waits-sheet" aria-labelledby="waitsTitle">
-  <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'waitsTitle', title: '', close: 'id="waitsClose"' })}
-    <div id="waitsBody"></div>
-  </div>
-</dialog>
 <dialog id="readerSheet" class="sheet reader-sheet" aria-labelledby="readerTitle">
   <div class="reader-head"><h2 id="readerTitle"></h2><span class="reader-live" title="live" hidden></span><span class="reader-ref"></span><span class="reader-tools"></span><button type="button" class="ghost" data-reader="close" aria-label="Close">✕</button></div>
   <div class="reader-body" tabindex="0"></div>
@@ -73,11 +67,11 @@ ${globalThis.BoardQuestionsSheet.markup(' id="questionsSheet" aria-label="questi
   <img alt="">
   <div class="lightbox-nav"><button type="button" class="ghost" data-lightbox="prev" aria-label="Previous image">‹</button><span class="lightbox-at"></span><button type="button" class="ghost" data-lightbox="next" aria-label="Next image">›</button></div>
 </dialog>
-<dialog id="joinSheet" class="sheet join-sheet" aria-labelledby="joinTitle">
-  <div class="sheet-body">
-    ${globalThis.BoardUI.sheetHead({ id: 'joinTitle', title: 'Orchestrator', close: 'id="joinClose"' })}
-    <div id="joinBody"></div>
-  </div>
+<dialog id="joinSheet" class="sheet reader-sheet join-sheet" aria-labelledby="joinTitle">
+  <div class="reader-head"><h2 id="joinTitle">Orchestrator</h2><span class="reader-ref"></span><button type="button" class="ghost" id="joinClose" aria-label="Close">✕</button></div>
+  <div id="joinState"></div>
+  <div class="reader-body" id="joinWaits" tabindex="0"></div>
+  <div class="build-foot" id="joinFoot"></div>
 </dialog>
 <dialog id="linksSheet" class="sheet" aria-labelledby="linksTitle">
   <div class="sheet-body">

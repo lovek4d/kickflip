@@ -1,5 +1,6 @@
 // [Exit stops the orchestrator, and the next wait starts a new one](../docs/adr/2026-12-24-2120-exit-stops-the-orchestrator-and-the-next-wait-starts-a-new-one.md)
-// The board menu and its Orchestrator panel in headless Chrome, at phone and desktop widths, light and dark: the board's
+// [The orchestrator's waits are in its one sheet](../docs/adr/2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md)
+// The board menu and its Orchestrator sheet in headless Chrome, at phone and desktop widths, light and dark: the board's
 // real scripts and styles over a board the page answers itself, driven with real clicks. With KICKFLIP_SHOTS naming a
 // folder, each state is also saved there as a PNG to look at.
 import { test, before, after } from 'node:test';
@@ -22,7 +23,12 @@ function mount() {
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const card = { key: 'w/T-21', id: 'T-21', ref: 'T-21', kind: 'work', lane: 'progress', title: 'Audit log filters keep their place on reload', internal: true, working: true,
     deps: [], blockedBy: [], manualSteps: [], othersAt: [], tags: [], reviewers: [], extraReviewers: [], prs: [], footer: [], next: 'Land it' };
-  const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [card], files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, holdChoices: [],
+  // More waits than any screen here shows at once, the first of them on a second card.
+  const ago = (minutes) => new Date(Date.now() + minutes * -60_000).toISOString();
+  const other = { ...card, key: 'w/T-22', id: 'T-22', ref: 'T-22', title: 'Exports name their time zone', working: false };
+  const orchestratorWaits = Array.from({ length: 24 }, (_, i) => ({ key: i ? `w/E-${i}` : 'w/T-22', ref: i ? `E-${i}` : 'T-22', title: i ? `Question ${i} from another board, long enough to wrap on a phone` : other.title,
+    kind: 'reply', since: ago(i + 3), owed: ago(i + 3), step: 'act on the owner’s reply', tone: 'grey' }));
+  const answer = () => ({ title: 'Shop', generatedAt: new Date().toISOString(), items: [{ ...card, workingSince: ago(2) }, other], orchestratorWaits, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0, holdChoices: [],
     join: { command: 'claude attach 3f9a1c7e', running: true }, checks: {}, orchestrator: 'working', wakingSince: null, ...win.after });
   win.fetch = async (to, init) => {
     const p = new URL(String(to), location.href).pathname;
@@ -40,6 +46,14 @@ function mount() {
   let changed;
   win.wake = () => {
     win.after = { join: null, orchestrator: 'waking', wakingSince: new Date().toISOString(), items: [{ ...card, working: false }] };
+    changed({});
+  };
+  win.logOut = () => {
+    win.after = { join: { command: 'claude attach 8b2d4e61', running: true }, orchestrator: 'loggedout', items: [{ ...card, working: false }, other] };
+    changed({});
+  };
+  win.calm = () => {
+    win.after = { join: { command: 'claude attach 8b2d4e61', running: true }, orchestrator: 'awake', orchestratorWaits: [], items: [{ ...card, working: false }, other] };
     changed({});
   };
   // [The usage limit pauses the orchestrator, and the buffer pauses only the agents](../docs/adr/2026-12-25-1145-the-usage-limit-pauses-the-orchestrator-and-the-buffer-only-the-agents.md)
@@ -90,7 +104,7 @@ function look(selector) {
 }
 
 for (const [width, height, scheme] of /** @type {[number, number, string][]} */ ([[390, 844, 'light'], [1280, 900, 'dark']])) {
-  test(`at ${width}px ${scheme} the board menu's Orchestrator row opens a panel that holds its state, joining it and a red Exit, says a failed exit's reason in itself, and reads Asleep, then Waking up, then Paused at the usage limit`, { skip: !chromeInstalled }, async () => {
+  test(`at ${width}px ${scheme} the board menu's Orchestrator row opens a sheet with its state, what it is on, a list of waits that scrolls between them, and joining it and a red Exit always in reach; it says a failed exit's reason in itself, reads Asleep, Waking up, Paused at the usage limit and Logged out, and a tapped wait opens its task`, { skip: !chromeInstalled }, async () => {
     const tab = await openTab(chrome.port);
     try {
       const ev = async (expression) => {
@@ -119,17 +133,24 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       assert.ok(await seen(`document.querySelector('details.item[data-key="w/T-21"]') && !document.querySelector('#boardMenuOpen').disabled`), 'the board is drawn');
 
       await press('#boardMenuOpen');
-      assert.deepEqual(await at('#boardMenu .board-menu-item'), { words: ['Filters All ›', 'Waits 0', 'Orchestrator Thinking', 'Settings'], hidden: [], sideways: 0 });
+      assert.deepEqual(await at('#boardMenu .board-menu-item'), { words: ['Filters All ›', 'Orchestrator Thinking 24', 'Settings'], hidden: [], sideways: 0 });
       await shot('menu');
 
       await press('[data-join-open]');
-      const panel = await at('#joinSheet h2, #joinBody p, #joinBody code, #joinBody button');
-      assert.deepEqual([panel.hidden, panel.sideways], [[], 0]);
-      assert.deepEqual(panel.words.slice(0, 5), ['Orchestrator', 'Thinking','Context window 84% used', 'To join, run this in a terminal on the Mac that runs the hub:', 'claude attach 3f9a1c7e']);
-      assert.deepEqual(panel.words.slice(-2), ['It will restart automatically when needed.', 'Exit']);
+      const parts = '#joinSheet h2, #joinState p, #joinFoot p, #joinFoot code, #joinFoot button';
+      const sheet = await at(parts);
+      assert.deepEqual([sheet.hidden, sheet.sideways], [[], 0]);
+      assert.deepEqual(sheet.words.slice(0, 5), ['Orchestrator', 'Thinking', 'Context window 84% used', 'To join, run this in a terminal on the Mac that runs the hub:', 'claude attach 3f9a1c7e']);
+      assert.deepEqual(sheet.words.slice(-2), ['It will restart automatically when needed.', 'Exit']);
       const { red, ...exitLook } = await ev(`(${look})('[data-exit]')`);
       assert.deepEqual(exitLook, { fill: red, weight: '600', opacity: '1' });
-      await shot('panel');
+      assert.deepEqual((await at('#joinWaits h3')).words, ['NOW', 'WAITING · 24 in the order it takes them']);
+      assert.match((await at('.waits-now')).words[0], /^T-21 Audit log filters keep their place on reload thinking \(2m\)$/);
+      await shot('sheet');
+      assert.ok(await ev(`(() => { const list = document.querySelector('#joinWaits'); list.scrollTop = list.scrollHeight; return list.scrollTop > 0; })()`), 'the list scrolls');
+      const end = await at(`${parts}, #joinWaits .waits-row:last-child .waits-title`);
+      assert.deepEqual([end.hidden.filter((words) => !words.startsWith('Audit log')), end.sideways], [[], 0], 'the last wait shows, with the state and Exit still on screen');
+      await shot('scrolled');
 
       const exit = async () => {
         await press('[data-exit]');
@@ -141,7 +162,7 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
         assert.ok(await seen(`document.querySelector('[data-exit]').disabled`), 'the exit is out');
       };
       await exit();
-      assert.deepEqual([(await at('#joinBody .join-state')).words, (await at('[data-exit]')).words], [['Thinking'], ['Exiting…']]);
+      assert.deepEqual([(await at('.join-state')).words, (await at('[data-exit]')).words], [['Thinking'], ['Exiting…']]);
       assert.equal((await ev(`(${look})('[data-exit]')`)).opacity, '1');
       await shot('exiting');
 
@@ -154,17 +175,17 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       assert.equal(await ev(`document.querySelector('.orch-failed')`), null);
       await ev(`window.finish(200, { route: 'shop' })`);
       assert.ok(await seen(`!document.querySelector('[data-exit]')`), 'nothing left to exit');
-      assert.deepEqual([(await at('#joinBody .join-state')).words, await ev(`document.querySelector('#joinBody code, .toast')`)], [['Asleep'], null]);
+      assert.deepEqual([(await at('.join-state')).words, await ev(`document.querySelector('#joinSheet code, .toast')`)], [['Asleep'], null]);
       await shot('asleep');
 
       await ev(`window.wake()`);
-      assert.ok(await seen(`document.querySelector('#joinBody .gray-pulse')`), 'a wait wakes it');
-      const waking = await at('#joinSheet h2, #joinBody .join-state, #joinBody p');
+      assert.ok(await seen(`document.querySelector('#joinState .gray-pulse')`), 'a wait wakes it');
+      const waking = await at('#joinSheet h2, #joinState p, #joinFoot p');
       assert.deepEqual([waking.hidden, waking.sideways], [[], 0]);
       assert.match(waking.words[1], /^Waking up/);
       await shot('waking');
       await press('#joinClose');
-      assert.ok(await seen(`!document.querySelector('#joinSheet').open`), 'the panel closes');
+      assert.ok(await seen(`!document.querySelector('#joinSheet').open`), 'the sheet closes');
       await press('#boardMenuOpen');
       assert.match((await at('#boardMenu [data-join-open]')).words[0], /^Orchestrator Waking up/);
       await shot('menu-waking');
@@ -172,15 +193,29 @@ for (const [width, height, scheme] of /** @type {[number, number, string][]} */ 
       const until = new Date(Date.now() + 3600_000).toISOString();
       await ev(`window.limit(${JSON.stringify(until)})`);
       assert.ok(await seen(`document.querySelector('#boardMenu [data-join-open]').innerText.includes('Paused')`), 'the limit pauses it');
-      assert.deepEqual((await at('#boardMenu [data-join-open]')).words, ['Orchestrator Paused'], 'the menu gives no time');
+      assert.deepEqual((await at('#boardMenu [data-join-open]')).words, ['Orchestrator Paused 24'], 'the menu gives no time');
       await shot('menu-limit');
       await press('[data-join-open]');
       const clock = await ev(`BoardUI.usageClock(${JSON.stringify(until)})`);
-      const limit = await at('#joinSheet h2, #joinBody .join-state, #joinBody .join-state + p');
+      const limit = await at('#joinSheet h2, .join-state, .orch-says');
       assert.deepEqual(limit, { words: ['Orchestrator', `Paused · resets ${clock}`, `Claude’s usage limit is reached, so it can’t answer until ${clock}. What waits on it waits until then, your messages too.`], hidden: [], sideways: 0 });
-      assert.equal(await ev(`document.querySelector('#joinBody .orch-ctx').getBoundingClientRect().top >= document.querySelector('#joinBody .join-state + p').getBoundingClientRect().bottom`), true, 'the context line is clear of the words above it');
-      assert.equal(await ev(`getComputedStyle(document.querySelector('#pauseBanner svg')).color === getComputedStyle(document.querySelector('#joinBody .muted')).color`), true, 'the banner is grey');
+      assert.equal(await ev(`getComputedStyle(document.querySelector('#pauseBanner svg')).color === getComputedStyle(document.querySelector('#joinFoot .muted')).color`), true, 'the banner is grey');
       await shot('limit');
+
+      await ev(`window.calm()`);
+      assert.ok(await seen(`document.querySelector('.waits-none')`), 'with nothing waiting the sheet stays open and says so');
+      assert.deepEqual((await at('.waits-none')).hidden, []);
+      await shot('nothing-waiting');
+
+      await ev(`window.logOut()`);
+      assert.ok(await seen(`document.querySelector('.orch-says.danger')`), 'logged out');
+      assert.deepEqual((await at('.join-state, .orch-says')).words, ['Logged out', 'Claude is logged out: tap Reauth on the hub page. These wait until you do.']);
+      await shot('logged-out');
+      await press('[data-wait-open="w/T-22"]');
+      const stays = width >= 900;
+      assert.ok(await seen(`document.querySelector('#joinSheet').open === ${stays} && document.querySelector('details.item[data-key="w/T-22"]').open`), stays ? 'the task opens beside the sheet' : 'the sheet makes way for the task');
+      assert.deepEqual((await at('details.item[data-key="w/T-22"] > summary')).hidden, []);
+      await shot('task');
     } finally { await tab.close(); }
   });
 }

@@ -1,5 +1,7 @@
 # The board header counts what waits on the orchestrator
 
+Amended by [the orchestrator's waits are in its one sheet](2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md): the list is part of the Orchestrator sheet, without what the orchestrator is on now.
+
 T-299 asked that nothing sent to the orchestrator be lost or forgotten, and that the owner can see the queue: "a count that opens the ordered list". The queue already existed as `data/orchestrator-waits.json` (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md), read only by the watcher. T-393 shows it on the board. The prototype (topic waits-list on T-299) drew three takes; the owner picked A, the header chip.
 
 ## Decision

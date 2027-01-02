@@ -1,5 +1,7 @@
 # The board menu shows how to join the orchestrator in a terminal
 
+Amended by [the orchestrator's waits are in its one sheet](2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md): the command is at the foot of the Orchestrator sheet.
+
 Superseded in part by [one Orchestrator row holds its state, joining it and Restart](2026-12-24-1303-one-orchestrator-row-holds-its-state-joining-it-and-restart.md): the row is Orchestrator, and its panel holds the command among the rest.
 
 The owner asked for a command to join a board's Claude Code session from a terminal and chat with it directly, shown even while the board's server isn't answering (T-467).

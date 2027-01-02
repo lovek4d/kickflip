@@ -83,7 +83,7 @@ const nextOf = (runs) => `${runs.map((r) => r.words).join('. ')}. ${ENDING}`;
 // card of built with a run LOOK_AFTER past its launch or its last look, naming each such run. The record of each run
 // named keeps when (looked_at), which saveLooks writes once the list is stored. A look of previous, the stored list, stays
 // as it was told until the session has woken since, but for its runs that ended; its card gets no other meanwhile.
-// hidden: the owner's Waits leaves it out (wait-order.mjs shownWaits). inLine is snapshot.mjs keptInLine's; paused,
+// hidden: the Orchestrator sheet leaves it out (wait-order.mjs shownWaits). inLine is snapshot.mjs keptInLine's; paused,
 // whether the hub pauses all work.
 // → [{key, ref, title, kind, since, picked, next, bumpedAt, hidden, runs: [{name, started, words}]}]
 /** @param {string} site @param {{items: any[]}} built @param {any[]} previous

@@ -43,7 +43,7 @@ const live = (colour, word, from, n, of) => ({ ...status(colour, word, from, 'pu
 
 // [Waking up is only an orchestrator that isn't running](../docs/adr/2026-12-22-1617-waking-up-is-only-an-orchestrator-that-isnt-running.md)
 // A board's status from its readNeeds answer, null for a board that has never answered, and its site's state and since:
-// down while its server is, else not listening while its
+// down while its server is, else logged out or not listening while its
 // orchestrator is (board/with-hub.mjs orchestratorState), else working while any agent runs
 // on it, else thinking while anything on it reads thinking…, else waking up while anything on it does, else waiting
 // while its running orchestrator has yet to take something up, else paused or asleep while its orchestrator is, each in
@@ -51,7 +51,7 @@ const live = (colour, word, from, n, of) => ({ ...status(colour, word, from, 'pu
 /** @param {any} needs @param {{state?: string, since?: string | null}} [site] */
 export function boardStatus(needs, { state, since } = {}) {
   if (state === 'down') return status('red', 'down', since);
-  if (needs?.orchestrator === 'deaf') return joinStatus('deaf');
+  if (needs?.orchestrator === 'loggedout' || needs?.orchestrator === 'deaf') return joinStatus(needs.orchestrator);
   if (needs?.building) return live('orange', 'working', needs.buildingSince, needs.buildingCount, 'agent');
   if (needs?.thinking) return live('blue', 'thinking', needs.thinkingSince, needs.thinkingCount, 'task');
   if (needs?.waking) return live('grey', 'waking up', needs.wakingSince, needs.wakingCount, 'task');

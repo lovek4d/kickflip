@@ -103,8 +103,9 @@ html:not(:has(dialog:modal)) { --page-dim: 0 !important; }
   html, html::after { transition: none; }
 }
 .view-settings.down .settings-body > :not(.down-landing) { display: none; }
-/* The sheet of what waits on the orchestrator (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
-.waits-list { list-style: none; margin: 0; padding: 0 0 6px; }
+/* The Orchestrator sheet (docs/adr/2027-01-01-1730-the-orchestrators-waits-are-in-its-one-sheet.md): its state, then what
+   it is on and what waits on it, the one part that scrolls (ui-waits.js), then joining it and Exit (ui-header.js joinSheet). */
+.waits-list { list-style: none; margin: 0; padding: 0; }
 .waits-row + .waits-row { border-top: 1px solid var(--line); }
 .waits-open { display: flex; gap: 10px; width: 100%; margin: 0; padding: 9px 0; border: 0; border-radius: var(--radius-none); background: none; color: inherit; font: inherit; text-align: left; }
 button.waits-open:hover .waits-title { text-decoration: underline; }
@@ -114,9 +115,26 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .waits-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin-top: 1px; color: var(--muted); font-size: var(--size-status); }
 /* A row's step takes its age colour, with no dot (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md). */
 .waits-step { font-weight: 600; }
-.waits-step.it-red { color: var(--color-danger); } .waits-step.it-orange { color: var(--color-notice); } .waits-step.it-grey { color: var(--color-quiet); }
-.join-sheet .join-state { margin: 0 0 10px; font-size: var(--size-status); font-weight: 600; }
+.waits-step.it-red { color: var(--color-danger); } .waits-step.it-orange { color: var(--color-notice); } .waits-step.it-grey { color: var(--color-quiet); } .waits-step.it-blue { color: var(--color-info); }
+/* A step it is thinking through now. */
+.waits-step.was { font-weight: 400; }
+.waits-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 14px 0 4px; font-size: var(--size-status); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.waits-head span { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.waits-now { padding: 0 10px; border: 1px solid var(--line); border-left: 3px solid var(--color-info); border-radius: var(--radius-l); }
+.waits-none { padding: 36px 8px 20px; text-align: center; }
+.waits-none svg { color: var(--color-success); }
+.waits-now + .waits-none { padding: 16px 8px; }
 .join-sheet p { margin: 8px 0 0; line-height: 1.4; }
+.join-sheet .reader-body { padding: 0 16px 12px; }
+#joinState { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.orch-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.join-sheet .orch-top > p { margin: 0; }
+.join-sheet .join-state { font-size: var(--size-status); font-weight: 600; }
+.join-sheet .orch-says { margin-top: 6px; font-size: var(--size-status); color: var(--muted); }
+.join-sheet .orch-says.notice { color: var(--color-notice); font-weight: 600; }
+.join-sheet .orch-says.danger { color: var(--color-danger); font-weight: 600; }
+.orch-says a { color: inherit; }
+#joinFoot { padding: 10px 16px max(12px, env(safe-area-inset-bottom)); }
 .join-cmd { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
 .join-cmd code { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--chip);
   font: var(--size-control) ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
@@ -124,18 +142,17 @@ button.waits-open:hover .waits-title { text-decoration: underline; }
 .join-cmd button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 64px; min-height: 36px; padding: 0 12px; border-radius: var(--radius-m); font-size: var(--size-control); }
 .join-cmd .join-wake { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .join-sheet kbd { font: var(--size-status) ui-monospace, Menlo, monospace; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: var(--radius-s); background: var(--panel); }
-/* The Orchestrator panel (ui-header.js joinSheet): how full its context window is, joining it, then Exit, set apart. */
-.join-sheet .orch-ctx { margin: 4px 0 0; font-size: var(--size-status); color: var(--muted); font-variant-numeric: tabular-nums; }
-.join-sheet .join-state + .orch-ctx { margin-top: -6px; }
+.join-sheet .orch-ctx { font-size: var(--size-status); color: var(--muted); font-variant-numeric: tabular-nums; }
 .join-sheet .orch-ctx.notice { color: var(--color-notice); font-weight: 600; }
 .join-sheet .orch-ctx.danger { color: var(--color-danger); font-weight: 600; }
 .join-sheet .orch-ctx.stale { opacity: .6; }
-.join-sheet .orch-join { margin-top: 14px; }
-.join-sheet .orch-join > p:first-child { margin: 0 0 8px; }
-.join-sheet .orch-exit { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
-.join-sheet .orch-exit button { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin-top: 10px; border-radius: var(--radius-m); font-size: var(--size-body); }
-/* Why an exit failed, in regular weight and set off by space, so it reads apart from the filled button above it. */
-.join-sheet .orch-failed { margin: 14px 2px 0; font-size: var(--size-control); color: var(--color-danger); overflow-wrap: anywhere; }
+.join-sheet .orch-join > p { margin-top: 6px; font-size: var(--size-status); }
+.join-sheet .orch-join > p:first-child { margin: 0 0 6px; }
+.join-sheet .orch-exit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.join-sheet .orch-exit > p.small { flex: 1 1 160px; margin: 0; }
+.join-sheet .orch-exit button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 112px; min-height: 44px; padding: 0 16px; border-radius: var(--radius-m); font-size: var(--size-body); }
+/* Why an exit failed, on a line of its own in regular weight, so it reads apart from the filled button above it. */
+.join-sheet .orch-failed { flex-basis: 100%; margin: 4px 0 0; font-size: var(--size-control); color: var(--color-danger); overflow-wrap: anywhere; }
 .hold-sheet .hold-lede { margin: 0 0 2px; font-size: var(--size-body); line-height: 1.4; }
 .hold-sheet .hub-view .dur-chips .btn { min-height: 44px; font-size: var(--size-body); }
 /* What Forever opens: what the block waits on, and its Block. */

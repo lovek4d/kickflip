@@ -34,8 +34,10 @@ const PLACES = [
   ['the fault, pause and filter banners', 12, '.hold-banner', inHub(hub.faultLines([{ route: 'ios', since: AT, words: { head: 'iOS', says: 'not listening', tap: { href: '#x', label: 'Open' } } }])
     + ['manual', 'going', 'paused', 'near'].map(banner).join('')
     + '<div class="hold-banner linked" role="status"><span>Tag: <b>api</b> · 3 cards</span><button type="button" class="btn quiet">Archive</button></div>')],
-  ["the Orchestrator panel's lines", 12, '.join-state, .orch-ctx, .orch-join p.small', ['waking', 'awake', 'working', 'asleep', 'deaf', 'down'].map((state) => `<div class="sheet join-sheet" style="display:block;position:static">${
-    ui.joinSheet({ command: 'claude attach 3f9a', running: true }, state, { wakingSince: AT, context: ui.contextLine({ window: 84, tone: 'notice', at: AT }) })}</div>`).join('')],
+  ["the Orchestrator sheet's lines", 12, '.join-state, .orch-ctx, .orch-says, .orch-join p', ['waking', 'awake', 'working', 'asleep', 'deaf', 'loggedout', 'down'].map((state) => {
+    const parts = ui.joinSheet({ command: 'claude attach 3f9a', running: true }, state, { wakingSince: AT, waits: true, busy: true, context: ui.contextLine({ window: 84, tone: 'notice', at: AT }) });
+    return `<div class="sheet join-sheet" style="display:block;position:static">${parts.state}${parts.foot}</div>`;
+  }).join('')],
   ["a build's log", 12, '.build-log', `<div class="build-log">${ui.timedLines([{ at: 2000, html: 'npm ci' }, { at: 48000, html: 'building…' }], { mode: 'wallTime' })}<span class="build-now"><i></i><span class="build-words" data-words="no new output (5m)"></span></span></div>`],
   ["a question's first line", 12, '.q > .row', inQuestions(question({}))],
   ["a question's context", 13, '.ctx', inQuestions(question({ context: 'Free, because `limit.js` returns.' }))],
@@ -53,7 +55,7 @@ const PLACES = [
     groups: [{ key: 'orphan', title: 'Left behind', rows: [{ cmd: 'node --test', owner: 'T-43 builder', pid: 4121, cpu: 212, startedAt: AT }] }] }, { open: new Set(['orphan']) })}</div>`],
   ["a file's chip", 12, '.file-link', ui.uploadTiles([{ id: 'a', name: 'a.zip', status: 'error', tries: 1 }, { id: 'b', name: 'b.zip', status: 'uploading' }])],
   ["a card's labels", 12, '.line1 .chip, .line1 .tag-chip', ui.workLines({ key: 'w/T-43', id: 'T-43', ref: 'T-43', kind: 'work', lane: 'progress', title: 'Limits', tags: ['limits', 'api'], deps: [], blockedBy: [], reviewers: [], extraReviewers: [], review: {}, waits: [], othersAt: [], prs: [], manualSteps: [], footer: [], next: null, laneSince: AT })],
-  ["the menu's Waits count", 12, '.menu-count', [0, 2].map((count) => `<div class="board-menu">${ui.boardMenu('working', { waits: { count } })}</div>`).join('')],
+  ["the menu's count of waits", 12, '.menu-count', `<div class="board-menu">${ui.boardMenu('working', { waiting: 2 })}</div>`],
   ["a New board field's name", 13, '.nb-field > span:first-child', '<div id="newBoardSheet"><label class="nb-field"><span>Name <span class="nb-optional">optional</span></span><input></label></div>'],
   ["the Hub page's footer", 12, 'footer', inHub('<footer><span class="host">mac.example.ts.net</span><span class="foot-brand"><a href="#x">kickflip.sh</a> / <button type="button" class="version">v0.5.1</button></span><label class="auto-update"><input type="checkbox"> auto update</label></footer>')],
 ];

@@ -42,7 +42,9 @@ const CASES = [
   ['its session stopped', {}, { listen: 'asleep', busy: false, lastTurn: ago(5) }, false, 'asleep', 'Asleep', 'asleep'],
   ['its session stopped, its board building', builds, { listen: 'asleep', busy: false }, false, 'asleep', 'Asleep', 'working'],
   ['a wait starts it', waits, { listen: 'asleep', busy: false }, false, 'waking', 'Waking up', 'waking up'],
-  ['a wait it can’t start for', waits, { listen: 'asleep', busy: false, held: true }, false, 'asleep', 'Asleep', 'asleep'],
+  ['logged out with a wait', waits, { listen: 'asleep', busy: false, held: true }, false, 'loggedout', 'Logged out', 'logged out'],
+  ['logged out on a task', thinks, { listen: 'listening', busy: true, held: true }, true, 'loggedout', 'Logged out', 'logged out'],
+  ['logged out and not listening', {}, { listen: 'deaf', busy: false, held: true }, true, 'loggedout', 'Logged out', 'logged out'],
   ['booting', {}, { listen: 'starting', busy: false }, true, 'starting', 'Starting', 'idle'],
   ['not listening', {}, { listen: 'deaf', busy: false, lastTurn: ago(61) }, true, 'deaf', 'Not listening', 'not listening'],
 ];
@@ -54,7 +56,7 @@ test('the menu, the panel and the sidebar read one state, whatever the orchestra
     const join = { command: COMMAND, running: runs };
     const now = ui.joinState({ orchestrator: b.orchestrator });
     const menu = /<button [^>]*data-join-open[^]*?<\/button>/.exec(ui.boardMenu(now, { wakingSince: b.wakingSince }))[0];
-    const panel = /<p class="join-state">[^]*?<\/p>/.exec(ui.joinSheet(join, now, { wakingSince: b.wakingSince }))[0];
+    const panel = /<p class="join-state">[^]*?<\/p>/.exec(ui.joinSheet(join, now, { wakingSince: b.wakingSince }).state)[0];
     assert.ok(text(menu).startsWith(`Orchestrator ${word}`), `${what}: the menu says ${text(menu)}`);
     assert.ok(text(panel).startsWith(word), `${what}: the panel says ${text(panel)}`);
     assert.equal(row(readNeeds(needsAnswer(b))).status.word, said, `${what}: the sidebar`);
@@ -74,7 +76,7 @@ function places(more, hub, gate) {
     state: b.orchestrator,
     header: /title="([^"]*)Updated/.exec(ui.statusLine(new Date(NOW).toISOString(), { orchestrator: b.orchestrator, limitResets }))[1],
     menu: text(/<button [^>]*data-join-open[^]*?<\/button>/.exec(ui.boardMenu(now, { wakingSince }))[0]),
-    panel: text(ui.joinSheet({ command: COMMAND, running: true }, now, { wakingSince, limitResets })),
+    panel: text(ui.joinSheet({ command: COMMAND, running: true }, now, { wakingSince, limitResets }).state),
     row: /<span class="sb-status">.*?<\/a>/.exec(ui.sidebar({ sites: [site], pause: gate }, { here: 'shop' }).split('aria-label="Boards"')[1])[0],
   };
 }
@@ -86,7 +88,7 @@ test('past the pause line, and past 100% on extra usage, every place reads as wi
 
 test('at the usage limit it reads Paused in grey, with the reset time everywhere but the menu and the sidebar, and the reset brings it back', () => {
   const clock = ui.usageClock(RESETS);
-  for (const [what, more, hub] of CASES.filter(([, , h]) => h.listen !== 'deaf')) {
+  for (const [what, more, hub] of CASES.filter(([, , h]) => h.listen !== 'deaf' && !h.held)) {
     const at = places(more, hub, claudeAt(100));
     assert.equal(at.state, 'paused', what);
     assert.equal(at.header, `Paused: Claude’s usage limit is reached, resets ${clock}. `, what);
@@ -104,6 +106,9 @@ test('at the limit nothing reads thinking or waking up, and a fault that isn’t
   const fault = places(waits, { listen: 'deaf', busy: false }, claudeAt(100));
   assert.deepEqual([fault.state, fault.menu], ['deaf', 'Orchestrator Not listening']);
   assert.match(fault.row, /it-red.*not listening/);
+  const out = places(thinks, { listen: 'listening', busy: true, held: true }, claudeAt(100));
+  assert.deepEqual([out.state, out.header], ['loggedout', 'Claude is logged out: tap Reauth on the hub page. ']);
+  assert.match(out.row, /it-red.*logged out/);
 });
 
 test('a build that has paused leaves the row to the orchestrator, and one still running reads working', () => {
@@ -127,7 +132,7 @@ test('the row says asleep as a plain grey dot with no duration, and keeps saying
 });
 
 test('Exit and the command are offered while a session runs, asleep or not', () => {
-  const panel = (runs) => ui.joinSheet({ command: COMMAND, running: runs }, 'asleep');
+  const panel = (runs) => ui.joinSheet({ command: COMMAND, running: runs }, 'asleep').foot;
   assert.match(panel(true), /data-exit/);
   assert.match(panel(true), /data-join-copy/);
   assert.doesNotMatch(panel(false), /data-exit|data-join-copy/);
