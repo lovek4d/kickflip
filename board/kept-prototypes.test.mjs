@@ -309,7 +309,11 @@ test("a kept prototype opens from the device with the network off, in its sandbo
   await run(`heard.length = 0; ${FRAME}.contentDocument.querySelector('[data-ps="go"][data-option="B"]').click()`);
   await reached('heard.length', 'it switches');
   await loads(() => tab.cdp('Page.reload'));
-  await reached('heard.length === 2', 'a reload brings it back over the one beneath');
-  assert.deepEqual(await run(`[heard.map((h) => h.option), [...document.querySelectorAll('iframe.reader-frame')].filter((f) => /prototype-shelf\\.html\\?q=q2$/.test(f.src)).length]`), [['B', 'B'], 1], 'each on its option, with no other drawn first');
+  await reached('heard.length', 'a reload brings back the one on top');
+  assert.equal(await run(`[...document.querySelectorAll('iframe.reader-frame')].filter((f) => /prototype-shelf\\.html\\?q=q2$/.test(f.src)).length`), 1);
+  // docs/adr/2027-01-01-0510-a-prototype-is-drawn-once-its-frame-has-a-size.md: the one beneath has no size until it shows.
+  await run(`document.querySelector('#readerSheet [data-reader="close"]').click()`);
+  await reached('heard.length === 2', 'the one beneath draws as it shows');
+  assert.deepEqual(await run('heard.map((h) => h.option)'), ['B', 'B'], 'each on its option, with no other drawn first');
   fs.rmSync(path.join(web, 'manifest.json'));
 });
