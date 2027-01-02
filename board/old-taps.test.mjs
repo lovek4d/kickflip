@@ -56,6 +56,12 @@ test("a Done made with no signal never closes again a task closed and reopened s
   assert.equal(s.item().lane, 'done');
 });
 
+test('a Block made before a landed task that waited on the owner closed changes nothing', async (t) => {
+  const s = await shop(t, { lane: 'done', lane_at: ago(20), closed_at: ago(20), closed: { by: 'land', at: ago(20) }, owner_step: 'Try it on the phone' });
+  await setItem(s.site, KEY, { ownerStep: '' });
+  assert.equal((await s.tap('state', ago(5), { kind: 'card-hold', hold: true, for: '1h' })).already, 'changed');
+});
+
 test('an old Block and Unblock change nothing once the task was unblocked or blocked since', async (t) => {
   const s = await shop(t);
   const block = (made) => s.tap('state', made, { kind: 'card-hold', hold: true, for: '1h' });

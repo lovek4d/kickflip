@@ -18,6 +18,7 @@ import { prLinks, reviewersOn, reviewTime } from './review.mjs';
 import { checkDueAt, checkWait, conditionWords } from './blocks.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
+import { holdsOpen, nextLeft } from './is-over.mjs';
 import { backInTodo, CONVERSATION, laneOf, rebasingOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { mainShown } from './main-build.mjs';
@@ -179,10 +180,6 @@ function waitsOnOf(lane, pr, builder, checking, pushed, skipDraft, { held, needs
 const REVIEW_NEXT = { reviewers: 'Waiting for PR reviewers', merge: OWNER_WORDS.approvedCiWait, ci: OWNER_WORDS.ciWait };
 const REPLY_WAITS = 'Waiting for the orchestrator';
 
-// What is left on a card stored Done: a Next set since it closed, or null. A close clears the Next it had
-// (cards.mjs changeItem).
-export const nextLeft = (item) => (item.lane === 'done' && item.next && item.next_at && String(item.next_at) >= String(item.closed_at || '') ? String(item.next) : null);
-
 // said is the owner's messages and answers in the card's thread (threadOf), their own Slack messages included and a
 // teammate's left out, slackWords its Slack messages still owed a reply (slackOwed), and askedAt the asked_at of its
 // questions.
@@ -204,7 +201,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // docs/adr/2026-11-02-0009-the-board-applies-the-owners-hold-resume-and-done-at-once.md
   const tappedDone = Boolean(closedAt) && String(closedAt) > String(it.lane_at || '');
   const lastReopened = it.reopened_at ?? it.last_reopened_at;
-  if (tappedDone) it = { ...it, lane: 'done', closed_at: closedAt, reopened_at: undefined };
+  if (tappedDone) it = { ...it, lane: 'done', closed_at: closedAt, reopened_at: undefined, owner_step: undefined, release: undefined };
   // When the card last closed: its move to Done (the owner's Done until the board applies it), or its PRs' merge.
   const closed = [it.closed_at, ...prs.flatMap((p) => [p.merged_at, p.gh?.mergedAt])].filter(Boolean).map(String).sort().pop() || null;
   // Only a reopen takes a Done card, or one whose PR merged, out of Done: a message or question on it stays
@@ -220,7 +217,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const reopenAt = reopenedAt || it.nothing_landed_at;
   // docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md: the owner step
   // holds a card whose code landed (Done, or its PR merged) in In Review until the owner's Done.
-  const ownerStep = it.owner_step && !tappedDone ? String(it.owner_step) : null;
+  const ownerStep = it.owner_step ? String(it.owner_step) : null;
   const landed = (it.lane === 'done' || prStatus === PR_STATE.merged) && !neverLanded;
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: so does a Next left on it.
   const leftNext = landed ? nextLeft(it) : null;
@@ -255,12 +252,13 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const fixesReds = skipDraft || fixesDraft(it, prs[least]);
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), fixesReds, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';
-  const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
+  const heldOpen = landed && lane === 'done' && holdsOpen(it);
+  const stepWaits = heldOpen && Boolean(ownerStep || leftNext);
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
   // holds its card in In Review, publishing or failed, then published waiting on the owner's Done.
-  const release = it.release && !tappedDone && landed && lane === 'done'
+  const release = heldOpen && it.release
     ? { state: it.release.state, version: it.release.version, url: it.release.url || null, failure: it.release.failure || null, since: it.release.state_at ?? it.release.since } : null;
-  if (stepWaits || release) lane = 'review';
+  if (heldOpen) lane = 'review';
   // A release card waits on its publish, its status line saying how it goes, with no PR or merge to wait on.
   let waitsOn = release ? null : waitsOnOf(lane, pr, builder, Boolean(checkingAt) && lane !== 'done', pushed, skipDraft, { held: mergeReady, needsApproval: reviewers.length > 0 });
   const changing = waitsOn === 'builder' && pr?.state === 'OPEN' && !pr.isDraft;

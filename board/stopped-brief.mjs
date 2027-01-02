@@ -6,6 +6,7 @@ import { kindNow } from './agent-kinds.mjs';
 import { actorNow } from './actor.mjs';
 import { endDropped } from './dropped-requests.mjs';
 import { editItem } from './edit-item.mjs';
+import { isOver } from './is-over.mjs';
 import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
 
 // entry is the briefs entry on the stopped run's record. A request of its kind owed on the card already takes this one's
@@ -16,7 +17,7 @@ import { asksOf, requestsOf, withAsks } from './todo-phase.mjs';
 export async function giveBack(site, key, entry) {
   const kind = kindNow(entry.kind);
   const dropped = await editItem(site, key, (item) => {
-    if (item.lane === 'done' || item.visual_requests?.some((r) => r.readers?.includes(entry.brief?.at))) return [entry];
+    if (isOver(item) || item.visual_requests?.some((r) => r.readers?.includes(entry.brief?.at))) return [entry];
     const briefs = item.briefs ?? [];
     const owed = briefs.find((b) => b.kind === kind && !b.brief);
     const requests = [...requestsOf(entry), ...requestsOf(owed)];

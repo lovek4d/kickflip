@@ -29,7 +29,7 @@ const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board
 export const issueTasks = (board, source) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
   .filter((item) => trackedTicket(source, item))
   .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket, item })));
-// issueTasks still open.
+// issueTasks whose work hasn't landed, which their issue's close upstream can still close.
 export const openIssueTasks = (board, source = { source: 'github' }) => issueTasks(board, source).filter(({ item }) => item.lane !== 'done');
 // The repo the poll lists open issues of for board: pullRepo, else issueRepo while a task of the board is open on one of
 // its issues, to see it closed. → owner/name, or null

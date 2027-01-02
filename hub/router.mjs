@@ -28,6 +28,7 @@ import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf, sortedPhase } from '../board/ask-from.mjs';
 import { refOf } from '../board/domain.mjs';
+import { isOver } from '../board/is-over.mjs';
 import { LINE_WORDS } from '../board/line-length.mjs';
 import { whenWritten } from '../board/requests.mjs';
 import { copyUpload } from '../board/uploads.mjs';
@@ -59,7 +60,7 @@ const PLACED = 'you put it here after no board took it';
 export function routingBoards(manifest = readManifest()) {
   return listBoards(manifest).map((board) => ({
     board, route: board.route, title: board.title, description: String(manifest.sites?.[board.route]?.description || '').trim(),
-    recent: board.files.flatMap((f) => f.itemFile.items).filter((it) => it && it.lane !== 'done' && it.title)
+    recent: board.files.flatMap((f) => f.itemFile.items).filter((it) => it && !isOver(it) && it.title)
       .sort((a, b) => String(b.lane_at || b.created || '').localeCompare(String(a.lane_at || a.created || '')))
       .slice(0, RECENT).map((it) => String(it.title)),
   }));

@@ -90,6 +90,7 @@ import { processStarts } from '../hub/live.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { isOver } from './is-over.mjs';
 import { newestBuild, statusToThread } from './run-lines.mjs';
 export { noteLoggedOut, testReport } from './run-lines.mjs';
 import { BoardError, fail, optional, text } from './checks.mjs';
@@ -979,18 +980,18 @@ export async function stopHeldMerge(site, key, by) {
   await editItem(site, key, ({ merge_ready: held }) => { if (held) Object.assign(held, { stopped: new Date().toISOString(), stopped_by: by }); });
 }
 // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
-// The orchestrator's stall of a card (item stall): stalled {reason, at} on its item file entry, which the card reads as red
-// stalled and an Action needed until a message on the card clears it (clearStall). → the reason
+// The orchestrator's stall of a card (item stall): stalled {reason, at} on its item, which reads red stalled, an Action
+// needed, until a message on it clears it (clearStall). → the reason
 export async function markStalled(site, key, reason) {
   const words = text(reason, 'item stall --reason');
   const name = await cardName(site, key);
   await editItem(site, key, (item) => {
-    if (item.lane === 'done') fail(`${name} is done; there is nothing to stall`);
+    if (isOver(item)) fail(`${name} is done; there is nothing to stall`);
     item.stalled = { reason: words, at: new Date().toISOString() };
   });
   return words;
 }
-// A message on a stalled card clears its stall, so the card reads as it is and the message reaches the orchestrator.
+// A message on a stalled card clears its stall, so the card reads as it is and the orchestrator gets the message.
 export async function clearStall(site, key) {
   await editItem(site, key, (item) => { delete item.stalled; });
 }

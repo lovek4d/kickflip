@@ -19,6 +19,7 @@ import { BoardError, domId, needSite, text } from './checks.mjs';
 import { sureRead } from '../shared/sure-read.mjs';
 import { handedSlackThreads, isSlackAsk, slackThreadId, slackThreadsFile } from './slack-handed.mjs';
 import { addItem, appendMessage, askTaskOf, readArchive } from './cards.mjs';
+import { isOver } from './is-over.mjs';
 import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, settingsOf, storedTickets } from './settings.mjs';
 
@@ -326,7 +327,7 @@ export async function followedSlackThreads(site) {
   const out = [];
   for (const e of asks) {
     const card = await askTaskOf(site, e.id);
-    if (!card || card.item.lane === 'done') continue;
+    if (!card || isOver(card.item)) continue;
     const { slack, by, link } = e.data.routed;
     if (out.some((t) => slackThreadId(t) === slackThreadId(slack))) continue;
     out.push({ key: card.key, ...slack, by, link, heard: heard[slackThreadId(slack)] || slack.ts });
@@ -406,7 +407,7 @@ export async function slackStatusDue(site, { emojis, listening }) {
     const card = await askTaskOf(site, e.id);
     if (!card) continue;
     const { channel, ts, reacted = 'eyes' } = e.data.routed.slack;
-    const task = tasks.get(card.key) || tasks.set(card.key, { done: card.item.lane === 'done', messages: [] }).get(card.key);
+    const task = tasks.get(card.key) || tasks.set(card.key, { done: isOver(card.item), messages: [] }).get(card.key);
     task.messages.push({ id: e.id, channel, ts, had: [{ kind: 'received', name: reacted }] });
   }
   for (const e of events) {

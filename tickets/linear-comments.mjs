@@ -29,6 +29,7 @@ import { kfCommand, namesKickflip } from '../hub/codeword.mjs';
 import { issueTasks, linearProject } from './issue-pull.mjs';
 import { appendMessage } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
+import { isOver } from '../board/is-over.mjs';
 import { ticketPlace } from '../board/lane-of.mjs';
 import { LINEAR_COMMAND } from '../board/linear-command.mjs';
 import { endMirror, linearAnswered, linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markOffered, mirrorCovers, questionIn, queueLinearAnswer, settleMirror } from '../board/linear-store.mjs';
@@ -44,7 +45,7 @@ function projectTasks(board) {
   const project = linearProject(board);
   return project ? issueTasks(board, { source: 'linear', team: project.team }) : [];
 }
-const linearTasks = (board) => projectTasks(board).filter(({ item }) => item.lane !== 'done');
+const linearTasks = (board) => projectTasks(board).filter(({ item }) => !isOver(item));
 
 // Whether whose an issue is decides if board's mirror covers it.
 const mirrorsMine = (board) => board.linearMirror && board.pullIssues === 'assigned';

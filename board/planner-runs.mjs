@@ -13,6 +13,7 @@ import { editItem, editRecord } from './edit-item.mjs';
 import { itemSources, readJSON } from './files.mjs';
 import { endRequests, handedBack } from './hand-back.mjs';
 import { ranFor } from './hub-lines.mjs';
+import { isOver } from './is-over.mjs';
 import { hasOpenQuestion, moveOnAnswered } from './questions.mjs';
 import { abandonPlanner, builderFile, builderFiles, closeRecord, readRecord, startBuilder } from './runs.mjs';
 import { briefOn, dropBrief } from './written-briefs.mjs';
@@ -121,7 +122,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
     // Only the records of the cards the board builds with theirs: a Done card's are finished, and an archived card's
     // (gone from the item file) were finished before it was archived.
     const items = (await readJSON(source.file, null))?.items;
-    const open = new Set(Array.isArray(items) ? items.filter((it) => it.lane !== 'done').map((it) => it.id) : []);
+    const open = new Set(Array.isArray(items) ? items.filter((it) => !isOver(it)).map((it) => it.id) : []);
     const files = (await fs.readdir(path.join(source.dir, 'agents')).catch(() => []))
       .filter((n) => n.endsWith('.json') && !n.includes('@past-') && open.has(n.slice(0, -'.json'.length).split('@')[0]));
     for (const name of files) {

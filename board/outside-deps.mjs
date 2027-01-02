@@ -11,6 +11,7 @@ import { outside, outsideLink, parseDep } from './deps.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { itemSources, readJSON, sitesDir } from './files.mjs';
+import { isOver } from './is-over.mjs';
 import { taskRef, tasksDrawn } from './task-ref.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { currentRoute } from '../hub/routes.mjs';
@@ -111,7 +112,7 @@ export async function endOnOtherBoards(site, key, landed) {
       if (seen.has(s.file)) continue;
       seen.add(s.file);
       for (const it of (await readJSON(s.file, null))?.items || []) {
-        if (it.lane !== 'done' && (it.deps || []).includes(name)) await endOutsideDep(other, `${s.slug}/${it.id}`, name, landed ? 'done' : 'closed');
+        if (!isOver(it) && (it.deps || []).includes(name)) await endOutsideDep(other, `${s.slug}/${it.id}`, name, landed ? 'done' : 'closed');
       }
     }
   }

@@ -37,11 +37,12 @@ beforeEach(() => {
 test('a board for routing is its route, title, description and its 15 most recently changed open card titles', async () => {
   const items = Array.from({ length: 18 }, (_, i) => item(`T-${i + 1}`, `Card ${i + 1}`, 'todo', `2026-11-${String(i + 1).padStart(2, '0')}T00:00:00Z`));
   items.push(item('T-99', 'Finished', 'done', '2026-11-30T00:00:00Z'));
+  items.push({ ...item('T-98', 'Landed, waits on you', 'done', '2026-11-29T00:00:00Z'), owner_step: 'Try it on the phone' });
   const [only] = routingBoards(manifestOf(board('shop', { description: 'The product shop', items, title: 'Product' })));
   assert.equal(only.route, 'shop');
   assert.equal(only.title, 'Product');
   assert.equal(only.description, 'The product shop');
-  assert.deepEqual(only.recent, Array.from({ length: 15 }, (_, i) => `Card ${18 - i}`));
+  assert.deepEqual(only.recent, ['Landed, waits on you', ...Array.from({ length: 14 }, (_, i) => `Card ${18 - i}`)]);
 });
 
 test('the board listing a session reads is the one inside the router prompt', async () => {

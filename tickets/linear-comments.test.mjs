@@ -120,6 +120,16 @@ test("a person's comment on a board's own Linear issue wakes the orchestrator on
   assert.equal(b.thread('lin-hear/T-1').length, 1);
 });
 
+// [A landed task that still waits on you counts as open everywhere](../docs/adr/2027-01-01-1656-a-landed-task-that-still-waits-on-you-counts-as-open-everywhere.md)
+test("a comment on a landed task's Linear issue wakes the orchestrator while the task waits on the owner", async (t) => {
+  const b = await linearBoard(t, 'lin-landed', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'done', owner_step: 'Try it on the phone' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.say('ENG-1', 'Is it out?');
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.woken().map((e) => e.data.key), ['lin-landed/T-1']);
+});
+
 test("the orchestrator's reply to a woken Linear comment posts back under it once, saying who; a board line stays on the board", async (t) => {
   const b = await linearBoard(t, 'lin-reply', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);
   b.open('ENG-1');

@@ -15,7 +15,8 @@ import { appendMessage } from '../board/cards.mjs';
 import { handOver } from '../board/outsider.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { githubIssueOutbox, githubIssuesHeard, markGithubIssuePosted, markGithubIssuesHeard } from '../board/github-issue-store.mjs';
-import { issueRepo, openIssueTasks } from './issue-pull.mjs';
+import { isOver } from '../board/is-over.mjs';
+import { issueRepo, issueTasks } from './issue-pull.mjs';
 import { subscriberGithubHearings } from './subscriptions.mjs';
 import { plainSections } from '../board/message-words.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
@@ -27,7 +28,7 @@ const refOf = (url, number) => `${/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issue
 // and starts from now.
 async function boardHearing(board, now) {
   const repo = issueRepo(board);
-  const tasks = repo ? openIssueTasks(board) : [];
+  const tasks = repo ? issueTasks(board, { source: 'github' }).filter(({ item }) => !isOver(item)) : [];
   if (!tasks.length) return null;
   const since = await githubIssuesHeard(board.dir);
   if (!since) { await markGithubIssuesHeard(board.dir, now); return null; }

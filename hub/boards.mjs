@@ -31,6 +31,7 @@ import { RESTARTING } from '../shared/restarting.mjs';
 import { prLinks, reviewersOn } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
+import { isOver } from '../board/is-over.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { failedRead, sureRead } from '../shared/sure-read.mjs';
@@ -187,7 +188,7 @@ export function prsOf(files, github) {
 // [{slug, itemFile}] → every PR an unfinished card is blocked by whose end the card hasn't recorded: [{file, id, pr, repo, dep}],
 // dep being the card's deps entry, owner/repo#<n>.
 function depPRsOf(files) {
-  return files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done')
+  return files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it && !isOver(it))
     .flatMap((it) => (it.deps || []).map((d) => parseDep(d, slug)).filter((d) => d?.kind === 'pr' && d.repo && !it.deps_ended?.[d.name])
       .map((d) => ({ file: slug, id: it.id, pr: d.number, repo: d.repo, dep: d.name }))));
 }

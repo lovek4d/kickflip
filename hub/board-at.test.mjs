@@ -58,4 +58,7 @@ test('with its tasks added, the entry is the board the list gives', () => {
   assert.deepEqual(withTasks(boardAt(site('shop'))).prs.map((p) => p.pr), [7]);
   write(taskFiles.shop, { repo: 'o/r', items: [{ id: 'S2', prs: [{ number: 8 }] }] });
   assert.deepEqual(withTasks(boardAt(site('shop'))).prs.map((p) => p.pr), [8]);
+  // A PR that blocks a landed task is read while that task waits on the owner.
+  write(taskFiles.shop, { repo: 'o/r', items: [{ id: 'S3', lane: 'done', owner_step: 'Try it', deps: ['o/r#9'] }, { id: 'S4', lane: 'done', deps: ['o/r#10'] }] });
+  assert.deepEqual(withTasks(boardAt(site('shop'))).depPRs.map((p) => p.pr), [9]);
 });

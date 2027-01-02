@@ -11,6 +11,7 @@ import { appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, remove } from './files.mjs';
 import { repliedTimes, writeReplyFile } from './reply-files.mjs';
+import { isOver } from './is-over.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
@@ -105,7 +106,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // mirror covers, a reply is one more line it copies, so it is exempt.
   const linearMirrored = outside?.source === 'linear' && await mirrorCovers(site, settingsOf(await boardConfig(site)), taskKey);
   // docs/adr/2026-12-10-1915-a-reply-that-cant-post-to-its-outside-thread-is-refused.md
-  if (posts && !linearMirrored && (task?.item || (await loadToChange(site, taskKey)).item).lane === 'done') fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
+  if (posts && !linearMirrored && isOver(task?.item || (await loadToChange(site, taskKey)).item)) fail(`${taskKey} is Done, so a reply to "${eventId}" can't post to its ${OUTSIDE[outside.source].place}: answer the asker there yourself, or the owner's Reopen opens the task to post again`);
   if (posts && !linearMirrored && !takesWords(event)) {
     const slack = outside.source === 'slack';
     fail(`reply posts words back to ${OUTSIDE[outside.source].name} only for a message that names kickflip; ${outside.by ? `${outside.by}'s` : "the owner's message"} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
@@ -145,7 +146,7 @@ export async function markNoReply(site, eventId) {
   if (!key) fail(`the Slack ask "${eventId}" has no task yet; triage it first`);
   if ((await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length) fail(`"${eventId}" already has a reply, which answered it`);
   await editItem(site, key, (item) => {
-    if (item.lane === 'done') fail(`${key} is Done, so its Slack messages owe nothing`);
+    if (isOver(item)) fail(`${key} is Done, so its Slack messages owe nothing`);
     item.no_reply = { ...item.no_reply, [eventId]: new Date().toISOString() };
   });
   return { file: (await loadToChange(site, key)).source.file, lines: [], key };

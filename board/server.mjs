@@ -325,6 +325,7 @@ import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
 import { readSync, writeSync, keptOf, stamp, patchSince, firstBoard, syncAnswer } from './sync.mjs';
+import { isOver } from './is-over.mjs';
 import { keeps } from './page-enums.mjs';
 import { createSharedBuild, notedBuild, watcherStamp, wholeBuild } from './shared-build.mjs';
 import { serverWork } from './server-work.mjs';
@@ -1068,18 +1069,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
   let heldByPause = false;
-  // Whether Claude's own limit, which holds even a forced card, held at the last pass.
+  // Whether Claude's own limit, which holds a forced card too, held at the last pass.
   const limitHolds = (gate) => heldFor(gateFor(gate, true), 'claude');
   let atLimit = false;
-  // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
-  // board's data signals: the minute's check runs it.
+  // Whether the last tick left a launch due, refused its claim or failed, whose retry nothing signals: the minute's
+  // check runs it.
   let launchDue = false;
   const checkAuto = pass('Auto check', runAuto);
   async function runAuto() {
     if (await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
-    for (const key of Object.keys(await loggedOutCards(await liveFiles(here, (it) => it.lane !== 'done'), home))) await noteLoggedOut(here, key);
+    for (const key of Object.keys(await loggedOutCards(await liveFiles(here, (it) => !isOver(it)), home))) await noteLoggedOut(here, key);
     const log = await readEvents(here);
     const { items } = await wholeBoard();
     const hold = await triageHold(log);

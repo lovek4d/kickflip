@@ -3,15 +3,17 @@
 // Its writes, and a command's reads of it, are owner-marks.mjs's.
 import { builds, plans } from './agent-kinds.mjs';
 import { blockSaid } from './block-words.mjs';
+import { isOver } from './is-over.mjs';
 import { newestBuild } from './land-records.mjs';
 import { rankOf } from './page-enums.mjs';
 import { adapterOf, providerOf } from '../shared/run-log.mjs';
 import { saying } from '../shared/refs.mjs';
 import { byRank } from '../shared/turns.mjs';
 
-// When Force run went on for the stored item, or null while it is off. It ends as the task closes, so a reopened one is off.
-/** @param {{force_run?: string, lane?: string, closed_at?: string}} item @returns {string | null} */
-export const forceStands = (item) => (item.force_run && item.lane !== 'done' && !(item.closed_at && item.force_run <= item.closed_at) ? item.force_run : null);
+// When Force run went on for the stored item, or null while it is off. It ends as the task lands or closes, so a reopened
+// one is off, and so is one that landed and waits on the owner, until it is put on again.
+/** @param {{force_run?: string} & Parameters<typeof isOver>[0]} item @returns {string | null} */
+export const forceStands = (item) => (item.force_run && !isOver(item) && !(item.closed_at && item.force_run <= item.closed_at) ? item.force_run : null);
 
 // The order the board takes built items in: a function of a list of entries, each naming its card by key, → the list with
 // the forced ones' first, then the bumped ones', the soft-bumped ones', then the rest, each in the order given. A pass that stops at the first

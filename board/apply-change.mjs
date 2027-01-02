@@ -9,6 +9,7 @@ import { dropOwedReopen, oweTicketMove } from './task-ticket.mjs';
 import { isRef } from '../shared/refs.mjs';
 import { hasPR, markedMerged, parsePRRef, prRefOf } from '../shared/card-prs.mjs';
 import { readJSON } from './files.mjs';
+import { isOver } from './is-over.mjs';
 import { CONVERSATION } from './lane-of.mjs';
 import { addPRs, dropPR } from './card-pr.mjs';
 import { endDropped } from './dropped-requests.mjs';
@@ -80,7 +81,7 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const { takesQuestions = false, endsStep = false } = done ? causeOf(close) : {};
   const { file } = parseKey(key);
   // The task as the owner's Done finds it, which taking that Done back restores (undo-done.mjs).
-  const before = done && close === 'tap' && item.lane !== 'done' ? structuredClone(item) : null;
+  const before = done && close === 'tap' && !isOver(item) ? structuredClone(item) : null;
   // The lane and whether it finished, as drawn, or as stored once that changed.
   const lane = item.lane === read.lane ? shown.lane : item.lane;
   const wasFinished = item.lane === read.lane ? shown.finished : lane === 'done';
@@ -240,8 +241,9 @@ export async function applyChange(site, key, item, changes, { read, shown, dir, 
   const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed), close) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
   const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
   if (done) {
-    // A task already in Done keeps the cause it closed for, unless this close ends what held it In Review.
-    if (item.lane === 'done' && endsStep) storeClose(item, close);
+    // A task already in Done keeps the cause it closed for, unless this close ends what held it In Review. A Force run
+    // put on since it landed ends with it, which its closed_at, the land's, doesn't say (forced.mjs forceStands).
+    if (item.lane === 'done' && endsStep) { storeClose(item, close); delete item.force_run; }
     moveTo('done', null);
   }
   // item review's why (lane-moves.mjs), or true: finish.mjs waitUnlanded's own status line says it.

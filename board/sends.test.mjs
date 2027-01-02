@@ -167,15 +167,19 @@ test('a Done taken back puts the task back as it was, its question open', async 
     task('A1', { phase: 'ready', ready_at: '2026-12-26T07:00:00.000Z', lane_at: '2026-12-25T07:00:00.000Z', go_ahead: { by: 'tap', at: '2026-12-26T07:00:00.000Z' }, held: true, deps: ['A4'] }),
     task('A2', { lane: 'review', phase: undefined, lane_at: '2026-12-25T07:00:00.000Z', next: 'Try it on the phone' }),
     task('A3'), task('A4'),
+    // It landed and waits on the owner's step.
+    task('A5', { lane: 'done', phase: 'merged', lane_at: '2026-12-25T07:00:00.000Z', closed_at: '2026-12-25T07:00:00.000Z', closed: { by: 'land', at: '2026-12-25T07:00:00.000Z' }, owner_step: 'Try it on the phone' }),
   ];
   const b = await board(t, items, [asked]);
-  for (const id of ['A1', 'A2', 'A3']) {
-    const [before, said] = [b.item(id), await b.words(`t/${id}`)];
+  // The task but for the log of when it waited on the owner, which keeps the moment between the two taps.
+  const kept = ({ owner_waits, ...item }) => item;
+  for (const id of ['A1', 'A2', 'A3', 'A5']) {
+    const [before, said] = [kept(b.item(id)), await b.words(`t/${id}`)];
     assert.equal((await b.send({ kind: 'card-done', key: `t/${id}`, sendId: id })).status, 200);
     await b.settled();
     assert.equal(b.item(id).lane, 'done');
     assert.deepEqual(await b.takeBack(id, { key: `t/${id}`, kind: 'card-done' }), ['removed']);
-    assert.deepEqual(b.item(id), before);
+    assert.deepEqual(kept(b.item(id)), before);
     assert.deepEqual(await b.words(`t/${id}`), said);
   }
   assert.deepEqual(b.question('q1'), asked);

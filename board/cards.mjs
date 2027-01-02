@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, liveTags, nextLeft, stateOf } from './domain.mjs';
+import { COMMANDS, LANES, MOVE, PHASES, blockWordsOf, refOf, keyRef, liveTags, stateOf } from './domain.mjs';
 import { endsAsk, tapOn } from './owner-ask.mjs';
 import { entriesOf, filedFromOf, threadLines } from './ask-from.mjs';
 import { asWritten } from './made.mjs';
@@ -24,6 +24,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, editJSON, itemSources, keptJSON, namesIn, readEvents, readJSON, readKept, readLog, remove, replaceJSON, sitesDir, wavesDir } from './files.mjs';
 import { builtCards, storedThread } from './snapshot.mjs';
+import { isOver } from './is-over.mjs';
 import { backInTodo, markRework } from './lane-of.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { replyFilesOf } from './reply-files.mjs';
@@ -577,7 +578,7 @@ export async function shownCard(site, key) {
 // The keys of the open cards the board draws: those not in Done, a reopened one included.
 export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => c.lane !== 'done').map((c) => c.key));
 // Whether the card has left Todo: it is stored in another lane. A command writing the card's stored lane reads it; a
-// guard on the lane reads shownCard.
+// guard on the lane reads shownCard, and inside an edit is-over.mjs isOver.
 export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-07-0700-staging-then-ready.md,
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
@@ -872,7 +873,7 @@ export async function remindItem(site, key, { when, cancel }) {
   const done = !cancel && (await shownCard(site, key)).lane === 'done';
   await editItem(site, key, (item) => {
     if (cancel && !item.remind_when) fail(`${name} has no reminder to cancel`);
-    if (done || (!cancel && item.lane === 'done')) fail(`${name} is already done`);
+    if (done || (!cancel && isOver(item))) fail(`${name} is already done`);
     if (cancel) delete item.remind_when; else item.remind_when = when;
   });
   await appendStatus(site, key, cancel ? 'reminder-cancelled' : 'reminder-set', cancel ? {} : { when });
@@ -1044,14 +1045,11 @@ export async function recordOwnerTap(site, kind, data, /** @type {{run?: Functio
     if (phase) await appendCommand(site, key, { who: 'love', command: 'cancelled', ts, sendId });
     return phase;
   }
-  // A Done card waiting on its owner step, its release or its Next closes on the owner's Done; others have nothing
-  // to write.
-  const stillOpen = kind === 'card-done' && Boolean(item.owner_step || item.release || nextLeft(item));
-  if (!stillOpen && item.lane === 'done') return null;
+  if (isOver(item)) return null;
   if (kind === 'card-done') return closeCard(site, key, 'tap', said);
   const until = data.hold ? (typeof data.until === 'string' ? new Date(data.until).toISOString() : null) : undefined;
   const wasHeld = await editItem(site, key, (now) => {
-    if (now.lane === 'done') return null;
+    if (isOver(now)) return null;
     const held = Boolean(now.held);
     setHold(now, data.hold ? { until } : null);
     return held;
@@ -1588,7 +1586,7 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
   for (const source of await itemSources(site)) {
     if (!picks.some((p) => parseKey(p.key).file === source.slug)) continue;
     keys.push(...await editJSON(source.file, async (itemFile) => {
-      const leaving = (itemFile.items || []).filter((it) => wanted.has(`${source.slug}/${it.id}`) && it.lane === 'done' && !it.ticket_retry);
+      const leaving = (itemFile.items || []).filter((it) => wanted.has(`${source.slug}/${it.id}`) && isOver(it) && !it.ticket_retry);
       if (!leaving.length) return [];
       const moved = leaving.map((item) => {
         const { key, closed_at, prs } = wanted.get(`${source.slug}/${item.id}`);

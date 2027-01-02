@@ -1,5 +1,7 @@
 # A reply that can't post to its outside thread is refused
 
+Amended by [a landed task that still waits on you counts as open everywhere](2027-01-01-1656-a-landed-task-that-still-waits-on-you-counts-as-open-everywhere.md): a reply on one posts.
+
 A teammate's @kickflip DM was filed as a task, which closed Done. A day later Slack intake filed the same message again,
 it became a second task, and that task was folded into the first. `reply` to the folded ask printed "reply written",
 but nothing reached Slack: a reply on a Done task was written and never queued, as

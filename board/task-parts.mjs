@@ -3,6 +3,7 @@
 // page's tap sends for it (public/app-outbox.js settingOf): "<task's key> <part>". The parts are state (Done or
 // not, its Start and its own block), bump, bell, force, and one for each tag, reviewer, link and blocker.
 import { nameOf } from './blockers.mjs';
+import { isOver } from './is-over.mjs';
 import { taking } from './made.mjs';
 import { boardTimes, savedSettings } from './page-changes.mjs';
 
@@ -10,12 +11,13 @@ export const tagPart = (name) => `tag ${name.toLowerCase()}`;
 export const reviewerPart = (id) => `reviewer ${id}`;
 export const relatePart = (key) => `relate ${key}`;
 
-// What of item's state a tap sets: whether it is Done, whether it has its Start, and its block. Its phases and its moves
+// What of item's state a tap sets: whether it landed or closed, whether it is over (is-over.mjs isOver), which the owner's
+// Done on a landed task changes alone, whether it has its Start, and its block. Its phases and its moves
 // between open lanes are none: the board makes those as work goes on, often in answer to the owner's last tap, and the
 // next one, made offline with it, still counts (tap-plan.mjs tapPlan refuses one the task has moved past, saying why). Nor
 // is when its block's words are looked at next. The end of a block whose time came records nothing either (edit-item.mjs
 // tidyItem).
-const stateOf = (item) => JSON.stringify([item.lane === 'done', Boolean(item.go_ahead), Boolean(item.held),
+const stateOf = (item) => JSON.stringify([item.lane === 'done', isOver(item), Boolean(item.go_ahead), Boolean(item.held),
   item.blocked_until ?? null, item.held || !item.blocked_until ? item.block_time ?? null : null]);
 
 // Each part of item, in item file slug, that is set, with what it is set to.

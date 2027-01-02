@@ -108,6 +108,19 @@ test("a comment on a board task's GitHub issue wakes the orchestrator; a bot's i
   assert.match(feedQueries(from)[0][3], /issues\(first: 50, orderBy: \{field: UPDATED_AT, direction: DESC\}, filterBy: \{since: "[^"]+"\}\)/, 'the feed asks only for issues updated since the mark');
 });
 
+// [A landed task that still waits on you counts as open everywhere](../docs/adr/2027-01-01-1656-a-landed-task-that-still-waits-on-you-counts-as-open-everywhere.md)
+test("a comment on a landed task's issue wakes the orchestrator while the task waits on the owner", async () => {
+  const b = world();
+  const file = path.join(b.dir, 'data/items.json');
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  Object.assign(stored.items[0], { lane: 'done', owner_step: 'Try it on the phone' });
+  write(file, stored);
+  assert.deepEqual(await b.poll(), []);
+  b.say('o/r', 3, 'Is it out?');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(b.woken().map((e) => e.data.key), [b.key]);
+});
+
 // [Only a repo's owner, members and collaborators wake an agent from GitHub](../docs/adr/2027-01-01-1445-only-a-repos-own-people-wake-an-agent-from-github.md)
 test("an outsider's comment on a task's issue is a line marked from outside that wakes no one, naming kickflip or not", async () => {
   const b = world();

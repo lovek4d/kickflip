@@ -82,7 +82,7 @@ export const handedBack = (next) => `handed back: Next "${next}"`;
 
 // [A read finds an archived task where it lies](../docs/adr/2026-12-25-1610-a-read-finds-an-archived-task-where-it-lies.md)
 // A hand-back on a card already in Done closes its records and sets no Next, which would show the finished card as open
-// (domain.mjs nextLeft): its thread says it came late, and its calls stay on the run's record. → {lines}
+// (is-over.mjs nextLeft): its thread says it came late, and its calls stay on the run's record. → {lines}
 const isClosed = async (site, key) => (await readItem(site, key)).item.lane === 'done';
 async function handBackLate(site, key) {
   const set = await setItem(site, key, { handBack: true });

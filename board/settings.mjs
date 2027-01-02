@@ -10,6 +10,7 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { HUB, asActor } from './actor.mjs';
 import { boardConfig, editJSON, readEvents, readJSON } from './files.mjs';
+import { isOver } from './is-over.mjs';
 import { entryName, takesEntry } from './made.mjs';
 import { boardTimes, hubTimes, savedSettings } from './page-changes.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
@@ -239,7 +240,7 @@ const descriptionProposalTitle = (route) => `chore(board): update /${route}'s de
 async function openProposal(site, entry) {
   const key = entry.description_proposal;
   if (!key) return null;
-  try { return (await (await import('./done-archive.mjs')).readItem(site, key)).item.lane === 'done' ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
+  try { return isOver((await (await import('./done-archive.mjs')).readItem(site, key)).item) ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
 }
 // → {description, source, at, checked, proposal}: checked is when a triage last judged it ('' never), proposal the open
 // proposal's task key, else null.

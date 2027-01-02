@@ -5,6 +5,7 @@ import { fail } from './checks.mjs';
 import { readItem } from './done-archive.mjs';
 import { editItem } from './edit-item.mjs';
 import { forceStands } from './forced.mjs';
+import { isOver } from './is-over.mjs';
 import { moveQueuedLand, waitingOf } from './land-queue.mjs';
 import { rankOf } from './page-enums.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -21,7 +22,7 @@ import { gateFor, readUsageGate } from '../shared/usage-gate.mjs';
 export async function bellItem(site, key, on, { sendId } = {}) {
   if (on && (await shownCard(site, key)).lane === 'done') return null;
   const changed = await editItem(site, key, (item) => {
-    if (on ? item.bell || item.lane === 'done' : !item.bell && !item.remind_when) return false;
+    if (on ? item.bell || isOver(item) : !item.bell && !item.remind_when) return false;
     if (on) item.bell = true; else for (const field of ['bell', 'bell_summary', 'remind_when']) delete item[field];
     return true;
   });
@@ -46,7 +47,7 @@ export async function bumpCard(site, key) {
 export async function forceItem(site, key, on, { who = 'love', sendId } = {}) {
   if (on && (await shownCard(site, key)).lane === 'done') return null;
   const changed = await editItem(site, key, (item) => {
-    if (on === Boolean(forceStands(item)) || (on && item.lane === 'done')) return false;
+    if (on === Boolean(forceStands(item)) || (on && isOver(item))) return false;
     if (on) item.force_run = new Date().toISOString(); else delete item.force_run;
     if (who === 'love') noteAct(item, on ? 'forced' : 'unforced');
     return true;
